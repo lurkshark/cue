@@ -20,7 +20,7 @@ type repairRange struct {
 }
 
 func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues []Issue) (map[string][]repairRange, error) {
-	if policy == "consultative" && w.documentsChanged() {
+	if policy == "consultative" && (w.documentsChanged() || w.HasSoundChanges()) {
 		return nil, ErrRunAuthority
 	}
 	links := maps.Clone(w.edits.repairLinks)

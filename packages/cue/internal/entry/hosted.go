@@ -112,6 +112,11 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		return nil, scriptError(err)
 	}
 	if request.propose {
+		if working.HasSoundChanges() {
+			return nil, &commandError{Code: "RUN_MODE_CONFLICT",
+				Message: "A comparison cannot save staged sound-library additions.",
+				Hint:    "Use cue run --apply to save the sounds in a separate transaction."}
+		}
 		if working.HasIssueChanges() {
 			return nil, &commandError{Code: "RUN_MODE_CONFLICT",
 				Message: "Saving a comparison requires committed issue reports and remedy choices.",
@@ -303,6 +308,9 @@ func scriptError(err error) *commandError {
 	case errors.Is(err, project.ErrVoiceMissing):
 		diagnostic = projectError(err)
 		diagnostic.Hint = "Run cue status for voice references, then pass the bare ID to project.voice."
+	case errors.Is(err, project.ErrSoundID), errors.Is(err, project.ErrSoundMissing),
+		errors.Is(err, project.ErrSoundConflict), errors.Is(err, project.ErrSoundRange), errors.Is(err, media.ErrSilentAudio):
+		diagnostic = projectError(err)
 	case errors.Is(err, media.ErrAnalysisRange):
 		diagnostic = invalidAnalysisRange("Audio", err.Error())
 	case errors.Is(err, project.ErrInvalidTerm):

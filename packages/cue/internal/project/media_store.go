@@ -78,11 +78,18 @@ func validMediaDigest(digest string) bool {
 }
 
 func (p *Project) publishMedia(stage, name, digest string) error {
+	_, err := p.linkMedia(stage, name, digest)
+	return err
+}
+
+// linkMedia reports whether this call created the name. A catalog writer can
+// remove only its own newly published files if the transaction rolls back.
+func (p *Project) linkMedia(stage, name, digest string) (bool, error) {
 	switch err := p.metadata.Link(stage, name); {
 	case errors.Is(err, fs.ErrExist):
-		return p.verifyMedia(name, digest)
+		return false, p.verifyMedia(name, digest)
 	case err != nil:
-		return err
+		return false, err
 	}
 	// Sync the published name before SQLite durably commits a reference to it.
 	if runtime.GOOS != "windows" {
@@ -91,10 +98,10 @@ func (p *Project) publishMedia(stage, name, digest string) error {
 			err = errors.Join(dir.Sync(), dir.Close())
 		}
 		if err != nil {
-			return errors.Join(err, p.metadata.Remove(name))
+			return false, errors.Join(err, p.metadata.Remove(name))
 		}
 	}
-	return nil
+	return true, nil
 }
 
 func (p *Project) openStoredMedia(name string) (*os.File, error) {

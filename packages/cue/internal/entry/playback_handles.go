@@ -33,7 +33,7 @@ type playbackReceipt struct {
 	listenResult
 	Source         []byte `json:"source"` // Keep filesystem path bytes even on systems allowing non-UTF-8 names.
 	ExpiresAt      int64  `json:"expires_at"`
-	TakeRef        string `json:"take_ref,omitempty"` // Source is the project root for a take or hosted audition.
+	TakeRef        string `json:"take_ref,omitempty"` // Retained playback reference. Source is its project root.
 	PreparedReview bool   `json:"prepared_review,omitempty"`
 	PreviewDigest  string `json:"preview_digest,omitempty"` // Digest of the cached WAV.
 }
@@ -148,8 +148,7 @@ func (h audioHandles) lookup(ref, override string) (playbackReceipt, *commandErr
 	var receipt playbackReceipt
 	if err != nil || json.Unmarshal(data, &receipt) != nil ||
 		!filepath.IsAbs(string(receipt.Source)) || len(receipt.Digest) != 64 ||
-		(receipt.TakeRef != "" && (receipt.Identity == nil ||
-			!strings.HasPrefix(receipt.TakeRef, project.TakePrefix) && !strings.HasPrefix(receipt.TakeRef, project.EditPrefix))) ||
+		(receipt.TakeRef != "" && (receipt.Identity == nil || !project.IsRetainedPlaybackRef(receipt.TakeRef))) ||
 		receipt.SourceSampleRate <= 0 || receipt.StartFrame < 0 || receipt.EndFrame <= receipt.StartFrame ||
 		(receipt.SampleRate != media.StereoRate || receipt.Channels != 2) &&
 			(receipt.SampleRate != media.CompactRate || receipt.Channels != 1) {
@@ -164,14 +163,14 @@ func (h audioHandles) lookup(ref, override string) (playbackReceipt, *commandErr
 		if diagnostic := receipt.checkAuditionScope(ref, override); diagnostic != nil {
 			return playbackReceipt{}, diagnostic
 		}
-	} else if receipt.isReviewPage() && (receipt.TakeRef == "" || receipt.Channels != 1) ||
-		receipt.Stage != "" && receipt.Stage != project.RawReviewStage && receipt.Stage != project.EditReviewStage {
+	} else if receipt.isReviewPage() && (receipt.TakeRef == "" || receipt.Channels != 1 || receipt.Stage == project.SoundStage) ||
+		receipt.Stage != "" && receipt.Stage != project.RawReviewStage && receipt.Stage != project.EditReviewStage && receipt.Stage != project.SoundStage {
 		return playbackReceipt{}, invalid
 	}
 	if h.now().UnixMilli() >= receipt.ExpiresAt {
 		hint := "Run cue listen on the source file to obtain a new handle."
 		if receipt.TakeRef != "" {
-			hint = "Run cue listen on the original take reference in its project to obtain a new handle."
+			hint = "Run cue listen on the retained reference in its project to obtain a new handle."
 		}
 		if receipt.isReviewPage() {
 			hint = "Reopen the page with cue review to obtain a new handle."
@@ -329,7 +328,7 @@ func (r playbackReceipt) resolveReviewSource(handle string) (*project.Project, p
 	if err != nil {
 		return nil, project.ReviewSource{}, r.staleSource(handle)
 	}
-	id, source, err := p.ShowReviewSource(r.TakeRef)
+	id, source, err := p.ShowPlaybackSource(r.TakeRef)
 	if err != nil || id.Project != r.Project || source.Digest != r.Digest || source.SampleRate != r.SourceSampleRate {
 		p.Close()
 		return nil, project.ReviewSource{}, r.staleSource(handle)
@@ -345,6 +344,9 @@ func (r playbackReceipt) staleSource(ref string) *commandError {
 }
 
 func staleTakeSource(ref string) *commandError {
+	if strings.HasPrefix(ref, project.SoundPrefix) {
+		return &commandError{Code: "STALE_AUDIO_SOURCE", Message: "The saved sound WAV is unavailable or damaged.", Hint: "Restore the retained sound WAV from an intact copy.", Subject: ref}
+	}
 	if strings.HasPrefix(ref, project.EditPrefix) {
 		return &commandError{Code: "STALE_AUDIO_SOURCE", Message: "The saved edit or its original recording is unavailable or damaged.", Hint: "Restore the saved edit WAV and its retained original recording from intact copies.", Subject: ref}
 	}

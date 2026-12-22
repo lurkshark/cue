@@ -23,6 +23,7 @@ type ImpactSummary struct {
 	AffectedScenes    []string          `json:"affected_scenes"`
 	AddedScenes       []string          `json:"added_scenes,omitempty"`
 	AddedVoices       []string          `json:"added_voices,omitempty"`
+	AddedSounds       []string          `json:"added_sounds,omitempty"`
 	Recordings        []ImpactRecording `json:"recordings"`
 	StaleDecisions    []string          `json:"stale_decisions"`
 	RetainedApprovals []string          `json:"retained_approvals"`

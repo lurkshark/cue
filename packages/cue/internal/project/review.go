@@ -83,6 +83,9 @@ func (p *Project) ShowReviewSource(ref string) (Identity, ReviewSource, error) {
 }
 
 func (p *Project) OpenReviewSource(source ReviewSource) (*os.File, error) {
+	if source.Stage == SoundStage {
+		return p.openSoundWAV(Sound{Ref: source.Ref, Digest: source.Digest})
+	}
 	if source.edit != nil {
 		if err := p.verifyOriginal(*source.take); err != nil {
 			return nil, err

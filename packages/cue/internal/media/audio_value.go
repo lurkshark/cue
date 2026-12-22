@@ -254,3 +254,8 @@ func (a Audio) WithEditMap(stage, digest string, spans []AudioSpan, warnings []C
 	a.source = audioInfo{Digest: digest, SampleRate: StereoRate, Channels: 2, Frames: a.Frames()}
 	return a
 }
+
+// WithStoredIdentity shares the immutable samples on the saved asset's clock.
+func (a Audio) WithStoredIdentity(ref, stage string, facts ProbeResult) Audio {
+	return Audio{pcm: a.pcm, source: facts.audioInfo, sourceRef: ref, stage: stage}
+}

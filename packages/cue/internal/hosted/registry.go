@@ -46,6 +46,11 @@ var families = []family{
 			`project.voice("narrator")`, "Import a voice card with ID narrator.", projectVoice),
 		lookup("source", "id", "Source", "Find an imported story by bare catalog ID.",
 			`project.source("story")`, "Import a source with ID story.", projectSource),
+		lookup("sound", "id", "Sound", "Find a reusable sound by bare catalog ID.",
+			`project.sound("bell")`, "Import a sound with ID bell.", projectSound),
+		runMember("add_sound", "add_sound(id: string, audio: Audio)", "Sound",
+			"Stage an immutable stereo sound. Use run --apply to save it.",
+			`report(project.add_sound("bell-copy", project.sound("bell").audio))`, "Import a sound with ID bell and use an unused sound ID bell-copy.", projectAddSound),
 		runMember("set_strategy", "set_strategy(strategy: string)", "None", "Stage a production strategy and validate the active scripts against it.",
 			`project.set_strategy("integrated-scene@1")`, "", projectSetStrategy),
 		runMember("add_voice", "add_voice(id: string, name: string, direction: string, character: string = \"\")", "Voice",
@@ -118,6 +123,11 @@ var families = []family{
 	{"Script", []member{scriptSummaryMember()}},
 	{"Source", []member{
 		withPrerequisite(identity(`project.source("story").id`), "Import a source with ID story."),
+	}},
+	{"Sound", []member{
+		withPrerequisite(identity(`project.sound("bell").id`), "Import a sound with ID bell."),
+		withPrerequisite(property("audio", "Audio", "Read the saved stereo samples on the sound's own clock.",
+			`project.sound("bell").audio`, "48 kHz frames", soundAudio), "Import a sound with ID bell."),
 	}},
 	{"Cue", []member{
 		identity("[c.id for s in project.scenes for c in s.cues]"),

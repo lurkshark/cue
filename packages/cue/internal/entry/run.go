@@ -185,8 +185,10 @@ func initProject(path string) (any, *commandError) {
 
 func validProjectArgs(args []string) bool {
 	switch args[0] {
-	case "next", "proposals":
+	case "next", "proposals", "sounds":
 		return len(args) == 1
+	case "sound":
+		return (len(args) == 3 || len(args) == 5) && args[2] != ""
 	case "apply":
 		return len(args) == 4 && args[1] != "" && args[2] == "--reason"
 	case "status", "history":
@@ -322,6 +324,14 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		result, err = runMixCommand(p, override, args)
 	case "takes":
 		return takes(p, args[1], args[2:])
+	case "sound":
+		return importSound(p, override, args)
+	case "sounds":
+		identity, sounds, listErr := p.Sounds()
+		result, err = struct {
+			projectResult
+			Sounds []project.Sound `json:"sounds"`
+		}{projectResult{identity, next}, sounds}, listErr
 	case "review":
 		return review(p, override, args[1:], handles)
 	case "issue":
@@ -340,6 +350,8 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		export := p.ExportDocument
 		if strings.HasPrefix(args[1], project.MixArtifactPrefix) {
 			export = p.ExportSceneMix
+		} else if strings.HasPrefix(args[1], project.SoundPrefix) {
+			export = p.ExportSound
 		}
 		identity, exportErr := export(args[1], args[2])
 		result, err = struct {
@@ -537,6 +549,9 @@ func show(p *project.Project, args, next []string) (any, error) {
 		at = args[3]
 	}
 	switch {
+	case strings.HasPrefix(ref, project.SoundPrefix):
+		identity, sound, err := p.ShowSound(ref)
+		return soundResult{projectResult{identity, scopedArgs(p.RootPath(), "listen", ref)}, sound}, err
 	case strings.HasPrefix(ref, project.AlignmentPrefix):
 		identity, alignment, err := p.ShowAlignment(ref)
 		return struct {
@@ -750,6 +765,16 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "EDIT_NOT_FOUND", Message: message, Hint: "Use an edit reference from cue takes SCENE in this project."}
 	case errors.Is(err, project.ErrRunKeyConflict):
 		return &commandError{Code: "RUN_KEY_CONFLICT", Message: message, Hint: "Retry with the original script and arguments, or choose a fresh key for the changed request."}
+	case errors.Is(err, project.ErrSoundID):
+		return &commandError{Code: "INVALID_SOUND_ID", Message: message, Hint: "Start the bare ID with an ASCII letter or digit and use letters, digits, underscores, or hyphens."}
+	case errors.Is(err, project.ErrSoundMissing):
+		return &commandError{Code: "SOUND_NOT_FOUND", Message: message, Hint: "List the saved references with cue sounds. Pass a bare ID to project.sound."}
+	case errors.Is(err, project.ErrSoundConflict):
+		return &commandError{Code: "SOUND_ID_CONFLICT", Message: message, Hint: "Choose an unused sound ID. Run cue sounds to see the existing IDs."}
+	case errors.Is(err, project.ErrSoundRange):
+		return &commandError{Code: "INVALID_SOUND_RANGE", Message: message, Hint: "Choose a nonempty interval in whole milliseconds within the recording's duration."}
+	case errors.Is(err, media.ErrWAVTooLarge):
+		return &commandError{Code: "SOUND_WAV_TOO_LARGE", Message: message, Hint: "Save a shorter sound excerpt."}
 	case errors.Is(err, project.ErrSourceID):
 		return &commandError{Code: "INVALID_SOURCE_ID", Message: message, Hint: "Use an ID starting with an ASCII letter or digit, followed by letters, digits, underscores or hyphens. Use source:ID with cue show."}
 	case errors.Is(err, project.ErrSourceConflict):
@@ -842,7 +867,7 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "ALIGNMENT_NOT_FOUND", Message: message, Hint: "Use the alignment reference from cue import transcript in this project."}
 	case errors.Is(err, project.ErrReviewSource):
 		var problem *project.SceneProblem
-		if errors.As(err, &problem) && strings.HasPrefix(problem.Subject, project.EditPrefix) {
+		if errors.As(err, &problem) && (strings.HasPrefix(problem.Subject, project.EditPrefix) || strings.HasPrefix(problem.Subject, project.SoundPrefix)) {
 			return staleTakeSource(problem.Subject)
 		}
 		if problem != nil && strings.HasPrefix(problem.Subject, project.ProposalPrefix) {

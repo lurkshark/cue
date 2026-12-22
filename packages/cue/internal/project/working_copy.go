@@ -30,6 +30,8 @@ func (w *WorkingCopy) snapshot() *WorkingCopy {
 	edits.repairLinks = maps.Clone(edits.repairLinks)
 	edits.issues = maps.Clone(edits.issues)
 	edits.issueChanges = slices.Clone(edits.issueChanges)
+	edits.sounds = maps.Clone(edits.sounds)
+	edits.newSounds = slices.Clone(edits.newSounds)
 	view.edits, view.approval = &edits, nil
 	return &WorkingCopy{Inspection: &view, base: w.base}
 }
@@ -46,6 +48,8 @@ type workingEdits struct {
 	repairLinks  map[string]string
 	issues       map[string]Issue
 	issueChanges []issueChange
+	sounds       map[string]stagedSound
+	newSounds    []string
 }
 
 func (v *Inspection) WorkingCopy() *WorkingCopy {
@@ -57,6 +61,7 @@ func (v *Inspection) WorkingCopy() *WorkingCopy {
 		performance: make(map[string]stagedPerformance),
 		repairLinks: make(map[string]string),
 		issues:      make(map[string]Issue),
+		sounds:      make(map[string]stagedSound),
 	}
 	view.approval = nil
 	return &WorkingCopy{Inspection: &view, base: v}
@@ -200,17 +205,21 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 		proposal.fields = append(proposal.fields, "edit")
 	}
 	if len(proposal.fields) == 0 {
-		return emptyImpact(), nil
+		summary := emptyImpact()
+		summary.AddedSounds = slices.Clone(w.edits.newSounds)
+		return summary, nil
 	}
 	ids, err := proposal.sceneIDs(w.tx)
 	if err != nil {
 		return ImpactSummary{}, err
 	}
-	return w.project.compareImpact(w.tx, proposal, ids)
+	summary, err := w.project.compareImpact(w.tx, proposal, ids)
+	summary.AddedSounds = slices.Clone(w.edits.newSounds)
+	return summary, err
 }
 
 func (w *WorkingCopy) changed() bool {
-	return w.documentsChanged() || len(w.edits.performance) != 0
+	return w.documentsChanged() || len(w.edits.performance) != 0 || w.HasSoundChanges()
 }
 
 func (w *WorkingCopy) documentsChanged() bool {

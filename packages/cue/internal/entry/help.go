@@ -38,9 +38,9 @@ var helpEntries = []helpEntry{
 		[]string{"cue probe recordings/take.wav", "cue probe final.mp3"},
 	},
 	{
-		"listen", []string{"cue listen FILE [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue [--project DIR] listen take:ID [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue [--project DIR] listen HANDLE [START_MS END_MS] --out FILE", "cue [--project DIR] listen PROPOSAL [--part N] [--out NEW.wav]", batchUsage},
-		"Play a caller-relative or absolute WAV or MP3 without opening a project, or use a take:ID or committed edit:ID from a project. The start is included and the end is excluded. Compact playback defaults to 16 kHz mono in parts of up to 20 seconds. Stereo playback uses 48 kHz stereo in parts of up to 3500 ms. Parts start at 1. Use --out to save a fresh WAV, or --max-bytes to limit the encoded JSON response. Follow next_args to continue playback or retrieve an excerpt by handle. Pass the returned audio: handle and --out to export the whole excerpt in its selected format. Optional handle times are relative to the start of the excerpt. Retrieve hosted auditions in their originating project. Rerun the script for a fresh handle after expiry. Pass a saved proposal ID to hear its stereo windows in audition order. Follow next_args in the same project to hear each part. For --batch, pass a JSON array of labeled windows from a file or stdin. Give each entry a file path or a ref containing a take:ID and both time boundaries. The reel uses 180 ms gaps. Reopen inline pages with the same plan and --page N, starting at 1. For stdin, resupply the plan on each invocation. Batch --out saves the complete stereo reel. Choose a remedy under the applicable editorial policy before correcting a defect. Approval requires a separate decision.",
-		[]string{"cue listen rehearsal.mp3 1000 4500", "cue listen take:local-01 --stereo", `cue listen "$EDIT_REF" --stereo`, "cue listen recordings/take.wav --stereo --part 2 --out excerpt.wav", `cue listen "$HANDLE" 100 450 --out excerpt.wav`,
+		"listen", []string{"cue listen FILE [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue [--project DIR] listen {take:ID|edit:ID|sound:ID} [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue [--project DIR] listen HANDLE [START_MS END_MS] --out FILE", "cue [--project DIR] listen PROPOSAL [--part N] [--out NEW.wav]", batchUsage},
+		"Play a caller-relative or absolute WAV or MP3 without opening a project, or use a take:ID, committed edit:ID, or sound:ID from a project. The start is included and the end is excluded. Compact playback defaults to 16 kHz mono in parts of up to 20 seconds. Stereo playback uses 48 kHz stereo in parts of up to 3500 ms. Parts start at 1. Use --out to save a fresh WAV, or --max-bytes to limit the encoded JSON response. Follow next_args to continue playback or retrieve an excerpt by handle. Pass the returned audio: handle and --out to export the whole excerpt in its selected format. Optional handle times are relative to the start of the excerpt. Retrieve hosted auditions in their originating project. Rerun the script for a fresh handle after expiry. Pass a saved proposal ID to hear its stereo windows in audition order. Follow next_args in the same project to hear each part. For --batch, pass a JSON array of labeled windows from a file or stdin. Give each entry a file path or a ref containing a take:ID and both time boundaries. The reel uses 180 ms gaps. Reopen inline pages with the same plan and --page N, starting at 1. For stdin, resupply the plan on each invocation. Batch --out saves the complete stereo reel. Choose a remedy under the applicable editorial policy before correcting a defect. Approval requires a separate decision.",
+		[]string{"cue listen rehearsal.mp3 1000 4500", "cue listen take:local-01 --stereo", "cue listen sound:bell --stereo", `cue listen "$EDIT_REF" --stereo`, "cue listen recordings/take.wav --stereo --part 2 --out excerpt.wav", `cue listen "$HANDLE" 100 450 --out excerpt.wav`,
 			`rehearsals.json contains [{"label":"First reading","file":"rehearsal.wav","start_ms":0,"end_ms":3500},{"label":"Second reading","ref":"take:local-01","start_ms":1000,"end_ms":4500}]`,
 			"cue listen --batch rehearsals.json --out reel.wav", `cue listen "$PROPOSAL"`},
 	},
@@ -202,8 +202,18 @@ var helpEntries = []helpEntry{
 		[]string{`cue apply "$PROPOSAL" --reason "The longer pause preserves the reply."`},
 	},
 	{
-		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|edit:ID|alignment:ID}", "cue [--project DIR] show brief --at REV", "cue [--project DIR] show scene:ID --at REV", "cue [--project DIR] show HANDLE", "cue [--project DIR] show PAGE", "cue [--project DIR] show PROPOSAL"},
-		"Read the committed source, voice card, brief, scene, or take metadata. Pass an edit:ID from cue takes SCENE to read its digest, frame count, and timing map on the 48 kHz edit clock. Pass the alignment reference from cue import transcript to see the original segments, cue matches, and unmatched words. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief for brief revisions. Use the scene_revision from a script or scene decision in cue history for a historical scene document. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry. Open hosted audition handles in their originating project. Pass a returned page: continuation in the originating project to read the next part of a hosted report. Pass a saved proposal ID to inspect its captured operations, impact, repair decisions, playback windows, and siblings.",
+		"sound", []string{"cue [--project DIR] sound ID FILE_OR_REF [START_MS END_MS]"},
+		"Save a whole WAV or MP3 recording or extract an excerpt from a caller-relative file, take:ID, edit:ID, or sound:ID. Supply both times for a half-open range on the source clock. Choose an unused ID and a nonempty selection with audible samples. The saved 48 kHz stereo WAV has its own digest and retains the source digest and frame span.",
+		[]string{"cue sound bell recordings/bell.wav", "cue sound garden-bell take:garden-rehearsal 900 1240"},
+	},
+	{
+		"sounds", []string{"cue [--project DIR] sounds"},
+		"List reusable sounds in the order they were added. Use cue show sound:ID to inspect provenance, cue listen sound:ID to play it, or cue export sound:ID PATH to save a WAV.",
+		[]string{"cue sounds", "cue show sound:bell", "cue listen sound:bell", "cue export sound:bell bell.wav"},
+	},
+	{
+		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|edit:ID|alignment:ID|sound:ID}", "cue [--project DIR] show brief --at REV", "cue [--project DIR] show scene:ID --at REV", "cue [--project DIR] show HANDLE", "cue [--project DIR] show PAGE", "cue [--project DIR] show PROPOSAL"},
+		"Read the committed source, voice card, brief, scene, take, or sound metadata. Pass an edit:ID from cue takes SCENE to read its digest, frame count, and timing map on the 48 kHz edit clock. Pass the alignment reference from cue import transcript to see the original segments, cue matches, and unmatched words. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief for brief revisions. Use the scene_revision from a script or scene decision in cue history for a historical scene document. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry. Open hosted audition handles in their originating project. Pass a returned page: continuation in the originating project to read the next part of a hosted report. Pass a saved proposal ID to inspect its captured operations, impact, repair decisions, playback windows, and siblings.",
 		[]string{"cue show scene:01", `cue show scene:01 --at "$SCENE_REVISION"`, "cue show voice:narrator", "cue show take:local-01", `cue show "$EDIT_REF"`, "cue show brief --at r42", `cue show "$ALIGNMENT"`, `cue show "$HANDLE"`, `cue show "$PROPOSAL"`},
 	},
 	{
@@ -247,9 +257,9 @@ var helpEntries = []helpEntry{
 		[]string{`cue terms --find "river gate"`, `cue terms --set "river gate" "RIV-er gayt"`, `cue terms --remove "river gate" --apply --base "$REVISION"`},
 	},
 	{
-		"export", []string{"cue [--project DIR] export {brief|voice:ID|scene:ID|render:ID} PATH"},
-		"Write a working copy of a committed brief, voice card, scene, or saved render to a fresh file in an existing directory. Use the returned project revision as --base when importing document edits. Use the ref from cue render or cue master to export its WAV.",
-		[]string{"cue export brief bible.md", "cue export scene:01 opening.json", `cue export "$REF" opening.wav`},
+		"export", []string{"cue [--project DIR] export {brief|voice:ID|scene:ID|render:ID|sound:ID} PATH"},
+		"Write a working copy of a committed brief, voice card, scene, saved render, or sound to a fresh file in an existing directory. Use the returned project revision as --base when importing document edits. Use the ref from cue render or cue master to export its WAV.",
+		[]string{"cue export brief bible.md", "cue export scene:01 opening.json", "cue export sound:bell bell.wav", `cue export "$REF" opening.wav`},
 	},
 	{
 		"decide", []string{decideUsage, decideIssueUsage},
@@ -323,6 +333,7 @@ func rootHelp() any {
 			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue takes to find earlier recordings, keep a performance with its script, and compare excerpts.",
+			"Use cue sound to save a reusable recording or excerpt and cue sounds to find it in a later session.",
 			"Use cue review to listen through a take in overlapping pages and report heard intervals. Use cue status for coverage and cue history take:ID for evidence.",
 			"Use the issue_report action from project listening or review to file a defect with evidence and remedy choices. Use cue issues to reopen it and cue decide issue:ID to record a remedy under the current policy.",
 			"Use cue run --propose to save auditioned options, cue proposals to find them, and cue apply to select one with a reason.",

@@ -21,15 +21,21 @@ func ReadWholeTake(path string) (Window, error) {
 // WriteStereoTake preserves the whole source clock, including its final
 // fractional millisecond. The output uses the same resampler as stereo playback.
 func (w Window) WriteStereoTake(out io.Writer) error {
+	return w.WriteStereoSelection(out, w.Frames)
+}
+
+// WriteStereoSelection converts the frames retained in this window, starting
+// at the window's first sample.
+func (w Window) WriteStereoSelection(out io.Writer, frames int64) error {
 	if !slices.ContainsFunc(w.pcm, nonzeroByte) {
 		return ErrSilentAudio
 	}
 	const channels, blockFrames = 2, 16384
 	const maxFrames = (math.MaxUint32 - (wavHeader - 8)) / (2 * channels)
-	if w.Frames > maxFrames*w.SampleRate/StereoRate {
+	if frames > maxFrames*w.SampleRate/StereoRate {
 		return ErrWAVTooLarge
 	}
-	total := w.OutputFrames(w.Frames, StereoRate)
+	total := w.OutputFrames(frames, StereoRate)
 	var header [wavHeader]byte
 	writeWAVHeader(header[:], int64(total)*2*channels, StereoRate, channels)
 	if _, err := out.Write(header[:]); err != nil {
@@ -39,7 +45,7 @@ func (w Window) WriteStereoTake(out io.Writer) error {
 	var signal bool
 	for start := 0; start < total; start += blockFrames {
 		end := min(start+blockFrames, total)
-		pcm = w.appendPCM(pcm[:0], w.Frames, start, end, StereoRate, channels, "")
+		pcm = w.appendPCM(pcm[:0], frames, start, end, StereoRate, channels, "")
 		signal = signal || slices.ContainsFunc(pcm, nonzeroByte)
 		if _, err := out.Write(pcm); err != nil {
 			return err

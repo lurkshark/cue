@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"math"
 	"path/filepath"
@@ -52,7 +53,7 @@ func parseListen(args []string) (listenRequest, *commandError) {
 		return listenRequest{}, &commandError{Code: "USAGE", Message: message, Hint: "Run cue help listen for usage."}
 	}
 	if len(args) == 0 || args[0] == "" {
-		return invalid("Listen requires a file path, a take, edit, or proposal reference, or an audio handle.")
+		return invalid("Listen requires a file path, a take, edit, sound, or proposal reference, or an audio handle.")
 	}
 	req := listenRequest{file: args[0], part: 1}
 	args = args[1:]
@@ -166,13 +167,13 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 	var report *issueReport
 	label := filepath.Base(req.file)
 	var stage string
-	if strings.HasPrefix(req.file, project.TakePrefix) || strings.HasPrefix(req.file, project.EditPrefix) {
+	if project.IsRetainedPlaybackRef(req.file) {
 		p, diagnostic := resolveProject(override)
 		if diagnostic != nil {
 			return nil, diagnostic
 		}
 		defer p.Close()
-		id, source, err := p.ShowReviewSource(req.file)
+		id, source, err := p.ShowPlaybackSource(req.file)
 		if err != nil {
 			return nil, performanceError(err)
 		}
@@ -181,11 +182,13 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 			return nil, staleTakeSource(req.file)
 		}
 		identity, label = &id, source.Ref
-		if source.Stage == project.EditReviewStage {
+		if source.Stage == project.EditReviewStage || source.Stage == project.SoundStage {
 			stage = source.Stage
 		}
 		req.projectOverride, req.projectRoot = override, p.RootPath()
-		report = newIssueReport(req.projectRoot, source.Scene, source.Ref, source.Digest)
+		if source.Scene != "" {
+			report = newIssueReport(req.projectRoot, source.Scene, source.Ref, source.Digest)
+		}
 	} else {
 		var err error
 		window, err = media.ReadWindow(req.file, req.bounds)
@@ -298,7 +301,16 @@ func fitsListenBudget(budget int64, result any, payloadBytes int) bool {
 }
 
 func writeListenWAV(result listenResult, wav []byte) (any, *commandError) {
-	if err := media.WriteWAV(result.Path, wav); err != nil {
+	var err error
+	if result.Stage == project.SoundStage {
+		err = project.WriteAudioExport(result.Path, func(out io.Writer) error {
+			_, err := out.Write(wav)
+			return err
+		})
+	} else {
+		err = media.WriteWAV(result.Path, wav)
+	}
+	if err != nil {
 		code := "AUDIO_WRITE_FAILED"
 		if errors.Is(err, fs.ErrExist) {
 			code = "AUDIO_OUTPUT_EXISTS"

@@ -326,6 +326,12 @@ Expose the same ordered statuses, coverage, review tokens, impacts, pending appr
 ### CUE-106
 Permit recording an issue, an authorized agent remedy and verification via staged calls with the same validation as commands. No script may impersonate a producer, self-approve, relax policy or authorize a purchase. A failure anywhere in a multi-issue batch MUST leave all issue versions intact. A combined repair MUST validate all affected issues including staged ones, even if a script omits their links. A failed batch cannot commit audio.
 
+### CUE-107
+Import MUST capture an immutable whole recording or exact selected excerpt as a reusable stereo asset with source hash, span, sample count, ID and output digest. Allow extraction from a superseded recording. Validate duration and non-silence. Never alter the original.
+
+### CUE-108
+List, listen, inspect and export by stable ID across sessions. Hosted creation MUST obey preview and atomic apply. Reject colliding IDs, invalid ranges or damaged media. A later source edit MUST leave a stored extraction playable.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -795,3 +801,13 @@ Permit recording an issue, an authorized agent remedy and verification via stage
 - host-editorial: When supplied audio splits, truncates, or repeats a term's source interval, the match retains its canonical occurrence and lists the surviving contributions in `result_windows` on the supplied audio's 48 kHz clock. A single complete contribution also supplies the estimated millisecond bounds.
 
 - host-editorial: A run that stages issue changes cannot save a comparison with `--propose`. Saving a comparison requires committed issue reports and remedy choices.
+
+- sound-library: Sound import and inspection expose `ref` as `sound:ID`, the WAV `digest`, and `sample_rate`, `channels`, and `frames` on the stereo working clock. `cue sounds` returns summaries under `sounds` in creation order.
+
+- sound-library: For a file or retained recording, `source_digest` identifies the original bytes. `source_sample_rate`, `source_start_frame`, and `source_end_frame` describe the half-open selection on its decoded clock, with the rounded-up EOF time resolving to the last frame boundary.
+
+- sound-library: Reuse `SILENT_AUDIO` for a silent selection and `STALE_AUDIO_SOURCE` for damaged retained source or sound bytes. A retained-media diagnostic names the affected reference.
+
+- sound-library: A hosted extraction records the input Audio value's source digest and selection bounds on its source-aligned 48 kHz working clock. The saved sound's Audio starts at frame zero and uses the saved WAV digest.
+
+- sound-library: Saving a sound advances the project content revision. Hosted preview lists staged references under `impact.added_sounds`. Hosted apply follows run authority and commits library additions with its receipt. Proposal mode requires sound additions to be committed in a separate run.
