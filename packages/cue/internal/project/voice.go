@@ -96,23 +96,29 @@ func (p *Project) ImportVoice(path, id, base string) (Identity, VoiceSummary, er
 	if err := tx.ensureSchema(); err != nil {
 		return Identity{}, VoiceSummary{}, err
 	}
-	if !tx.hasVoices {
-		if _, err := tx.Exec(voiceSchema); err != nil {
-			return Identity{}, VoiceSummary{}, err
-		}
-	}
 	if err := tx.recordRevision(&identity, nil); err != nil {
 		return Identity{}, VoiceSummary{}, err
 	}
 	voice.VoiceRevision = identity.Revision
-	if _, err := tx.Exec(`INSERT INTO voices (id, revision, name, direction, character, fish_id)
-		VALUES (?, ?, ?, ?, ?, ?)`, id, voice.VoiceRevision, voice.Name, voice.Direction, voice.Character, voice.FishID); err != nil {
+	if err := tx.saveVoice(id, voice); err != nil {
 		return Identity{}, VoiceSummary{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return Identity{}, VoiceSummary{}, err
 	}
 	return identity, voice.VoiceSummary, nil
+}
+
+func (c *catalogTx) saveVoice(id string, voice Voice) error {
+	if !c.hasVoices {
+		if _, err := c.Exec(voiceSchema); err != nil {
+			return err
+		}
+		c.hasVoices = true
+	}
+	_, err := c.Exec(`INSERT INTO voices (id, revision, name, direction, character, fish_id)
+		VALUES (?, ?, ?, ?, ?, ?)`, id, voice.VoiceRevision, voice.Name, voice.Direction, voice.Character, voice.FishID)
+	return err
 }
 
 func checkVoiceBase(base, current string) error {
@@ -241,8 +247,18 @@ func readVoiceCard(path string) (Voice, error) {
 	if _, err := dec.Token(); err != io.EOF {
 		return Voice{}, fmt.Errorf("%w: expected a single JSON object", ErrInvalidVoice)
 	}
-	if strings.TrimSpace(voice.Name) == "" || strings.TrimSpace(voice.Direction) == "" {
-		return Voice{}, fmt.Errorf("%w: name and direction must be nonblank", ErrInvalidVoice)
+	if err := voice.validate(); err != nil {
+		return Voice{}, err
 	}
 	return voice, nil
+}
+
+func (v Voice) validate() error {
+	if strings.TrimSpace(v.Name) == "" || strings.TrimSpace(v.Direction) == "" {
+		return fmt.Errorf("%w: name and direction must be nonblank", ErrInvalidVoice)
+	}
+	if !utf8.ValidString(v.Name) || !utf8.ValidString(v.Direction) || !utf8.ValidString(v.Character) || !utf8.ValidString(v.FishID) {
+		return fmt.Errorf("%w: voice fields must be UTF-8", ErrInvalidVoice)
+	}
+	return nil
 }

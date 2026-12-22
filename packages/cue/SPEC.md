@@ -242,6 +242,12 @@ Require a nonblank key and reason for --apply. Direct apply MUST validate and at
 ### CUE-078
 A retry using the same key, caller, project, script, imports and arguments MUST return the original successful receipt even after later changes. Reject different inputs under an existing key. A script MUST NOT elevate its mode or make a purchase.
 
+### CUE-079
+Create a narrator and character, an ordered scene citing a source, location metadata, dialogue with directions, sound cues and pauses in a single invocation. scene.script.summary() MUST reflect staged order, roles and draft blockers. Commands MUST see exactly the applied values after restart. Expose project.retire_scene(id, reason) and project.restore_scene(id, reason) with the same membership rules. project.scenes reflects staged active order. Explicit lookup still finds retired scenes.
+
+### CUE-080
+A bad cross-reference, duplicate cue or invalid duration MUST roll back the entire batch. Preview MUST show additions and preserve the existing brief and unrelated scenes. Changing strategy requires revalidation and reports incompatible direction without losing the canonical script.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -597,3 +603,15 @@ A retry using the same key, caller, project, script, imports and arguments MUST 
 - private-working-state: Working and base brief handles expose `title` and `bible` for inspection. A title-only edit reports `title` in `changed_fields` as a project metadata change.
 
 - private-working-state: Direct apply permits the supported edits under delegated and autonomous policy. Consultative policy permits receipts for runs with no net content changes.
+
+- script-authoring: `project.add_scene(id, title=..., source=...)` also fills the existing empty opening draft in place and can set its source explicitly. `scene.set_location(name, exterior=...)` exposes the name through the existing `location` string and preserves the supplied boolean in `exterior` on scene reads.
+
+- script-authoring: `project.add_voice` accepts optional `character` notes. `scene.say(voice, text, id=..., direction=...)` saves direction as the dialogue turn's delivery, and `scene.effect` accepts `duration_ms` and keeps the authored effect name in the cue's `sound` field.
+
+- script-authoring: `scene.script.summary()` exposes ordered `cues` with `id` and `kind`, `roles` as bare voice IDs in first-speaking order, and the staged draft's `blockers`. Preview impact identifies new scene and voice references under `added_scenes` and `added_voices`.
+
+- script-authoring: A scripted strategy change revalidates existing active scripts against the proposed strategy and leaves the frozen brief version intact. A sound cue named `performance` conflicts with the dialogue job in a layered strategy, so the change returns `INVALID_RECORDING_JOB` identifying the cue and preserves the prior strategy and script.
+
+- script-authoring: An effect with no duration uses 1,000 ms. `scene.set_location` defaults `exterior` to false, and dialogue drafted without direction still has a delivery blocker.
+
+- script-authoring: A run that returns a scene to its starting membership cancels that staged transition. A committed membership change records the reason for the transition that remains.

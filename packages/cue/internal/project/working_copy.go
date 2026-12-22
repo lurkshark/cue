@@ -1,6 +1,10 @@
 package project
 
-import "slices"
+import (
+	"errors"
+	"reflect"
+	"slices"
+)
 
 // WorkingCopy overlays private document edits on an open inspection snapshot.
 type WorkingCopy struct {
@@ -9,16 +13,21 @@ type WorkingCopy struct {
 }
 
 type workingEdits struct {
-	scenes map[string]InspectionScene
-	voices map[string]Voice
-	bible  *string
+	scenes     map[string]InspectionScene
+	voices     map[string]Voice
+	membership map[string]SceneEvent
+	newScenes  []string
+	newVoices  []string
+	bible      *string
+	strategy   string
 }
 
 func (v *Inspection) WorkingCopy() *WorkingCopy {
 	view := *v
 	view.edits = &workingEdits{
-		scenes: make(map[string]InspectionScene),
-		voices: make(map[string]Voice),
+		scenes:     make(map[string]InspectionScene),
+		voices:     make(map[string]Voice),
+		membership: make(map[string]SceneEvent),
 	}
 	view.approval = nil
 	return &WorkingCopy{Inspection: &view, base: v}
@@ -45,16 +54,9 @@ func (v *Inspection) Line(sceneID, cueID string) (Cue, error) {
 }
 
 func (w *WorkingCopy) SetLineText(sceneID, cueID, text string) error {
-	original, err := w.base.Scene(sceneID)
+	scene, err := w.editableScene(sceneID)
 	if err != nil {
 		return err
-	}
-	if original.Retired {
-		return sceneProblem(ErrSceneRetired, original.Ref, "restore the scene before editing it")
-	}
-	scene, staged := w.edits.scenes[sceneID]
-	if !staged {
-		scene = original
 	}
 	i, err := dialogueIndex(scene.Scene, cueID)
 	if err != nil {
@@ -68,17 +70,11 @@ func (w *WorkingCopy) SetLineText(sceneID, cueID, text string) error {
 	}
 	scene.Cues = slices.Clone(scene.Cues)
 	scene.Cues[i].Text = text
-	if slices.EqualFunc(scene.Cues, original.Cues, func(a, b Cue) bool { return a.Text == b.Text }) {
-		delete(w.edits.scenes, sceneID)
-	} else {
-		w.edits.scenes[sceneID] = scene
-	}
-	w.approval = nil
-	return nil
+	return w.stageScene(sceneID, scene)
 }
 
 func (w *WorkingCopy) SetVoiceDirection(id, direction string) error {
-	voice, err := w.base.Voice(id)
+	voice, err := w.Voice(id)
 	if err != nil {
 		return err
 	}
@@ -86,10 +82,33 @@ func (w *WorkingCopy) SetVoiceDirection(id, direction string) error {
 		return err
 	}
 	if voice.Direction == direction {
+		return nil
+	}
+	original, err := w.base.Voice(id)
+	if err != nil && !errors.Is(err, ErrVoiceMissing) {
+		return err
+	}
+	if err == nil && original.Direction == direction {
 		delete(w.edits.voices, id)
 	} else {
 		voice.Direction = direction
 		w.edits.voices[id] = voice
+	}
+	w.approval = nil
+	return nil
+}
+
+func (w *WorkingCopy) stageScene(id string, scene InspectionScene) error {
+	original, err := w.base.Scene(id)
+	if err != nil && !errors.Is(err, ErrSceneMissing) {
+		return err
+	}
+	// Membership is staged independently of document revisions.
+	scene.Retired = original.Retired
+	if err == nil && scene.SceneSummary == original.SceneSummary && reflect.DeepEqual(scene.SceneScript, original.SceneScript) {
+		delete(w.edits.scenes, id)
+	} else {
+		w.edits.scenes[id] = scene
 	}
 	w.approval = nil
 	return nil
@@ -121,7 +140,14 @@ func (w *WorkingCopy) UpdateBrief(title, bible *string) error {
 }
 
 func (w *WorkingCopy) Impact() (ImpactSummary, error) {
-	proposal := impactProposal{scenes: w.edits.scenes, voices: w.edits.voices}
+	scenes, err := w.proposedScenes()
+	if err != nil {
+		return ImpactSummary{}, err
+	}
+	proposal := impactProposal{
+		scenes: scenes, voices: w.edits.voices, strategy: w.edits.strategy,
+		newScenes: w.edits.newScenes, newVoices: w.edits.newVoices,
+	}
 	if w.Title != w.base.Title {
 		proposal.fields = append(proposal.fields, "title")
 	}
@@ -134,6 +160,12 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 	if w.edits.bible != nil {
 		proposal.fields = append(proposal.fields, "bible")
 	}
+	if len(w.edits.membership) != 0 {
+		proposal.fields = append(proposal.fields, "membership")
+	}
+	if w.edits.strategy != "" {
+		proposal.fields = append(proposal.fields, "strategy")
+	}
 	if len(proposal.fields) == 0 {
 		return emptyImpact(), nil
 	}
@@ -145,5 +177,6 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 }
 
 func (w *WorkingCopy) changed() bool {
-	return w.Title != w.base.Title || len(w.edits.scenes) != 0 || len(w.edits.voices) != 0 || w.edits.bible != nil
+	return w.Title != w.base.Title || len(w.edits.scenes) != 0 || len(w.edits.voices) != 0 ||
+		len(w.edits.membership) != 0 || w.edits.bible != nil || w.edits.strategy != ""
 }

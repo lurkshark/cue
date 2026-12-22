@@ -96,7 +96,7 @@ func (c *catalogTx) reviewCueIDs(take Take, span ReviewSpan) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	strategy, err := c.frozenStrategy()
+	strategy, err := c.recordingStrategy()
 	if err != nil {
 		return nil, err
 	}

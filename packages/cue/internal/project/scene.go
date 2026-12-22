@@ -51,6 +51,7 @@ type SceneScript struct {
 	Beat     string `json:"beat"`
 	Notes    string `json:"notes"`
 	Location string `json:"location"`
+	Exterior *bool  `json:"exterior,omitempty"`
 	Cues     []Cue  `json:"cues,omitempty"`
 	Turns    []Turn `json:"turns,omitempty"`
 }
@@ -61,6 +62,7 @@ type Cue struct {
 	Voice       string `json:"voice,omitempty"`
 	Text        string `json:"text,omitempty"`
 	Description string `json:"description,omitempty"`
+	Sound       string `json:"sound,omitempty"`
 	DurationMS  int64  `json:"duration_ms,omitempty"`
 	StartMS     *int64 `json:"start_ms,omitempty"`
 }
@@ -195,8 +197,8 @@ func (p *Project) SetSceneRetired(ref, base, reason string, retire bool) (Identi
 	if err != nil {
 		return Identity{}, SceneSummary{}, err
 	}
-	if strings.TrimSpace(reason) == "" || !utf8.ValidString(reason) {
-		return Identity{}, SceneSummary{}, sceneProblem(ErrSceneReason, ref, "supply a nonblank UTF-8 reason")
+	if err := validateSceneReason(ref, reason); err != nil {
+		return Identity{}, SceneSummary{}, err
 	}
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
@@ -217,14 +219,9 @@ func (p *Project) SetSceneRetired(ref, base, reason string, retire bool) (Identi
 	if err != nil {
 		return Identity{}, SceneSummary{}, err
 	}
-	action := "restore"
-	if retire {
-		action = "retire"
-		if scene.retired {
-			return Identity{}, SceneSummary{}, sceneProblem(ErrSceneRetired, ref, "the scene is already retired")
-		}
-	} else if !scene.retired {
-		return Identity{}, SceneSummary{}, sceneProblem(ErrSceneActive, ref, "only retired scenes can be restored")
+	action, err := sceneMembershipAction(ref, scene.retired, retire)
+	if err != nil {
+		return Identity{}, SceneSummary{}, err
 	}
 	if err := tx.ensureSceneBook(); err != nil {
 		return Identity{}, SceneSummary{}, err
@@ -232,11 +229,30 @@ func (p *Project) SetSceneRetired(ref, base, reason string, retire bool) (Identi
 	if err := tx.recordRevision(&identity, nil); err != nil {
 		return Identity{}, SceneSummary{}, err
 	}
-	if _, err := tx.Exec(`INSERT INTO scene_membership (scene_id, revision, action, reason)
-		VALUES (?, ?, ?, ?)`, id, identity.Revision, action, reason); err != nil {
+	if err := tx.saveSceneMembership(id, identity.Revision, action, reason); err != nil {
 		return Identity{}, SceneSummary{}, err
 	}
 	return identity, scene.SceneSummary, tx.Commit()
+}
+
+func validateSceneReason(ref, reason string) error {
+	if strings.TrimSpace(reason) == "" || !utf8.ValidString(reason) {
+		return sceneProblem(ErrSceneReason, ref, "supply a nonblank UTF-8 reason")
+	}
+	return nil
+}
+
+func sceneMembershipAction(ref string, retired, retire bool) (string, error) {
+	switch {
+	case retire && retired:
+		return "", sceneProblem(ErrSceneRetired, ref, "the scene is already retired")
+	case retire:
+		return "retire", nil
+	case !retired:
+		return "", sceneProblem(ErrSceneActive, ref, "only retired scenes can be restored")
+	default:
+		return "restore", nil
+	}
 }
 
 func invalidSceneID(subject string) error {

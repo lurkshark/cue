@@ -115,7 +115,7 @@ func projectScene(o *object, id string) (starlark.Value, error) {
 
 func (o *object) sceneObject(scene project.InspectionScene) *object {
 	id := strings.TrimPrefix(scene.Ref, project.ScenePrefix)
-	return &object{host: o.host, base: o.base, family: "Scene", id: id, revision: scene.Revision, data: scene}
+	return &object{host: o.host, base: o.base, family: "Scene", id: id, revision: scene.Revision}
 }
 
 func projectVoice(o *object, id string) (starlark.Value, error) {
@@ -126,8 +126,29 @@ func projectVoice(o *object, id string) (starlark.Value, error) {
 	return &object{host: o.host, base: o.base, family: "Voice", id: id, revision: voice.VoiceRevision}, nil
 }
 
+func sceneTitle(o *object) (starlark.Value, error) {
+	scene, err := o.view().Scene(o.id)
+	return starlark.String(scene.Title), err
+}
+
+func sceneLocation(o *object) (starlark.Value, error) {
+	scene, err := o.view().Scene(o.id)
+	return starlark.String(scene.Location), err
+}
+
+func sceneExterior(o *object) (starlark.Value, error) {
+	scene, err := o.view().Scene(o.id)
+	if scene.Exterior == nil {
+		return starlark.None, err
+	}
+	return starlark.Bool(*scene.Exterior), err
+}
+
 func sceneCues(o *object) (starlark.Value, error) {
-	scene := o.data.(project.InspectionScene)
+	scene, err := o.view().Scene(o.id)
+	if err != nil {
+		return nil, err
+	}
 	values := make([]starlark.Value, 0, len(scene.Cues))
 	for _, cue := range scene.Cues {
 		values = append(values, &object{host: o.host, base: o.base, family: "Cue", id: cue.ID, scope: o.id, revision: o.revision, data: cue})
@@ -136,12 +157,16 @@ func sceneCues(o *object) (starlark.Value, error) {
 }
 
 func sceneStale(o *object) (starlark.Value, error) {
-	stale, err := o.view().SceneStale(o.data.(project.InspectionScene))
+	stale, err := o.view().SceneStale(project.ScenePrefix + o.id)
 	return starlark.Bool(stale), err
 }
 
 func sceneTake(o *object, job string) (starlark.Value, error) {
-	take, err := o.view().SceneTake(o.data.(project.InspectionScene), job)
+	scene, err := o.view().Scene(o.id)
+	if err != nil {
+		return nil, err
+	}
+	take, err := o.view().SceneTake(scene, job)
 	if err != nil {
 		return nil, &Error{Subject: &job, Err: err}
 	}

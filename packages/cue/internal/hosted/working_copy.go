@@ -43,15 +43,19 @@ func impactSummary(o *object) (starlark.Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		raw, err := json.Marshal(summary)
-		if err != nil {
-			return nil, err
-		}
-		if len(raw) > SnapshotBytes {
-			return nil, LimitError("snapshot bytes")
-		}
-		return starlark.Call(thread, starjson.Module.Members["decode"], starlark.Tuple{starlark.String(raw)}, nil)
+		return summaryValue(thread, summary)
 	})
+}
+
+func summaryValue(thread *starlark.Thread, summary any) (starlark.Value, error) {
+	raw, err := json.Marshal(summary)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > SnapshotBytes {
+		return nil, LimitError("snapshot bytes")
+	}
+	return starlark.Call(thread, starjson.Module.Members["decode"], starlark.Tuple{starlark.String(raw)}, nil)
 }
 
 func sceneLine(o *object, id string) (starlark.Value, error) {

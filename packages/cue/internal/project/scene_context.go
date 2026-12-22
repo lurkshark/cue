@@ -1,6 +1,10 @@
 package project
 
-import "strings"
+import (
+	"database/sql"
+	"errors"
+	"strings"
+)
 
 type Pronunciation struct {
 	Term    string `json:"term"`
@@ -63,7 +67,7 @@ func (p *Project) SceneContext(id string) (Identity, SceneContext, error) {
 	if view.Pronunciations, err = tx.pronunciations(); err != nil {
 		return Identity{}, SceneContext{}, err
 	}
-	view.Strategy, err = tx.frozenStrategy()
+	view.Strategy, err = tx.recordingStrategy()
 	if err != nil {
 		return Identity{}, SceneContext{}, err
 	}
@@ -75,6 +79,39 @@ func (p *Project) SceneContext(id string) (Identity, SceneContext, error) {
 	}
 	identity, err := tx.identity(p.initial)
 	return identity, view, err
+}
+
+const strategyChangesSchema = `
+CREATE TABLE IF NOT EXISTS strategy_changes (
+	position INTEGER PRIMARY KEY,
+	revision TEXT NOT NULL UNIQUE REFERENCES content_revisions(revision),
+	strategy TEXT NOT NULL
+) STRICT;`
+
+func (c *catalogTx) recordingStrategy() (string, error) {
+	if c == nil || !c.versioned {
+		return "", sql.ErrNoRows
+	}
+	var strategy string
+	if c.hasStrategyChanges {
+		err := c.QueryRow(`SELECT strategy FROM strategy_changes ORDER BY position DESC LIMIT 1`).Scan(&strategy)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return strategy, err
+		}
+	}
+	return c.frozenStrategy()
+}
+
+func (c *catalogTx) authoringStrategy() (string, error) {
+	if c == nil {
+		return "", nil
+	}
+	strategy, err := c.recordingStrategy()
+	if !errors.Is(err, sql.ErrNoRows) {
+		return strategy, err
+	}
+	interview, err := c.interview()
+	return interview.Answers["strategy"], err
 }
 
 func (c *catalogTx) frozenStrategy() (string, error) {

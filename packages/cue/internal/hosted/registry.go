@@ -44,6 +44,23 @@ var families = []family{
 			"project.scene(project.scenes[0].id) if project.scenes else None", "", projectScene),
 		lookup("voice", "id", "Voice", "Find a voice card by bare catalog ID.",
 			`project.voice("narrator")`, "Import a voice card with ID narrator.", projectVoice),
+		lookup("source", "id", "Source", "Find an imported story by bare catalog ID.",
+			`project.source("story")`, "Import a source with ID story.", projectSource),
+		runMember("set_strategy", "set_strategy(strategy: string)", "None", "Stage a production strategy and validate the active scripts against it.",
+			`project.set_strategy("integrated-scene@1")`, "", projectSetStrategy),
+		runMember("add_voice", "add_voice(id: string, name: string, direction: string, character: string = \"\")", "Voice",
+			"Create a voice card with optional character notes.",
+			`report(project.add_voice("iris", name="Iris", direction="Warm and dry."))`, "Use an unused voice ID.", projectAddVoice),
+		runMember("add_scene", "add_scene(id: string, title: string, source: Source)", "Scene",
+			"Append a draft or fill the empty opening draft in place.",
+			`report(project.add_scene("01", title="Sorting Office", source=project.source("story")))`,
+			"Import a source with ID story and use a project with an empty or unused scene 01.", projectAddScene),
+		runMember("retire_scene", "retire_scene(id: string, reason: string)", "None",
+			"Remove a scene from active work and record the reason.",
+			`project.retire_scene("01", "Hold the opening for rehearsal.")`, "Create an active scene 01.", projectRetireScene),
+		runMember("restore_scene", "restore_scene(id: string, reason: string)", "None",
+			"Return a retired scene to its previous place in playback order.",
+			`project.restore_scene("01", "Resume rehearsal.")`, "Retire scene 01.", projectRestoreScene),
 		runMember("base", "base", "project", "The immutable starting snapshot.",
 			"report(project.base.revision)", "", projectBase),
 		property("brief", "Brief", "The working production brief.", "project.brief.title", "", projectBrief),
@@ -53,9 +70,9 @@ var families = []family{
 	{"Scene", []member{
 		identity("[s.id for s in project.scenes]"),
 		revision("[s.revision for s in project.scenes]"),
-		property("title", "string", "The scene's authored title.", "[s.title for s in project.scenes]", "", func(o *object) (starlark.Value, error) {
-			return starlark.String(o.data.(project.InspectionScene).Title), nil
-		}),
+		property("title", "string", "The scene's authored title.", "[s.title for s in project.scenes]", "", sceneTitle),
+		property("location", "string", "The scene's location name.", "[s.location for s in project.scenes]", "", sceneLocation),
+		property("exterior", "bool | None", "Whether the authored location is exterior, when supplied.", "[s.exterior for s in project.scenes]", "", sceneExterior),
 		property("cues", "list[Cue]", "Cues in authored order.", "[s.cues for s in project.scenes]", "", sceneCues),
 		property("stale", "bool", "Whether the scene's recorded verdict has lost coverage for its current inputs.",
 			"[s.id for s in project.scenes if s.stale]", "", sceneStale),
@@ -63,6 +80,22 @@ var families = []family{
 			`[s.take("performance") for s in project.scenes]`, "", sceneTake),
 		lookup("line", "id", "Line", "Find a dialogue cue by bare ID.",
 			`project.scene("01").line("opening")`, "Create scene 01 with a dialogue cue named opening.", sceneLine),
+		property("script", "Script", "The canonical scene script.", "project.scenes[0].script if project.scenes else None", "", sceneScript),
+		runMember("set_location", "set_location(name: string, exterior: bool = False)", "None", "Stage the location name and exterior flag.",
+			`project.scene("01").set_location("office", exterior=False)`, "Create an active scene 01.", sceneSetLocation),
+		runMember("say", "say(voice: Voice, text: string, id: string, direction: string = \"\")", "None", "Append a dialogue cue and its delivery direction.",
+			`project.scene("01").say(project.voice("iris"), "The bell rang.", id="iris-01", direction="Quietly.")`,
+			"Create an active scene 01 with an unused cue ID iris-01 and a voice card with ID iris.", sceneSay),
+		withUnits(runMember("effect", "effect(sound: string, description: string, id: string, duration_ms: int = 1000)", "None",
+			"Append a planned sound effect with a positive duration.",
+			`project.scene("01").effect("bell", description="Two quick strikes.", id="signal", duration_ms=650)`,
+			"Create an active scene 01 with an unused cue ID signal.", sceneEffect), "milliseconds"),
+		withUnits(runMember("pause", "pause(duration_ms: int, id: string)", "None", "Append a pause with a positive duration.",
+			`project.scene("01").pause(800, id="wait")`, "Create an active scene 01 with an unused cue ID wait.", scenePause), "milliseconds"),
+	}},
+	{"Script", []member{scriptSummaryMember()}},
+	{"Source", []member{
+		withPrerequisite(identity(`project.source("story").id`), "Import a source with ID story."),
 	}},
 	{"Cue", []member{
 		identity("[c.id for s in project.scenes for c in s.cues]"),
@@ -163,6 +196,18 @@ func lookup(name, parameter, returns, description, expression, prerequisite stri
 
 func withPrerequisite(m member, prerequisite string) member {
 	m.Examples[0].Requires = prerequisite
+	return m
+}
+
+func withUnits(m member, units string) member {
+	m.Units = units
+	return m
+}
+
+func scriptSummaryMember() member {
+	m := property("summary", "dict", "Return cues in script order, speaking roles in first-use order, and draft blockers.",
+		"project.scenes[0].script.summary() if project.scenes else None", "", scriptSummary)
+	m.Signature = "summary()"
 	return m
 }
 

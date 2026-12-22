@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -55,7 +56,7 @@ func (v *Inspection) Close() {
 }
 
 func (v *Inspection) Scenes() ([]InspectionScene, error) {
-	stored, err := v.tx.activeScenes(true)
+	stored, err := v.tx.orderedScenes(true, v.edits != nil && len(v.edits.membership) != 0)
 	if err != nil {
 		return nil, err
 	}
@@ -65,12 +66,27 @@ func (v *Inspection) Scenes() ([]InspectionScene, error) {
 		if err != nil {
 			return nil, err
 		}
-		scenes = append(scenes, scene)
+		if !scene.Retired {
+			scenes = append(scenes, scene)
+		}
+	}
+	if v.edits != nil {
+		for _, id := range v.edits.newScenes {
+			scene := v.withMembership(id, v.edits.scenes[id])
+			if !scene.Retired {
+				scenes = append(scenes, scene)
+			}
+		}
 	}
 	return scenes, nil
 }
 
 func (v *Inspection) Scene(id string) (InspectionScene, error) {
+	if v.edits != nil {
+		if scene, ok := v.edits.scenes[id]; ok {
+			return v.withMembership(id, scene), nil
+		}
+	}
 	stored, err := v.tx.scene(id)
 	if err != nil {
 		return InspectionScene{}, err
@@ -79,12 +95,38 @@ func (v *Inspection) Scene(id string) (InspectionScene, error) {
 }
 
 func (v *Inspection) inspectionScene(stored storedScene) (InspectionScene, error) {
+	id := strings.TrimPrefix(stored.Ref, ScenePrefix)
 	if v.edits != nil {
-		if scene, ok := v.edits.scenes[strings.TrimPrefix(stored.Ref, ScenePrefix)]; ok {
-			return scene, nil
+		if scene, ok := v.edits.scenes[id]; ok {
+			return v.withMembership(id, scene), nil
 		}
 	}
-	return stored.inspectionScene()
+	scene, err := stored.inspectionScene()
+	return v.withMembership(id, scene), err
+}
+
+func (v *Inspection) withMembership(id string, scene InspectionScene) InspectionScene {
+	if v.edits != nil {
+		if event, ok := v.edits.membership[id]; ok {
+			scene.Retired = event.Action == "retire"
+		}
+	}
+	return scene
+}
+
+func (v *Inspection) proposedScenes() (map[string]InspectionScene, error) {
+	if len(v.edits.membership) == 0 {
+		return v.edits.scenes, nil
+	}
+	scenes := maps.Clone(v.edits.scenes)
+	for id := range v.edits.membership {
+		scene, err := v.Scene(id)
+		if err != nil {
+			return nil, err
+		}
+		scenes[id] = scene
+	}
+	return scenes, nil
 }
 
 func (s storedScene) inspectionScene() (InspectionScene, error) {
@@ -104,7 +146,15 @@ func (v *Inspection) Voice(id string) (Voice, error) {
 	return v.tx.requireVoice(id)
 }
 
-func (v *Inspection) SceneStale(scene InspectionScene) (bool, error) {
+func (v *Inspection) SourceRef(id string) (string, error) {
+	ref := sourcePrefix + id
+	if err := v.tx.requireSceneSource(ref); err != nil {
+		return "", err
+	}
+	return ref, nil
+}
+
+func (v *Inspection) SceneStale(ref string) (bool, error) {
 	if v.tx == nil || !v.tx.hasDecisions {
 		return false, nil
 	}
@@ -112,7 +162,7 @@ func (v *Inspection) SceneStale(scene InspectionScene) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	status, err := view.status(scene.Ref)
+	status, err := view.status(ref)
 	return status.State == ApprovalStale, err
 }
 
@@ -147,7 +197,14 @@ func (v *Inspection) approvals() (*approvalView, error) {
 			return nil, err
 		}
 		if v.edits != nil {
-			view = view.withEdits(v.edits.scenes, v.edits.voices)
+			scenes, err := v.proposedScenes()
+			if err != nil {
+				return nil, err
+			}
+			view = view.withEdits(scenes, v.edits.voices)
+			if v.edits.strategy != "" {
+				view.strategy = v.edits.strategy
+			}
 		}
 		v.approval = view
 	}

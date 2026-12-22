@@ -21,6 +21,8 @@ type ImpactEdit struct {
 type ImpactSummary struct {
 	ChangedFields     []string          `json:"changed_fields"`
 	AffectedScenes    []string          `json:"affected_scenes"`
+	AddedScenes       []string          `json:"added_scenes,omitempty"`
+	AddedVoices       []string          `json:"added_voices,omitempty"`
 	Recordings        []ImpactRecording `json:"recordings"`
 	StaleDecisions    []string          `json:"stale_decisions"`
 	RetainedApprovals []string          `json:"retained_approvals"`
@@ -47,11 +49,13 @@ func emptyImpact() ImpactSummary {
 }
 
 type impactProposal struct {
-	fields   []string
-	scenes   map[string]InspectionScene
-	voices   map[string]Voice
-	strategy string
-	readings readingMatcher
+	fields    []string
+	scenes    map[string]InspectionScene
+	voices    map[string]Voice
+	strategy  string
+	readings  readingMatcher
+	newScenes []string
+	newVoices []string
 }
 
 func (p *Project) PreviewImpact(edit ImpactEdit) (Identity, ImpactSummary, error) {
@@ -196,15 +200,23 @@ func (proposal impactProposal) sceneIDs(tx *catalogTx) ([]string, error) {
 	if tx == nil || !allScenes && len(proposal.scenes) == 0 && len(proposal.voices) == 0 {
 		return nil, nil
 	}
-	scenes, err := tx.activeSceneDocuments(true)
+	scenes, err := tx.orderedScenes(true, len(proposal.scenes) != 0)
 	if err != nil {
 		return nil, err
 	}
 	var ids []string
-	for _, scene := range scenes {
-		id := strings.TrimPrefix(scene.Ref, ScenePrefix)
-		if _, edited := proposal.scenes[id]; edited || allScenes || proposal.changesVoice(scene) {
+	for _, stored := range scenes {
+		id := strings.TrimPrefix(stored.Ref, ScenePrefix)
+		if _, edited := proposal.scenes[id]; edited || !stored.retired && allScenes {
 			ids = append(ids, id)
+		} else if !stored.retired && len(proposal.voices) != 0 {
+			scene, err := stored.document()
+			if err != nil {
+				return nil, err
+			}
+			if proposal.changesVoice(scene) {
+				ids = append(ids, id)
+			}
 		}
 	}
 	return ids, nil
@@ -228,7 +240,12 @@ func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []st
 	}
 	var targets []string
 	for _, id := range slices.Sorted(maps.Keys(proposal.voices)) {
-		targets = append(targets, proposal.voices[id].Ref)
+		if !slices.Contains(proposal.newVoices, id) {
+			targets = append(targets, proposal.voices[id].Ref)
+		}
+	}
+	for _, id := range proposal.newVoices {
+		summary.AddedVoices = append(summary.AddedVoices, VoicePrefix+id)
 	}
 	reviewBible := slices.Contains(proposal.fields, "bible")
 	for _, id := range ids {
@@ -244,6 +261,11 @@ func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []st
 		if err := summary.compareRecordings(before, after, id, original, proposed, reviewBible, proposal.changesVoice(proposed.Scene)); err != nil {
 			return summary, err
 		}
+	}
+	for _, id := range proposal.newScenes {
+		ref := ScenePrefix + id
+		summary.AddedScenes = append(summary.AddedScenes, ref)
+		summary.AffectedScenes = append(summary.AffectedScenes, ref)
 	}
 	err = summary.compareDecisions(before, after, ids, targets)
 	return summary, err

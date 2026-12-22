@@ -53,7 +53,7 @@ func (c *catalogTx) readyRecordingJobs(id string) ([]string, error) {
 	if stored.Draft {
 		return nil, sceneProblem(ErrSceneDraft, stored.Ref, "finish adaptation and mark the scene ready first")
 	}
-	strategy, err := c.frozenStrategy()
+	strategy, err := c.recordingStrategy()
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrBriefMissing
 	}
@@ -166,7 +166,7 @@ func (c *catalogTx) recordingState() (string, map[string]map[string]string, erro
 	if !c.versioned {
 		return "", nil, nil
 	}
-	strategy, err := c.frozenStrategy()
+	strategy, err := c.recordingStrategy()
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil, nil
 	}

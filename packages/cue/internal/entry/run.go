@@ -776,6 +776,8 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "INVALID_VOICE_ID", Message: message, Hint: "Use an ID starting with an ASCII letter or digit, followed by letters, digits, underscores or hyphens. Use voice:ID with cue show."}
 	case errors.Is(err, project.ErrVoiceMissing):
 		return &commandError{Code: "VOICE_NOT_FOUND", Message: message, Hint: "Run cue status to find imported voice references."}
+	case errors.Is(err, project.ErrVoiceConflict):
+		return &commandError{Code: "VOICE_ID_CONFLICT", Message: message, Hint: "Run cue status to see which voice IDs are in use, then choose another ID."}
 	case errors.Is(err, project.ErrVoiceFile):
 		return &commandError{Code: "VOICE_READ_FAILED", Message: message, Hint: "Supply a readable voice card file using a caller-relative or absolute path."}
 	case errors.Is(err, project.ErrInvalidVoice):

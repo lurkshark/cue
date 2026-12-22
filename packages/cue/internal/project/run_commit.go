@@ -155,6 +155,11 @@ func (c RunCommit) writeEdits(tx *catalogTx) error {
 	var interviewBody *string
 	if w.Title != w.base.Title {
 		interview.Answers["title"] = w.Title
+	}
+	if w.edits.strategy != "" {
+		interview.Answers["strategy"] = w.edits.strategy
+	}
+	if w.Title != w.base.Title || w.edits.strategy != "" {
 		body, err := json.Marshal(interview)
 		if err != nil {
 			return err
@@ -167,35 +172,73 @@ func (c RunCommit) writeEdits(tx *catalogTx) error {
 	if err := tx.insertRevision(c.identity.Revision, interviewBody); err != nil {
 		return err
 	}
+	if w.edits.strategy != "" {
+		var hasBrief bool
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM brief WHERE id = 1)`).Scan(&hasBrief); err != nil {
+			return err
+		}
+		if hasBrief {
+			if _, err := tx.Exec(strategyChangesSchema); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO strategy_changes (revision, strategy) VALUES (?, ?)`, c.identity.Revision, w.edits.strategy); err != nil {
+				return err
+			}
+		}
+	}
 	if w.edits.bible != nil {
 		if err := tx.saveBriefReplacement(c.identity.Revision, *w.edits.bible); err != nil {
 			return err
 		}
 	}
-	for _, id := range slices.Sorted(maps.Keys(w.edits.voices)) {
+	existingVoices := slices.Sorted(maps.Keys(w.edits.voices))
+	existingVoices = slices.DeleteFunc(existingVoices, func(id string) bool { return slices.Contains(w.edits.newVoices, id) })
+	for _, id := range append(existingVoices, w.edits.newVoices...) {
 		voice := w.edits.voices[id]
-		if _, err := tx.Exec(`UPDATE voices SET revision = ?, direction = ? WHERE id = ?`, c.identity.Revision, voice.Direction, id); err != nil {
+		voice.VoiceRevision = c.identity.Revision
+		if err := tx.saveVoice(id, voice); err != nil {
 			return err
 		}
 	}
-	if len(w.edits.scenes) != 0 {
+	if len(w.edits.scenes) != 0 || len(w.edits.membership) != 0 {
 		if err := tx.ensureSceneBook(); err != nil {
 			return err
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(w.edits.scenes)) {
-		scene := w.edits.scenes[id]
-		doc := sceneInput{SceneScript: scene.SceneScript, Source: scene.Source, Draft: scene.Draft}
-		if err := doc.validate(tx, scene.Ref, true); err != nil {
+		if slices.Contains(w.edits.newScenes, id) {
+			continue
+		}
+		if err := saveRunScene(tx, id, c.identity.Revision, w.edits.scenes[id], false); err != nil {
 			return err
 		}
-		body, err := json.Marshal(scene.SceneScript)
-		if err != nil {
+	}
+	for _, id := range w.edits.newScenes {
+		if err := saveRunScene(tx, id, c.identity.Revision, w.edits.scenes[id], true); err != nil {
 			return err
 		}
-		if err := tx.saveSceneDocument(id, c.identity.Revision, doc.Source, doc.Draft, new(string(body))); err != nil {
+	}
+	for _, id := range slices.Sorted(maps.Keys(w.edits.membership)) {
+		event := w.edits.membership[id]
+		if err := tx.saveSceneMembership(id, c.identity.Revision, event.Action, event.Reason); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func saveRunScene(tx *catalogTx, id, revision string, scene InspectionScene, added bool) error {
+	doc := sceneInput{SceneScript: scene.SceneScript, Source: scene.Source, Draft: scene.Draft}
+	if err := doc.validate(tx, scene.Ref, true); err != nil {
+		return err
+	}
+	body, err := json.Marshal(scene.SceneScript)
+	if err != nil {
+		return err
+	}
+	script := new(string(body))
+	if added {
+		return tx.appendScene(id, revision, doc.Source, doc.Draft, script)
+	}
+	return tx.saveSceneDocument(id, revision, doc.Source, doc.Draft, script)
 }
