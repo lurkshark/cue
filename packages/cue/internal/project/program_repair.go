@@ -1,9 +1,13 @@
 package project
 
 import (
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
@@ -27,6 +31,7 @@ type programRepair struct {
 	before, after programRepairClock
 	changes       []ReviewSpan
 	inputs        []programMediaInput
+	proposal      bool
 }
 
 func (w *WorkingCopy) StageProgramRepair(load MixAudioLoader, reserve func(int64) error, check func() error) error {
@@ -66,6 +71,10 @@ func (w *WorkingCopy) StageProgramRepair(load MixAudioLoader, reserve func(int64
 		}
 	}
 
+	return w.recordProgramRepair(after, inputs, options, false)
+}
+
+func (w *WorkingCopy) recordProgramRepair(after programRepairClock, inputs []programMediaInput, options programAudioOptions, proposal bool) error {
 	base, err := w.base.activeProgramPlan(nil)
 	if err != nil {
 		return err
@@ -73,19 +82,97 @@ func (w *WorkingCopy) StageProgramRepair(load MixAudioLoader, reserve func(int64
 	repairablePriorProgram(&base)
 	before := programRepairClock{chapters: make(map[string]programRepairChapter)}
 	if len(base.Order) != 0 {
-		options.capture = before.capture(w.base, reserve)
+		options.capture = before.capture(w.base, options.reserve)
 		options.track = nil
 		options.priorClock = true
-		options.measureDry = false
+		options.measureDry = proposal
 		before.timeline, err = w.base.inspectProgramTimeline(base, options, nil)
 		if err != nil {
 			return err
 		}
 	}
 	w.edits.programRepair = &programRepair{
-		before: before, after: after, changes: programChangedSpans(before.timeline, after.timeline), inputs: inputs,
+		before: before, after: after, changes: programChangedSpans(before.timeline, after.timeline), inputs: inputs, proposal: proposal,
 	}
 	return nil
+}
+
+func (w *WorkingCopy) prepareProgramCandidate(plan ProgramPlan, load MixAudioLoader, reserve func(int64) error, check func() error) (media.Audio, map[string]string, string, error) {
+	pcm, err := os.CreateTemp("", "cue-program-candidate-*.pcm")
+	if err != nil {
+		return media.Audio{}, nil, "", fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+	}
+	defer os.Remove(pcm.Name())
+	defer pcm.Close()
+
+	after := programRepairClock{chapters: make(map[string]programRepairChapter)}
+	pins := make(map[string]string)
+	var inputs []programMediaInput
+	options := programAudioOptions{
+		load: load, reserve: reserve, check: check, measureDry: true,
+		capture: after.capture(w.Inspection, reserve),
+		track: func(input programMediaInput) {
+			if _, seen := pins[input.ref]; !seen && input.name != "" {
+				inputs = append(inputs, input)
+			}
+			pins[input.ref] = input.digest
+		},
+	}
+	after.timeline, err = w.spoolProgramPCM(plan, pcm, options)
+	if err != nil {
+		return media.Audio{}, nil, "", err
+	}
+	audio, err := readProgramPCM(pcm, 0, after.timeline.frames, reserve, check)
+	if err != nil {
+		return media.Audio{}, nil, "", err
+	}
+	digest, err := audio.WAVDigest(check)
+	if err != nil {
+		return media.Audio{}, nil, "", err
+	}
+	if err := w.recordProgramRepair(after, inputs, options, true); err != nil {
+		return media.Audio{}, nil, "", err
+	}
+	return audio.WithEditMap("preview", digest, nil, nil), pins, programClockFingerprint(plan, after.timeline), nil
+}
+
+func programClockFingerprint(plan ProgramPlan, timeline programTimeline) string {
+	chapters := slices.Clone(timeline.chapters)
+	for i := range chapters {
+		// A commit may assign a new document or edit ID to the same chapter.
+		chapters[i].SceneRevision = ""
+	}
+	return fingerprint(plan, chapters, timeline.transitions, timeline.placements)
+}
+
+func (r *programRepair) affectedScenes(scenes []string) []string {
+	for _, chapter := range append(slices.Clone(r.after.timeline.chapters), r.before.timeline.chapters...) {
+		old, next := r.before.chapters[chapter.Scene].timing, r.after.chapters[chapter.Scene].timing
+		if !slices.Contains(scenes, chapter.Scene) &&
+			(!reflect.DeepEqual(old, next) || overlapsPlacement(ReviewSpan{chapter.StartFrame, chapter.EndFrame}, r.changes)) {
+			scenes = append(scenes, chapter.Scene)
+		}
+	}
+	return scenes
+}
+
+func (r *programRepair) resultWindow(tx *catalogTx, issue Issue, local ReviewSpan) (ReviewSpan, error) {
+	chapter := r.after.chapters[issue.Scene]
+	if local.EndFrame != 0 && chapter.timing.Scene != "" {
+		return ReviewSpan{chapter.timing.StartFrame + local.StartFrame, chapter.timing.StartFrame + local.EndFrame}, nil
+	}
+	windows, err := chapter.issueWindows(tx, issue)
+	if err != nil {
+		return ReviewSpan{}, err
+	}
+	var result ReviewSpan
+	for _, window := range windows {
+		result = unionWindow(result, window)
+	}
+	if result.EndFrame <= result.StartFrame || result.EndFrame > r.after.timeline.frames {
+		return ReviewSpan{}, sceneProblem(ErrRepairScope, IssuePrefix+issue.ID, "identify the resulting passage to recheck on the program clock")
+	}
+	return result, nil
 }
 
 // A retired chapter cannot contribute to the baseline of an explicit repair.
@@ -248,4 +335,133 @@ func (w *WorkingCopy) programAffectsIssue(tx *catalogTx, issue Issue) (bool, err
 		return false, nil
 	}
 	return w.edits.programRepair.affectsIssue(tx, issue)
+}
+
+// A program result has its own playback identity and a versioned check for
+// each linked issue. The WAV bytes are shared with ordinary render exports.
+const ProgramReviewStage = "program"
+
+const programRepairSchema = `
+CREATE TABLE IF NOT EXISTS program_repair_results (
+	ref TEXT PRIMARY KEY,
+	digest TEXT NOT NULL,
+	frames INTEGER NOT NULL,
+	clock_fingerprint TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS program_repair_links (
+	position INTEGER PRIMARY KEY,
+	ref TEXT NOT NULL REFERENCES program_repair_results(ref),
+	issue_id TEXT NOT NULL,
+	issue_version TEXT NOT NULL,
+	start_frame INTEGER NOT NULL,
+	end_frame INTEGER NOT NULL,
+	UNIQUE(ref, issue_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS program_repair_issue ON program_repair_links (issue_id, issue_version, position DESC);`
+
+func (p *Project) saveProgramRepairResult(tx *catalogTx, r proposalRecord, runID string, published *[]string) error {
+	if _, err := tx.Exec(programRepairSchema); err != nil {
+		return err
+	}
+	ref := MixArtifactPrefix + fingerprint("program repair", runID, r.ID)
+	if _, err := tx.Exec(`INSERT INTO program_repair_results (ref, digest, frames, clock_fingerprint) VALUES (?, ?, ?, ?)`,
+		ref, r.PreviewDigest, r.Renderer.Frames, r.Program.ClockFingerprint); err != nil {
+		return err
+	}
+	for _, repair := range r.Repairs {
+		if _, err := tx.Exec(`INSERT INTO program_repair_links (ref, issue_id, issue_version, start_frame, end_frame)
+			VALUES (?, ?, ?, ?, ?)`, ref, repair.ID, repair.IssueVersion, repair.ResultWindow.StartFrame, repair.ResultWindow.EndFrame); err != nil {
+			return err
+		}
+	}
+
+	manifest, err := json.Marshal(ProgramManifest{
+		Format: "wav", SampleRate: media.StereoRate, Channels: 2, Frames: r.Renderer.Frames,
+		Digest: r.PreviewDigest, DurationMS: media.DurationMS(r.Renderer.Frames, media.StereoRate),
+	})
+	if err != nil {
+		return err
+	}
+	if err := tx.recordMixArtifacts([]MixArtifactRef{{Ref: ref, Digest: r.PreviewDigest}}, ProgramReviewStage, manifest); err != nil {
+		return err
+	}
+	name := mixWAVName(r.PreviewDigest)
+	created, err := p.linkMedia(proposalProgramWAVName(r.ID), name, r.PreviewDigest)
+	if created {
+		*published = append(*published, name)
+	}
+	return err
+}
+
+func (c *catalogTx) hasProgramRepairs() (bool, error) {
+	if c == nil || !c.hasProposals {
+		return false, nil
+	}
+	var exists bool
+	err := c.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'program_repair_results' AND type = 'table')`).Scan(&exists)
+	return exists, err
+}
+
+func (c *catalogTx) programRepairSource(ref string) (ReviewSource, error) {
+	exists, err := c.hasProgramRepairs()
+	if err != nil {
+		return ReviewSource{}, err
+	}
+	if !exists {
+		return ReviewSource{}, sceneProblem(ErrMixArtifactMissing, ref, "use the committed program playback reference from cue next")
+	}
+	var digest string
+	var frames int64
+	err = c.QueryRow(`SELECT digest, frames FROM program_repair_results WHERE ref = ?`, ref).Scan(&digest, &frames)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ReviewSource{}, sceneProblem(ErrMixArtifactMissing, ref, "use the committed program playback reference from cue next")
+	}
+	return programReviewSource(ref, digest, frames), err
+}
+
+func (c *catalogTx) programRepairForIssue(issue Issue) (ReviewSource, ReviewSpan, error) {
+	exists, err := c.hasProgramRepairs()
+	if err != nil || !exists {
+		return ReviewSource{}, ReviewSpan{}, err
+	}
+	var ref, digest string
+	var frames int64
+	var window ReviewSpan
+	err = c.QueryRow(`SELECT p.ref, p.digest, p.frames, l.start_frame, l.end_frame
+		FROM program_repair_links l JOIN program_repair_results p ON p.ref = l.ref
+		WHERE l.issue_id = ? AND l.issue_version = ? ORDER BY l.position DESC LIMIT 1`,
+		issue.ID, issue.IssueVersion).Scan(&ref, &digest, &frames, &window.StartFrame, &window.EndFrame)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ReviewSource{}, window, nil
+	}
+	return programReviewSource(ref, digest, frames), window, err
+}
+
+func programReviewSource(ref, digest string, frames int64) ReviewSource {
+	return ReviewSource{Ref: ref, Stage: ProgramReviewStage, ProbeResult: (PerformanceEdit{Digest: digest, Frames: frames}).Probe()}
+}
+
+func (p *Project) verifyCurrentProgramRepair(tx *catalogTx, ref string) error {
+	var expected string
+	if err := tx.QueryRow(`SELECT clock_fingerprint FROM program_repair_results WHERE ref = ?`, ref).Scan(&expected); err != nil {
+		return err
+	}
+	view := Inspection{tx: tx, project: p}
+	plan, err := view.activeProgramPlan(nil)
+	if err != nil {
+		return err
+	}
+	timeline, err := view.inspectProgramTimeline(plan, programAudioOptions{check: tx.ctx.Err, measureDry: true}, nil)
+	if err != nil {
+		return err
+	}
+	if expected != programClockFingerprint(plan, timeline) {
+		return ErrVerificationResult
+	}
+	for _, placement := range timeline.placements {
+		if err := p.verifyMedia((Sound{Digest: placement.DryDigest}).wavName(), placement.DryDigest); err != nil {
+			return err
+		}
+	}
+	return nil
 }

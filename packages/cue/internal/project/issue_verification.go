@@ -144,11 +144,23 @@ func (p *Project) verifyRemedyResult(tx *catalogTx, issue Issue, check *IssueVer
 		if err := p.verifyIssueEvidence(tx, issue.Scene, issue.issueInput); err != nil {
 			return err
 		}
-		input := issue.issueInput
-		input.Ref, input.AudioSHA256, input.Stage = result.Ref, result.Digest, result.Stage
-		input.StartMS, input.EndMS = check.StartMS, check.EndMS
-		if err := p.verifyIssueEvidence(tx, issue.Scene, input); err != nil {
-			return err
+		if result.Stage == ProgramReviewStage {
+			if err := p.verifyCurrentProgramRepair(tx, result.Ref); err != nil {
+				return sceneProblem(ErrVerificationResult, check.Ref, "audition the current committed program repair: "+err.Error())
+			}
+			if _, _, valid := result.WindowAtMS(check.StartMS, check.EndMS); !valid {
+				return sceneProblem(ErrIssueRange, check.Ref, "choose an interval within the committed program clock")
+			}
+			if err := p.verifyReviewSource(result); err != nil {
+				return sceneProblem(ErrReviewSource, check.Ref, err.Error())
+			}
+		} else {
+			input := issue.issueInput
+			input.Ref, input.AudioSHA256, input.Stage = result.Ref, result.Digest, result.Stage
+			input.StartMS, input.EndMS = check.StartMS, check.EndMS
+			if err := p.verifyIssueEvidence(tx, issue.Scene, input); err != nil {
+				return err
+			}
 		}
 		start, end := sourceInterval(result.ProbeResult, check.StartMS, check.EndMS)
 		if start > window.StartFrame || end < window.EndFrame {

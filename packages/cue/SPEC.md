@@ -410,6 +410,12 @@ Manual positions and labeled audio selections MUST produce the same indexed ster
 ### CUE-134
 For a searchable sample and verified manifest, one reel MUST merge exact placements with approximate waveform matches elsewhere in the program in chronological order. Prefer known placements and suppress approximate hits overlapping their direct spans or tails. Label provenance, times and uncertain matches. If similarity search is unavailable, retain verified placements with a diagnostic. Use the same behavior from hosted code.
 
+### CUE-135
+Freeze complete staged programs, placements, gaps, scene edits, named issue links and input pins. A comparison MUST preserve sibling independence and list changed scenes, impacted decisions and windows in explicit clocks. Require a current link and covering window for every affected repair. Reject omitted links, missing evidence or mismatched issue scope before saving any option.
+
+### CUE-136
+Restore exact stereo preview parts after restart without recomputation from mutable files. Apply exactly one complete program atomically through the existing conflict and retry rules. Compare every selected window with its final frames. Verification MUST reject a wrong chapter, unrelated window or stale render. Map each pending check to its own resulting range and issue version. Verifying one MUST leave the others pending across restarts.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1025,3 +1031,7 @@ For a searchable sample and verified manifest, one reel MUST merge exact placeme
 - recurring-reel: Context defaults to zero on both sides and clips at the source boundaries. The incoming chapter supplies the scene clock for waveform matches that begin in a transition.
 
 - recurring-reel: Level matching uses the louder stereo sample peak per excerpt and targets −6 dBFS. Reports give the applied gain and measured headroom. Inline command playback uses the existing 1 MiB reel limit, with a fresh directory export for larger reels.
+
+- program-proposals: A program candidate uses `candidate.listen(start, end)` with half-open milliseconds on the frozen program clock. Proposal details expose the frozen assembly edit in `operations.program` and identify the 48 kHz window coordinates with `clock: "program"`.
+
+- program-proposals: A pending program repair uses the committed program playback reference and its mapped 48 kHz program range in `next.verification_window`, with `clock: "program"`. The existing verification command takes milliseconds on that same clock for the referenced result.

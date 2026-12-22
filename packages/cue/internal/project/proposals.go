@@ -38,6 +38,7 @@ type ProposalSummary struct {
 }
 
 type ProposalWindow struct {
+	Clock      string `json:"clock,omitempty"`
 	ID         string `json:"id"`
 	Label      string `json:"label"`
 	Digest     string `json:"digest"`
@@ -57,6 +58,7 @@ type proposalRepair struct {
 	EndMS            int64           `json:"end_ms"`
 	Resolution       IssueResolution `json:"resolution"`
 	ResultWindow     ReviewSpan      `json:"result_window"`
+	Clock            string          `json:"clock,omitempty"`
 	RequiresProducer bool            `json:"requires_producer"`
 }
 
@@ -67,7 +69,14 @@ type proposalRenderer struct {
 	Frames     int64  `json:"frames"`
 }
 
+type proposalProgram struct {
+	Pins             map[string]string `json:"input_pins"`
+	ClockFingerprint string            `json:"clock_fingerprint"`
+	PlanChanged      bool              `json:"plan_changed"`
+}
+
 type Proposal struct {
+	Program *proposalProgram `json:"program,omitempty"`
 	ProposalSummary
 	EditorialPolicy
 	Source       Take               `json:"source"`
@@ -106,16 +115,22 @@ func (c *Candidate) PrepareProposal(windows []ReviewSpan, recipeDigest string, n
 		Previews: make([]string, 0, len(windows)), ExpiresAt: now.Add(ProposalLifetime).UnixMilli(), Applicability: "applicable",
 	}
 	evidence := make([]ProposalWindow, 0, len(windows))
+	var program *proposalProgram
+	var clock string
+	if c.program != nil {
+		program = &proposalProgram{c.program.pins, c.program.clock, c.program.planChanged}
+		clock = ProgramReviewStage
+	}
 	for _, window := range windows {
 		id := "preview:" + rand.Text()
 		summary.Previews = append(summary.Previews, id)
 		evidence = append(evidence, ProposalWindow{
-			ID: id, Label: c.label, Digest: meta.Digest, Stage: meta.Stage, ExpiresAt: summary.ExpiresAt,
+			Clock: clock, ID: id, Label: c.label, Digest: meta.Digest, Stage: meta.Stage, ExpiresAt: summary.ExpiresAt,
 			DurationMS: media.DurationMS(window.EndFrame-window.StartFrame, media.StereoRate), ReviewSpan: window,
 		})
 	}
 	return PendingProposal{candidate: c, record: proposalRecord{Proposal: Proposal{
-		ProposalSummary: summary, Source: c.preview.take,
+		Program: program, ProposalSummary: summary, Source: c.preview.take,
 		Renderer:   proposalRenderer{meta.SampleRate, meta.Channels, "pcm16", meta.Frames},
 		Operations: c.operations, Impact: c.impact, Windows: evidence, Dependencies: c.performanceInputs(),
 		RecipeDigest: recipeDigest,
@@ -150,22 +165,29 @@ func (p *Project) SaveProposals(ctx context.Context, pending []PendingProposal) 
 	}
 	for i, option := range pending {
 		candidate, record := option.candidate, &pending[i].record
-		if candidate.work.HasMixSettingsChanges() {
-			return ErrProposalPlacements
+		if candidate.program == nil {
+			if candidate.work.HasProgramChanges() {
+				return InvalidProgramPlan("program", "use project.candidate to capture staged program edits")
+			}
+			if candidate.work.HasMixSettingsChanges() {
+				return ErrProposalPlacements
+			}
 		}
 		if live != candidate.work.Identity {
 			return fmt.Errorf("%w: current revision is %s", ErrStaleRunBase, live.Revision)
 		}
 		work := candidate.work.snapshot()
 		work.tx = tx
-		if err := work.stageAnchoredProposalMixes(false); err != nil {
-			return err
+		if candidate.program == nil {
+			if err := work.stageAnchoredProposalMixes(false); err != nil {
+				return err
+			}
 		}
 		repairs, err := work.validateRunAuthority(tx, policy.Policy, nil)
 		if err != nil {
 			return err
 		}
-		if _, changed := candidate.work.edits.performance[candidate.sceneID]; !changed {
+		if _, changed := candidate.work.edits.performance[candidate.sceneID]; candidate.program == nil && !changed {
 			if err := p.verifyPerformanceInputs(candidate.preview.take, candidate.preview.previous); err != nil {
 				return err
 			}
@@ -180,6 +202,9 @@ func (p *Project) SaveProposals(ctx context.Context, pending []PendingProposal) 
 			}
 		}
 		record.Repairs = captureProposalRepairs(repairs)
+		if err := record.checkProgramWindows(); err != nil {
+			return err
+		}
 		for _, issue := range issues {
 			if record.dependsOn(issue) {
 				record.KnownIssues = append(record.KnownIssues, issue.ID)
@@ -209,6 +234,13 @@ func (p *Project) SaveProposals(ctx context.Context, pending []PendingProposal) 
 		if _, err := tx.ExecContext(ctx, `INSERT INTO proposals (id, body) VALUES (?, ?)`, option.Summary().ID, body); err != nil {
 			return err
 		}
+		if option.candidate.program != nil {
+			name := proposalProgramWAVName(option.Summary().ID)
+			if err := p.storeProposalAudio(name, option.candidate.Audio()); err != nil {
+				return err
+			}
+			published = append(published, name)
+		}
 		for scene, edit := range option.candidate.performanceAssets() {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -232,14 +264,42 @@ func captureProposalRepairs(repairs map[string][]repairRange) []proposalRepair {
 	for _, scene := range slices.Sorted(maps.Keys(repairs)) {
 		for _, repair := range repairs[scene] {
 			issue := repair.issue
+			window, clock := repair.window, ""
+			if repair.programWindow.EndFrame != 0 {
+				window, clock = repair.programWindow, ProgramReviewStage
+			}
 			captured = append(captured, proposalRepair{
 				ID: issue.ID, IssueVersion: issue.IssueVersion, EvidenceDigest: fingerprint(issue.issueInput),
 				Ref: issue.Ref, AudioSHA256: issue.AudioSHA256, StartMS: issue.StartMS, EndMS: issue.EndMS,
-				Resolution: *issue.Resolution, ResultWindow: repair.window, RequiresProducer: repair.requiresProducer,
+				Resolution: *issue.Resolution, ResultWindow: window, Clock: clock, RequiresProducer: repair.requiresProducer,
 			})
 		}
 	}
 	return captured
+}
+
+func (r proposalRecord) checkProgramWindows() error {
+	if r.Program == nil {
+		return nil
+	}
+	for _, window := range r.Windows {
+		if window.Clock != ProgramReviewStage || window.Digest != r.PreviewDigest ||
+			window.StartFrame < 0 || window.StartFrame >= window.EndFrame || window.EndFrame > r.Renderer.Frames {
+			return fmt.Errorf("%w: audition the candidate on the frozen program clock", ErrProposalAltered)
+		}
+	}
+	for _, repair := range r.Repairs {
+		if !slices.ContainsFunc(r.Windows, func(window ProposalWindow) bool {
+			return window.StartFrame <= repair.ResultWindow.StartFrame && window.EndFrame >= repair.ResultWindow.EndFrame
+		}) {
+			return sceneProblem(ErrRepairLink, IssuePrefix+repair.ID, "use candidate.listen to cover this repair's result window on the frozen program clock")
+		}
+	}
+	return nil
+}
+
+func proposalProgramWAVName(id string) string {
+	return "proposal-program-" + strings.TrimPrefix(id, ProposalPrefix) + ".wav"
 }
 
 func proposalWAVName(id, scene string) string {
@@ -257,8 +317,14 @@ func (p *Project) storeProposalAudio(name string, audio media.Audio) error {
 
 func (p *Project) OpenProposalAudio(proposal Proposal) (*os.File, error) {
 	id, idOK := strings.CutPrefix(proposal.ID, ProposalPrefix)
+	if !idOK || !catalogID.MatchString(id) {
+		return nil, ErrProposalMissing
+	}
+	if proposal.Program != nil {
+		return p.openStoredMedia(proposalProgramWAVName(proposal.ID))
+	}
 	scene, sceneOK := strings.CutPrefix(proposal.Source.Scene, ScenePrefix)
-	if !idOK || !sceneOK || !catalogID.MatchString(id) || !catalogID.MatchString(scene) {
+	if !sceneOK || !catalogID.MatchString(scene) {
 		return nil, ErrProposalMissing
 	}
 	return p.openStoredMedia(proposalWAVName(proposal.ID, scene))
@@ -345,6 +411,38 @@ func (p *Project) ShowProposal(id string, now time.Time) (Identity, Proposal, er
 	return identity, records[0].Proposal, nil
 }
 
+// ProposalPlayback reads only the frozen comparison metadata. Applicability
+// checks may consult live media and are independent of playing stored evidence.
+func (p *Project) ProposalPlayback(id string) (Identity, Proposal, error) {
+	tx, err := p.beginCatalog(catalogRead)
+	if err != nil {
+		return Identity{}, Proposal{}, err
+	}
+	if tx != nil {
+		defer tx.close()
+	}
+	identity, err := tx.identity(p.initial)
+	if err != nil {
+		return Identity{}, Proposal{}, err
+	}
+	record, err := tx.requireProposal(id)
+	if err != nil {
+		return Identity{}, Proposal{}, err
+	}
+	if record.ProjectID != "" && record.ProjectID != identity.Project {
+		return Identity{}, Proposal{}, ErrProposalMissing
+	}
+	if record.Program != nil {
+		if record.Checksum == "" || record.Checksum != record.checksum() {
+			return Identity{}, Proposal{}, ErrProposalAltered
+		}
+		if err := record.checkProgramWindows(); err != nil {
+			return Identity{}, Proposal{}, err
+		}
+	}
+	return identity, record.Proposal, nil
+}
+
 func (p *Project) readProposals(id string, now time.Time) (Identity, []proposalRecord, error) {
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
@@ -392,7 +490,8 @@ func (v *Inspection) proposalsAt(id string, now time.Time) ([]proposalRecord, er
 		case now.UnixMilli() >= r.ExpiresAt:
 			r.Applicability = "expired"
 		case stagedContent || r.checkContext(tx, identity, policy, now) != nil || r.checkIssueChoices(issuesByID) != nil ||
-			!p.proposalInputsAvailable(r.Dependencies, verified) || !p.proposalAssetsAvailable(*r):
+			!p.proposalInputsAvailable(r.Dependencies, verified) || !p.proposalAssetsAvailable(*r) ||
+			!p.programProposalInputsAvailable(tx, r.Program):
 			r.Applicability = "stale"
 		case r.hasNewIssue(issues):
 			if _, _, err := p.validateProposal(tx, identity, interview, *r, issues, false); err != nil {
@@ -404,6 +503,9 @@ func (v *Inspection) proposalsAt(id string, now time.Time) ([]proposalRecord, er
 }
 
 func (p *Project) proposalAssetsAvailable(r proposalRecord) bool {
+	if r.Program != nil && p.verifyMedia(proposalProgramWAVName(r.ID), r.PreviewDigest) != nil {
+		return false
+	}
 	var ops proposalOperations
 	if err := json.Unmarshal(r.Operations, &ops); err != nil {
 		return false
@@ -418,6 +520,36 @@ func (p *Project) proposalAssetsAvailable(r proposalRecord) bool {
 			digest = r.PreviewDigest
 		}
 		if p.verifyMedia(proposalWAVName(r.ID, scene), digest) != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *Project) programProposalInputsAvailable(tx *catalogTx, program *proposalProgram) bool {
+	if program == nil {
+		return true
+	}
+	for ref, digest := range program.Pins {
+		var file string
+		switch {
+		case strings.HasPrefix(ref, TakePrefix):
+			take, err := tx.requireTake(ref)
+			if err != nil || take.Digest != digest {
+				return false
+			}
+			file = take.originalName()
+		case strings.HasPrefix(ref, EditPrefix):
+			file = editWAVName(ref)
+		case strings.HasPrefix(ref, SoundPrefix):
+			file = (Sound{Digest: digest}).wavName()
+		case strings.HasPrefix(ref, PlacementMixPrefix):
+			file = placementMixWAV(digest)
+		default:
+			// Scene settings are pinned by the content base.
+			continue
+		}
+		if p.verifyMedia(file, digest) != nil {
 			return false
 		}
 	}
@@ -479,6 +611,9 @@ func (tx *catalogTx) proposalRecords(id string) ([]proposalRecord, error) {
 }
 
 func (r proposalRecord) dependsOn(issue Issue) bool {
+	if r.Program != nil {
+		return true
+	}
 	for _, input := range r.Dependencies {
 		if issue.Scene == input.Source.Scene &&
 			(issue.Ref == input.Source.Ref || input.PriorRef != "" && strings.HasPrefix(issue.Ref, EditPrefix)) {

@@ -170,7 +170,9 @@ func (p *Project) resumeIssues(tx *catalogTx, state *Production) error {
 		case issue.SupersededBy != "":
 		case issue.Verification != nil:
 			summary := *issue.Verification
-			summary.Evidence = ""
+			if summary.Stage != ProgramReviewStage {
+				summary.Evidence = ""
+			}
 			state.IssueOutcomes = append(state.IssueOutcomes, IssueOutcome{issue.ID, summary})
 		case issue.Resolution == nil:
 			state.OpenIssues = append(state.OpenIssues, issue)

@@ -22,6 +22,27 @@ type candidateState struct {
 	nominationLine int
 }
 
+func projectCandidate(o *object) (starlark.Value, error) {
+	return bind(o, "candidate", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		var label string
+		if err := starlark.UnpackArgs(b.Name(), args, kwargs, "label", &label); err != nil {
+			return nil, err
+		}
+		if err := o.requireWorking(); err != nil {
+			return nil, err
+		}
+		if !utf8.ValidString(label) || strings.TrimSpace(label) == "" {
+			return nil, errors.New("candidate requires a nonblank UTF-8 label")
+		}
+		e := o.host
+		candidate, err := e.working.CaptureProgramCandidate(label, e.loadAudio, e.debitScratch, e.debitCapture, e.checkTime)
+		if err != nil {
+			return nil, err
+		}
+		return newCandidate(o, candidate), nil
+	})
+}
+
 func sceneCandidate(o *object) (starlark.Value, error) {
 	return bind(o, "candidate", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 		var label string
@@ -67,12 +88,17 @@ func sceneCandidate(o *object) (starlark.Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		e.candidateCount++
-		return &object{
-			host: e, family: "Candidate", id: strconv.Itoa(e.candidateCount), scope: o.id, revision: o.revision,
-			data: &candidateState{Nomination: Nomination{Candidate: candidate}},
-		}, nil
+		return newCandidate(o, candidate), nil
 	})
+}
+
+func newCandidate(o *object, candidate *project.Candidate) *object {
+	e := o.host
+	e.candidateCount++
+	return &object{
+		host: e, family: "Candidate", id: strconv.Itoa(e.candidateCount), scope: o.id, revision: o.revision,
+		data: &candidateState{Nomination: Nomination{Candidate: candidate}},
+	}
 }
 
 func candidateListen(o *object) (starlark.Value, error) {

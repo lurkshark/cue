@@ -118,7 +118,7 @@ func listenProposal(req listenRequest, override string, handles audioHandles) (a
 		return nil, diagnostic
 	}
 	defer p.Close()
-	identity, proposal, err := p.ShowProposal(req.file, handles.now())
+	identity, proposal, err := p.ProposalPlayback(req.file)
 	if err != nil {
 		diagnostic := projectError(err)
 		diagnostic.Subject = req.file
@@ -139,7 +139,7 @@ func listenProposal(req listenRequest, override string, handles audioHandles) (a
 		return nil, staleProposalAudio(req.file)
 	}
 	result := listenResult{
-		Identity: &identity, Digest: evidence.Digest, Stage: evidence.Stage, Label: evidence.Label,
+		Identity: &identity, Digest: evidence.Digest, Stage: evidence.Stage, Label: evidence.Label, Clock: evidence.Clock,
 		SourceSampleRate: media.StereoRate, SampleRate: media.StereoRate, Channels: 2,
 		StartFrame: start, EndFrame: end, DurationMS: media.DurationMS(end-start, media.StereoRate),
 		Guidance: listenGuidance,

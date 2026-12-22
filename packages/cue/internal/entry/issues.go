@@ -57,6 +57,9 @@ type issuePlayback struct {
 }
 
 type verificationWindow struct {
+	Clock      string `json:"clock,omitempty"`
+	Issue      string `json:"issue,omitempty"`
+	Version    string `json:"issue_version,omitempty"`
 	Ref        string `json:"ref"`
 	SampleRate int    `json:"sample_rate"`
 	project.ReviewSpan
@@ -130,9 +133,16 @@ func selectedIssueStep(root string, issue issuePlayback) productionStep {
 			window := issue.RepairWindow
 			start := max(0, window.StartFrame*1000/media.StereoRate-contextMS)
 			end := min(issue.RepairDurationMS, media.DurationMS(window.EndFrame, media.StereoRate)+contextMS)
-			step.VerificationWindow = &verificationWindow{issue.RepairRef, media.StereoRate, window}
+			location := "committed edit"
+			step.VerificationWindow = &verificationWindow{Ref: issue.RepairRef, SampleRate: media.StereoRate, ReviewSpan: window}
+			if strings.HasPrefix(issue.RepairRef, project.MixArtifactPrefix) {
+				location = "committed program clock"
+				step.VerificationWindow.Clock = project.ProgramReviewStage
+				step.VerificationWindow.Issue = issue.ID
+				step.VerificationWindow.Version = issue.IssueVersion
+			}
 			step.NextArgs = scopedArgs(root, "listen", issue.RepairRef, strconv.FormatInt(start, 10), strconv.FormatInt(end, 10), "--compact")
-			step.Task = "Recheck the changed passage" + subject + " on the committed edit, then use cue verify " +
+			step.Task = "Recheck the changed passage" + subject + " on the " + location + ", then use cue verify " +
 				issue.ID + " " + issue.IssueVersion + " pass|fail " + issue.RepairRef +
 				" START_MS END_MS --evidence TEXT. Supply the actual listening bounds and evidence."
 		}

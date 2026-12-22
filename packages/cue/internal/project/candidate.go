@@ -15,6 +15,7 @@ type Candidate struct {
 	label      string
 	sceneID    string
 	preview    stagedPerformance
+	program    *programCandidate
 	operations json.RawMessage
 	impact     ImpactSummary
 }
@@ -31,6 +32,13 @@ type performanceOperation struct {
 	Frames int64  `json:"frames"`
 	EditTiming
 	performanceInput
+}
+
+type programCandidate struct {
+	audio       media.Audio
+	pins        map[string]string
+	clock       string
+	planChanged bool
 }
 
 func (edit stagedPerformance) input() performanceInput {
@@ -54,16 +62,53 @@ func (w *WorkingCopy) CaptureCandidate(label string, take Take, prior *Performan
 			return nil, err
 		}
 	}
-	operations, err := frozen.captureOperations()
+	return frozen.finishCandidate(&Candidate{work: frozen, label: label, sceneID: sceneID, preview: edit}, nil, reserve)
+}
+
+func (w *WorkingCopy) CaptureProgramCandidate(label string, load MixAudioLoader, reserve, capture func(int64) error, check func() error) (*Candidate, error) {
+	frozen := w.snapshot()
+	if err := frozen.stageProgramSceneMixes(load, reserve, check); err != nil {
+		return nil, err
+	}
+	plan, err := frozen.activeProgramPlan(nil)
+	if err != nil {
+		return nil, err
+	}
+	audio, pins, clock, err := frozen.prepareProgramCandidate(plan, load, reserve, check)
+	if err != nil {
+		return nil, err
+	}
+	if err := capture(int64(len(label)) + 256); err != nil {
+		return nil, err
+	}
+	for ref, digest := range pins {
+		if err := capture(int64(len(ref) + len(digest) + 16)); err != nil {
+			return nil, err
+		}
+	}
+	c := &Candidate{work: frozen, label: label, program: &programCandidate{audio, pins, clock, frozen.HasProgramChanges()}}
+	return frozen.finishCandidate(c, &plan, func(size int64) error {
+		if err := reserve(size); err != nil {
+			return err
+		}
+		return capture(size)
+	})
+}
+
+func (w *WorkingCopy) finishCandidate(c *Candidate, plan *ProgramPlan, reserve func(int64) error) (*Candidate, error) {
+	operations, err := w.captureOperations(plan)
 	if err != nil {
 		return nil, err
 	}
 	if err := reserve(int64(len(operations))); err != nil {
 		return nil, err
 	}
-	impact, err := frozen.Impact()
+	impact, err := w.Impact()
 	if err != nil {
 		return nil, err
+	}
+	if c.program != nil {
+		impact.AffectedScenes = w.edits.programRepair.affectedScenes(impact.AffectedScenes)
 	}
 	body, err := json.Marshal(impact)
 	if err != nil {
@@ -72,13 +117,22 @@ func (w *WorkingCopy) CaptureCandidate(label string, take Take, prior *Performan
 	if err := reserve(int64(len(body))); err != nil {
 		return nil, err
 	}
-	return &Candidate{frozen, label, sceneID, edit, operations, impact}, nil
+	c.operations, c.impact = operations, impact
+	return c, nil
 }
 
-func (c *Candidate) Audio() media.Audio { return c.preview.audio }
-func (c *Candidate) Label() string      { return c.label }
+func (c *Candidate) Audio() media.Audio {
+	if c.program != nil {
+		return c.program.audio
+	}
+	return c.preview.audio
+}
+func (c *Candidate) Label() string { return c.label }
 
 type proposalOperations struct {
+	SceneMixes  map[string]placementSettings    `json:"scene_mixes,omitempty"`
+	Program     *ProgramPlan                    `json:"program,omitempty"`
+	RepairLinks map[string]string               `json:"repair_links,omitempty"`
 	Title       string                          `json:"title,omitempty"`
 	Bible       *string                         `json:"bible,omitempty"`
 	Strategy    string                          `json:"strategy,omitempty"`
@@ -90,12 +144,19 @@ type proposalOperations struct {
 	Performance map[string]performanceOperation `json:"performance,omitempty"`
 }
 
-func (w *WorkingCopy) captureOperations() (json.RawMessage, error) {
+func (w *WorkingCopy) captureOperations(plan *ProgramPlan) (json.RawMessage, error) {
 	edits := w.edits
 	operations := proposalOperations{
-		Bible: edits.bible, Strategy: edits.strategy, Scenes: edits.scenes,
+		Program: plan, Bible: edits.bible, Strategy: edits.strategy, Scenes: edits.scenes,
 		Voices: edits.voices, Membership: edits.membership, NewScenes: edits.newScenes, NewVoices: edits.newVoices,
 		Performance: make(map[string]performanceOperation, len(edits.performance)),
+	}
+	if plan != nil {
+		operations.RepairLinks = edits.repairLinks
+		operations.SceneMixes = make(map[string]placementSettings, len(edits.placements))
+		for id, mix := range edits.placements {
+			operations.SceneMixes[id] = mix.current
+		}
 	}
 	if w.Title != w.base.Title {
 		operations.Title = w.Title
@@ -111,7 +172,9 @@ func (w *WorkingCopy) captureOperations() (json.RawMessage, error) {
 
 func (c *Candidate) performanceAssets() map[string]stagedPerformance {
 	assets := maps.Clone(c.work.edits.performance)
-	assets[c.sceneID] = c.preview
+	if c.program == nil {
+		assets[c.sceneID] = c.preview
+	}
 	return assets
 }
 
@@ -122,4 +185,61 @@ func (c *Candidate) performanceInputs() []performanceInput {
 		inputs = append(inputs, assets[id].input())
 	}
 	return inputs
+}
+
+func (w *WorkingCopy) stageProgramSceneMixes(load MixAudioLoader, reserve func(int64) error, check func() error) error {
+	ids, err := w.PlacementMixScenes()
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if layered, err := w.StageLayeredRepair(id, load, reserve, check); err != nil {
+			return err
+		} else if layered {
+			continue
+		}
+		if err := w.stageProgramPlacementMix(id, load, reserve, check); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (w *WorkingCopy) stageProgramPlacementMix(id string, load MixAudioLoader, reserve func(int64) error, check func() error) error {
+	settings, err := w.placementSettings(id)
+	if err != nil {
+		return err
+	}
+	items, err := w.ResolvedPlacements(id, settings.Placements)
+	if err != nil {
+		return err
+	}
+	take, prior, err := w.PlacementPerformance(id)
+	if err != nil {
+		return err
+	}
+	dry, staged := w.StagedPerformance(id)
+	if !staged && take.Ref != "" {
+		if prior == nil {
+			dry, err = w.programTakeAudio(take, load, check)
+		} else {
+			dry, err = load(prior.Ref, prior.Probe(), func() (media.Audio, error) {
+				return w.ReadPerformanceEdit(take, *prior, check)
+			})
+		}
+		if err != nil {
+			return err
+		}
+	}
+	audio, _, err := RenderPlacements(id, dry, items, settings.Envelopes, func(id string) (media.Audio, error) {
+		sound, err := w.Sound(id)
+		if err != nil {
+			return media.Audio{}, err
+		}
+		return w.programSoundAudio(sound, programAudioOptions{load: load, check: check})
+	}, reserve, check, true)
+	if err != nil {
+		return err
+	}
+	return w.StagePlacementMix(id, audio, dry, take, prior, items, settings.Envelopes)
 }

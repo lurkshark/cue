@@ -77,6 +77,11 @@ var families = []family{
 		runMember("issue", "issue(scene: string, report: dict)", "Issue",
 			"Stage a command-format issue report or reopen the identical current issue.",
 			issueExample+"\nreport(i.issue_version)", issuePrerequisite, projectIssue),
+		runMember("candidate", "candidate(label: string)", "Candidate",
+			"Freeze the staged program and its scene edits for an independent alternative. Candidate.listen uses the frozen program clock.",
+			`c = project.candidate(label="Program timing")
+c.listen(0, 1)
+c.propose()`, programPrerequisite, projectCandidate),
 		property("brief", "Brief", "The working production brief.", "project.brief.title", "", projectBrief),
 		runMember("impact", "impact()", "Impact", "Inspect the cumulative effect of staged edits.",
 			"report(project.impact().summary())", "", projectImpact),
@@ -288,7 +293,7 @@ listen(s.mix.render(), label="Dialogue")`, "Select a performance in a ready laye
 	{"Candidate", []member{
 		withUnits(runMember("listen", "listen(start: int, end: int)", "None",
 			"Audition a half-open stereo window of the captured mix and bind it to this option.",
-			candidateExample+"\nc.listen(0, 1)", "Select an integrated performance in scene 01.", candidateListen), "milliseconds in the 48 kHz mix clock"),
+			candidateExample+"\nc.listen(0, 1)", "Select an integrated performance in scene 01.", candidateListen), "milliseconds in the frozen 48 kHz scene or program clock"),
 		runMember("propose", "propose()", "None",
 			"Nominate this auditioned candidate. Use cue run --propose to save the comparison.",
 			candidateExample+"\nc.listen(0, 1)\nc.propose()", "Select an integrated performance in scene 01.", candidatePropose),

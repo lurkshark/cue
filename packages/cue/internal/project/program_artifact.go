@@ -144,7 +144,7 @@ func (p *Project) RenderProgram(plan *ProgramPlan) (Identity, ProgramRender, err
 			p.metadata.Remove(name)
 		}
 	}()
-	stage := func(write func(io.Writer) error) (string, error) {
+	stage := func(write func(io.Writer) error, shareOriginal bool) (string, error) {
 		temp := "program-stage-" + rand.Text()
 		digest := sha256.New()
 		if err := p.stageMedia(temp, func(f *os.File) error {
@@ -153,10 +153,14 @@ func (p *Project) RenderProgram(plan *ProgramPlan) (Identity, ProgramRender, err
 			return "", fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
 		}
 		actual := fmt.Sprintf("%x", digest.Sum(nil))
+		// Exact chapter copies can share immutable retained recording bytes.
+		if shareOriginal && p.verifyMedia(recordingMediaName(actual, "wav"), actual) == nil {
+			return actual, p.metadata.Remove(temp)
+		}
 		staged[temp] = actual
 		return actual, nil
 	}
-	digest, err := stage(spool.writeMaster)
+	digest, err := stage(spool.writeMaster, false)
 	if err != nil {
 		return Identity{}, ProgramRender{}, err
 	}
@@ -182,7 +186,7 @@ func (p *Project) RenderProgram(plan *ProgramPlan) (Identity, ProgramRender, err
 		at := chapter.StartFrame * media.StereoFrameBytes
 		digest, err := stage(func(w io.Writer) error {
 			return media.WriteStereoWAV(w, frames, io.NewSectionReader(spool.pcm, at, size))
-		})
+		}, true)
 		if err != nil {
 			return Identity{}, ProgramRender{}, err
 		}

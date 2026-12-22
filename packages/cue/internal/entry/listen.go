@@ -33,6 +33,7 @@ type listenResult struct {
 	*project.Identity
 	Digest           string       `json:"digest"`
 	Stage            string       `json:"stage,omitempty"`
+	Clock            string       `json:"clock,omitempty"`
 	SourceSampleRate int64        `json:"source_sample_rate"`
 	StartFrame       int64        `json:"start_frame"`
 	EndFrame         int64        `json:"end_frame"`
@@ -182,7 +183,7 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 			return nil, staleTakeSource(req.file)
 		}
 		identity, label = &id, source.Ref
-		if source.Stage == project.EditReviewStage || source.Stage == project.SoundStage || source.Stage == project.MixReviewStage {
+		if source.Stage == project.EditReviewStage || source.Stage == project.SoundStage || source.Stage == project.MixReviewStage || source.Stage == project.ProgramReviewStage {
 			stage = source.Stage
 		}
 		req.projectOverride, req.projectRoot = override, p.RootPath()
@@ -215,6 +216,9 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 		StartFrame: start, EndFrame: end, DurationMS: media.DurationMS(end-start, window.SampleRate),
 		Label: label, SampleRate: media.CompactRate, Channels: 1,
 		Guidance: listenGuidance, IssueReport: report,
+	}
+	if stage == project.ProgramReviewStage {
+		result.Clock = project.ProgramReviewStage
 	}
 	if req.stereo {
 		result.SampleRate, result.Channels = media.StereoRate, 2

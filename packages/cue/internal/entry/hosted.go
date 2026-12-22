@@ -112,11 +112,6 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		return nil, scriptError(err)
 	}
 	if request.propose {
-		if working.HasProgramChanges() {
-			return nil, &commandError{Code: "RUN_MODE_CONFLICT",
-				Message: "A performance comparison cannot include staged program edits.",
-				Hint:    "Save the program edit in a separate apply run."}
-		}
 		if working.HasSoundChanges() {
 			return nil, &commandError{Code: "RUN_MODE_CONFLICT",
 				Message: "A comparison cannot save staged sound-library additions.",

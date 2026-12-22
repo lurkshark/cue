@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -178,6 +179,11 @@ func (p *Project) ApplyProposal(id, reason string, now func() time.Time) (Identi
 	if err := commit.writeChanges(tx, interview, repairs, &published); err != nil {
 		return Identity{}, nil, err
 	}
+	if record.Program != nil && len(record.Repairs) != 0 {
+		if err := p.saveProgramRepairResult(tx, record, receipt.ID, &published); err != nil {
+			return Identity{}, nil, err
+		}
+	}
 	if !tx.hasProposalReceipts {
 		if _, err := tx.Exec(proposalReceiptsSchema); err != nil {
 			return Identity{}, nil, err
@@ -277,7 +283,7 @@ func (p *Project) validateProposal(tx *catalogTx, live Identity, interview Inter
 		}
 		op, changed := ops.Performance[scene]
 		digest, frames := op.Digest, op.Frames
-		if input.Source.Scene == r.Source.Scene {
+		if r.Program == nil && input.Source.Scene == r.Source.Scene {
 			if changed && (digest != r.PreviewDigest || frames != r.Renderer.Frames) ||
 				r.Renderer != (proposalRenderer{media.StereoRate, 2, "pcm16", r.Renderer.Frames}) {
 				return nil, nil, fmt.Errorf("%w: renderer settings differ from the saved audition", ErrProposalAltered)
@@ -314,11 +320,30 @@ func (p *Project) validateProposal(tx *catalogTx, live Identity, interview Inter
 	if len(work.edits.performance) != len(ops.Performance) {
 		return nil, nil, fmt.Errorf("%w: a saved edit is missing its audio inputs", ErrProposalAltered)
 	}
-	if err := work.stageAnchoredProposalMixes(renderMixes); err != nil {
-		return nil, nil, err
+	if (ops.Program != nil) != (r.Program != nil) {
+		return nil, nil, ErrProposalAltered
 	}
+	if r.Program == nil {
+		if err := work.stageAnchoredProposalMixes(renderMixes); err != nil {
+			return nil, nil, err
+		}
+	} else {
+		if r.Program.PlanChanged {
+			work.edits.program = ops.Program
+		}
+		if !maps.Equal(work.edits.repairLinks, ops.RepairLinks) {
+			return nil, nil, ErrProposalAltered
+		}
+		if err := p.validateProgramPreview(work, r, ops); err != nil {
+			return nil, nil, err
+		}
+	}
+
 	repairs, err := work.validateRunAuthority(tx, interview.Policy().Policy, issues)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := r.checkProgramWindows(); err != nil {
 		return nil, nil, err
 	}
 	if !slices.Equal(r.Repairs, captureProposalRepairs(repairs)) {
@@ -327,19 +352,83 @@ func (p *Project) validateProposal(tx *catalogTx, live Identity, interview Inter
 	return work, repairs, nil
 }
 
+func (p *Project) validateProgramPreview(work *WorkingCopy, r proposalRecord, ops proposalOperations) error {
+	check := work.tx.ctx.Err
+	reserve := placementScratch(check)
+	load := func(_ string, facts media.ProbeResult, read func() (media.Audio, error)) (media.Audio, error) {
+		if err := reserve(media.StereoWAVSize(media.StereoFrames(facts.Frames, facts.SampleRate))); err != nil {
+			return media.Audio{}, err
+		}
+		return read()
+	}
+	for _, id := range slices.Sorted(maps.Keys(ops.SceneMixes)) {
+		settings := ops.SceneMixes[id]
+		staged, err := work.editPlacementSettings(id)
+		if err != nil {
+			return err
+		}
+		if settings.Layered != nil {
+			staged.current = placementSettings{}
+			work.edits.placements[id] = staged
+			if err := work.SetLayers(id, settings.Layered.Draft, load, reserve, check); err != nil {
+				return err
+			}
+		} else {
+			staged.current = settings
+			work.keepPlacementSettings(id, staged)
+		}
+	}
+	if err := work.stageProgramSceneMixes(load, reserve, check); err != nil {
+		return err
+	}
+	livePlan, err := work.activeProgramPlan(nil)
+	if err != nil {
+		return err
+	}
+	if fingerprint(livePlan) != fingerprint(ops.Program) {
+		return ErrProposalAltered
+	}
+	render, pins, clock, err := work.prepareProgramCandidate(*ops.Program, load, reserve, check)
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(pins, r.Program.Pins) || clock != r.Program.ClockFingerprint {
+		return fmt.Errorf("%w: the captured program inputs or chapter clocks changed", ErrProposalDecision)
+	}
+	if r.Renderer != (proposalRenderer{media.StereoRate, 2, "pcm16", render.Frames()}) ||
+		render.Metadata().Digest != r.PreviewDigest {
+		return fmt.Errorf("%w: the program renderer differs from the saved audition", ErrProposalAltered)
+	}
+	frozen, err := p.readFrozenProposalWAV(proposalProgramWAVName(r.ID), r.ID, r.PreviewDigest, r.Renderer.Frames, check)
+	if err != nil {
+		return err
+	}
+	for _, window := range r.Windows {
+		if window.StartFrame < 0 || window.EndFrame <= window.StartFrame ||
+			!frozen.SamePCM(render, window.StartFrame, window.EndFrame) {
+			return fmt.Errorf("%w: a saved audition window differs from the final program", ErrProposalAltered)
+		}
+	}
+	return nil
+}
+
 func (p *Project) readProposalAsset(id, scene, digest string, frames int64, check func() error) (media.Audio, error) {
 	if !catalogID.MatchString(scene) || !validMediaDigest(digest) || frames <= 0 {
 		return media.Audio{}, fmt.Errorf("%w: invalid frozen renderer or audio identity", ErrProposalAltered)
 	}
-	file, err := p.openStoredMedia(proposalWAVName(id, scene))
+	return p.readFrozenProposalWAV(proposalWAVName(id, scene), id, digest, frames, check)
+}
+
+func (p *Project) readFrozenProposalWAV(name, id, digest string, frames int64, check func() error) (media.Audio, error) {
+	file, err := p.openStoredMedia(name)
 	if err != nil {
-		return media.Audio{}, fmt.Errorf("%w: cannot open the frozen WAV for %s: %v", ErrProposalAltered, scene, err)
+		return media.Audio{}, fmt.Errorf("%w: cannot open the frozen WAV %s: %v", ErrProposalAltered, id, err)
 	}
 	defer file.Close()
 	expected := (PerformanceEdit{Digest: digest, Frames: frames}).Probe()
 	audio, err := media.ReadWorkingAudio(file, id, expected, check)
 	if err != nil {
-		return media.Audio{}, fmt.Errorf("%w: frozen WAV for %s differs in digest or renderer format: %v", ErrProposalAltered, scene, err)
+		return media.Audio{}, fmt.Errorf("%w: frozen WAV for %s differs in digest or renderer format: %v", ErrProposalAltered, id, err)
 	}
 	return audio, nil
 }

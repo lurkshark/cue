@@ -17,6 +17,7 @@ type repairRange struct {
 	issue            Issue
 	window           ReviewSpan
 	mixWindow        ReviewSpan
+	programWindow    ReviewSpan
 	requiresProducer bool
 }
 
@@ -90,7 +91,7 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 		}
 	}
 	var authorizedProgramRepair bool
-	if len(w.edits.performance) != 0 || len(w.edits.placementMixes) != 0 || w.HasProgramChanges() {
+	if len(w.edits.performance) != 0 || len(w.edits.placementMixes) != 0 || w.edits.programRepair != nil {
 		if issues == nil {
 			var err error
 			issues, err = tx.issues("", false)
@@ -142,7 +143,18 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 			if err := w.project.verifyIssueEvidence(tx, issue.Scene, issue.issueInput); err != nil {
 				return nil, err
 			}
-			repairs[id] = append(repairs[id], repairRange{issue: issue, window: window, mixWindow: mixWindow, requiresProducer: requiresProducer})
+			repair := repairRange{issue: issue, window: window, mixWindow: mixWindow, requiresProducer: requiresProducer}
+			if program := w.edits.programRepair; program != nil && program.proposal {
+				local := window
+				if mixWindow.EndFrame != 0 {
+					local = mixWindow
+				}
+				repair.programWindow, err = program.resultWindow(tx, issue, local)
+				if err != nil {
+					return nil, err
+				}
+			}
+			repairs[id] = append(repairs[id], repair)
 			authorizedProgramRepair = authorizedProgramRepair || programAffected
 			delete(links, issue.ID)
 		}
@@ -475,6 +487,9 @@ func (c *catalogTx) issueRepair(id, version string) (string, ReviewSpan, error) 
 }
 
 func (c *catalogTx) currentRepairSource(issue Issue) (ReviewSource, ReviewSpan, error) {
+	if program, window, err := c.programRepairForIssue(issue); err != nil || program.Ref != "" {
+		return program, window, err
+	}
 	mix, window, err := c.placementRepair(issue)
 	if err != nil {
 		return ReviewSource{}, window, err

@@ -56,6 +56,9 @@ func editedReviewSource(edit *PerformanceEdit, take Take) ReviewSource {
 }
 
 func (c *catalogTx) reviewSource(ref string) (ReviewSource, error) {
+	if strings.HasPrefix(ref, MixArtifactPrefix) {
+		return c.programRepairSource(ref)
+	}
 	if strings.HasPrefix(ref, PlacementMixPrefix) {
 		mix, err := c.placementMix("ref", ref)
 		if err != nil {
@@ -94,6 +97,9 @@ func (p *Project) ShowReviewSource(ref string) (Identity, ReviewSource, error) {
 }
 
 func (p *Project) OpenReviewSource(source ReviewSource) (*os.File, error) {
+	if source.Stage == ProgramReviewStage {
+		return p.openStoredMedia(mixWAVName(source.Digest))
+	}
 	if source.mix != nil {
 		return p.openStoredMedia(placementMixWAV(source.Digest))
 	}
@@ -110,6 +116,9 @@ func (p *Project) OpenReviewSource(source ReviewSource) (*os.File, error) {
 }
 
 func (p *Project) verifyReviewSource(source ReviewSource) error {
+	if source.Stage == ProgramReviewStage {
+		return p.verifyMedia(mixWAVName(source.Digest), source.Digest)
+	}
 	if source.mix != nil {
 		return p.verifyMedia(placementMixWAV(source.Digest), source.Digest)
 	}
