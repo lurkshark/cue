@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T085902-0e8b43e66decd7a6047fef45
 ---
 
@@ -37,7 +37,11 @@ Import MUST atomically replace the long-form brief at an exact base, preserving 
 - The CGO-disabled evals compiled and produced fail-first results for CUE-016 and CUE-017. The current CLI returned `USAGE` for valid `export` calls for the brief, voice, and scene, and for a valid `import document` call at the current base.
 - The CUE-001 through CUE-015 regression run passed with the expected pronunciation skip. `fireweed verify document-exchange` accepted the evals and reported the existing CUE-005 and CUE-013 case-count warnings. Both checks used `GOPROXY=off` and a temporary Go build cache.
 - The implementation-writable `packages/cue/internal/entry/run.go` can route export, document import, history, and historical show. Destination validation and export can use `packages/cue/internal/project/project.go` and the existing document readers, with a new file under `internal/project` if needed. Brief replacement and history can use `setup.go` and `catalog.go`, and `scene_context.go` holds the setup-time strategy lookup. The retained `api.go` already supports these evals.
+## Audit
+
+No findings; checked CUE-016, CUE-017
 ## Provenance
 
 - evals 2026-12-22T09:03:00.771457Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=104 failing=18 passing=85
+- audit 2026-12-22T09:03:19.928625Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
