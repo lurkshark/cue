@@ -1,6 +1,7 @@
 ---
+audit_rounds: 1
 module: cue
-phase: audit
+phase: evals
 run: 20261222T153910-a701d30942e3ff5c0b3ec997
 ---
 
@@ -46,4 +47,8 @@ master MUST render the active edit, defaulting to uncut audio, with stable PCM, 
 ## Provenance
 
 - evals 2026-12-22T15:46:34.570687Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=603 failing=14 passing=584
+- audit 2026-12-22T15:48:21.835679Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
+## Audit
+
+- CUE-088: "No automatic publication." - Assert via public state that rendering, auditioning and exporting a master leave publication unregistered.
