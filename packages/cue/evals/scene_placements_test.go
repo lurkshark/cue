@@ -266,30 +266,42 @@ scene.place(project.sound("inverse").audio, id="cancel", at_ms=50, anchor="timel
 	assertPlacementMixPlayback(t, f, current.Ref, want)
 }
 
+func Test_CUE_113_AffectedIssueAuthorizationCoversTheDirectSound(t *testing.T) {
+	const placement = `scene.place(bell, id="gate", at_ms=100, anchor="timeline")`
+	assertPlacementRepairAuthorization(t, placement, "under-direct-sound", 100, 101)
+}
+
 func Test_CUE_113_AffectedIssueAuthorizationCoversTheReflectionTail(t *testing.T) {
+	const placement = `scene.place(bell, id="gate", at_ms=100, anchor="timeline",
+            acoustics={"reflections": [{"delay_ms": 25, "gain_db": -6, "pan": 0}]})`
+	assertPlacementRepairAuthorization(t, placement, "under-reflection", 125, 126)
+}
+
+func assertPlacementRepairAuthorization(t *testing.T, placement, issueID string, startMS, endMS int) {
+	t.Helper()
 	f := newPlacementScene(t)
 	importPlacementSound(t, f, "bell", slices.Repeat([]int16{8000, 4000}, reelFramesPerMS))
 	near := f.fileIssue(t, f.take, "before-placement", 95, 100)
-	covered := f.fileIssue(t, f.take, "under-reflection", 125, 126)
-	const work = stagedScene + placementSound + `scene.place(bell, id="gate", at_ms=100, anchor="timeline",
-            acoustics={"reflections": [{"delay_ms": 25, "gain_db": -6, "pan": 0}]})` + "\n"
+	covered := f.fileIssue(t, f.take, issueID, startMS, endMS)
+	work := stagedScene + placementSound + placement + "\n"
+	const key = "affected-placement"
 	const audition = `listen(scene.mix.render(), label="Bell over the disputed moment")`
+	rejectPlacementApply(t, f, key, work, "INVALID_REPAIR_LINK", "issue:"+covered.ID)
 	preview := f.run(t, f.now, work+audition)
 	f.readRun(t, preview, "Bell over the disputed moment")
-	rejectPlacementApply(t, f, "affected-tail", work, "INVALID_REPAIR_LINK", "issue:"+covered.ID)
-	// Moving the placement and its return clear of the disputed interval needs no remedy.
+	// A separate placement that misses both disputed intervals needs no remedy.
 	f.commit(t, "unrelated-bell", stagedScene+placementSound+`scene.place(bell, id="arch", at_ms=90, anchor="timeline")`)
 	f.changePolicy(t, "consultative")
 	near = f.issue(t, near.ID)
 	covered = f.issue(t, covered.ID)
-	rejectPlacementApply(t, f, "affected-tail", repairLink(covered)+work, "REPAIR_DECISION_REQUIRED", "issue:"+covered.ID)
+	rejectPlacementApply(t, f, key, repairLink(covered)+work, "REPAIR_DECISION_REQUIRED", "issue:"+covered.ID)
 	denied := f.call(t, issueDecisionArgs(covered, "edit", "agent", stagedReason)...)
 	assertPlaybackFailure(t, denied, "ISSUE_PRODUCER_REQUIRED")
 	assertSceneErrorSubject(t, denied, "issue:"+covered.ID)
 	chosen := f.choose(t, covered, "edit", "producer", "consultative")
-	rejectPlacementApply(t, f, "affected-tail", repairLink(covered)+work, "STALE_ISSUE_VERSION", "issue:"+covered.ID)
-	rejectPlacementApply(t, f, "affected-tail", repairLink(chosen)+repairLink(near)+work, "INVALID_REPAIR_LINK", "issue:"+near.ID)
-	f.commit(t, "affected-tail", repairLink(chosen)+work)
+	rejectPlacementApply(t, f, key, repairLink(covered)+work, "STALE_ISSUE_VERSION", "issue:"+covered.ID)
+	rejectPlacementApply(t, f, key, repairLink(chosen)+repairLink(near)+work, "INVALID_REPAIR_LINK", "issue:"+near.ID)
+	f.commit(t, key, repairLink(chosen)+work)
 	if got := f.issue(t, near.ID); got.IssueVersion != near.IssueVersion || got.Resolution != nil {
 		t.Errorf("commit affected a nonoverlapping issue: %+v", got)
 	}

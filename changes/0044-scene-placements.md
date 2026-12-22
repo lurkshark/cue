@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20261222T184021-83a46c5c360c11d5466fa8ab
 ---
 
@@ -39,10 +39,14 @@ adjust_gain adds dB, set_gain replaces it. Replace or remove one placement witho
 - The focused CGO-disabled evals compiled and reached `cue.RunWith` using synthetic stereo PCM and offline transport. CUE-112 and CUE-113 got `SCRIPT_FAILED` at their first valid `scene.place` call because the `Scene` type lacks that method.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify scene-placements` passed the evals phase with 749 passes, two skips, and four expected fail-first cases. Existing B02 case-count warnings remain for CUE-005, CUE-013, CUE-018, and CUE-060.
 - The implementation-writable hosted bindings are in `packages/cue/internal/hosted/registry.go` and `performance_edit.go`. Placement staging, persistence, authority and review can use `packages/cue/internal/project/working_copy.go`, `run_commit.go`, `repair.go`, `scene_status.go`, and `review.go`. Scene inspection and playback route through `packages/cue/internal/entry/run.go` and `listen.go`. The writable `packages/cue/internal/media/treatment.go` and `mix.go` contain the existing treatment and PCM mix logic. The retained public facade supplied fail-first evidence without a stub.
+- The CUE-113 audit follow-up exercises a disputed interval directly under the placement with no reflections and retains the separate reflection-tail case. Both assert that an unlinked apply fails atomically and that apply succeeds with the current authorized repair link.
+- The focused CGO-disabled, offline run compiled and reached `cue.RunWith`. All five placement evals failed at the missing `scene.place` method. In both authorization cases, the unlinked apply returned `SCRIPT_FAILED` before it could return `INVALID_REPAIR_LINK`. `CGO_ENABLED=0 GOPROXY=off fireweed verify scene-placements` passed the evals phase with the same four B02 warnings.
+
 ## Provenance
 
 - evals 2026-12-22T18:47:46.839795Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=755 failing=4 passing=749
 - audit 2026-12-22T18:49:57.348863Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- evals 2026-12-22T18:52:57.338156Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=756 failing=5 passing=749
 
 ## Audit
 
