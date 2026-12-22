@@ -89,6 +89,15 @@ A returned handle MUST remain usable on a later invocation through its stated li
 ### CUE-027
 After expiry or a source replacement, retrieving an unfrozen handle MUST fail with a specific expiry or stale-source recovery action rather than substituting different audio. Reject an arbitrary path masquerading as a handle and never overwrite a requested output.
 
+### CUE-028
+Ingest MUST preserve original bytes and format by digest, return stable take identity, scene, job, source provenance and technical measurements, and keep playback possible after removal of the incoming file. Imported media MUST remain distinguishable from provider output and carry no invented request or cost.
+
+### CUE-029
+The first valid recording of a job MUST become its raw selection. A second ID MUST preserve the first and remain available without silently replacing it. Prevent ID collisions, missing scenes, mismatched jobs, drafts, silence and invalid audio from partially changing the catalog.
+
+### CUE-030
+check MUST distinguish missing selection, failed digest, failed decode and usable imported recording for each required job, exit nonzero on missing or damaged inputs and leave all originals intact. For absent audio, next offers the appropriate import command. Never silently substitute a different take.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -180,3 +189,17 @@ After expiry or a source replacement, retrieving an unfrozen handle MUST fail wi
 - playback-handles: Standalone handles expire one hour after issuance and resolve through the same user cache on later invocations. An absolute `XDG_CACHE_HOME` overrides the platform's usual user cache directory.
 
 - playback-handles: When a handle covers one part of a longer listen request, exporting the whole excerpt returns the original continuation.
+
+- recording-ingest: Take import and show expose `ref` as `take:ID`, `scene` as `scene:ID`, the bare `job`, `origin: "imported"`, the absolute incoming `source_path`, and the detected `format` (`wav` or `mp3`). They use the probe field names for technical measurements and leave provider, request, receipt, and cost fields absent or null. Invalid recordings reuse the probe diagnostics.
+
+- recording-ingest: Listen accepts a project-scoped `take:ID` in the existing file argument position, with the same window and format options. Playback resolves the retained source by its take identity and reports the original byte digest and source frame interval.
+
+- recording-ingest: The integrated strategy requires `performance` for the complete recording. The layered strategy requires `performance` and one recording for each `sfx`, `ambience`, and `music` cue. When both dialogue and sound jobs are missing in a scene, `next` offers `performance` first.
+
+- recording-ingest: Check reports `scene` and a `jobs` array even when a scene's audio fails verification. Each entry has `job`, `status` (`missing_selection`, `failed_digest`, `failed_decode`, or `usable`), and `take` when a raw take is selected. If a stored file cannot decode and also differs from the recorded digest, report `failed_decode`.
+
+- recording-ingest: Retrying a take ID with the same scene, job, and original bytes returns its existing metadata and the current project revision. The first source path remains the take's provenance.
+
+- recording-ingest: Recording jobs use the strategy frozen by setup. A layered sound cue named `performance` must be renamed to give the dialogue and the isolated sound distinct job IDs.
+
+- recording-ingest: An unavailable or unreadable original reports `failed_digest`. After every active recording job has a selection, `next` offers `check` for the first scene in playback order.

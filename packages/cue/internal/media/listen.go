@@ -25,8 +25,17 @@ type Window struct {
 // ReadWindow retains only the selected PCM and validates and hashes the entire
 // input in the same pass. The selection may be clipped by EOF.
 func ReadWindow(path string, bounds func(rate int64) (start, end int64)) (Window, error) {
+	file, err := OpenAudio(path)
+	if err != nil {
+		return Window{}, err
+	}
+	defer file.Close()
+	return ReadWindowFrom(file, path, bounds)
+}
+
+func ReadWindowFrom(source io.Reader, label string, bounds func(rate int64) (start, end int64)) (Window, error) {
 	var window Window
-	info, err := readAudio(path, func(input io.Reader, rate int64, _, pcmChannels int) (int64, error) {
+	info, _, err := readAudio(source, label, func(input io.Reader, rate int64, _, pcmChannels int) (int64, error) {
 		start, end := bounds(rate)
 		frameSize := int64(2 * pcmChannels)
 		var selected bytes.Buffer

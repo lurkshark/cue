@@ -22,9 +22,11 @@ func Run(args []string, _ io.Reader, out, _ io.Writer, getenv func(string) strin
 	result, err := dispatch(args, audioHandles{getenv: getenv, now: now})
 	status := 0
 	if err != nil {
-		result = struct {
-			Error *commandError `json:"error"`
-		}{err}
+		if result == nil {
+			result = struct {
+				Error *commandError `json:"error"`
+			}{err}
+		}
 		status = 1
 	}
 	if err := json.NewEncoder(out).Encode(result); err != nil {
@@ -67,7 +69,7 @@ func dispatch(args []string, handles audioHandles) (any, *commandError) {
 		return probe(args[1])
 	}
 	if args[0] == "listen" {
-		return listen(args[1:], handles)
+		return listen(args[1:], override, handles)
 	}
 	if args[0] == "show" && len(args) > 1 && strings.HasPrefix(args[1], audioHandlePrefix) {
 		if len(args) != 2 {
@@ -78,6 +80,15 @@ func dispatch(args []string, handles audioHandles) (any, *commandError) {
 	if !validProjectArgs(args) {
 		return nil, usageError()
 	}
+	p, diagnostic := resolveProject(override)
+	if diagnostic != nil {
+		return nil, diagnostic
+	}
+	defer p.Close()
+	return runProjectCommand(p, override, args)
+}
+
+func resolveProject(override string) (*project.Project, *commandError) {
 	p, err := project.Resolve(override)
 	switch {
 	case errors.Is(err, project.ErrMissing):
@@ -85,8 +96,7 @@ func dispatch(args []string, handles audioHandles) (any, *commandError) {
 	case err != nil:
 		return nil, &commandError{Code: "INVALID_PROJECT", Message: err.Error(), Hint: "Check marker permissions and remove symbolic links from the metadata path. Restore damaged metadata from a backup."}
 	}
-	defer p.Close()
-	return runProjectCommand(p, override, args)
+	return p, nil
 }
 
 type projectResult struct {
@@ -112,6 +122,9 @@ func validProjectArgs(args []string) bool {
 	case "status":
 		return len(args) <= 2
 	case "import":
+		if len(args) >= 2 && args[1] == "take" {
+			return len(args) == 9 && args[3] == "--scene" && args[5] == "--job" && args[7] == "--id" && args[2] != ""
+		}
 		if len(args) < 5 || args[3] != "--id" {
 			return false
 		}
@@ -126,7 +139,7 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 3
 	case "show":
 		return len(args) == 2 || len(args) == 4 && args[1] == "brief" && args[2] == "--at" && args[3] != ""
-	case "context", "history":
+	case "context", "history", "check":
 		return len(args) == 2
 	case "retire", "restore":
 		return len(args) == 6 && args[2] == "--base" && args[4] == "--reason"
@@ -176,8 +189,14 @@ func runProjectCommand(p *project.Project, override string, args []string) (any,
 			projectResult
 			project.SceneContext
 		}{projectResult{identity, next}, context}, contextErr
+	case "check":
+		return checkRecordings(p, args[1], next)
 	case "import":
 		result, err = importFile(p, args, next)
+		var inputErr *project.RecordingInputError
+		if errors.As(err, &inputErr) {
+			return nil, audioError(args[2], inputErr.Err)
+		}
 	case "export":
 		identity, exportErr := p.ExportDocument(args[1], args[2])
 		result, err = struct {
@@ -231,12 +250,43 @@ type sceneResult struct {
 	project.SceneSummary
 }
 
+type takeResult struct {
+	projectResult
+	project.Take
+}
+
+func checkRecordings(p *project.Project, scene string, next []string) (any, *commandError) {
+	identity, report, err := p.CheckRecordings(scene)
+	if err != nil {
+		return nil, projectError(err)
+	}
+	var diagnostic *commandError
+	for _, job := range report.Jobs {
+		if job.Status != project.RecordingUsable {
+			diagnostic = &commandError{
+				Code: "RECORDING_CHECK_FAILED", Message: "One or more required recordings are missing or damaged.",
+				Hint:    "Run cue next for missing recordings. For a damaged selection, restore its original bytes from an intact copy and rerun cue check.",
+				Subject: report.Scene,
+			}
+			break
+		}
+	}
+	return struct {
+		projectResult
+		project.RecordingCheck
+		Error *commandError `json:"error,omitempty"`
+	}{projectResult{identity, next}, report, diagnostic}, diagnostic
+}
+
 func importFile(p *project.Project, args, next []string) (any, error) {
 	var base string
 	if len(args) == 7 {
 		base = args[6]
 	}
 	switch args[1] {
+	case "take":
+		identity, take, err := p.ImportTake(args[2], args[4], args[6], args[8])
+		return takeResult{projectResult{identity, next}, take}, err
 	case "document":
 		identity, revision, err := p.ImportBrief(args[2], args[4], base)
 		return struct {
@@ -277,6 +327,9 @@ func parseAnswers(args []string) ([]project.Answer, string) {
 func show(p *project.Project, args, next []string) (any, error) {
 	ref := args[1]
 	switch {
+	case strings.HasPrefix(ref, project.TakePrefix):
+		identity, take, err := p.ShowTake(ref)
+		return takeResult{projectResult{identity, next}, take}, err
 	case ref == "brief":
 		var at string
 		if len(args) == 4 {
@@ -341,10 +394,25 @@ func nextIntake(override string, state project.Production) intakeResult {
 			result.Task = "The director chooses a new scene to adapt from " + source + ". Replace <id> with an unused scene ID to add the draft."
 			result.NextArgs = scopedArgs(override, "add-scene", "<id>", source)
 		} else {
+			for _, scene := range state.Scenes {
+				id := strings.TrimPrefix(scene.Ref, project.ScenePrefix)
+				if scene.Readiness == project.SceneNeedsRecordingJobs {
+					result.Stage = scene.Readiness
+					result.Task = "The director needs to give the sound cue a distinct job ID in " + scene.Ref + ". " + strings.Join(scene.Blockers, " ") + " Replace <path> with a fresh JSON file path and export the scene for editing."
+					result.NextArgs = scopedArgs(override, "export", scene.Ref, "<path>")
+					return result
+				}
+				if scene.MissingJob != "" {
+					result.Stage = scene.Readiness
+					result.Task = "The director needs a recording for " + scene.Ref + " job " + scene.MissingJob + ". Replace <path> with a WAV or MP3 file path and <id> with an unused take ID."
+					result.NextArgs = scopedArgs(override, "import", "take", "<path>", "--scene", id, "--job", scene.MissingJob, "--id", "<id>")
+					return result
+				}
+			}
 			scene := state.Scenes[0]
 			result.Stage = scene.Readiness
-			result.Task = strings.Join(scene.Blockers, " ") + " The director can review the script, cast, and delivery direction for " + scene.Ref + " in scene context to prepare for recording."
-			result.NextArgs = scopedArgs(override, "context", strings.TrimPrefix(scene.Ref, project.ScenePrefix))
+			result.Task = "The director checks the selected recordings for " + scene.Ref + " before listening."
+			result.NextArgs = scopedArgs(override, "check", strings.TrimPrefix(scene.Ref, project.ScenePrefix))
 		}
 	default:
 		result.Stage = "brief"
@@ -449,6 +517,20 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "SCENE_ALREADY_ACTIVE", Message: message, Hint: "Run cue status to choose a retired scene to restore."}
 	case errors.Is(err, project.ErrSceneReason):
 		return &commandError{Code: "SCENE_REASON_REQUIRED", Message: message, Hint: "Use --reason TEXT to record the director's reason for the change."}
+	case errors.Is(err, project.ErrTakeID):
+		return &commandError{Code: "INVALID_TAKE_ID", Message: message, Hint: "Use letters, digits, underscores, and hyphens in each colon-separated ID component. Start each component with a letter or digit."}
+	case errors.Is(err, project.ErrTakeConflict):
+		return &commandError{Code: "TAKE_ID_CONFLICT", Message: message, Hint: "Choose an unused take ID for a different recording, scene, or job."}
+	case errors.Is(err, project.ErrTakeMissing):
+		return &commandError{Code: "TAKE_NOT_FOUND", Message: message, Hint: "Use the take reference returned by cue import take or cue check in this project."}
+	case errors.Is(err, project.ErrRecordingJob):
+		return &commandError{Code: "INVALID_RECORDING_JOB", Message: message, Hint: "Use performance for the performance or dialogue recording. In a layered scene, use a distinct sound cue ID for each isolated recording."}
+	case errors.Is(err, project.ErrSceneDraft):
+		return &commandError{Code: "SCENE_DRAFT", Message: message, Hint: "Use cue status SCENE to see what the draft needs, then mark the scene ready."}
+	case errors.Is(err, project.ErrSilentAudio):
+		return &commandError{Code: "SILENT_AUDIO", Message: message, Hint: "Choose a WAV or MP3 containing a signal. Use cue probe to check its peak."}
+	case errors.Is(err, project.ErrTakeStore):
+		return &commandError{Code: "RECORDING_STORE_FAILED", Message: message, Hint: "Check project storage permissions and restore any damaged original from an intact copy before retrying."}
 	case errors.Is(err, project.ErrVoiceID):
 		return &commandError{Code: "INVALID_VOICE_ID", Message: message, Hint: "Use an ID starting with an ASCII letter or digit, followed by letters, digits, underscores or hyphens. Use voice:ID with cue show."}
 	case errors.Is(err, project.ErrVoiceMissing):

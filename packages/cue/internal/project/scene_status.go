@@ -3,17 +3,20 @@ package project
 import "strings"
 
 const (
-	SceneNeedsAdaptation   = "adaptation"
-	SceneNeedsCasting      = "casting"
-	SceneNeedsFinalization = "draft"
-	SceneAwaitingRecording = "awaiting_recording"
-	SceneRetired           = "retired"
+	SceneNeedsAdaptation    = "adaptation"
+	SceneNeedsCasting       = "casting"
+	SceneNeedsFinalization  = "draft"
+	SceneAwaitingRecording  = "awaiting_recording"
+	SceneNeedsRecordingJobs = "recording_jobs"
+	SceneRecorded           = "recorded"
+	SceneRetired            = "retired"
 )
 
 type SceneStatus struct {
 	SceneSummary
-	Readiness string   `json:"readiness"`
-	Blockers  []string `json:"blockers"`
+	Readiness  string   `json:"readiness"`
+	Blockers   []string `json:"blockers"`
+	MissingJob string   `json:"-"`
 }
 
 func (p *Project) SceneStatus(id string) (Identity, SceneStatus, error) {
@@ -31,7 +34,11 @@ func (p *Project) SceneStatus(id string) (Identity, SceneStatus, error) {
 	if err != nil {
 		return Identity{}, SceneStatus{}, err
 	}
-	status, err := stored.status()
+	strategy, selections, err := tx.recordingState()
+	if err != nil {
+		return Identity{}, SceneStatus{}, err
+	}
+	status, err := stored.status(strategy, selections[id])
 	if err != nil {
 		return Identity{}, SceneStatus{}, err
 	}
@@ -39,14 +46,14 @@ func (p *Project) SceneStatus(id string) (Identity, SceneStatus, error) {
 	return identity, status, err
 }
 
-func (s storedScene) status() (SceneStatus, error) {
+func (s storedScene) status(strategy string, selections map[string]string) (SceneStatus, error) {
 	status := SceneStatus{SceneSummary: s.SceneSummary}
 	if s.retired {
 		status.Readiness = SceneRetired
 		status.Blockers = []string{"Restore the scene to return it to active work."}
 		return status, nil
 	}
-	if !s.Draft {
+	if !s.Draft && strategy == "" {
 		status.Readiness = SceneAwaitingRecording
 		status.Blockers = []string{"The scene is missing a recording."}
 		return status, nil
@@ -55,7 +62,28 @@ func (s storedScene) status() (SceneStatus, error) {
 	if err != nil {
 		return SceneStatus{}, err
 	}
-	return draftStatus(scene), nil
+	if scene.Draft {
+		return draftStatus(scene), nil
+	}
+	jobs, err := recordingJobs(scene, strategy)
+	if err != nil {
+		status.Readiness = SceneNeedsRecordingJobs
+		status.Blockers = []string{err.Error()}
+		return status, nil
+	}
+	status.Readiness = SceneRecorded
+	status.Blockers = []string{}
+	for _, job := range jobs {
+		if selections[job] != "" {
+			continue
+		}
+		if status.MissingJob == "" {
+			status.MissingJob = job
+			status.Readiness = SceneAwaitingRecording
+		}
+		status.Blockers = append(status.Blockers, "The scene is missing a recording for "+job+".")
+	}
+	return status, nil
 }
 
 func draftStatus(scene Scene) SceneStatus {

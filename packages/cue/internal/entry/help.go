@@ -10,6 +10,7 @@ const (
 	importVoiceUsage    = "cue [--project DIR] import voice FILE --id ID [--base REV]"
 	importSceneUsage    = "cue [--project DIR] import scene FILE --id ID [--base REV]"
 	importDocumentUsage = "cue [--project DIR] import document PATH --id brief --base REV"
+	importTakeUsage     = "cue [--project DIR] import take FILE --scene ID --job JOB --id TAKE"
 )
 
 type helpEntry struct {
@@ -36,9 +37,9 @@ var helpEntries = []helpEntry{
 		[]string{"cue probe recordings/take.wav", "cue probe final.mp3"},
 	},
 	{
-		"listen", []string{"cue listen FILE [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue listen HANDLE [START_MS END_MS] --out FILE"},
-		"Play a caller-relative or absolute WAV or MP3 without opening a project. The start is included and the end is excluded. Compact playback defaults to 16 kHz mono in parts of up to 20 seconds. Stereo playback uses 48 kHz stereo in parts of up to 3500 ms. Parts start at 1. Use --out to save a fresh WAV, or --max-bytes to limit the encoded JSON response. Follow next_args to continue playback or retrieve an excerpt by handle. Pass the returned audio: handle and --out to export the whole excerpt in its selected format. Optional times are relative to the start of the excerpt. Choose a remedy under the applicable editorial policy before correcting a defect. Approval requires a separate decision.",
-		[]string{"cue listen rehearsal.mp3 1000 4500", "cue listen recordings/take.wav --stereo --part 2 --out excerpt.wav", `cue listen "$HANDLE" 100 450 --out excerpt.wav`},
+		"listen", []string{"cue listen FILE [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue [--project DIR] listen take:ID [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue listen HANDLE [START_MS END_MS] --out FILE"},
+		"Play a caller-relative or absolute WAV or MP3 without opening a project, or use take:ID to play the retained original from a project. The start is included and the end is excluded. Compact playback defaults to 16 kHz mono in parts of up to 20 seconds. Stereo playback uses 48 kHz stereo in parts of up to 3500 ms. Parts start at 1. Use --out to save a fresh WAV, or --max-bytes to limit the encoded JSON response. Follow next_args to continue playback or retrieve an excerpt by handle. Pass the returned audio: handle and --out to export the whole excerpt in its selected format. Optional handle times are relative to the start of the excerpt. Choose a remedy under the applicable editorial policy before correcting a defect. Approval requires a separate decision.",
+		[]string{"cue listen rehearsal.mp3 1000 4500", "cue listen take:local-01 --stereo", "cue listen recordings/take.wav --stereo --part 2 --out excerpt.wav", `cue listen "$HANDLE" 100 450 --out excerpt.wav`},
 	},
 	{
 		"next", []string{"cue [--project DIR] next"},
@@ -51,8 +52,8 @@ var helpEntries = []helpEntry{
 		[]string{"cue status", "cue status 01"},
 	},
 	{
-		"import", []string{importSourceUsage, importVoiceUsage, importSceneUsage, importDocumentUsage},
-		"Commit a source, voice card, scene, or revised brief from a file. Paths are relative to the caller's working directory unless absolute. See cue help import source, cue help import voice, cue help import scene, or cue help import document for file requirements.",
+		"import", []string{importSourceUsage, importVoiceUsage, importSceneUsage, importDocumentUsage, importTakeUsage},
+		"Commit a source, voice card, scene, revised brief, or recorded take from a file. Paths are relative to the caller's working directory unless absolute. Use cue help import KIND for the file requirements.",
 		[]string{"cue import source story.txt --id story"},
 	},
 	{
@@ -79,9 +80,19 @@ var helpEntries = []helpEntry{
 		[]string{"cue import document bible.md --id brief --base r42"},
 	},
 	{
-		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID}", "cue [--project DIR] show brief --at REV", "cue show HANDLE"},
-		"Read the committed source, voice card, brief, or scene. Use cue history brief to find a brief revision to substitute for r42. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry without opening a project.",
-		[]string{"cue show scene:01", "cue show brief --at r42", `cue show "$HANDLE"`},
+		"import take", []string{importTakeUsage},
+		"Import a mono or stereo PCM16 WAV or MP3 for a ready scene. Use the bare scene ID and the performance job for a full integrated recording or the dialogue in a layered scene. In a layered scene, use the sound cue ID for each isolated effect, ambience, or music recording. The first take for a job becomes its raw selection. Later takes remain available by their own IDs.",
+		[]string{"cue import take recordings/opening.wav --scene 01 --job performance --id local-01"},
+	},
+	{
+		"check", []string{"cue [--project DIR] check SCENE"},
+		"Verify the selected take for every recording job in a ready scene. Supply the bare scene ID. The report identifies missing selections, digest failures, decode failures, and usable recordings.",
+		[]string{"cue check 01"},
+	},
+	{
+		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID}", "cue [--project DIR] show brief --at REV", "cue show HANDLE"},
+		"Read the committed source, voice card, brief, scene, or take metadata. Use cue history brief to find a brief revision to substitute for r42. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry.",
+		[]string{"cue show scene:01", "cue show take:local-01", "cue show brief --at r42", `cue show "$HANDLE"`},
 	},
 	{
 		"answer", []string{"cue [--project DIR] answer KEY VALUE ... [--reason TEXT]"},
@@ -168,6 +179,7 @@ func rootHelp() any {
 		Workflow: []string{
 			"Start with cue init and cue import source. Use cue next to work through the producer interview, then cue setup --preview and cue setup to review and freeze the brief.",
 			"Use cue status to see scene readiness and cue context to adapt and cast a scene from its brief and source. Use cue help import scene and cue help import voice for the JSON formats.",
+			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue export to make working copies for editing. Use cue help TOPIC for argument shapes and examples.",
 		},
 		Examples: []string{"cue init ./production", "cue --project ./production import source story.txt --id story", "cue --project ./production next"},

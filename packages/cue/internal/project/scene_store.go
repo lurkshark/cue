@@ -92,6 +92,10 @@ func (c *catalogTx) scenes() (active, retired []SceneStatus, err error) {
 	default:
 		return active, retired, nil
 	}
+	strategy, selections, err := c.recordingState()
+	if err != nil {
+		return nil, nil, err
+	}
 	rows, err := c.Query(query)
 	if err != nil {
 		return nil, nil, err
@@ -104,7 +108,7 @@ func (c *catalogTx) scenes() (active, retired []SceneStatus, err error) {
 			return nil, nil, err
 		}
 		scene.Ref = ScenePrefix + id
-		status, err := scene.status()
+		status, err := scene.status(strategy, selections[id])
 		if err != nil {
 			return nil, nil, err
 		}

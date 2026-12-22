@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
+	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
 const (
@@ -19,13 +20,16 @@ const (
 )
 
 type listenRequest struct {
-	file, output   string
-	startMS, endMS int64
-	part, budget   int64
-	stereo         bool
+	file, output    string
+	projectOverride string
+	projectRoot     string
+	startMS, endMS  int64
+	part, budget    int64
+	stereo          bool
 }
 
 type listenResult struct {
+	*project.Identity
 	Digest           string   `json:"digest"`
 	SourceSampleRate int64    `json:"source_sample_rate"`
 	StartFrame       int64    `json:"start_frame"`
@@ -46,7 +50,7 @@ func parseListen(args []string) (listenRequest, *commandError) {
 		return listenRequest{}, &commandError{Code: "USAGE", Message: message, Hint: "Run cue help listen for usage."}
 	}
 	if len(args) == 0 || args[0] == "" {
-		return invalid("Listen requires a file path or audio handle.")
+		return invalid("Listen requires a file path, take reference, or audio handle.")
 	}
 	req := listenRequest{file: args[0], part: 1}
 	args = args[1:]
@@ -122,7 +126,7 @@ func (r listenRequest) args() []string {
 	if r.budget != 0 {
 		args = append(args, "--max-bytes", strconv.FormatInt(r.budget, 10))
 	}
-	return args
+	return scopedArgs(r.projectOverride, args...)
 }
 
 func (r listenRequest) bounds(rate int64) (start, end int64) {
@@ -142,7 +146,7 @@ func (r listenRequest) bounds(rate int64) (start, end int64) {
 	return start, end
 }
 
-func listen(args []string, handles audioHandles) (any, *commandError) {
+func listen(args []string, override string, handles audioHandles) (any, *commandError) {
 	req, diagnostic := parseListen(args)
 	if diagnostic != nil {
 		return nil, diagnostic
@@ -150,9 +154,36 @@ func listen(args []string, handles audioHandles) (any, *commandError) {
 	if strings.HasPrefix(req.file, audioHandlePrefix) {
 		return handles.export(req)
 	}
-	window, err := media.ReadWindow(req.file, req.bounds)
-	if err != nil {
-		return nil, audioError(req.file, err)
+	var window media.Window
+	var identity *project.Identity
+	label := filepath.Base(req.file)
+	if strings.HasPrefix(req.file, project.TakePrefix) {
+		p, diagnostic := resolveProject(override)
+		if diagnostic != nil {
+			return nil, diagnostic
+		}
+		defer p.Close()
+		id, take, err := p.ShowTake(req.file)
+		if err != nil {
+			return nil, projectError(err)
+		}
+		file, err := p.OpenTakeOriginal(take)
+		if err != nil {
+			return nil, staleTakeSource(req.file)
+		}
+		defer file.Close()
+		window, err = media.ReadWindowFrom(file, req.file, req.bounds)
+		if err != nil || window.Digest != take.Digest {
+			return nil, staleTakeSource(req.file)
+		}
+		identity, label = &id, take.Ref
+		req.projectOverride, req.projectRoot = override, p.RootPath()
+	} else {
+		var err error
+		window, err = media.ReadWindow(req.file, req.bounds)
+		if err != nil {
+			return nil, audioError(req.file, err)
+		}
 	}
 	start, end := req.bounds(window.SampleRate)
 	limit := window.Frames
@@ -161,12 +192,17 @@ func listen(args []string, handles audioHandles) (any, *commandError) {
 	}
 	end = min(end, limit)
 	if req.endMS > window.DurationMS || end <= start {
-		return nil, &commandError{Code: "INVALID_LISTEN_RANGE", Message: "The selected window is empty or exceeds the source duration.", Hint: "Use cue probe to check the duration and choose a nonempty range and an available part.", Subject: req.file}
+		hint := "Use cue probe to check the duration and choose a nonempty range and an available part."
+		if identity != nil {
+			hint = "Use cue show take:ID to check the duration and choose a nonempty range and an available part."
+		}
+		return nil, &commandError{Code: "INVALID_LISTEN_RANGE", Message: "The selected window is empty or exceeds the source duration.", Hint: hint, Subject: req.file}
 	}
 	result := listenResult{
-		Digest: window.Digest, SourceSampleRate: window.SampleRate,
+		Identity: identity,
+		Digest:   window.Digest, SourceSampleRate: window.SampleRate,
 		StartFrame: start, EndFrame: end, DurationMS: media.DurationMS(end-start, window.SampleRate),
-		Label: filepath.Base(req.file), SampleRate: media.CompactRate, Channels: 1,
+		Label: label, SampleRate: media.CompactRate, Channels: 1,
 		Guidance: listenGuidance,
 	}
 	if req.stereo {

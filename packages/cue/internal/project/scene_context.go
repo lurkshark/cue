@@ -63,12 +63,7 @@ func (p *Project) SceneContext(id string) (Identity, SceneContext, error) {
 	if view.Pronunciations, err = tx.pronunciations(); err != nil {
 		return Identity{}, SceneContext{}, err
 	}
-	// The setup brief anchors strategy even after its Markdown is replaced.
-	err = tx.QueryRow(`SELECT json_extract(i.interview, '$.answers.strategy')
-		FROM brief AS setup JOIN content_revisions AS b ON b.revision = setup.revision
-		CROSS JOIN content_revisions AS i
-		WHERE i.interview IS NOT NULL AND i.position <= b.position
-		ORDER BY i.position DESC LIMIT 1`).Scan(&view.Strategy)
+	view.Strategy, err = tx.frozenStrategy()
 	if err != nil {
 		return Identity{}, SceneContext{}, err
 	}
@@ -80,6 +75,17 @@ func (p *Project) SceneContext(id string) (Identity, SceneContext, error) {
 	}
 	identity, err := tx.identity(p.initial)
 	return identity, view, err
+}
+
+func (c *catalogTx) frozenStrategy() (string, error) {
+	var strategy string
+	// The setup brief anchors strategy even after its Markdown is replaced.
+	err := c.QueryRow(`SELECT json_extract(i.interview, '$.answers.strategy')
+		FROM brief AS setup JOIN content_revisions AS b ON b.revision = setup.revision
+		CROSS JOIN content_revisions AS i
+		WHERE i.interview IS NOT NULL AND i.position <= b.position
+		ORDER BY i.position DESC LIMIT 1`).Scan(&strategy)
+	return strategy, err
 }
 
 func (c *catalogTx) pronunciations() ([]Pronunciation, error) {

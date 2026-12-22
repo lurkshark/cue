@@ -36,6 +36,7 @@ type catalogTx struct {
 	hasBriefReplacements bool
 	legacyScenes         bool
 	hasSceneBook         bool
+	hasRecordings        bool
 }
 
 func (p *Project) beginCatalog(mode catalogMode) (*catalogTx, error) {
@@ -55,8 +56,9 @@ func (p *Project) beginCatalog(mode catalogMode) (*catalogTx, error) {
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'content_revisions'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'brief_replacements'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'scenes'),
-		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'scene_book')`).
-		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook)
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'scene_book'),
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'recording_takes')`).
+		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings)
 	if err != nil {
 		c.close()
 		return nil, err
