@@ -272,6 +272,15 @@ Audition MUST produce a bounded stereo window around the selected join with sour
 ### CUE-088
 master MUST render the active edit, defaulting to uncut audio, with stable PCM, provenance, peak and frame count. Reject clipped output with recovery guidance before finalizing. Preserve earlier renders and allow explicit export to a fresh file. No automatic publication.
 
+### CUE-089
+Resolve takes relative to the supplied plan. Decode mixed mono and stereo WAV and MP3 at differing sample rates. Check MUST return per-line source identity, effective spans and total duration after trims, spacing and fades, plus peak, without writing output. Reject missing files, an entire trimmed line or conflicting gap and crossfade on one boundary.
+
+### CUE-090
+Render MUST use the checked order and gains and produce a new 24 kHz mono PCM listening copy. Refuse clipped results and crossfades beyond either available side. Preserve the destination and all inputs on failure.
+
+### CUE-091
+Preparing prose MUST create one ordered narrator line per nonempty paragraph with distinct suggested take paths. Preserve punctuation and mark the plan as a draft. Checking an unfinished plan MUST list all missing or empty takes together and show draft status. Block rendering until the draft flag is cleared and every line is available. Keep one line-plan format.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -677,3 +686,19 @@ master MUST render the active edit, defaulting to uncut audio, with stable PCM, 
 - integrated-master: `overloads` counts individual channel samples above full scale in absolute amplitude. Preview audio with overloads encodes those samples at the PCM16 limits.
 
 - integrated-master: A render without a draft has stage `render`. All saved mixes use project-scoped `render:` references derived from the stage, manifest, and WAV digest.
+
+- line-assembly: `gap_ms` and `crossfade_ms` apply before the line that contains them. Crossfades use the existing equal-power default.
+
+- line-assembly: The check receipt reports `draft`, `sample_rate`, `duration_ms` rounded up, and linear `peak` before PCM encoding. Its ordered `lines` entries give the original file-byte `source_digest`, `source_sample_rate`, and half-open `source_start_frame` and `source_end_frame` in the decoded clock, plus `output_start_frame` and `output_end_frame` on the 24 kHz output clock shared with render.
+
+- line-assembly: A prepared plan uses narrator speakers, distinct relative suggestions for take paths, and zero trims, gaps, overlaps, and gains. The plan requires an explicit boolean `draft`, and checking a draft with all takes available returns measurements and `draft: true`.
+
+- line-assembly: Missing files, zero-byte files, and blank take paths produce `LINE_TAKES_MISSING`. Check returns the draft status and an ordered `missing` array with each one-based `line` number and its authored `take` value.
+
+- line-assembly: Invalid plan fields or joins use `INVALID_LINE_PLAN`. Rendering an otherwise ready draft returns `LINE_PLAN_DRAFT`, and render reuses `MIX_OVERLOAD` for clipping and `AUDIO_OUTPUT_EXISTS` for an occupied destination.
+
+- line-assembly: Omitted trim, gap, crossfade, and gain fields default to zero. Trims round up to whole source frames, and stereo takes are averaged before gain and crossfading.
+
+- line-assembly: A gap on the first line inserts leading silence. Each crossfade uses the available frames of its two adjacent lines, excluding frames already used in an earlier crossfade.
+
+- line-assembly: Prepared paragraphs join wrapped lines with a space and suggest `takes/line-001.wav` and subsequent numbered paths. A take that decodes to zero frames is empty.

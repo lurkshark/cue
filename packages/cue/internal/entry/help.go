@@ -136,9 +136,9 @@ var helpEntries = []helpEntry{
 		[]string{"cue compare narrator", "cue compare narrator 01:first:700:2550 02:reply --level-match", `cue compare --term "night watch" --at 01:first:700:2550 --out readings.wav`},
 	},
 	{
-		"check", []string{"cue [--project DIR] check SCENE"},
-		"Verify the selected take for every recording job in a ready scene. Supply the bare scene ID. The report identifies missing selections, digest failures, decode failures, and usable recordings. After a successful check, follow next_args to start or resume any unfinished review in the scene.",
-		[]string{"cue check 01"},
+		"check", []string{"cue [--project DIR] check SCENE", checkLinesUsage, prepareLinesUsage},
+		"Verify the selected take for every recording job in a ready scene. Supply the bare scene ID. The report identifies missing selections, digest failures, decode failures, and usable recordings. After a successful check, follow next_args to start or resume any unfinished review in the scene. Outside a project, use --lines to check an ordered JSON line plan. Set draft to true or false and supply a lines array with speaker, text, and take for each line. Relative takes resolve from the plan directory. Use trim_head_ms and trim_tail_ms to trim, gap_ms or crossfade_ms before the line, and gain_db to adjust its level. Check reports source spans, output spans, duration, and peak without writing audio. Use --lines --source to prepare an editable draft JSON plan from prose on stdout.",
+		[]string{"cue check 01", "cue check --lines --source story.txt > lines.json", "cue check --lines lines.json"},
 	},
 	{
 		"mix-check", []string{"cue [--project DIR] mix-check SCENE [DRAFT]"},
@@ -152,9 +152,9 @@ var helpEntries = []helpEntry{
 		[]string{"cue audition 01 rhythm.json", "cue audition 01 rhythm.json reply"},
 	},
 	{
-		"render", []string{"cue [--project DIR] render SCENE [DRAFT]"},
-		"Keep an exportable 48 kHz stereo WAV and mix manifest for the scene. A supplied draft creates a separate preview of the selected take. With no draft, render the active audio. Use cue export with the returned ref to save a copy.",
-		[]string{"cue render 01", "cue render 01 rhythm.json"},
+		"render", []string{"cue [--project DIR] render SCENE [DRAFT]", renderLinesUsage},
+		"Keep an exportable 48 kHz stereo WAV and mix manifest for the scene. A supplied draft creates a separate preview of the selected take. With no draft, render the active audio. Use cue export with the returned ref to save a copy. Use --lines outside a project to render a finished line plan with draft set to false. Run cue check --lines PLAN to inspect it first. Render writes a 24 kHz mono PCM16 WAV to a fresh path and refuses overloads.",
+		[]string{"cue render 01", "cue render 01 rhythm.json", "cue render --lines lines.json --out readings.wav"},
 	},
 	{
 		"master", []string{"cue [--project DIR] master SCENE"},
@@ -320,6 +320,7 @@ func rootHelp() any {
 			"Use cue windows to plan full listening coverage or find candidate excerpts for endings, effects, and sample matches.",
 			"Use cue import transcript to attach optional evidence. Use cue review take:ID --diff to find playback windows for discrepancies.",
 			"Use cue mix-check to measure the integrated performance, cue audition to hear draft joins, and cue render or cue master to keep an exportable WAV.",
+			"Use cue check --lines --source FILE to prepare standalone line readings, cue check --lines PLAN to measure them, and cue render --lines PLAN --out FILE to save a listening copy.",
 			"Use cue export to make working copies for editing. Use cue help TOPIC for argument shapes and examples.",
 		},
 		Examples: []string{"cue init ./production", "cue --project ./production import source story.txt --id story", "cue --project ./production next"},

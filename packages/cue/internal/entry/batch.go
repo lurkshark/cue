@@ -127,34 +127,11 @@ func batchPlan(req batchRequest, in io.Reader) ([]batchEntry, *commandError) {
 
 func readBatchEntry(dec *json.Decoder) (batchEntry, error) {
 	var entry batchEntry
-	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
-		return entry, fmt.Errorf("expected a JSON object")
-	}
-	fields := map[string]any{
+	seen, err := decodeObjectFields(dec, map[string]any{
 		"label": &entry.label, "file": &entry.file, "ref": &entry.ref, "start_ms": &entry.start, "end_ms": &entry.end,
-	}
-	seen := map[string]bool{}
-	for dec.More() {
-		token, err := dec.Token()
-		if err != nil {
-			return entry, err
-		}
-		field, _ := token.(string)
-		dest, known := fields[field]
-		if !known || seen[field] {
-			return entry, fmt.Errorf("unknown or repeated key %q", field)
-		}
-		seen[field] = true
-		var value json.RawMessage
-		if err := dec.Decode(&value); err != nil {
-			return entry, err
-		}
-		if string(value) == "null" || json.Unmarshal(value, dest) != nil {
-			return entry, fmt.Errorf("invalid value for %q", field)
-		}
-	}
-	if token, err := dec.Token(); err != nil || token != json.Delim('}') {
-		return entry, fmt.Errorf("expected the end of the JSON object")
+	})
+	if err != nil {
+		return entry, err
 	}
 	if !seen["label"] || !seen["start_ms"] || !seen["end_ms"] || seen["file"] == seen["ref"] ||
 		(seen["file"] && entry.file == "") || (seen["ref"] && !strings.HasPrefix(entry.ref, project.TakePrefix)) {
@@ -165,6 +142,36 @@ func readBatchEntry(dec *json.Decoder) (batchEntry, error) {
 	}
 	entry.subject = entry.file + entry.ref
 	return entry, nil
+}
+
+func decodeObjectFields(dec *json.Decoder, fields map[string]any) (map[string]bool, error) {
+	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
+		return nil, fmt.Errorf("expected a JSON object")
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		token, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		field, _ := token.(string)
+		dest, known := fields[field]
+		if !known || seen[field] {
+			return nil, fmt.Errorf("unknown or repeated key %q", field)
+		}
+		seen[field] = true
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return nil, err
+		}
+		if string(value) == "null" || json.Unmarshal(value, dest) != nil {
+			return nil, fmt.Errorf("invalid value for %q", field)
+		}
+	}
+	if token, err := dec.Token(); err != nil || token != json.Delim('}') {
+		return nil, fmt.Errorf("expected the end of the JSON object")
+	}
+	return seen, nil
 }
 
 type batchResult struct {

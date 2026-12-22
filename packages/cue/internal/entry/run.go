@@ -78,6 +78,9 @@ func dispatch(args []string, in io.Reader, handles audioHandles) (any, *commandE
 	case "eval", "run":
 		return inspectScript(override, args, in, reportPages(handles))
 	}
+	if (args[0] == "check" || args[0] == "render") && len(args) > 1 && args[1] == "--lines" {
+		return lineAssembly(args[0], args[2:])
+	}
 
 	if args[0] == "init" {
 		if override != "" || len(args) != 2 || args[1] == "" {
