@@ -62,6 +62,15 @@ Before scripting, scene-stage next MUST give runnable next_args for scene with a
 ### CUE-018
 Malformed JSON, duplicate cue IDs, unknown speaker, ambiguous speech plus sound or empty cues MUST fail with nonzero exit and error.code INVALID_SCENE. An incomplete brief MUST yield BRIEF_REQUIRED and a second valid scene SCENE_EXISTS, both nonzero. Failures MUST preserve revision, guidance and any saved scene.
 
+### CUE-019
+`cue import take PATH` MUST store the caller-relative recording independently, returning exit 0, project, new revision, ref take:performance, origin external and all probe fields. Before listening notes, next MUST return stage review with current project, revision, ref, sha256, scene_id, ordered cue_ids, coverage unknown and next_args ["review","take:performance","0","END","--out","PATH"] with END replaced by the decimal frame count capped at ten seconds.
+
+### CUE-020
+`cue review take:performance FRAME END --out PATH` MUST create a new caller-relative WAV with exactly the requested source frames at original rate and channels, surviving replacement of the import input. Return exit 0, project, revision, source sha256, ref, stage raw, nonempty label, start_frame, end_frame, path and, if more remains, next_args continuing at END for up to ten seconds. Retrieval MUST leave next unchanged.
+
+### CUE-021
+Missing and malformed imports MUST use probe errors. Empty recordings return INVALID_AUDIO and replacing a saved take returns TAKE_EXISTS. Empty, reversed, nonnumeric, negative, past-end or over-ten-second ranges MUST return INVALID_RANGE without creating output. Existing output returns OUTPUT_EXISTS without overwrite. All failures return nonzero with error.code and preserve next and any stored take.
+
 ## Decisions
 
 - import-source: Retrying an import of the same bytes at the same ID returns the existing receipt without advancing the revision.

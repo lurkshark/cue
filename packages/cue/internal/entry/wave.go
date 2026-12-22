@@ -15,15 +15,13 @@ type waveInfo struct {
 	Frames   int64  `json:"frames"`
 	Duration int64  `json:"duration_ms"`
 	Digest   string `json:"sha256"`
+	offset   int64
 }
 
 func probe(path string) (*waveInfo, *diagnostic) {
-	f, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, &diagnostic{"AUDIO_NOT_FOUND", "Check the recording path relative to the current folder."}
-	}
-	if err != nil {
-		return nil, &diagnostic{"AUDIO_UNREADABLE", "Check read access to the recording."}
+	f, problem := openAudio(path)
+	if problem != nil {
+		return nil, problem
 	}
 	defer f.Close()
 	return inspect(f)
@@ -75,6 +73,7 @@ func inspect(input io.Reader) (*waveInfo, *diagnostic) {
 				return nil, invalid
 			}
 			dataSize = size
+			info.offset = int64(le.Uint32(header[4:])) + 8 - body.N
 		}
 		if _, err := io.CopyN(io.Discard, body, skip); err != nil {
 			return nil, invalid
@@ -90,4 +89,15 @@ func inspect(input io.Reader) (*waveInfo, *diagnostic) {
 	info.Duration = (info.Frames*1000 + info.Rate - 1) / info.Rate
 	info.Digest = hex.EncodeToString(hash.Sum(nil))
 	return &info, nil
+}
+
+func openAudio(path string) (*os.File, *diagnostic) {
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, &diagnostic{"AUDIO_NOT_FOUND", "Check the recording path relative to the current folder."}
+	}
+	if err != nil {
+		return nil, &diagnostic{"AUDIO_UNREADABLE", "Check read access to the recording."}
+	}
+	return f, nil
 }

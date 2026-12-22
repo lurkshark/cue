@@ -100,6 +100,10 @@ func (p *project) sceneGuidance(result map[string]any) {
 		ids[i] = c.ID
 	}
 	result["scene_id"], result["cue_ids"] = p.Scene.ID, ids
+	if p.Take != nil {
+		p.reviewGuidance(result)
+		return
+	}
 	result["stage"] = "take"
 	result["guidance"] = "Check cue show scene, then import an external mono or stereo 16-bit PCM WAV performance."
 	result["next_args"] = []string{"import", "take", "PATH"}

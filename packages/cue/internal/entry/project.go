@@ -15,6 +15,7 @@ type project struct {
 	Story    string            `json:"story,omitempty"`
 	Brief    map[string]string `json:"brief,omitempty"`
 	Scene    *scene            `json:"scene,omitempty"`
+	Take     *waveInfo         `json:"take,omitempty"`
 	marker   string
 }
 
@@ -88,6 +89,12 @@ func resolve(root string) (*project, *diagnostic) {
 			data, err := os.ReadFile(marker)
 			var p project
 			if err != nil || !utf8.Valid(data) || json.Unmarshal(data, &p) != nil || p.ID == "" || p.Revision == "" {
+				return nil, invalid
+			}
+			if p.Scene != nil && !p.Scene.valid() {
+				return nil, invalid
+			}
+			if p.Take != nil && (p.Scene == nil || p.Take.Rate <= 0 || p.Take.Frames <= 0) {
 				return nil, invalid
 			}
 			p.marker = marker

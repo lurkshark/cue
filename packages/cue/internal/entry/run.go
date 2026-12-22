@@ -58,6 +58,10 @@ func execute(args []string) (any, *diagnostic) {
 		return p.addScene(args[1])
 	case len(args) == 2 && args[0] == "show" && args[1] == "scene":
 		return p.showScene()
+	case len(args) == 3 && args[0] == "import" && args[1] == "take":
+		return p.importTake(args[2])
+	case len(args) == 6 && args[0] == "review" && args[1] == takeRef && args[4] == "--out":
+		return p.review(args[2], args[3], args[5])
 	case args[0] == "brief":
 		return p.updateBrief(args[1:])
 	case len(args) == 2 && args[0] == "show" && args[1] == "brief":
