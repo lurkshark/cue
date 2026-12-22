@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T143908-816e7221fe745eec3cef4957
 ---
 
@@ -42,7 +42,11 @@ A retry using the same key, caller, project, script, imports and arguments MUST 
 - `GOPROXY=off CGO_ENABLED=0 go test ./packages/cue/... -skip 'Test_CUE_07[6-8]_' -count=1` passed the preceding module suite. `GOPROXY=off CGO_ENABLED=0 fireweed verify private-working-state` passed the evals phase with existing case-count warnings for CUE-005, CUE-013, CUE-018, and CUE-060.
 - The CUE-076 eval edits a line during active scene iteration and compares the stale filter before and after the edit. The script authoring change introduces scene creation and retirement, which can exercise actual membership changes during a loop. The CUE-078 retry eval varies program bytes, the apply reason, and the project. This slice exposes one CLI actor. The named-recipe slice supplies the public dependency and argument inputs for extending retry coverage.
 - The existing disposable files under `packages/cue/internal/entry` can parse apply options, route receipts, and enforce result limits. `packages/cue/internal/hosted` can expose editable handles and immutable base reads, and `packages/cue/internal/project` can stage domain edits, reuse impact comparison, and commit against the live catalog with receipt and retry checks. The retained facade already builds and needs no stub.
+## Audit
+
+No findings; checked CUE-076, CUE-077, CUE-078
 ## Provenance
 
 - evals 2026-12-22T14:46:29.257287Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=527 failing=23 passing=499
+- audit 2026-12-22T14:47:06.339734Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
