@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T033155-b500160f5ed6071f733155cb
 ---
 
 ## Motivation
@@ -12,13 +14,13 @@ Use cue.Run with project resolution as for next. Use one inline JSON argument as
 
 ## Added
 
-### new:record-scene
+### CUE-016
 After approach, audience and strategy, `cue scene JSON` MUST save a scene with id, voice (id, name and optional character) and ordered nonempty cues (unique id, either speaker matching the voice and text with optional direction, or sound alone). Values are nonblank strings. Success returns exit 0 with project and new revision. `cue show scene` MUST reopen that version with the exact scene object under scene, preserving the original story separately.
 
-### new:scene-guide
+### CUE-017
 Before scripting, scene-stage next MUST give runnable next_args for scene with an example including speech and sound. After saving and before take import, next MUST return stage take, current project and revision, scene_id, ordered cue_ids and next_args ["import","take","PATH"].
 
-### new:scene-errors
+### CUE-018
 Malformed JSON, duplicate cue IDs, unknown speaker, ambiguous speech plus sound or empty cues MUST fail with nonzero exit and error.code INVALID_SCENE. An incomplete brief MUST yield BRIEF_REQUIRED and a second valid scene SCENE_EXISTS, both nonzero. Failures MUST preserve revision, guidance and any saved scene.
 
 ## Modified
@@ -26,3 +28,7 @@ Malformed JSON, duplicate cue IDs, unknown speaker, ambiguous speech plus sound 
 ## Removed
 
 ## Decisions
+## Provenance
+
+- evals 2026-12-22T03:32:28.236098Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=18 failing=3 passing=15
+
