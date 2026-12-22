@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T134728-545ebd8671e69ff7907ab679
 ---
 
 ## Motivation
@@ -14,10 +16,10 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 7–10.
 
 ## Added
 
-### new:switch-recording-selection
+### CUE-068
 Cue MUST select a verified take for its own scene and job only, preserving every previous take and recording the reason. Reject stale base, mismatched script or job and incompatible active edits. Recompute current listening state, impacted reviews and next action on reopen.
 
-### new:switch-recording-restore
+### CUE-069
 Before integrated finishing, restore MUST switch the entire saved scene and verified raw selection together between named scripts. Check the current script and selection match --from, and destination recording and attached dependencies still match. Reject missing scripts, conflicting edits or mismatched inputs without altering either name. Switching back reuses audio.
 
 ## Modified
@@ -25,3 +27,17 @@ Before integrated finishing, restore MUST switch the entire saved scene and veri
 ## Removed
 
 ## Decisions
+
+- `--select` accepts a retained `take:ID`. The take identifies its job, including an isolated sound job in a layered scene. A selection change advances the project content revision and its reason is readable in `cue history scene:ID`.
+- Use `STALE_SCENE_BASE` for a stale selection base, `STALE_AUDIO_SOURCE` for an unavailable retained recording, and `PERFORMANCE_NOT_FOUND` for an unknown restore name. Identify the scene, take, or name respectively in `error.subject`.
+
+## Notes
+
+- `GOPROXY=off CGO_ENABLED=0 go test ./packages/cue/evals -run 'Test_CUE_06[89]_' -count=1` compiled and reached the public CLI. CUE-068 selection of a matching take and CUE-069 restore requests with mismatching or missing named inputs failed because the CLI returned `USAGE` for both switch forms.
+- The active-edit eval uses the public edit workflow once Cue advertises edited review. That dependency is a later change. The current evals exercise conflicting script and selection inputs through document and take imports.
+- `GOPROXY=off CGO_ENABLED=0 go test ./packages/cue/... -skip 'Test_CUE_06[89]_' -count=1` passed the preceding module evals. `GOPROXY=off CGO_ENABLED=0 fireweed verify switch-recording` passed eval-phase verification with existing case-count warnings for CUE-005, CUE-013, CUE-018, and CUE-060.
+- Implementation can use the disposable CLI files `packages/cue/internal/entry/takes.go` and `help.go` for both forms. The disposable project files `performances.go`, `recording.go`, and `scene_store.go` hold named takes, raw selections, and historical scene documents. `scene_status.go`, `approval.go`, and `entry/run.go` supply the reopened review and resume views. New files under either internal package are writable.
+## Provenance
+
+- evals 2026-12-22T13:53:21.288098Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=446 failing=16 passing=425
+
