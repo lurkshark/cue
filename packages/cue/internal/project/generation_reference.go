@@ -27,6 +27,8 @@ type GenerationReference struct {
 	DurationMS   int64  `json:"duration_ms"`
 }
 
+func (r GenerationReference) filename() string { return "voice-generation-" + r.Digest + ".wav" }
+
 type GenerationWithdrawal struct {
 	Revision  string              `json:"revision"`
 	Reason    string              `json:"reason"`
@@ -72,7 +74,7 @@ func (p *Project) PermitGenerationReference(id, path string) (Identity, error) {
 			return Identity{}, err
 		}
 	}
-	if err := p.publishMedia(stage, "voice-generation-"+reference.Digest+".wav", reference.Digest); err != nil {
+	if err := p.publishMedia(stage, reference.filename(), reference.Digest); err != nil {
 		return Identity{}, fmt.Errorf("%w: %w", ErrVoiceSampleStore, err)
 	}
 	return identity, tx.Commit()

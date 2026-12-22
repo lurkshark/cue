@@ -1,9 +1,11 @@
 package project
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -62,19 +64,7 @@ func (p *Project) exportDocumentBody(ref string) (Identity, []byte, error) {
 }
 
 func writeExport(path string, body []byte) error {
-	if !filepath.IsAbs(path) {
-		caller, err := physicalCaller()
-		if err != nil {
-			return err
-		}
-		// Keep the original components so a link followed by ".." is checked.
-		path = caller + string(filepath.Separator) + path
-	}
-	parent, name := filepath.Split(path)
-	if !filepath.IsLocal(name) || name == "." || strings.EqualFold(name, metadataDir) {
-		return errors.New("expected a file path outside project metadata")
-	}
-	dir, err := openExportParent(parent)
+	dir, name, err := openExportDestination(path)
 	if err != nil {
 		return err
 	}
@@ -89,6 +79,42 @@ func writeExport(path string, body []byte) error {
 		return errors.Join(err, dir.Remove(name))
 	}
 	return nil
+}
+
+// WriteAudioExport publishes a complete WAV at a fresh path.
+func WriteAudioExport(path string, write func(io.Writer) error) error {
+	dir, name, err := openExportDestination(path)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	stage := ".cue-reel-" + rand.Text()
+	file, err := dir.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	defer dir.Remove(stage)
+	if err := errors.Join(write(file), file.Close()); err != nil {
+		return err
+	}
+	return dir.Link(stage, name)
+}
+
+func openExportDestination(path string) (*os.Root, string, error) {
+	if !filepath.IsAbs(path) {
+		caller, err := physicalCaller()
+		if err != nil {
+			return nil, "", err
+		}
+		// Keep the original components so a link followed by ".." is checked.
+		path = caller + string(filepath.Separator) + path
+	}
+	parent, name := filepath.Split(path)
+	if !filepath.IsLocal(name) || name == "." || strings.EqualFold(name, metadataDir) {
+		return nil, "", errors.New("expected a file path outside project metadata")
+	}
+	dir, err := openExportParent(parent)
+	return dir, name, err
 }
 
 func openExportParent(path string) (*os.Root, error) {

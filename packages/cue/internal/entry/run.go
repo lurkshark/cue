@@ -19,8 +19,8 @@ type commandError struct {
 	Subject string `json:"subject,omitempty"`
 }
 
-func Run(args []string, _ io.Reader, out, _ io.Writer, getenv func(string) string, now func() time.Time, _ http.RoundTripper) int {
-	result, err := dispatch(args, audioHandles{getenv: getenv, now: now})
+func Run(args []string, in io.Reader, out, _ io.Writer, getenv func(string) string, now func() time.Time, _ http.RoundTripper) int {
+	result, err := dispatch(args, in, audioHandles{getenv: getenv, now: now})
 	status := 0
 	if err != nil {
 		if result == nil {
@@ -36,7 +36,7 @@ func Run(args []string, _ io.Reader, out, _ io.Writer, getenv func(string) strin
 	return status
 }
 
-func dispatch(args []string, handles audioHandles) (any, *commandError) {
+func dispatch(args []string, in io.Reader, handles audioHandles) (any, *commandError) {
 	var override string
 	if len(args) > 0 && args[0] == "--project" {
 		if len(args) < 2 || args[1] == "" {
@@ -70,7 +70,22 @@ func dispatch(args []string, handles audioHandles) (any, *commandError) {
 		return probe(args[1])
 	}
 	if args[0] == "listen" {
+		if len(args) > 1 && args[1] == "--batch" {
+			return listenBatch(in, override, args[2:])
+		}
 		return listen(args[1:], override, handles)
+	}
+	if args[0] == "compare" {
+		req, diagnostic := parseCompare(args[1:])
+		if diagnostic != nil {
+			return nil, diagnostic
+		}
+		p, diagnostic := resolveProject(override)
+		if diagnostic != nil {
+			return nil, diagnostic
+		}
+		defer p.Close()
+		return compareVoice(p, override, req)
 	}
 	if args[0] == "reference" {
 		request, diagnostic := parseReference(args[1:])
@@ -152,7 +167,7 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 3
 	case "show":
 		return len(args) == 2 || len(args) == 4 && args[1] == "brief" && args[2] == "--at" && args[3] != ""
-	case "context", "history", "check", "compare":
+	case "context", "history", "check":
 		return len(args) == 2
 	case "review":
 		return len(args) >= 2
@@ -208,8 +223,6 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		return checkRecordings(p, override, args[1])
 	case "review":
 		return review(p, override, args[1:], handles)
-	case "compare":
-		return compareVoice(p, override, args[1])
 	case "import":
 		result, err = importFile(p, args, next)
 		var inputErr *project.AudioInputError

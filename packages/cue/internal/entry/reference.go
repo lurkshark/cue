@@ -1,10 +1,8 @@
 package entry
 
 import (
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
@@ -101,31 +99,4 @@ func reference(p *project.Project, override string, req referenceRequest) (any, 
 		projectResult
 		Ref string `json:"ref"`
 	}{projectResult{identity, scopedArgs(override, "show", ref)}, ref}, nil
-}
-
-func compareVoice(p *project.Project, override, id string) (any, *commandError) {
-	identity, voice, samples, err := p.CompareVoice(id)
-	if err != nil {
-		return nil, projectError(err)
-	}
-	type clip struct {
-		Label        string `json:"label"`
-		SourceDigest string `json:"source_digest"`
-		AudioURL     string `json:"audio_url"`
-	}
-	clips := make([]clip, 0, len(samples))
-	for i, sample := range samples {
-		clips = append(clips, clip{
-			Label:        fmt.Sprintf("%d. %s", i+1, filepath.Base(sample.SourcePath)),
-			SourceDigest: sample.SourceDigest,
-			AudioURL:     wavDataURL + base64.StdEncoding.EncodeToString(sample.WAV),
-		})
-	}
-	return struct {
-		projectResult
-		Ref       string `json:"ref"`
-		Character string `json:"character,omitempty"`
-		FishID    string `json:"fish_id,omitempty"`
-		Clips     []clip `json:"clips"`
-	}{projectResult{identity, scopedArgs(override, "show", voice.Ref)}, voice.Ref, voice.Character, voice.FishID, clips}, nil
 }

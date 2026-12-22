@@ -119,6 +119,15 @@ status MUST show union coverage, never double-count overlaps and distinguish unk
 ### CUE-037
 Before a defect is filed, the first review page MUST identify who may act under the current policy. Ask for scene, time, evidence, expectation and observation. Prompt the agent to compare editing, regeneration with revised direction and appropriate acceptance, weigh quality, cost, continuity and performance risk, then record a choice before acting. Playback alone grants no approval.
 
+### CUE-038
+Build an ordered reel with 180 ms separating clips, return an index mapping each excerpt to source and reel offsets and preserve labels. File and stdin plans MUST agree. Reject missing sources, empty plans, invalid windows or duplicate source selectors without publishing partial output.
+
+### CUE-039
+Large inline comparisons MUST page within transport limits with actual offsets and exact next_args. Split long clips without loss, preserve order and never duplicate the source tail. A complete export uses stereo and reports its path. Reject conflicting export and page options.
+
+### CUE-040
+Voice comparison MUST include listening references followed by selected performance excerpts for that voice, using explicit ranges first, then confirmed spans. Without listening references, include the current authorized generation sample locally when available. Never infer upload permission from a comparison. Return unresolved lines separately. Offer level matching with per-clip gain and headroom. Leave original audio unchanged.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -254,3 +263,19 @@ Before a defect is filed, the first review page MUST identify who may act under 
 - review-pages: Before the selected recordings have heard evidence, `next` leads to the recording check. A successful check hands off to review for that scene, and once evidence exists `next` resumes the first unfinished selection in scene and job order.
 
 - review-pages: The CLI records the actor as `agent` for an explicit heard report. Timed cue IDs follow the page's source interval, untimed cues provide context for the performance, and an isolated recording identifies its own cue.
+
+- batch-reels: Each plan entry has exactly one `file` or `ref` selector, with no repeated selector keys. Repeating the same selector and window is a duplicate, while distinct windows of the same source are valid.
+
+- batch-reels: Batch results identify `sample_rate`, `channels` and the actual half-open `reel_start_frame` and `reel_end_frame` of the WAV. The `index` entries report `label`, `source_digest`, `source_sample_rate`, `source_start_frame`, `source_end_frame`, and absolute `reel_start_frame` and `reel_end_frame` for the portion included in that result.
+
+- batch-reels: Inline batch and voice receipts use one-based `page` numbers and a default limit of 1 MiB for the whole encoded JSON response. Use `--page N` with the original batch or voice query to reopen a page directly.
+
+- batch-reels: Voice comparison retains the ordered `clips` array with compact WAV playback. Performance clips include the selected take `ref`, `scene`, `cue`, and source and reel frame coordinates with the same names as the batch index, and `unresolved` entries identify the scene and cue.
+
+- batch-reels: The active generation fallback uses the existing local reference excerpt format and reports the incoming source digest. A confirmed cue span must be tied to the selected take, so authored timing and general heard reports do not resolve a cue on their own.
+
+- batch-reels: `compare --level-match` applies preview gain and reports `gain_db` and remaining sample-peak `headroom_db` for each clip. The matching target and algorithm are implementation choices.
+
+- batch-reels: Batch inline pages use up to 20 seconds in compact mono or 3500 ms in stereo. Voice pages use up to 10 seconds on the compact reel clock. Without selectors, compare lists the voice's lines in active, ready scenes in scene and cue order.
+
+- batch-reels: Level matching targets a compact excerpt sample peak of −6 dBFS and uses one gain across all pages of that excerpt. A silent preview reports zero gain and null headroom.

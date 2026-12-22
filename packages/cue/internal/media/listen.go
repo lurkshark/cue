@@ -44,7 +44,7 @@ func ReadWindowFrom(source io.Reader, label string, bounds func(rate int64) (sta
 			return 0, err
 		}
 		if before/frameSize == start {
-			if _, err := io.Copy(&selected, io.LimitReader(input, (end-start)*frameSize)); err != nil {
+			if _, err := io.Copy(&selected, io.LimitReader(input, min(end-start, math.MaxInt64/frameSize)*frameSize)); err != nil {
 				return 0, err
 			}
 		}

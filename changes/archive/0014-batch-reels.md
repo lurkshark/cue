@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: impl
+phase: applied
 run: 20261222T104923-92220d33243193f5edde4e21
 ---
 
@@ -38,6 +38,8 @@ Voice comparison MUST include listening references followed by selected performa
 - Voice comparison retains the ordered `clips` array with compact WAV playback. Performance clips include the selected take `ref`, `scene`, `cue`, and source and reel frame coordinates with the same names as the batch index, and `unresolved` entries identify the scene and cue.
 - The active generation fallback uses the existing local reference excerpt format and reports the incoming source digest. A confirmed cue span must be tied to the selected take, so authored timing and general heard reports do not resolve a cue on their own.
 - `compare --level-match` applies preview gain and reports `gain_db` and remaining sample-peak `headroom_db` for each clip. The matching target and algorithm are implementation choices.
+- Batch inline pages use up to 20 seconds in compact mono or 3500 ms in stereo. Voice pages use up to 10 seconds on the compact reel clock. Without selectors, compare lists the voice's lines in active, ready scenes in scene and cue order.
+- Level matching targets a compact excerpt sample peak of −6 dBFS and uses one gain across all pages of that excerpt. A silent preview reports zero gain and null headroom.
 
 ## Notes
 
@@ -46,12 +48,15 @@ Voice comparison MUST include listening references followed by selected performa
 - The existing Go suite passed with CUE-038 through CUE-040 excluded. The boundary hook and `fireweed verify batch-reels` passed in evals with CGO disabled and `GOPROXY=off`. Fireweed reported existing case-count warnings for CUE-005, CUE-013, and CUE-018.
 - Implementation-writable dispatch and help live in `packages/cue/internal/entry/run.go` and `help.go`. Batch parsing and receipts can use disposable entry files alongside `listen.go`, with PCM assembly under `internal/media/`. Voice comparison can use `entry/reference.go` and disposable project files alongside `voice_samples.go`, `generation_reference.go`, and `recording_check.go`. No public API stub is needed.
 - Corrected the mixed-rate assertion after the implementation block. The 19–26 ms clip spans source frames [304, 416) at 16 kHz and 336 reel frames at 48 kHz. The eval retains the exact source endpoints and converts interior cuts to the source clock. The focused rerun still failed on missing batch and comparison behavior across CUE-038 through CUE-040.
+- Restored the saved implementation from Fireweed attempt 1 after independent re-audit of the corrected CUE-038 assertion. Full offline verification passed, including exact mixed-rate source and reel coordinates and file and stdin PCM comparisons.
+
 ## Provenance
 
 - evals 2026-12-22T10:57:09.023815Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=237 failing=11 passing=223
 - audit 2026-12-22T11:06:16.782789Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-22T11:06:51.670155Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=237 failing=11 passing=223
 - audit 2026-12-22T11:07:44.381342Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-22T11:08:05.790145Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=237 failing=0 passing=234
 
 ## Audit
 

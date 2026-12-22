@@ -37,9 +37,11 @@ var helpEntries = []helpEntry{
 		[]string{"cue probe recordings/take.wav", "cue probe final.mp3"},
 	},
 	{
-		"listen", []string{"cue listen FILE [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue [--project DIR] listen take:ID [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue listen HANDLE [START_MS END_MS] --out FILE"},
-		"Play a caller-relative or absolute WAV or MP3 without opening a project, or use take:ID to play the retained original from a project. The start is included and the end is excluded. Compact playback defaults to 16 kHz mono in parts of up to 20 seconds. Stereo playback uses 48 kHz stereo in parts of up to 3500 ms. Parts start at 1. Use --out to save a fresh WAV, or --max-bytes to limit the encoded JSON response. Follow next_args to continue playback or retrieve an excerpt by handle. Pass the returned audio: handle and --out to export the whole excerpt in its selected format. Optional handle times are relative to the start of the excerpt. Choose a remedy under the applicable editorial policy before correcting a defect. Approval requires a separate decision.",
-		[]string{"cue listen rehearsal.mp3 1000 4500", "cue listen take:local-01 --stereo", "cue listen recordings/take.wav --stereo --part 2 --out excerpt.wav", `cue listen "$HANDLE" 100 450 --out excerpt.wav`},
+		"listen", []string{"cue listen FILE [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue [--project DIR] listen take:ID [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue listen HANDLE [START_MS END_MS] --out FILE", batchUsage},
+		"Play a caller-relative or absolute WAV or MP3 without opening a project, or use take:ID to play the retained original from a project. The start is included and the end is excluded. Compact playback defaults to 16 kHz mono in parts of up to 20 seconds. Stereo playback uses 48 kHz stereo in parts of up to 3500 ms. Parts start at 1. Use --out to save a fresh WAV, or --max-bytes to limit the encoded JSON response. Follow next_args to continue playback or retrieve an excerpt by handle. Pass the returned audio: handle and --out to export the whole excerpt in its selected format. Optional handle times are relative to the start of the excerpt. For --batch, pass a JSON array of labeled windows from a file or stdin. Give each entry a file path or a ref containing a take:ID and both time boundaries. The reel uses 180 ms gaps. Reopen inline pages with the same plan and --page N, starting at 1. For stdin, resupply the plan on each invocation. Batch --out saves the complete stereo reel. Choose a remedy under the applicable editorial policy before correcting a defect. Approval requires a separate decision.",
+		[]string{"cue listen rehearsal.mp3 1000 4500", "cue listen take:local-01 --stereo", "cue listen recordings/take.wav --stereo --part 2 --out excerpt.wav", `cue listen "$HANDLE" 100 450 --out excerpt.wav`,
+			`rehearsals.json contains [{"label":"First reading","file":"rehearsal.wav","start_ms":0,"end_ms":3500},{"label":"Second reading","ref":"take:local-01","start_ms":1000,"end_ms":4500}]`,
+			"cue listen --batch rehearsals.json --out reel.wav"},
 	},
 	{
 		"next", []string{"cue [--project DIR] next"},
@@ -97,9 +99,9 @@ var helpEntries = []helpEntry{
 		},
 	},
 	{
-		"compare", []string{"cue [--project DIR] compare VOICE"},
-		"Play the opening of each local listening sample in attachment order. Use a voice ID or voice:ID. Each clip gives its source digest and a playable WAV.",
-		[]string{"cue compare narrator"},
+		"compare", []string{compareUsage},
+		"Use a voice ID or voice:ID. Hear local listening samples in attachment order, followed by excerpts from the selected scene performances. A voice without listening samples can preview its current authorized generation reference locally. Give an explicit half-open millisecond range for a cue or use a confirmed span for its selected take when available. Unresolved cues appear separately. Follow next_args or reopen a page with the same query and --page N. Use --level-match to match preview sample peaks and report gain and headroom. Upload permission requires its own explicit grant.",
+		[]string{"cue compare narrator", "cue compare narrator 01:first:700:2550 02:reply --level-match"},
 	},
 	{
 		"check", []string{"cue [--project DIR] check SCENE"},

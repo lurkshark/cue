@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 )
@@ -43,7 +42,6 @@ type ListeningSample struct {
 	SourcePath   string
 	SourceDigest string
 	format       string
-	WAV          []byte
 }
 
 func (s ListeningSample) filename() string {
@@ -121,40 +119,6 @@ func (p *Project) AttachListeningSample(id, path string) (Identity, error) {
 	return identity, tx.Commit()
 }
 
-func (p *Project) CompareVoice(id string) (Identity, Voice, []ListeningSample, error) {
-	id = strings.TrimPrefix(id, VoicePrefix)
-	tx, err := p.beginCatalog(catalogRead)
-	if err != nil {
-		return Identity{}, Voice{}, nil, err
-	}
-	if tx != nil {
-		defer tx.close()
-	}
-	voice, err := tx.requireVoice(id)
-	if err != nil {
-		return Identity{}, Voice{}, nil, err
-	}
-	identity, err := tx.identity(p.initial)
-	if err != nil {
-		return Identity{}, Voice{}, nil, err
-	}
-	samples, err := tx.listeningSamples(id)
-	if err != nil {
-		return Identity{}, Voice{}, nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return Identity{}, Voice{}, nil, err
-	}
-	for i := range samples {
-		wav, err := p.listeningClip(samples[i])
-		if err != nil {
-			return Identity{}, Voice{}, nil, fmt.Errorf("%w: %w", ErrVoiceSampleStore, err)
-		}
-		samples[i].WAV = wav
-	}
-	return identity, voice, samples, nil
-}
-
 func (c *catalogTx) listeningSamples(id string) ([]ListeningSample, error) {
 	samples := []ListeningSample{}
 	if !c.hasVoiceSamples {
@@ -177,25 +141,29 @@ func (c *catalogTx) listeningSamples(id string) ([]ListeningSample, error) {
 	return samples, rows.Err()
 }
 
-func (p *Project) listeningClip(sample ListeningSample) ([]byte, error) {
-	const clipMS = 3500
+const referenceExcerptMS = 3500
+
+func (p *Project) listeningExcerpt(sample ListeningSample) (media.Window, error) {
 	if !validMediaDigest(sample.SourceDigest) || (sample.format != "wav" && sample.format != "mp3") {
-		return nil, errors.New("invalid listening sample identity")
+		return media.Window{}, errors.New("invalid listening sample identity")
 	}
-	file, err := p.openStoredMedia(sample.filename())
+	return p.referenceExcerpt(sample.filename(), sample.SourceDigest)
+}
+
+func (p *Project) referenceExcerpt(name, digest string) (media.Window, error) {
+	file, err := p.openStoredMedia(name)
 	if err != nil {
-		return nil, err
+		return media.Window{}, err
 	}
 	defer file.Close()
-	window, err := media.ReadWindowFrom(file, sample.filename(), func(rate int64) (int64, int64) {
-		return 0, clipMS * rate / 1000
+	window, err := media.ReadWindowFrom(file, name, func(rate int64) (int64, int64) {
+		return 0, referenceExcerptMS * rate / 1000
 	})
 	if err != nil {
-		return nil, err
+		return media.Window{}, err
 	}
-	if window.Digest != sample.SourceDigest {
-		return nil, errors.New("listening sample does not match its source digest")
+	if window.Digest != digest || window.Frames == 0 {
+		return media.Window{}, errors.New("reference sample does not match its recorded audio identity")
 	}
-	frames := min(window.Frames, clipMS*window.SampleRate/1000)
-	return window.WAV(frames, media.CompactRate, 1, window.MixMethod(frames)), nil
+	return window, nil
 }
