@@ -77,6 +77,13 @@ func (p *project) showOption(id string) (any, *diagnostic) {
 	r := map[string]any{"project": p.ID, "revision": p.Revision, "base_revision": f.Revision, "issue": f.Evidence, "option": o, "take_sha256": f.Take, "script_sha256": f.Script, "approval": "pending"}
 	if receipt := p.receiptFor(id); receipt != nil {
 		r["receipt"] = receipt
+		var checks []verification
+		for _, v := range p.Checks {
+			if v.ID == id {
+				checks = append(checks, v)
+			}
+		}
+		r["checks"] = checks
 	}
 	if f.Room != "" {
 		r["room_sha256"] = f.Room
@@ -183,7 +190,12 @@ func (p *project) reviewOption(id string, args []string) (any, *diagnostic) {
 	if d := writeExcerpt(w.Info, bytes.NewReader(w.Data), path, start, end); d != nil {
 		return nil, d
 	}
-	return map[string]any{"project": p.ID, "revision": p.Revision, "id": id, "label": o.Label, "stage": stage, "sha256": o.Digest, "start_frame": start, "end_frame": end, "sample_rate_hz": 48000, "path": path}, nil
+	r := map[string]any{"project": p.ID, "revision": p.Revision, "id": id, "label": o.Label, "stage": stage, "sha256": o.Digest, "start_frame": start, "end_frame": end, "sample_rate_hz": 48000, "path": path}
+	if stage == "edit" {
+		r["verify_args"] = []string{"verify", id, "--revision", p.Revision, "--heard", strconv.FormatInt(start, 10), strconv.FormatInt(end, 10), "--result", "RESULT", "--note", "TEXT"}
+		r["guidance"] = verifyHelp
+	}
+	return r, nil
 }
 
 const proposeHelp = "Save alternatives with cue run --propose FILE [--room WAV]. Recover IDs with cue show issue. Inspect cue show ID. Hear cue review ID [START END] --out PATH (48 kHz output frames). Approval remains pending."

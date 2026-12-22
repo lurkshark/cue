@@ -71,6 +71,12 @@ func (p *project) validChoices() bool {
 			return false
 		}
 	}
+	for _, v := range p.Checks {
+		_, o := p.findOption(v.ID)
+		if p.receiptFor(v.ID) == nil || !v.valid(o) {
+			return false
+		}
+	}
 	return p.Active == "" || p.receiptFor(p.Active) != nil
 }
 
@@ -164,7 +170,16 @@ func (p *project) decisionGuidance(r map[string]any) {
 		r["active_id"], r["reason"] = p.Active, receipt.Reason
 		r["edit_sha256"] = receipt.Digest
 		r["verification"], r["approval"] = "pending", "pending"
-		r["edit_guidance"] = "Inspect cue show ID with active_id. Listen to cue review edit [START END] --out PATH at 48000 Hz and compare to the raw performance. Approval is separate."
+		r["edit_guidance"] = "Inspect cue show " + p.Active + ". Listen to cue review edit [START END] --out PATH at 48000 Hz against raw. Use verify_args only after listening."
+		for _, v := range p.Checks {
+			if v.ID == p.Active && v.Revision == p.Revision {
+				r["verification"] = v.Result
+				r["checked_output_frames"] = []int64{v.Start, v.End}
+			}
+		}
+		if r["verification"] == "fail" {
+			r["edit_guidance"] = r["edit_guidance"].(string) + " Check failed. Reconsider the edit or restore raw with cue undo."
+		}
 	}
 }
 

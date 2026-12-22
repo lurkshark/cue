@@ -27,6 +27,7 @@ type project struct {
 	Active    string            `json:"active_id,omitempty"`
 	Receipts  []receipt         `json:"receipts,omitempty"`
 	Reversals []reversal        `json:"reversals,omitempty"`
+	Checks    []verification    `json:"checks,omitempty"`
 	snapshot  [32]byte
 	marker    string
 }
