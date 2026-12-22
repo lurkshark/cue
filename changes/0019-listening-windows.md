@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T120721-55bd60545d858a1563c99b95
 ---
 
 ## Motivation
@@ -14,10 +16,10 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 5, 7.
 
 ## Added
 
-### new:listening-windows-windows
+### CUE-050
 Return a valid batch plan covering long recordings with overlap and no uncovered tail. Focus modes MUST instead return labeled candidate ranges with surrounding audio, absolute offsets and counts. Endings include the final speech island. Silence has no invented events.
 
-### new:listening-windows-locate
+### CUE-051
 A supplied sample MUST find repeated occurrences even with different levels, report ranked scores, suppress duplicate nearby peaks and identify weak results as uncertain. Reject silent samples. Do not turn a similarity match into a placement or decision.
 
 ## Modified
@@ -25,3 +27,21 @@ A supplied sample MUST find repeated occurrences even with different levels, rep
 ## Removed
 
 ## Decisions
+
+- The default receipt exposes a `plan` array in the existing batch entry format, ready to pass on stdin to `cue listen --batch -`. Receipts identify the target by its byte `digest` and include `ref` and the current project identity when the target is a retained take.
+
+- A focus receipt reports `candidates` and their `count`. Each candidate has a distinct `label`, absolute half-open `start_ms` and `end_ms` in the target clock, and `listen_args` for a compact `cue listen` excerpt padded on both sides where the source permits.
+
+- Sound candidates add a finite `score` and boolean `uncertain` in descending score order, with `guidance` to audition the candidates. A silent sample returns `SILENT_AUDIO` with the sample path in `error.subject`.
+
+## Notes
+
+- The focused Go run compiled and reached the public facade. CUE-050 failed when the current dispatcher returned `USAGE` for a coverage plan and focus queries. CUE-051 failed with the same response for a valid repeated-sample search and a silent sample.
+
+- The Go suite passed with CUE-050 and CUE-051 excluded. `fireweed verify listening-windows` passed in the evals phase with the existing case-count warnings for CUE-005, CUE-013, and CUE-018. Verification used `CGO_ENABLED=0`, `GOPROXY=off`, and a temporary Go build cache.
+
+- The retained public facade compiles without a stub. Dispatch and help are implementation-writable in `packages/cue/internal/entry/run.go` and `help.go`. Plan construction and candidate receipts can live in a new disposable file under `packages/cue/internal/entry/`. The media analysis and sample matcher can live under `packages/cue/internal/media/`, using the retained-take resolver in `packages/cue/internal/project/reel_sources.go`.
+## Provenance
+
+- evals 2026-12-22T12:13:23.565776Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=312 failing=14 passing=295
+
