@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T194427-d505261c6d8ab4d442ee166b
 ---
 
@@ -45,7 +45,11 @@ An effect insert MUST advance the next line by each ordered offset and trimmed d
 - `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(118|119|120)_' -count=1` compiled and ran through `cue.RunWith` with synthetic PCM and a transport that rejects HTTP requests. All six new top-level evals reached the layered draft commands and failed because the current mix route returns `INVALID_RECORDING_JOB` for layered scenes.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify layered-dialogue` passed the evals phase and accepted the fail-first results. Fireweed reported existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117. `git diff --check` passed.
 - Implementation can extend the writable command and help files `packages/cue/internal/entry/mix.go` and `help.go`, draft parsing and mix preparation in `packages/cue/internal/project/mix_draft.go` and `mix.go`, and the writable PCM editing and treatment files in `packages/cue/internal/media/`. The retained facade already builds.
+## Audit
+
+No findings; checked CUE-118, CUE-119, CUE-120
 ## Provenance
 
 - evals 2026-12-22T19:52:42.96129Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=821 failing=24 passing=797
+- audit 2026-12-22T19:53:41.642751Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
