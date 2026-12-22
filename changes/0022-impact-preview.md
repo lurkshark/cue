@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T124712-2dd5b56fc11ab1de8da4ada2
 ---
 
@@ -46,7 +46,11 @@ Glossary previews MUST include affected decisions, retained approvals, recording
 - The public facade already compiles without a stub. Implementation-writable entry points are `packages/cue/internal/entry/run.go`, `help.go`, and `terms.go`. The shared comparison can live beside `packages/cue/internal/project/approval.go` and use the existing dependencies in `recording_check.go`, `review.go`, and `glossary.go`. The staged-script comparison and funded budget check are conditional on their public commands becoming available.
 
 - The existing Cue suite passed with CUE-057 through CUE-059 excluded. `fireweed verify impact-preview` passed in the evals phase with CGO disabled, `GOPROXY=off`, and temporary Go and playback caches. Fireweed reported existing case-count warnings for CUE-005, CUE-013, and CUE-018.
+## Audit
+
+No findings; checked CUE-057, CUE-058, CUE-059
 ## Provenance
 
 - evals 2026-12-22T12:52:22.823892Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=362 failing=21 passing=337
+- audit 2026-12-22T12:52:46.642421Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
