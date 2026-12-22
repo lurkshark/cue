@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T032632-bc376ce3f114d71d28865ff6
 ---
 
@@ -34,4 +34,8 @@ An import of a missing, empty or invalid UTF-8 file into an empty production MUS
 ## Provenance
 
 - evals 2026-12-22T03:27:06.639965Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=8 failing=4 passing=4
+- audit 2026-12-22T03:27:12.777959Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-005, CUE-006, CUE-007, CUE-008
