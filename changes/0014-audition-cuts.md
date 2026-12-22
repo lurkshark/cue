@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T042645-e400fd156a9d16b620e61085
 ---
 
@@ -28,7 +28,11 @@ With no issue return NO_ISSUE. Invalid script, load, ambient file access, empty 
 ## Removed
 
 ## Decisions
+## Audit
+
+No findings; checked CUE-038, CUE-039, CUE-040
 ## Provenance
 
 - evals 2026-12-22T04:27:39.648384Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=40 failing=3 passing=37
+- audit 2026-12-22T04:28:12.445283Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
