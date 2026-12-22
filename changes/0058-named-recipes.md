@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T233338-92936ac6ed36fe1926d9811d
 ---
 
@@ -39,7 +39,11 @@ Cue MUST validate required string, bool, int and number arguments with defaults 
 - `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(144|145)_' -count=1` compiled and all six new evals failed at runtime. CUE-144 reached `API_SYMBOL_NOT_FOUND` on recipe discovery and `USAGE` on registration. The CUE-145 cases reached the same missing registration prerequisite before they could exercise typed execution and retries.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify named-recipes` passed the evals phase with existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
 - Dispatch, inspection, argument parsing, and receipt integration can extend `packages/cue/internal/entry/run.go`, `help.go`, and `hosted.go`. Scoped execution and typed bindings can extend `packages/cue/internal/hosted/execute.go`, with registration and immutable dependency storage in disposable files under `packages/cue/internal/project/` alongside `catalog.go` and `run_commit.go`. The existing public facade compiles with no stub.
+## Audit
+
+No findings; checked CUE-144, CUE-145
 ## Provenance
 
 - evals 2026-12-22T23:40:31.535842Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=938 failing=6 passing=932
+- audit 2026-12-22T23:40:54.513712Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
