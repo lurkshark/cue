@@ -1,16 +1,53 @@
 agent:
+    default: codex-gpt-6-2-sol-high
     commands:
-        worker:
+        codex-gpt-6-2-sol-high:
             - codex
             - exec
-            - --sandbox
+            - --ephemeral
+            - --ignore-user-config
+            - -m
+            - gpt-6.2-sol
+            - -c
+            - model_reasoning_effort="high"
+            - -s
             - workspace-write
             - '{prompt}'
-    default: worker
-authoring:
-    max_unapproved: 96
+        codex-gpt-6-3-astra-high:
+            - codex
+            - exec
+            - --ephemeral
+            - --ignore-user-config
+            - -m
+            - gpt-6.3-astra
+            - -c
+            - model_reasoning_effort="high"
+            - -s
+            - workspace-write
+            - '{prompt}'
+        opencode-deepseek-v4-1-flash-high:
+            - ./scripts/opencode
+            - --standalone
+            - run
+            - --archived
+            - --model
+            - 'opencode/deepseek-v4.1-flash#high'
+            - '--'
+            - '{prompt}'
+        opencode-inkling-2-small-high:
+            - ./scripts/opencode
+            - --standalone
+            - run
+            - --archived
+            - --model
+            - 'opencode/inkling-2-small-free#high'
+            - '--'
+            - '{prompt}'
 audit:
     enabled: true
+    agent: codex-gpt-6-3-astra-high
+authoring:
+    max_unapproved: 96
 base: dev/upfront-changes
 fireweed: '>=0.3, <0.4'
 hooks:
