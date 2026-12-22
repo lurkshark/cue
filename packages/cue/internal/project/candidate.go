@@ -20,9 +20,10 @@ type Candidate struct {
 }
 
 type performanceInput struct {
-	Source   Take   `json:"source"`
-	PriorRef string `json:"prior_edit,omitempty"`
-	PriorSHA string `json:"prior_edit_digest,omitempty"`
+	Source     Take   `json:"source"`
+	PriorRef   string `json:"prior_edit,omitempty"`
+	PriorSHA   string `json:"prior_edit_digest,omitempty"`
+	PriorState string `json:"prior_edit_state,omitempty"`
 }
 
 type performanceOperation struct {
@@ -36,6 +37,7 @@ func (edit stagedPerformance) input() performanceInput {
 	input := performanceInput{Source: edit.take}
 	if edit.previous != nil {
 		input.PriorRef, input.PriorSHA = edit.previous.Ref, edit.previous.Digest
+		input.PriorState = fingerprint(edit.previous)
 	}
 	return input
 }
@@ -76,19 +78,21 @@ func (w *WorkingCopy) CaptureCandidate(label string, take Take, prior *Performan
 func (c *Candidate) Audio() media.Audio { return c.preview.audio }
 func (c *Candidate) Label() string      { return c.label }
 
+type proposalOperations struct {
+	Title       string                          `json:"title,omitempty"`
+	Bible       *string                         `json:"bible,omitempty"`
+	Strategy    string                          `json:"strategy,omitempty"`
+	Scenes      map[string]InspectionScene      `json:"scenes,omitempty"`
+	Voices      map[string]Voice                `json:"voices,omitempty"`
+	Membership  map[string]SceneEvent           `json:"membership,omitempty"`
+	NewScenes   []string                        `json:"new_scenes,omitempty"`
+	NewVoices   []string                        `json:"new_voices,omitempty"`
+	Performance map[string]performanceOperation `json:"performance,omitempty"`
+}
+
 func (w *WorkingCopy) captureOperations() (json.RawMessage, error) {
 	edits := w.edits
-	operations := struct {
-		Title       string                          `json:"title,omitempty"`
-		Bible       *string                         `json:"bible,omitempty"`
-		Strategy    string                          `json:"strategy,omitempty"`
-		Scenes      map[string]InspectionScene      `json:"scenes,omitempty"`
-		Voices      map[string]Voice                `json:"voices,omitempty"`
-		Membership  map[string]SceneEvent           `json:"membership,omitempty"`
-		NewScenes   []string                        `json:"new_scenes,omitempty"`
-		NewVoices   []string                        `json:"new_voices,omitempty"`
-		Performance map[string]performanceOperation `json:"performance,omitempty"`
-	}{
+	operations := proposalOperations{
 		Bible: edits.bible, Strategy: edits.strategy, Scenes: edits.scenes,
 		Voices: edits.voices, Membership: edits.membership, NewScenes: edits.newScenes, NewVoices: edits.newVoices,
 		Performance: make(map[string]performanceOperation, len(edits.performance)),

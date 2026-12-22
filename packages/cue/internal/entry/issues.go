@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
@@ -50,6 +51,12 @@ func newIssueReport(root, scene, ref, digest string) *issueReport {
 type issuePlayback struct {
 	project.Issue
 	ListenArgs []string `json:"listen_args"`
+}
+
+type verificationWindow struct {
+	Ref        string `json:"ref"`
+	SampleRate int    `json:"sample_rate"`
+	project.ReviewSpan
 }
 
 func issueWithPlayback(root string, issue project.Issue) issuePlayback {
@@ -116,7 +123,12 @@ func selectedIssueStep(root string, issue issuePlayback) productionStep {
 	case "edit":
 		step.Task = "Audition the cited passage" + subject + " as a baseline. After editing, audition the changed passage in context and verify it against the reported expectation."
 		if issue.RepairRef != "" {
-			step.NextArgs = reviewPageArgs(root, issue.RepairRef, issue.RepairPage)
+			const contextMS = 350
+			window := issue.RepairWindow
+			start := max(0, window.StartFrame*1000/media.StereoRate-contextMS)
+			end := min(issue.RepairDurationMS, media.DurationMS(window.EndFrame, media.StereoRate)+contextMS)
+			step.VerificationWindow = &verificationWindow{issue.RepairRef, media.StereoRate, window}
+			step.NextArgs = scopedArgs(root, "listen", issue.RepairRef, strconv.FormatInt(start, 10), strconv.FormatInt(end, 10), "--compact")
 			step.Task = "Recheck the changed passage" + subject + " on the committed edit, then use cue verify " +
 				issue.ID + " " + issue.IssueVersion + " pass|fail " + issue.RepairRef +
 				" START_MS END_MS --evidence TEXT. Supply the actual listening bounds and evidence."
@@ -282,6 +294,17 @@ type openIssue struct {
 func nextWithIssues(override, root string, state project.Production) intakeResult {
 	result := nextIntake(override, state)
 	result.IssueOutcomes = state.IssueOutcomes
+	result.PendingChoices = state.PendingChoices
+	if len(state.PendingChoices) != 0 && len(state.OpenIssues) == 0 &&
+		(state.SelectedIssue == nil || state.SelectedIssue.Resolution.Action == "edit") {
+		planned := result.productionStep
+		result.PlannedWork = &planned
+		result.productionStep = productionStep{
+			Stage: "proposal", NextArgs: scopedArgs(root, "proposals"),
+			Task: "Compare the saved auditions, then use cue apply PROPOSAL --reason TEXT to select an option and record why.",
+		}
+		return result
+	}
 	if len(state.OpenIssues) == 0 && state.SelectedIssue == nil {
 		return result
 	}

@@ -176,7 +176,8 @@ func (p *Project) checkSelectedIssueEvidence(tx *catalogTx, issue *Issue) error 
 			}
 			if edit != nil {
 				issue.RepairRef = edit.Ref
-				issue.RepairPage = reviewPageFor(window.StartFrame, edit.Probe().SampleRate)
+				issue.RepairWindow = window
+				issue.RepairDurationMS = edit.Probe().DurationMS
 			}
 		}
 	}

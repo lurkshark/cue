@@ -196,6 +196,11 @@ var helpEntries = []helpEntry{
 		[]string{"cue proposals"},
 	},
 	{
+		"apply", []string{applyUsage},
+		"Select a saved option from cue proposals and record the reason. Cue checks its expiry, inputs, and current editorial authority, then commits the frozen operations. Use cue history PROPOSAL to read its receipt and cue next to find the affected verification window.",
+		[]string{`cue apply "$PROPOSAL" --reason "The longer pause preserves the reply."`},
+	},
+	{
 		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|alignment:ID}", "cue [--project DIR] show brief --at REV", "cue [--project DIR] show scene:ID --at REV", "cue [--project DIR] show HANDLE", "cue [--project DIR] show PAGE", "cue [--project DIR] show PROPOSAL"},
 		"Read the committed source, voice card, brief, scene, or take metadata. Pass the alignment reference from cue import transcript to see the original segments, cue matches, and unmatched words. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief for brief revisions. Use the scene_revision from a script or scene decision in cue history for a historical scene document. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry. Open hosted audition handles in their originating project. Pass a returned page: continuation in the originating project to read the next part of a hosted report. Pass a saved proposal ID to inspect its captured operations, impact, repair decisions, playback windows, and siblings.",
 		[]string{"cue show scene:01", `cue show scene:01 --at "$SCENE_REVISION"`, "cue show voice:narrator", "cue show take:local-01", "cue show brief --at r42", `cue show "$ALIGNMENT"`, `cue show "$HANDLE"`, `cue show "$PROPOSAL"`},
@@ -252,9 +257,9 @@ var helpEntries = []helpEntry{
 			`cue decide issue:bell-overlap edit --revision "$ISSUE_VERSION" --reason "Preserve the delivery and fade the bell tail"`},
 	},
 	{
-		"history", []string{"cue [--project DIR] history [TARGET]", "cue [--project DIR] history brief", "cue [--project DIR] history take:ID", "cue [--project DIR] history issue:ID"},
-		"Read decision events in commit order for the project or one script:ID, voice:ID, take:ID, or scene:ID. Use a take or edit reference to read its listening observations. Use a scene reference to read recording switches and their reasons. Use history brief for brief replacements and their old and new revisions. Use an issue reference to read its filing, remedy choices, checks, and supersession in order.",
-		[]string{"cue history", "cue history script:01", "cue history brief", "cue history take:local-01", "cue history issue:bell-overlap"},
+		"history", []string{"cue [--project DIR] history [TARGET]", "cue [--project DIR] history brief", "cue [--project DIR] history take:ID", "cue [--project DIR] history issue:ID", "cue [--project DIR] history PROPOSAL"},
+		"Read decision events in commit order for the project or one script:ID, voice:ID, take:ID, or scene:ID. Use a take or edit reference to read its listening observations. Use a scene reference to read recording switches and their reasons. Use history brief for brief replacements and their old and new revisions. Use an issue reference to read its filing, remedy choices, checks, and supersession in order. Use a proposal ID to read its apply receipt.",
+		[]string{"cue history", "cue history script:01", "cue history brief", "cue history take:local-01", "cue history issue:bell-overlap", `cue history "$PROPOSAL"`},
 	},
 	{
 		"retire", []string{"cue [--project DIR] retire scene:ID --base REV --reason TEXT"},
@@ -319,6 +324,7 @@ func rootHelp() any {
 			"Use cue takes to find earlier recordings, keep a performance with its script, and compare excerpts.",
 			"Use cue review to listen through a take in overlapping pages and report heard intervals. Use cue status for coverage and cue history take:ID for evidence.",
 			"Use the issue_report action from project listening or review to file a defect with evidence and remedy choices. Use cue issues to reopen it and cue decide issue:ID to record a remedy under the current policy.",
+			"Use cue run --propose to save auditioned options, cue proposals to find them, and cue apply to select one with a reason.",
 			"Use cue verify to record an issue outcome after listening. Use cue history issue:ID to revisit its choices, checks, and supersession.",
 			"Use approval tokens from cue status with cue decide to record approvals, revision requests, and notes. Use cue history to read decisions and their attribution.",
 			"Use cue analyze to locate quiet spans, tones, and sharp attacks, then audition the relevant passage with cue listen.",

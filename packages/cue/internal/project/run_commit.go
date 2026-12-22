@@ -141,13 +141,8 @@ func (c RunCommit) Commit(ctx context.Context, result []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if c.work.changed() {
-			if err := c.writeEdits(tx, interview); err != nil {
-				return nil, err
-			}
-			if err := c.writePerformanceEdits(tx, repairs, &published); err != nil {
-				return nil, err
-			}
+		if err := c.writeChanges(tx, interview, repairs, &published); err != nil {
+			return nil, err
 		}
 	}
 	if !tx.hasRunReceipts {
@@ -167,6 +162,16 @@ func (c RunCommit) Commit(ctx context.Context, result []byte) ([]byte, error) {
 	}
 	committed = true
 	return result, nil
+}
+
+func (c RunCommit) writeChanges(tx *catalogTx, interview Interview, repairs map[string][]repairRange, published *[]string) error {
+	if !c.work.changed() {
+		return nil
+	}
+	if err := c.writeEdits(tx, interview); err != nil {
+		return err
+	}
+	return c.writePerformanceEdits(tx, repairs, published)
 }
 
 func (c RunCommit) writePerformanceEdits(tx *catalogTx, repairs map[string][]repairRange, published *[]string) error {

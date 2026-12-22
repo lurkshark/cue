@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 const openingID = "01"
@@ -26,6 +27,7 @@ type Production struct {
 	OpenIssues      []Issue
 	SelectedIssue   *Issue
 	IssueOutcomes   []IssueOutcome
+	PendingChoices  []ProposalSummary
 }
 
 func (p Production) FirstSource() string {
@@ -49,6 +51,14 @@ const (
 )
 
 func (p *Project) Production(mode ProductionView) (Production, error) {
+	return p.production(mode, time.Time{})
+}
+
+func (p *Project) Resume(now time.Time) (Production, error) {
+	return p.production(ProductionResume, now)
+}
+
+func (p *Project) production(mode ProductionView, now time.Time) (Production, error) {
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
 		return Production{}, err
@@ -62,6 +72,15 @@ func (p *Project) Production(mode ProductionView) (Production, error) {
 	}
 	if mode == ProductionResume {
 		err = p.resumeIssues(tx, &state)
+		if err == nil && (state.SelectedIssue == nil || state.SelectedIssue.RepairRef == "") {
+			var proposals []proposalRecord
+			proposals, err = p.proposalsAt(tx, state.Identity, "", now)
+			for _, proposal := range proposals {
+				if proposal.Applicability == "applicable" {
+					state.PendingChoices = append(state.PendingChoices, proposal.ProposalSummary)
+				}
+			}
+		}
 		if err != nil || tx == nil || !tx.hasDecisions {
 			return state, err
 		}

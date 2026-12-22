@@ -143,6 +143,9 @@ func dispatch(args []string, in io.Reader, handles audioHandles) (any, *commandE
 		return handles.show(args[1], override)
 	}
 	if !validProjectArgs(args) {
+		if args[0] == "apply" {
+			return nil, &commandError{Code: "USAGE", Message: "Apply requires a proposal ID and a reason.", Hint: applyUsage}
+		}
 		return nil, usageError()
 	}
 	p, diagnostic := resolveProject(override)
@@ -184,6 +187,8 @@ func validProjectArgs(args []string) bool {
 	switch args[0] {
 	case "next", "proposals":
 		return len(args) == 1
+	case "apply":
+		return len(args) == 4 && args[1] != "" && args[2] == "--reason"
 	case "status", "history":
 		return len(args) <= 2
 	case "issue":
@@ -256,7 +261,7 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 	var err error
 	switch args[0] {
 	case "next":
-		state, readErr := p.Production(project.ProductionResume)
+		state, readErr := p.Resume(handles.now())
 		if readErr != nil {
 			return nil, projectError(readErr)
 		}
@@ -347,6 +352,9 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			if id, ok := strings.CutPrefix(args[1], project.IssuePrefix); ok {
 				return showIssueHistory(p, id)
 			}
+			if strings.HasPrefix(args[1], project.ProposalPrefix) {
+				return proposalHistory(p, override, args[1])
+			}
 		}
 		if len(args) == 2 && args[1] == "brief" {
 			identity, history, historyErr := p.BriefHistory(args[1])
@@ -383,6 +391,8 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			break
 		}
 		result, err = show(p, args, next)
+	case "apply":
+		return applyProposal(p, override, args[1], args[3], handles.now)
 	case "proposals":
 		identity, proposals, listErr := p.Proposals(handles.now())
 		next := []string{"help", "run"}
@@ -567,18 +577,20 @@ type intakeResult struct {
 	project.Identity
 	project.EditorialPolicy
 	productionStep
-	PolicyOptions string                 `json:"policy_options"`
-	OpenIssues    []openIssue            `json:"open_issues,omitempty"`
-	PlannedWork   *productionStep        `json:"planned_work,omitempty"`
-	IssueOutcomes []project.IssueOutcome `json:"issue_outcomes,omitempty"`
+	PolicyOptions  string                    `json:"policy_options"`
+	OpenIssues     []openIssue               `json:"open_issues,omitempty"`
+	PlannedWork    *productionStep           `json:"planned_work,omitempty"`
+	IssueOutcomes  []project.IssueOutcome    `json:"issue_outcomes,omitempty"`
+	PendingChoices []project.ProposalSummary `json:"pending_choices,omitempty"`
 }
 
 type productionStep struct {
-	Stage     string              `json:"stage"`
-	Question  string              `json:"question,omitempty"`
-	Task      string              `json:"task"`
-	NextArgs  []string            `json:"next_args"`
-	Uncovered *project.ReviewSpan `json:"uncovered,omitempty"`
+	Stage              string              `json:"stage"`
+	Question           string              `json:"question,omitempty"`
+	Task               string              `json:"task"`
+	NextArgs           []string            `json:"next_args"`
+	Uncovered          *project.ReviewSpan `json:"uncovered,omitempty"`
+	VerificationWindow *verificationWindow `json:"verification_window,omitempty"`
 }
 
 func nextIntake(override string, state project.Production) intakeResult {

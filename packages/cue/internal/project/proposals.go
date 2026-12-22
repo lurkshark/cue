@@ -50,6 +50,7 @@ type ProposalWindow struct {
 type proposalRepair struct {
 	ID               string          `json:"id"`
 	IssueVersion     string          `json:"issue_version"`
+	EvidenceDigest   string          `json:"evidence_digest"`
 	Ref              string          `json:"ref"`
 	AudioSHA256      string          `json:"audio_sha256"`
 	StartMS          int64           `json:"start_ms"`
@@ -82,7 +83,15 @@ type Proposal struct {
 
 type proposalRecord struct {
 	Proposal
-	KnownIssues []string `json:"known_issues"`
+	ProjectID    string   `json:"project_id"`
+	ComparisonID string   `json:"comparison_id"`
+	Checksum     string   `json:"checksum,omitempty"`
+	KnownIssues  []string `json:"known_issues"`
+}
+
+func (r proposalRecord) checksum() string {
+	r.Checksum = ""
+	return fingerprint(r)
 }
 
 type PendingProposal struct {
@@ -154,28 +163,21 @@ func (p *Project) SaveProposals(ctx context.Context, pending []PendingProposal) 
 			}
 		}
 		record.EditorialPolicy = policy
+		record.ProjectID = live.Project
+		record.ComparisonID = pending[0].Summary().ID
 		record.Siblings = make([]string, 0, len(pending)-1)
 		for j, sibling := range pending {
 			if i != j {
 				record.Siblings = append(record.Siblings, sibling.Summary().ID)
 			}
 		}
-		record.Repairs = []proposalRepair{}
-		for _, scene := range slices.Sorted(maps.Keys(repairs)) {
-			for _, repair := range repairs[scene] {
-				issue := repair.issue
-				record.Repairs = append(record.Repairs, proposalRepair{
-					ID: issue.ID, IssueVersion: issue.IssueVersion, Ref: issue.Ref, AudioSHA256: issue.AudioSHA256,
-					StartMS: issue.StartMS, EndMS: issue.EndMS, Resolution: *issue.Resolution, ResultWindow: repair.window,
-					RequiresProducer: repair.requiresProducer,
-				})
-			}
-		}
+		record.Repairs = captureProposalRepairs(repairs)
 		for _, issue := range issues {
 			if record.dependsOn(issue) {
 				record.KnownIssues = append(record.KnownIssues, issue.ID)
 			}
 		}
+		record.Checksum = record.checksum()
 	}
 	if !tx.hasProposals {
 		if _, err := tx.ExecContext(ctx, proposalSchema); err != nil {
@@ -215,6 +217,21 @@ func (p *Project) SaveProposals(ctx context.Context, pending []PendingProposal) 
 	}
 	committed = true
 	return nil
+}
+
+func captureProposalRepairs(repairs map[string][]repairRange) []proposalRepair {
+	captured := []proposalRepair{}
+	for _, scene := range slices.Sorted(maps.Keys(repairs)) {
+		for _, repair := range repairs[scene] {
+			issue := repair.issue
+			captured = append(captured, proposalRepair{
+				ID: issue.ID, IssueVersion: issue.IssueVersion, EvidenceDigest: fingerprint(issue.issueInput),
+				Ref: issue.Ref, AudioSHA256: issue.AudioSHA256, StartMS: issue.StartMS, EndMS: issue.EndMS,
+				Resolution: *issue.Resolution, ResultWindow: repair.window, RequiresProducer: repair.requiresProducer,
+			})
+		}
+	}
+	return captured
 }
 
 func proposalWAVName(id, scene string) string {
@@ -271,29 +288,64 @@ func (p *Project) readProposals(id string, now time.Time) (Identity, []proposalR
 	if err != nil || tx == nil || !tx.hasProposals {
 		return identity, nil, err
 	}
+	records, err := p.proposalsAt(tx, identity, id, now)
+	return identity, records, err
+}
+
+func (p *Project) proposalsAt(tx *catalogTx, identity Identity, id string, now time.Time) ([]proposalRecord, error) {
+	if tx == nil || !tx.hasProposals {
+		return nil, nil
+	}
 	records, err := tx.proposalRecords(id)
 	if err != nil || len(records) == 0 {
-		return identity, nil, err
+		return nil, err
+	}
+	interview, err := tx.interview()
+	if err != nil {
+		return nil, err
 	}
 	issues, err := tx.issues("", false)
 	if err != nil {
-		return identity, nil, err
+		return nil, err
 	}
-	issuesByID := make(map[string]Issue, len(issues))
-	for _, issue := range issues {
-		issuesByID[issue.ID] = issue
-	}
+	policy, issuesByID := interview.Policy(), indexIssues(issues)
 	verified := make(map[string]bool)
 	for i := range records {
 		r := &records[i]
 		switch {
 		case now.UnixMilli() >= r.ExpiresAt:
 			r.Applicability = "expired"
-		case r.Base != identity.Revision || r.editorialInputsChanged(issues, issuesByID) || !p.proposalInputsAvailable(r.Dependencies, verified):
+		case r.checkContext(tx, identity, policy, now) != nil || r.checkIssueChoices(issuesByID) != nil ||
+			!p.proposalInputsAvailable(r.Dependencies, verified) || !p.proposalAssetsAvailable(*r):
 			r.Applicability = "stale"
+		case r.hasNewIssue(issues):
+			if _, _, err := p.validateProposal(tx, identity, interview, *r); err != nil {
+				r.Applicability = "stale"
+			}
 		}
 	}
-	return identity, records, nil
+	return records, nil
+}
+
+func (p *Project) proposalAssetsAvailable(r proposalRecord) bool {
+	var ops proposalOperations
+	if err := json.Unmarshal(r.Operations, &ops); err != nil {
+		return false
+	}
+	for _, input := range r.Dependencies {
+		scene, ok := strings.CutPrefix(input.Source.Scene, ScenePrefix)
+		if !ok || !catalogID.MatchString(scene) {
+			return false
+		}
+		digest := ops.Performance[scene].Digest
+		if input.Source.Scene == r.Source.Scene {
+			digest = r.PreviewDigest
+		}
+		if p.verifyMedia(proposalWAVName(r.ID, scene), digest) != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *Project) proposalInputsAvailable(inputs []performanceInput, verified map[string]bool) bool {
@@ -343,7 +395,7 @@ func (tx *catalogTx) proposalRecords(id string) ([]proposalRecord, error) {
 		}
 		var record proposalRecord
 		if err := json.Unmarshal(body, &record); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: cannot read the saved record: %v", ErrProposalAltered, err)
 		}
 		records = append(records, record)
 	}
@@ -360,12 +412,7 @@ func (r proposalRecord) dependsOn(issue Issue) bool {
 	return false
 }
 
-func (r proposalRecord) editorialInputsChanged(issues []Issue, byID map[string]Issue) bool {
-	for _, repair := range r.Repairs {
-		if byID[repair.ID].IssueVersion != repair.IssueVersion {
-			return true
-		}
-	}
+func (r proposalRecord) hasNewIssue(issues []Issue) bool {
 	for _, issue := range issues {
 		if issue.Verification == nil && issue.SupersededBy == "" && r.dependsOn(issue) && !slices.Contains(r.KnownIssues, issue.ID) {
 			return true

@@ -3,6 +3,7 @@ package entry
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -11,6 +12,55 @@ import (
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
+
+const applyUsage = "cue [--project DIR] apply PROPOSAL --reason TEXT"
+
+type proposalReceiptResult struct {
+	projectResult
+	Receipt *project.ProposalReceipt `json:"receipt"`
+}
+
+func applyProposal(p *project.Project, override, id, reason string, now func() time.Time) (any, *commandError) {
+	identity, receipt, err := p.ApplyProposal(id, reason, now)
+	if err != nil {
+		return nil, proposalApplyError(id, err)
+	}
+	return proposalReceiptResult{projectResult{identity, scopedArgs(override, "next")}, receipt}, nil
+}
+
+func proposalHistory(p *project.Project, override, id string) (any, *commandError) {
+	identity, receipt, err := p.ProposalHistory(id)
+	if err != nil {
+		return nil, proposalApplyError(id, err)
+	}
+	return proposalReceiptResult{projectResult{identity, scopedArgs(override, "show", id)}, receipt}, nil
+}
+
+func proposalApplyError(id string, err error) *commandError {
+	diagnostic := projectError(err)
+	diagnostic.Subject = id
+	var problem *project.SceneProblem
+	if errors.As(err, &problem) {
+		diagnostic.Subject = problem.Subject
+	}
+	diagnostic.Hint = "Review the current source, issue decisions, and policy, then save a fresh preview with cue run --propose FILE."
+	switch {
+	case errors.Is(err, project.ErrProposalReason):
+		diagnostic.Code = "PROPOSAL_REASON_REQUIRED"
+		diagnostic.Hint = applyUsage
+	case errors.Is(err, project.ErrProposalExpired):
+		diagnostic.Code = "PROPOSAL_EXPIRED"
+	case errors.Is(err, project.ErrProposalSibling):
+		diagnostic.Code = "PROPOSAL_SIBLING_SELECTED"
+	case errors.Is(err, project.ErrProposalPolicy):
+		diagnostic.Code = "PROPOSAL_POLICY_CHANGED"
+	case errors.Is(err, project.ErrProposalAltered):
+		diagnostic.Code = "PROPOSAL_ALTERED"
+	case errors.Is(err, project.ErrProposalDecision):
+		diagnostic.Code = "PROPOSAL_DECISION_CHANGED"
+	}
+	return diagnostic
+}
 
 func saveProposals(ctx context.Context, p *project.Project, identity project.Identity, output hosted.RunOutput, source []byte, pages reportPages, limits hosted.Limits, deadline time.Time) (any, *commandError) {
 	if len(output.Nominations) == 0 {

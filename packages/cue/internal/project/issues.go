@@ -70,7 +70,8 @@ type Issue struct {
 	SupersededBy        string             `json:"superseded_by,omitempty"`
 	EvidenceUnavailable bool               `json:"-"`
 	RepairRef           string             `json:"-"`
-	RepairPage          int64              `json:"-"`
+	RepairWindow        ReviewSpan         `json:"-"`
+	RepairDurationMS    int64              `json:"-"`
 	retired             bool
 	history             []IssueEvent
 }

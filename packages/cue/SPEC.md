@@ -299,6 +299,15 @@ Only explicit --propose MUST durably save the nominated set atomically with IDs 
 ### CUE-097
 List and show MUST recover the whole comparison, source clocks, policy requirements and preview identity in a fresh process. listen MUST reproduce the stored preview with ordered stereo parts and no rerun. Preserve siblings for comparison and report stale or expired applicability separately.
 
+### CUE-098
+Apply MUST validate project, base revision, exact inputs, renderer, policy, decisions, caller and expiry, then commit the chosen saved operations once and issue a durable receipt without reevaluating scripts. Corresponding full-render frames MUST equal the stereo audition. Keep the source and link the chosen comparison. Recompute affected issues on apply. A new overlapping defect, changed evidence or superseded remedy blocks a saved option even with unchanged audio.
+
+### CUE-099
+Reject expired, foreign, stale, altered or unauthorized choices and siblings of a committed choice with explicit reason and fresh-preview guidance. Competing writers can commit only one alternative. A listening note alone MUST NOT invalidate an otherwise applicable plan. A note advances the decision token without changing the underlying approval or proposal applicability.
+
+### CUE-100
+A repeated successful apply MUST return that specific historical receipt without reactivating it after newer work. next MUST expose pending choices or the affected verification window after selection. Reject verifying a discarded alternative as the chosen repair.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -734,3 +743,13 @@ List and show MUST recover the whole comparison, source clocks, policy requireme
 - frozen-alternatives: A saved option expires after one hour. Expired and stale options remain inspectable and playable from their retained audio. A changed content base or linked issue version, unavailable source or prior edit, or new unresolved issue on the captured audio inputs marks the option stale before expiry.
 
 - frozen-alternatives: Repeated nominations of the same candidate retain its first position. Proposal playback numbers stereo parts across the saved windows, starts a new part at each window boundary, and accepts `--out` to save the selected part.
+
+- apply-frozen-choice: Apply returns a `receipt` with the existing run receipt fields and a `proposal` field for the selected comparison member. `cue history PROPOSAL_ID` returns the same receipt under `receipt` alongside the current project identity and revision.
+
+- apply-frozen-choice: The CLI records the apply actor as `agent`. A producer's required remedy choice follows the existing `cue decide issue:ID --actor producer` convention.
+
+- apply-frozen-choice: The first successful apply fixes the recorded reason. Later invocations with that proposal ID and a valid reason return the historical receipt alongside the live project identity and revision.
+
+- apply-frozen-choice: `next` exposes applicable options in `pending_choices` and identifies the committed result and its half-open 48 kHz frame interval in `verification_window` when rechecking leads the handoff.
+
+- apply-frozen-choice: Proposals saved before this change remain available for inspection and playback and require a fresh preview before selection.
