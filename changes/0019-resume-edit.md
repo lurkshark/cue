@@ -4,6 +4,8 @@ bases:
     CUE-023: 0e296f0f
     CUE-049: 23a49e7b
 module: cue
+phase: audit
+run: 20261222T044118-498f31dcdde4af877a664522
 ---
 
 ## Motivation
@@ -30,3 +32,7 @@ verify MUST reject wrong active ID or revision as STALE_PROJECT, empty or out-of
 ## Removed
 
 ## Decisions
+## Provenance
+
+- evals 2026-12-22T04:41:40.097016Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=54 failing=3 passing=51
+
