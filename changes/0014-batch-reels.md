@@ -1,6 +1,7 @@
 ---
+audit_rounds: 1
 module: cue
-phase: audit
+phase: evals
 run: 20261222T104923-92220d33243193f5edde4e21
 ---
 
@@ -47,4 +48,8 @@ Voice comparison MUST include listening references followed by selected performa
 ## Provenance
 
 - evals 2026-12-22T10:57:09.023815Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=237 failing=11 passing=223
+- audit 2026-12-22T11:06:16.782789Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
+## Audit
+
+- CUE-038: "return an index mapping each excerpt to source and reel offsets" - The 16 kHz excerpt has no assertion of its actual source end. The expected end is overwritten using 48 kHz reel frames, making it 640 instead of 416.
