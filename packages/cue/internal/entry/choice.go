@@ -165,22 +165,34 @@ func (p *project) undo(id, rev, reason string) (any, *diagnostic) {
 
 func (p *project) decisionGuidance(r map[string]any) {
 	r["policy"] = p.mode()
-	if p.Active != "" {
-		receipt := p.receiptFor(p.Active)
-		r["active_id"], r["reason"] = p.Active, receipt.Reason
-		r["edit_sha256"] = receipt.Digest
-		r["verification"], r["approval"] = "pending", "pending"
-		r["edit_guidance"] = "Inspect cue show " + p.Active + ". Listen to cue review edit [START END] --out PATH at 48000 Hz against raw. Use verify_args only after listening."
-		for _, v := range p.Checks {
-			if v.ID == p.Active && v.Revision == p.Revision {
-				r["verification"] = v.Result
-				r["checked_output_frames"] = []int64{v.Start, v.End}
-			}
+	if p.Active == "" {
+		return
+	}
+	// Keep the raw cursor available without restarting intake on the listener.
+	if args, ok := r["next_args"]; ok {
+		r["raw_next_args"] = args
+	}
+	_, edit := p.findOption(p.Active)
+	receipt := p.receiptFor(p.Active)
+	r["stage"] = "edit"
+	r["active_id"], r["reason"] = p.Active, receipt.Reason
+	r["edit_sha256"], r["edit_frames"] = receipt.Digest, edit.Frames
+	r["verification"], r["approval"] = "pending", "pending"
+	r["next_args"] = []string{"review", "edit", "--out", "PATH"}
+	task := "Listen to the edit before using verify_args."
+	for _, v := range p.Checks {
+		if v.ID != p.Active || v.Revision != p.Revision {
+			continue
 		}
-		if r["verification"] == "fail" {
-			r["edit_guidance"] = r["edit_guidance"].(string) + " Check failed. Reconsider the edit or restore raw with cue undo."
+		r["verification"] = v.Result
+		r["checked_output_frames"] = []int64{v.Start, v.End}
+		r["next_args"] = []string{"show", p.Active}
+		task = "The reported edit range passed. Inspect the evidence."
+		if v.Result == "fail" {
+			task = "Edit check failed. Inspect the evidence and reconsider or use cue undo."
 		}
 	}
+	r["guidance"] = task + " Use cue show " + p.Active + " or cue review edit [START END] --out PATH (48000 Hz). Coverage refers to raw audio. Approval is separate."
 }
 
 const choiceHelp = `Use cue apply ID --reason TEXT for a reversible local choice. Consult the producer on significant changes. Only on explicit direction set cue policy MODE --preference TEXT (delegated by default, autonomous within brief, consultative requires appending --producer-choice TEXT to apply). A reported choice is not approval. Review with cue review edit [START END] --out PATH. Restore raw with cue undo ID --revision REV --reason TEXT.`
