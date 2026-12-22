@@ -3,6 +3,7 @@ package entry
 import (
 	"bytes"
 	"encoding/base64"
+	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/cue/internal/project"
@@ -17,8 +18,9 @@ func validMixArgs(args []string) bool {
 	switch args[0] {
 	case "master":
 		return len(args) == 2
-	case "audition":
-		return len(args) == 3 || len(args) == 4
+	case "suggest":
+		return (len(args) == 2 || len(args) == 3) && !strings.HasPrefix(args[1], "--") &&
+			(len(args) == 2 || !strings.HasPrefix(args[2], "--"))
 	case "render":
 		if len(args) > 1 && args[1] == "--stems" {
 			return false
@@ -38,6 +40,15 @@ func runMixCommand(p *project.Project, override string, args []string) (any, err
 	if len(args) > 2 {
 		draft = args[2]
 	}
+	if command == "suggest" {
+		suggestion, err := p.SuggestGaps(scene, draft)
+		return struct {
+			projectResult
+			project.GapSuggestions
+			Guidance string `json:"guidance"`
+		}{projectResult{suggestion.Identity, scopedArgs(override, "mix-check", scene, "<draft>")}, suggestion,
+			"Save the draft object to <draft> and check or audition it. For uncertain effects, listen to the candidate silences and add a manual insert to the draft. Estimated cuts are provisional."}, err
+	}
 	if command == "mix-check" {
 		identity, report, err := p.CheckSceneMix(scene, draft)
 		if err != nil {
@@ -54,32 +65,23 @@ func runMixCommand(p *project.Project, override string, args []string) (any, err
 			project.MixReport
 		}{projectResult{identity, next}, report}, nil
 	}
-	mix, err := p.PrepareSceneMix(scene, draft, command == "audition", len(args) == 4 && command == "render")
+	mix, err := p.PrepareSceneMix(scene, draft, len(args) == 4, project.AuditionRefinement{})
 	if err != nil {
 		return nil, err
 	}
-	switch command {
-	case "audition":
-		var join string
-		if len(args) == 4 {
-			join = args[3]
-		}
-		return auditionMix(mix, join, scopedArgs(override, "render", scene, draft))
-	default:
-		stage := project.MixRender
-		if command == "master" {
-			stage = project.MixMaster
-		} else if draft != "" {
-			stage = project.MixPreview
-		}
-		artifact, err := p.SaveSceneMix(mix, stage)
-		next := scopedArgs(override, "export", artifact.Ref, "<path>")
-		return struct {
-			projectResult
-			project.MixArtifacts
-			Guidance string `json:"guidance"`
-		}{projectResult{mix.Identity, next}, artifact, "Replace <path> with a fresh WAV path to export this render."}, err
+	stage := project.MixRender
+	if command == "master" {
+		stage = project.MixMaster
+	} else if draft != "" {
+		stage = project.MixPreview
 	}
+	artifact, err := p.SaveSceneMix(mix, stage)
+	next := scopedArgs(override, "export", artifact.Ref, "<path>")
+	return struct {
+		projectResult
+		project.MixArtifacts
+		Guidance string `json:"guidance"`
+	}{projectResult{mix.Identity, next}, artifact, "Replace <path> with a fresh WAV path to export this render."}, err
 }
 
 func auditionMix(mix project.SceneMix, join string, next []string) (any, error) {

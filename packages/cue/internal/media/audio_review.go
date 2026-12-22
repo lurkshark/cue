@@ -53,6 +53,18 @@ func (a Audio) Analyze(startMS, endMS int64, check func() error) (SignalAnalysis
 	return analysis.result, err
 }
 
+// QuietSpans measures the louder channel of each block on the stereo working clock.
+func (a Audio) QuietSpans(check func() error) ([]AnalysisSpan, error) {
+	analysis := newSignalAnalyzer(StereoRate, 2, 0, a.Frames(), DurationMS(a.Frames(), StereoRate))
+	err := analysis.measure(checkedReader{bytes.NewReader(a.pcm), check}, 2, false)
+	return analysis.result.QuietSpans, err
+}
+
+// QuietCut checks both channels on either side of the exact working-frame cut.
+func (a Audio) QuietCut(frame int64) bool {
+	return frame >= 0 && frame <= a.Frames() && a.boundaryPeak(frame) <= quietCutPeak
+}
+
 // CoverageWindows yields overlapping half-open windows through the exact EOF
 // represented by the supplied duration rounded up to milliseconds.
 func CoverageWindows(durationMS int64) iter.Seq[AnalysisSpan] {

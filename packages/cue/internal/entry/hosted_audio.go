@@ -50,10 +50,6 @@ func (h audioHandles) saveAuditions(p *project.Project, identity project.Identit
 	if len(auditions) == 0 {
 		return cleanup, nil
 	}
-	cache := h.cacheDir()
-	if cache == "" || os.MkdirAll(cache, 0o700) != nil {
-		return nil, auditionStoreError()
-	}
 	for i, audition := range auditions {
 		if err := hosted.CheckDeadline(deadline); err != nil {
 			cleanup()
@@ -66,25 +62,10 @@ func (h audioHandles) saveAuditions(p *project.Project, identity project.Identit
 			SampleRate: media.StereoRate, Channels: 2, Guidance: listenGuidance,
 			StartFrame: reply.StartFrame, EndFrame: reply.EndFrame,
 		}
-		wav := audition.Audio.WAV()
-		receipt := playbackReceipt{listenResult: result, Source: []byte(p.RootPath()), ExpiresAt: reply.ExpiresAt,
-			PreviewDigest: fmt.Sprintf("%x", sha256.Sum256(wav))}
-		path := h.auditionPath(reply.Handle)
-		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err != nil {
+		receipt := playbackReceipt{listenResult: result, Source: []byte(p.RootPath()), ExpiresAt: reply.ExpiresAt}
+		if diagnostic := h.savePreviewWAV(reply.Handle, receipt, audition.Audio.WAV()); diagnostic != nil {
 			cleanup()
-			return nil, auditionStoreError()
-		}
-		_, err = file.Write(wav)
-		if err := errors.Join(err, file.Close()); err != nil {
-			os.Remove(path)
-			cleanup()
-			return nil, auditionStoreError()
-		}
-		if diagnostic := h.store(reply.Handle, receipt); diagnostic != nil {
-			os.Remove(path)
-			cleanup()
-			return nil, auditionStoreError()
+			return nil, diagnostic
 		}
 		saved = append(saved, reply.Handle)
 	}
@@ -93,6 +74,32 @@ func (h audioHandles) saveAuditions(p *project.Project, identity project.Identit
 		return nil, scriptError(err)
 	}
 	return cleanup, nil
+}
+
+func (h audioHandles) savePreviewWAV(handle string, receipt playbackReceipt, wav []byte) *commandError {
+	cache := h.cacheDir()
+	if cache == "" || os.MkdirAll(cache, 0o700) != nil {
+		return auditionStoreError()
+	}
+	path := h.auditionPath(handle)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return auditionStoreError()
+	}
+	_, err = file.Write(wav)
+	if err := errors.Join(err, file.Close()); err != nil {
+		os.Remove(path)
+		return auditionStoreError()
+	}
+	receipt.PreviewDigest = fmt.Sprintf("%x", sha256.Sum256(wav))
+	if receipt.Digest == "" {
+		receipt.Digest = receipt.PreviewDigest
+	}
+	if diagnostic := h.store(handle, receipt); diagnostic != nil {
+		os.Remove(path)
+		return auditionStoreError()
+	}
+	return nil
 }
 
 func (h audioHandles) removeAudition(handle string) {
@@ -113,7 +120,7 @@ func (r playbackReceipt) checkAuditionScope(handle, override string) *commandErr
 		}
 	}
 	return &commandError{Code: "INVALID_AUDIO_HANDLE", Subject: handle,
-		Message: "This audition belongs to a different project.", Hint: "Reopen the project that issued the handle or rerun the script to regenerate the audition."}
+		Message: "This audition belongs to a different project.", Hint: "Reopen the project that issued the handle or repeat the audition command."}
 }
 
 func (h audioHandles) auditionWindow(r playbackReceipt, handle string) (media.Window, *commandError) {
@@ -135,10 +142,10 @@ func (h audioHandles) auditionWindow(r playbackReceipt, handle string) (media.Wi
 
 func staleAudition(handle string) *commandError {
 	return &commandError{Code: "STALE_AUDIO_SOURCE", Subject: handle, Message: "The saved audition audio is unavailable or damaged.",
-		Hint: "Rerun the script to regenerate the audition."}
+		Hint: "Repeat the audition command to regenerate the audio."}
 }
 
 func auditionStoreError() *commandError {
 	return &commandError{Code: "AUDIO_HANDLE_STORE_FAILED", Message: "Cue could not save the audition.",
-		Hint: "Set XDG_CACHE_HOME to an absolute writable directory and rerun the script."}
+		Hint: "Set XDG_CACHE_HOME to an absolute writable directory and retry the audition."}
 }

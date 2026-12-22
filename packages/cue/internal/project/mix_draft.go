@@ -137,12 +137,33 @@ type layeredAnchor struct {
 	anchor, gap, after *string
 }
 
-func readLayeredDraft(path string) (layeredDraft, error) {
-	body, err := mixDraftBody(path)
+// An editable draft retains the presence and values of authored fields, even
+// when they have the same effect as renderer defaults.
+type layeredDraftDocument struct {
+	Version        int                       `json:"version"`
+	DialogueDigest string                    `json:"dialogue_sha256"`
+	LeadMS         *int64                    `json:"lead_in_ms,omitempty"`
+	TailMS         *int64                    `json:"tail_ms,omitempty"`
+	Gaps           []map[string]any          `json:"gaps,omitzero"`
+	Layers         map[string]map[string]any `json:"layers,omitzero"`
+}
+
+// Call after parsing and validating the draft's JSON fields.
+func editLayeredDraft(body []byte) (layeredDraftDocument, error) {
+	var document layeredDraftDocument
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	err := decoder.Decode(&document)
+	return document, err
+}
+
+func (d layeredDraftDocument) prepare(subject string) (json.RawMessage, layeredDraft, error) {
+	body, err := json.Marshal(d)
 	if err != nil {
-		return layeredDraft{}, err
+		return nil, layeredDraft{}, err
 	}
-	return parseLayeredDraft(body, path)
+	draft, err := parseLayeredDraft(body, subject)
+	return body, draft, err
 }
 
 func parseLayeredDraft(body []byte, subject string) (layeredDraft, error) {

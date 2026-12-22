@@ -176,7 +176,7 @@ func (h audioHandles) lookup(ref, override string) (playbackReceipt, *commandErr
 			hint = "Reopen the page with cue review to obtain a new handle."
 		}
 		if receipt.PreviewDigest != "" {
-			hint = "Rerun the script to regenerate the audition."
+			hint = "Repeat the audition command to regenerate the audio."
 		}
 		return playbackReceipt{}, &commandError{Code: "AUDIO_HANDLE_EXPIRED", Message: "The audio handle has expired.", Hint: hint, Subject: ref}
 	}

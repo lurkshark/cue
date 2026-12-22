@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"slices"
@@ -47,10 +48,12 @@ type MixReport struct {
 type SceneMix struct {
 	Identity
 	MixSource
-	mix     media.Mix
-	edit    *PerformanceEdit
-	layered *layeredMix
-	mixRef  string
+	mix          media.Mix
+	edit         *PerformanceEdit
+	layered      *layeredMix
+	mixRef       string
+	cues         []Cue
+	refinedDraft json.RawMessage
 }
 
 // CheckSceneMix meters the active finishing settings without writing media.
@@ -76,7 +79,7 @@ func (p *Project) CheckSceneMix(ref, draftPath string) (Identity, MixReport, err
 		}
 	}
 
-	mix, err := p.prepareSceneMix(view.tx, ref, draftPath, false, false, false)
+	mix, err := p.prepareSceneMix(view.tx, ref, draftPath, false, false, AuditionRefinement{})
 	if err != nil {
 		return Identity{}, MixReport{}, err
 	}
@@ -136,7 +139,7 @@ func (v *Inspection) checkPlacementMix(id string, settings placementSettings) (M
 	return report, err
 }
 
-func (p *Project) PrepareSceneMix(ref, draftPath string, audition, stems bool) (SceneMix, error) {
+func (p *Project) PrepareSceneMix(ref, draftPath string, stems bool, refinement AuditionRefinement) (SceneMix, error) {
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
 		return SceneMix{}, err
@@ -144,10 +147,10 @@ func (p *Project) PrepareSceneMix(ref, draftPath string, audition, stems bool) (
 	if tx != nil {
 		defer tx.close()
 	}
-	return p.prepareSceneMix(tx, ref, draftPath, draftPath == "", audition, stems)
+	return p.prepareSceneMix(tx, ref, draftPath, draftPath == "", stems, refinement)
 }
 
-func (p *Project) prepareSceneMix(tx *catalogTx, ref, draftPath string, final, audition, stems bool) (SceneMix, error) {
+func (p *Project) prepareSceneMix(tx *catalogTx, ref, draftPath string, final, stems bool, refinement AuditionRefinement) (SceneMix, error) {
 	id := strings.TrimPrefix(ref, ScenePrefix)
 	if !catalogID.MatchString(id) {
 		return SceneMix{}, invalidSceneID(ref)
@@ -166,11 +169,14 @@ func (p *Project) prepareSceneMix(tx *catalogTx, ref, draftPath string, final, a
 	if stems && strategy != "layered-scene@1" {
 		return SceneMix{}, sceneProblem(ErrMixStrategy, scene.Ref, "use --stems with a layered scene and draft")
 	}
-	if strategy == "layered-scene@1" && !audition {
-		return p.prepareLayeredScene(tx, scene, id, selections[id], draftPath, stems)
+	if strategy == "layered-scene@1" {
+		return p.prepareLayeredScene(tx, scene, id, selections[id], draftPath, stems, refinement)
 	}
 	if strategy != "integrated-scene@1" {
-		return SceneMix{}, sceneProblem(ErrMixStrategy, scene.Ref, "use an integrated scene for cut audition")
+		return SceneMix{}, sceneProblem(ErrMixStrategy, scene.Ref, "choose an integrated or layered scene")
+	}
+	if refinement.Requested() {
+		return SceneMix{}, sceneProblem(ErrInvalidMixDraft, draftPath, "audition refinements require a layered draft")
 	}
 	identity, take, edit, err := p.mixSelection(tx, id, selections[id][performanceJob], draftPath == "", final)
 	if err != nil {

@@ -54,7 +54,7 @@ func (m layeredMix) mixReport(source MixSource) MixReport {
 	}
 }
 
-func (p *Project) prepareLayeredScene(tx *catalogTx, stored storedScene, id string, selected map[string]string, path string, stems bool) (SceneMix, error) {
+func (p *Project) prepareLayeredScene(tx *catalogTx, stored storedScene, id string, selected map[string]string, path string, stems bool, refinement AuditionRefinement) (SceneMix, error) {
 	scene, err := stored.document()
 	if err != nil {
 		return SceneMix{}, err
@@ -63,7 +63,7 @@ func (p *Project) prepareLayeredScene(tx *catalogTx, stored storedScene, id stri
 	if err != nil {
 		return SceneMix{}, err
 	}
-	mix := SceneMix{Identity: identity, MixSource: mixSource(take, stored.revision)}
+	mix := SceneMix{Identity: identity, MixSource: mixSource(take, stored.revision), cues: scene.Cues}
 	if path == "" {
 		settings, err := tx.scenePlacementSettings(id, "")
 		if err != nil {
@@ -92,9 +92,19 @@ func (p *Project) prepareLayeredScene(tx *catalogTx, stored storedScene, id stri
 		mix.mixRef = saved.ref
 		return mix, nil
 	}
-	draft, err := readLayeredDraft(path)
+	body, err := mixDraftBody(path)
 	if err != nil {
 		return SceneMix{}, err
+	}
+	draft, err := parseLayeredDraft(body, path)
+	if err != nil {
+		return SceneMix{}, err
+	}
+	if refinement.Requested() {
+		mix.refinedDraft, draft, err = refinement.apply(body, draft, path)
+		if err != nil {
+			return SceneMix{}, err
+		}
 	}
 	layered, err := compileLayeredMix(tx, scene, take, selected, draft, path, p.defaultLayeredRender(tx, stems))
 	if err != nil {
@@ -134,20 +144,54 @@ func (p *Project) defaultLayeredRender(tx *catalogTx, stems bool) layeredRenderO
 }
 
 func compileLayeredMix(tx *catalogTx, scene Scene, take Take, selected map[string]string, draft layeredDraft, path string, options layeredRenderOptions) (layeredMix, error) {
-	if draft.dialogueDigest != take.Digest {
-		return layeredMix{}, sceneProblem(ErrMixDraftSource, take.Ref, "dialogue_sha256 must identify the selected performance")
-	}
-	if draft.leadMS < 0 || draft.tailMS < 0 {
-		return layeredMix{}, sceneProblem(ErrInvalidMixDraft, path, "lead_in_ms and tail_ms must be nonnegative")
-	}
-	reserve, check := options.reserve, options.check
-	dialogue, err := options.load(take, take.Ref)
+	plan, err := resolveLayeredMix(tx, scene, take, selected, draft, path, options)
 	if err != nil {
 		return layeredMix{}, err
+	}
+	report, timeline := plan.report, plan.timeline
+	reserve, check := options.reserve, options.check
+	report.ActiveSpeechSpans, err = timeline.ActiveSpeech(reserve, check)
+	if err != nil {
+		return layeredMix{}, err
+	}
+	if options.stems {
+		stems, peaks, err := timeline.MixStems(plan.groups, report.ActiveSpeechSpans, plan.lastSound+plan.tailFrames, reserve, check)
+		if errors.Is(err, media.ErrStemOverload) {
+			return layeredMix{}, sceneProblem(ErrMixOverload, scene.Ref, err.Error())
+		}
+		if err != nil {
+			return layeredMix{}, err
+		}
+		report.Peaks = peaks
+		return layeredMix{report: report, audio: stems[media.MasterStem], levels: media.MixLevels{Peak: peaks[media.MasterStem]}, stems: stems}, nil
+	}
+	audio, levels, err := timeline.Mix(plan.placements, report.ActiveSpeechSpans, plan.tailFrames, reserve, check)
+	return layeredMix{report: report, audio: audio, levels: levels}, err
+}
+
+type layeredMixPlan struct {
+	timeline              media.DialogueTimeline
+	report                LayeredMixReport
+	placements            []media.PositionedTreatment
+	groups                map[string][]media.PositionedTreatment
+	lastSound, tailFrames int64
+}
+
+func resolveLayeredMix(tx *catalogTx, scene Scene, take Take, selected map[string]string, draft layeredDraft, path string, options layeredRenderOptions) (layeredMixPlan, error) {
+	if draft.dialogueDigest != take.Digest {
+		return layeredMixPlan{}, sceneProblem(ErrMixDraftSource, take.Ref, "dialogue_sha256 must identify the selected performance")
+	}
+	if draft.leadMS < 0 || draft.tailMS < 0 {
+		return layeredMixPlan{}, sceneProblem(ErrInvalidMixDraft, path, "lead_in_ms and tail_ms must be nonnegative")
+	}
+	reserve := options.reserve
+	dialogue, err := options.load(take, take.Ref)
+	if err != nil {
+		return layeredMixPlan{}, err
 	}
 	speech, err := confirmedMixSpeech(tx, scene, take)
 	if err != nil {
-		return layeredMix{}, err
+		return layeredMixPlan{}, err
 	}
 	soundJobs := layeredSoundStems(scene)
 	ids := slices.Sorted(maps.Keys(draft.layers))
@@ -155,11 +199,11 @@ func compileLayeredMix(tx *catalogTx, scene Scene, take Take, selected map[strin
 	for _, id := range ids {
 		stem, ok := soundJobs[id]
 		if !ok {
-			return layeredMix{}, sceneProblem(ErrInvalidMixDraft, id, "choose a bare sound cue ID from this scene")
+			return layeredMixPlan{}, sceneProblem(ErrInvalidMixDraft, id, "choose a bare sound cue ID from this scene")
 		}
 		layer, err := prepareLayeredSound(tx, id, draft.layers[id], selected[id], len(ids), options.load)
 		if err != nil {
-			return layeredMix{}, err
+			return layeredMixPlan{}, err
 		}
 		layer.span.Stem = stem
 		layers[id] = layer
@@ -167,7 +211,7 @@ func compileLayeredMix(tx *catalogTx, scene Scene, take Take, selected map[strin
 
 	gaps, inserts, err := planLayeredGaps(draft.gaps, take, speech, layers)
 	if err != nil {
-		return layeredMix{}, err
+		return layeredMixPlan{}, err
 	}
 	leadFrames, tailFrames := media.FrameAtMS(draft.leadMS, media.StereoRate), media.FrameAtMS(draft.tailMS, media.StereoRate)
 	timeline, err := media.CompileDialogue(dialogue, leadFrames, gaps, reserve)
@@ -179,7 +223,7 @@ func compileLayeredMix(tx *catalogTx, scene Scene, take Take, selected map[strin
 			}
 			err = sceneProblem(ErrInvalidMixDraft, path, problem.Reason)
 		}
-		return layeredMix{}, err
+		return layeredMixPlan{}, err
 	}
 	gapStarts := make(map[string]int64, len(timeline.Gaps))
 	for _, gap := range timeline.Gaps {
@@ -208,29 +252,29 @@ func compileLayeredMix(tx *catalogTx, scene Scene, take Take, selected map[strin
 		} else {
 			start, err = layer.draft.start.resolve(timeline.Frames(), gapStarts, speechEnds)
 			if err != nil {
-				return layeredMix{}, sceneProblem(ErrInvalidMixDraft, id, err.Error())
+				return layeredMixPlan{}, sceneProblem(ErrInvalidMixDraft, id, err.Error())
 			}
 			start += layer.offset
 			if start < 0 || start > timeline.Frames() {
-				return layeredMix{}, sceneProblem(ErrInvalidMixDraft, id, "the layer must start between chapter zero and dry dialogue end")
+				return layeredMixPlan{}, sceneProblem(ErrInvalidMixDraft, id, "the layer must start between chapter zero and dry dialogue end")
 			}
 		}
 		if layer.draft.until != nil {
 			end, err := layer.draft.until.resolve(timeline.Frames(), gapStarts, speechEnds)
 			if err != nil {
-				return layeredMix{}, sceneProblem(ErrInvalidMixDraft, id, "until: "+err.Error())
+				return layeredMixPlan{}, sceneProblem(ErrInvalidMixDraft, id, "until: "+err.Error())
 			}
 			overlap := media.FrameAtMS(layer.draft.crossfadeMS, media.StereoRate)
 			if err := placement.SetLoop(end-start, overlap); err != nil {
-				return layeredMix{}, sceneProblem(ErrInvalidMixDraft, id, err.Error())
+				return layeredMixPlan{}, sceneProblem(ErrInvalidMixDraft, id, err.Error())
 			}
 		}
 		extent, err := placement.Treatment.Extent(placement.Frames())
 		if err != nil {
-			return layeredMix{}, sceneProblem(ErrInvalidMixDraft, id, err.Error())
+			return layeredMixPlan{}, sceneProblem(ErrInvalidMixDraft, id, err.Error())
 		}
 		if start > media.MaxStereoWAVFrames-extent {
-			return layeredMix{}, sceneProblem(ErrInvalidMixDraft, id, "the layer and its reflections exceed the WAV size limit")
+			return layeredMixPlan{}, sceneProblem(ErrInvalidMixDraft, id, "the layer and its reflections exceed the WAV size limit")
 		}
 		placement.StartFrame = start
 		layer.span.Start, layer.span.DirectEnd, layer.span.End = start, start+placement.Frames(), start+extent
@@ -244,25 +288,9 @@ func compileLayeredMix(tx *catalogTx, scene Scene, take Take, selected map[strin
 		lastSound = max(lastSound, layer.span.End)
 	}
 	if tailFrames > media.MaxStereoWAVFrames-lastSound {
-		return layeredMix{}, sceneProblem(ErrInvalidMixDraft, path, "tail_ms exceeds the remaining WAV size limit")
+		return layeredMixPlan{}, sceneProblem(ErrInvalidMixDraft, path, "tail_ms exceeds the remaining WAV size limit")
 	}
-	report.ActiveSpeechSpans, err = timeline.ActiveSpeech(reserve, check)
-	if err != nil {
-		return layeredMix{}, err
-	}
-	if options.stems {
-		stems, peaks, err := timeline.MixStems(groups, report.ActiveSpeechSpans, lastSound+tailFrames, reserve, check)
-		if errors.Is(err, media.ErrStemOverload) {
-			return layeredMix{}, sceneProblem(ErrMixOverload, scene.Ref, err.Error())
-		}
-		if err != nil {
-			return layeredMix{}, err
-		}
-		report.Peaks = peaks
-		return layeredMix{report: report, audio: stems[media.MasterStem], levels: media.MixLevels{Peak: peaks[media.MasterStem]}, stems: stems}, nil
-	}
-	audio, levels, err := timeline.Mix(placements, report.ActiveSpeechSpans, tailFrames, reserve, check)
-	return layeredMix{report: report, audio: audio, levels: levels}, err
+	return layeredMixPlan{timeline, report, placements, groups, lastSound, tailFrames}, nil
 }
 
 func layeredSoundStems(scene Scene) map[string]string {

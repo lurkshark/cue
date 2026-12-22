@@ -158,9 +158,14 @@ var helpEntries = []helpEntry{
 			`Layered draft JSON {"version":1,"dialogue_sha256":"PERFORMANCE_DIGEST","lead_in_ms":10,"gaps":[{"name":"signal","at_ms":50,"effects":["ring"],"hold_ms":5}],"layers":{"ring":{"audio_sha256":"RING_DIGEST","offset_ms":4},"room":{"audio_sha256":"ROOM_DIGEST","anchor":"start","until":{"anchor":"finish"},"crossfade_ms":20,"duck_db":-9}},"tail_ms":150}`},
 	},
 	{
-		"audition", []string{"cue [--project DIR] audition SCENE DRAFT [JOIN]"},
-		"Play up to 3500 ms of stereo audio around a draft join. Use the incoming cut's name or omit JOIN for the first join. The excerpt includes absolute 48 kHz output frames and the corresponding source spans. Choose a remedy under the applicable editorial policy before correcting a defect.",
-		[]string{"cue audition 01 rhythm.json", "cue audition 01 rhythm.json reply"},
+		"suggest", []string{"cue [--project DIR] suggest SCENE [TEMPLATE]"},
+		"Prepare a layered mix draft from the selected recordings and ordered script. Confirmed line spans and transcript estimates for the selected performance help locate quiet cuts between lines. Uncertain effects are listed with their preceding line and selected recording digest when available. Add those effects manually after listening to the candidate silences on the original recording clock. New ambience starts at chapter zero and new music starts at the end of the dialogue timeline. Save the draft object for cue mix-check or cue audition. Pass a layered draft as TEMPLATE to keep its timings and settings. Match its digests to the current selections.",
+		[]string{"cue suggest 01", "cue suggest scene:01 director-mix.json"},
+	},
+	{
+		"audition", []string{"cue [--project DIR] audition SCENE DRAFT [JOIN]", auditionUsage},
+		"Play up to 3500 ms of stereo context per window, with absolute 48 kHz output frames and source spans. For an integrated draft, name an incoming cut or omit JOIN for the first join. For a layered draft, name a sound cue or omit CUE for all drafted sounds in chapter order. Follow listen_args for a window returned by handle and replace <path> with a fresh WAV path. Set --at-ms to the insert gap's original-clock cut and --hold-ms to its final hold. Use --offset-ms or --gain-db to set the selected layer's offset or level. Save the returned draft object to keep a refinement. Choose a remedy under the applicable editorial policy before correcting a defect.",
+		[]string{"cue audition 01 rhythm.json", "cue audition 01 rhythm.json reply", "cue audition 01 layered.json", "cue audition 01 layered.json ring --hold-ms 120"},
 	},
 	{
 		"render", []string{"cue [--project DIR] render SCENE [DRAFT]", "cue [--project DIR] render SCENE DRAFT --stems", renderLinesUsage},
@@ -359,7 +364,7 @@ func rootHelp() any {
 			"Use cue analyze to locate quiet spans, tones, and sharp attacks, then audition the relevant passage with cue listen.",
 			"Use cue windows to plan full listening coverage or find candidate excerpts for endings, effects, and sample matches.",
 			"Use cue import transcript to attach optional evidence. Use cue review take:ID --diff to find playback windows for discrepancies.",
-			"Use cue mix-check to measure an integrated performance or layered draft, cue audition to hear integrated draft joins, and cue render or cue master to keep an exportable WAV.",
+			"Use cue suggest to prepare a layered draft, cue mix-check to measure a mix, cue audition to hear draft joins or cue windows, and cue render or cue master to keep an exportable WAV.",
 			"Use cue check --lines --source FILE to prepare standalone line readings, cue check --lines PLAN to measure them, and cue render --lines PLAN --out FILE to save a listening copy.",
 			"Use cue export to make working copies for editing. Use cue help TOPIC for argument shapes and examples.",
 		},

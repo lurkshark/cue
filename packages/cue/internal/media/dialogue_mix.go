@@ -76,7 +76,7 @@ func CompileDialogue(source Audio, leadFrames int64, gaps []DialogueGap, reserve
 		if gap.Frames < 0 || gap.Frames > MaxStereoWAVFrames-extent {
 			return DialogueTimeline{}, &MixProblem{gap.Name, "the gap must fit within the WAV size limit"}
 		}
-		if (gap.Insert || gap.FadeFrames == 0 && cut > 0 && cut < sourceFrames) && source.boundaryPeak(cut) > quietCutPeak {
+		if (gap.Insert || gap.FadeFrames == 0 && cut > 0 && cut < sourceFrames) && !source.QuietCut(cut) {
 			if gap.Insert {
 				return DialogueTimeline{}, &MixProblem{gap.Name, "effect inserts require a quiet cut in both dialogue channels"}
 			}

@@ -80,6 +80,8 @@ func dispatch(args []string, in io.Reader, handles audioHandles) (any, *commandE
 		return inspectScript(override, args, in, reportPages(handles))
 	case "treat":
 		return treat(args[1:])
+	case "audition":
+		return auditionScene(override, args[1:], handles)
 	}
 	if (args[0] == "check" || args[0] == "render") && len(args) > 1 && args[1] == "--lines" {
 		return lineAssembly(args[0], args[2:])
@@ -245,7 +247,7 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 2 || len(args) == 4 && (args[1] == "brief" || strings.HasPrefix(args[1], project.ScenePrefix)) && args[2] == "--at" && args[3] != ""
 	case "context", "check":
 		return len(args) == 2
-	case "mix-check", "audition", "render", "master":
+	case "mix-check", "suggest", "render", "master":
 		return validMixArgs(args)
 	case "review":
 		return len(args) >= 2
@@ -338,7 +340,7 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		}{projectResult{identity, next}, context}, contextErr
 	case "check":
 		return checkRecordings(p, override, args[1])
-	case "mix-check", "audition", "render", "master":
+	case "mix-check", "suggest", "render", "master":
 		result, err = runMixCommand(p, override, args)
 	case "takes":
 		return takes(p, args[1], args[2:])
@@ -456,14 +458,18 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		}
 	}
 	if err != nil {
-		diagnostic := projectError(err)
-		var problem *project.SceneProblem
-		if errors.As(err, &problem) {
-			diagnostic.Subject = problem.Subject
-		}
-		return nil, diagnostic
+		return nil, projectCommandError(err)
 	}
 	return result, nil
+}
+
+func projectCommandError(err error) *commandError {
+	diagnostic := projectError(err)
+	var problem *project.SceneProblem
+	if errors.As(err, &problem) {
+		diagnostic.Subject = problem.Subject
+	}
+	return diagnostic
 }
 
 type sceneResult struct {
@@ -916,7 +922,7 @@ func projectError(err error) *commandError {
 	case errors.Is(err, project.ErrInvalidMixDraft):
 		return &commandError{Code: "INVALID_MIX_DRAFT", Message: message, Hint: "Run cue help mix-check for the draft JSON fields and valid timing settings."}
 	case errors.Is(err, project.ErrInvalidMixJoin):
-		return &commandError{Code: "INVALID_MIX_JOIN", Message: message, Hint: "Use the name of the second or a later cut, or omit JOIN for the first available join."}
+		return &commandError{Code: "INVALID_MIX_JOIN", Message: message, Hint: "For a layered draft, use a sound cue ID. For an integrated draft, use an incoming cut name or omit JOIN for the first join."}
 	case errors.Is(err, project.ErrMixOverload):
 		return &commandError{Code: "MIX_OVERLOAD", Message: message, Hint: "Reduce gain or overlap in the overloaded mix. Check the mix again before rendering."}
 	case errors.Is(err, project.ErrMixSelection):
