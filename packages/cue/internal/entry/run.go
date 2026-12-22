@@ -165,6 +165,8 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 3 && args[1] != "" && args[2] != ""
 	case "issues":
 		return len(args) == 1 || len(args) == 2 && args[1] != ""
+	case "verify":
+		return len(args) == 9 && args[7] == "--evidence"
 	case "decide":
 		if len(args) >= 2 && strings.HasPrefix(args[1], project.IssuePrefix) {
 			return len(args) >= 3
@@ -288,6 +290,8 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		return fileIssue(p, args[1], args[2])
 	case "issues":
 		return showIssues(p, args[1:])
+	case "verify":
+		return verifyIssue(p, args[1:])
 	case "import":
 		result, err = importFile(p, override, args, next)
 		var inputErr *project.AudioInputError
@@ -302,6 +306,11 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			Path string `json:"path"`
 		}{projectResult{identity, next}, args[1], args[2]}, exportErr
 	case "history":
+		if len(args) == 2 {
+			if id, ok := strings.CutPrefix(args[1], project.IssuePrefix); ok {
+				return showIssueHistory(p, id)
+			}
+		}
 		if len(args) == 2 && args[1] == "brief" {
 			identity, history, historyErr := p.BriefHistory(args[1])
 			result, err = struct {
@@ -498,9 +507,10 @@ type intakeResult struct {
 	project.Identity
 	project.EditorialPolicy
 	productionStep
-	PolicyOptions string          `json:"policy_options"`
-	OpenIssues    []openIssue     `json:"open_issues,omitempty"`
-	PlannedWork   *productionStep `json:"planned_work,omitempty"`
+	PolicyOptions string                 `json:"policy_options"`
+	OpenIssues    []openIssue            `json:"open_issues,omitempty"`
+	PlannedWork   *productionStep        `json:"planned_work,omitempty"`
+	IssueOutcomes []project.IssueOutcome `json:"issue_outcomes,omitempty"`
 }
 
 type productionStep struct {

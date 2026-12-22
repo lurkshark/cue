@@ -25,6 +25,7 @@ type Production struct {
 	RevisionRequest string
 	OpenIssues      []Issue
 	SelectedIssue   *Issue
+	IssueOutcomes   []IssueOutcome
 }
 
 func (p Production) FirstSource() string {

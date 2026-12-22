@@ -11,6 +11,7 @@ import (
 const (
 	issueUsage  = "cue [--project DIR] issue SCENE FILE"
 	issuesUsage = "cue [--project DIR] issues [ID]"
+	verifyUsage = "cue [--project DIR] verify ISSUE VERSION pass|fail REF START_MS END_MS --evidence TEXT"
 )
 
 type issueReport struct {
@@ -55,11 +56,20 @@ func issueWithPlayback(root string, issue project.Issue) issuePlayback {
 
 func issueDetail(root string, identity project.Identity, issue project.Issue, policy project.EditorialPolicy) any {
 	playback := issueWithPlayback(root, issue)
-	guidance := issueGuidance(issue, policy.Policy)
+	var guidance string
 	var next []string
-	if issue.Resolution != nil {
+	switch {
+	case issue.SupersededBy != "":
+		guidance = "Issue " + issue.SupersededBy + " superseded this outcome. Use cue history issue:" + issue.ID + " for its earlier evidence and decisions."
+		next = scopedArgs(root, "issues", issue.SupersededBy)
+	case issue.Verification != nil:
+		guidance = "The recorded check passed and closed the issue. Approval requires a separate decision."
+		next = scopedArgs(root, "history", project.IssuePrefix+issue.ID)
+	case issue.Resolution != nil:
 		step := selectedIssueStep(root, playback)
 		guidance, next = step.Task, step.NextArgs
+	default:
+		guidance = issueGuidance(issue, policy.Policy)
 	}
 	return struct {
 		project.Identity
@@ -107,6 +117,8 @@ func selectedIssueStep(root string, issue issuePlayback) productionStep {
 		step.NextArgs = scopedArgs(root, "context", strings.TrimPrefix(issue.Scene, project.ScenePrefix))
 	case "accept":
 		step.Task = "Recheck the cited passage" + subject + " by ear against the expected result and the recorded acceptance rationale."
+		step.Task += " Then record what you heard with cue verify " + issue.ID + " " + issue.IssueVersion +
+			" pass|fail " + issue.Ref + " START_MS END_MS --evidence TEXT. Supply the actual listening bounds and evidence."
 	}
 	return step
 }
@@ -141,6 +153,47 @@ func showIssues(p *project.Project, args []string) (any, *commandError) {
 	}{identity, records}, nil
 }
 
+func verifyIssue(p *project.Project, args []string) (any, *commandError) {
+	id, version, outcome, ref := args[0], args[1], args[2], args[3]
+	start, startErr := strconv.ParseInt(args[4], 10, 64)
+	end, endErr := strconv.ParseInt(args[5], 10, 64)
+	if startErr != nil || endErr != nil {
+		return nil, invalidIssueRange(ref, "Use whole milliseconds for START_MS and END_MS.")
+	}
+	identity, newVersion, check, err := p.VerifyIssue(id, version, project.IssueVerification{
+		Outcome: outcome, Ref: ref, StartMS: start, EndMS: end, Evidence: args[7],
+	})
+	if err != nil {
+		return nil, issueError(err)
+	}
+	next := scopedArgs(p.RootPath(), "next")
+	if check.Outcome == "fail" {
+		next = scopedArgs(p.RootPath(), "issues", id)
+	}
+	return struct {
+		projectResult
+		project.IssueOutcome
+		IssueVersion string `json:"issue_version"`
+	}{projectResult{identity, next}, project.IssueOutcome{ID: id, Verification: check}, newVersion}, nil
+}
+
+func showIssueHistory(p *project.Project, id string) (any, *commandError) {
+	identity, history, err := p.IssueHistory(id)
+	if err != nil {
+		return nil, issueError(err)
+	}
+	return struct {
+		projectResult
+		Ref     string               `json:"ref"`
+		History []project.IssueEvent `json:"history"`
+	}{projectResult{identity, scopedArgs(p.RootPath(), "issues", id)}, project.IssuePrefix + id, history}, nil
+}
+
+func invalidIssueRange(ref, message string) *commandError {
+	return &commandError{Code: "INVALID_ISSUE_RANGE", Message: message, Subject: ref,
+		Hint: "Check the cited take's duration with cue show take:ID and choose a playable half-open interval."}
+}
+
 func issueError(err error) *commandError {
 	var problem *project.SceneProblem
 	var subject string
@@ -165,20 +218,37 @@ func issueError(err error) *commandError {
 		diagnostic.Code = "ISSUE_NOT_FOUND"
 		diagnostic.Hint = "Run cue issues for the IDs filed in this project."
 	case errors.Is(err, project.ErrIssueRange):
-		diagnostic.Code = "INVALID_ISSUE_RANGE"
-		diagnostic.Hint = "Check the cited take's duration with cue show take:ID and choose a playable half-open interval."
+		return invalidIssueRange(subject, err.Error())
 	case errors.Is(err, project.ErrIssueVersion):
 		diagnostic.Code = "STALE_ISSUE_VERSION"
-		diagnostic.Hint = "Run cue issues ID, review the evidence and current authority, and pass its issue_version with --revision."
+		diagnostic.Hint = "Run cue issues ID and review its evidence and current authority. Use its issue_version as VERSION for verify or with --revision for decide."
 	case errors.Is(err, project.ErrIssueResolved):
 		diagnostic.Code = "ISSUE_REMEDY_SELECTED"
 		diagnostic.Hint = "Run cue issues ID to read the selected remedy and its follow-up task."
+	case errors.Is(err, project.ErrIssueClosed):
+		diagnostic.Code = "ISSUE_CLOSED"
+		diagnostic.Hint = "Read cue history issue:ID or file a successor with supersedes set to this issue's bare ID."
+	case errors.Is(err, project.ErrIssueSupersession):
+		diagnostic.Code = "INVALID_ISSUE_SUPERSESSION"
+		diagnostic.Hint = "Use cue issues to find a resolved issue that has no successor, then supply its bare ID in supersedes."
 	case errors.Is(err, project.ErrIssueRemedy):
 		diagnostic.Code = "ISSUE_REMEDY_UNAVAILABLE"
 		diagnostic.Hint = "Run cue issues ID and choose one of its offered remedies."
 	case errors.Is(err, project.ErrIssueAuthority):
 		diagnostic.Code = "ISSUE_PRODUCER_REQUIRED"
 		diagnostic.Hint = "Ask the producer to choose a remedy. Report their choice with --actor producer and their rationale with --reason."
+	case errors.Is(err, project.ErrVerificationRemedy):
+		diagnostic.Code = "ISSUE_REMEDY_REQUIRED"
+		diagnostic.Hint = "Run cue issues ID to read the evidence and use cue decide issue:ID to select a remedy."
+	case errors.Is(err, project.ErrVerificationEvidence):
+		diagnostic.Code = "VERIFICATION_EVIDENCE_REQUIRED"
+		diagnostic.Hint = "Use --evidence TEXT to record what you heard in the verification window."
+	case errors.Is(err, project.ErrVerificationOutcome):
+		diagnostic.Code = "INVALID_VERIFICATION_OUTCOME"
+		diagnostic.Hint = "Supply pass or fail based on the result you heard."
+	case errors.Is(err, project.ErrVerificationResult):
+		diagnostic.Code = "VERIFICATION_RESULT_UNAVAILABLE"
+		diagnostic.Hint = "Run cue issues ID for the remedy and its follow-up. Audition the cited original for acceptance or the committed result of a repair or replacement."
 	case errors.Is(err, project.ErrReviewSource):
 		diagnostic.Code = "STALE_AUDIO_SOURCE"
 		diagnostic.Hint = "Use the digest from cue show take:ID. If the retained original is damaged, restore its bytes and run cue check on its scene."
@@ -199,6 +269,7 @@ type openIssue struct {
 
 func nextWithIssues(override, root string, state project.Production) intakeResult {
 	result := nextIntake(override, state)
+	result.IssueOutcomes = state.IssueOutcomes
 	if len(state.OpenIssues) == 0 && state.SelectedIssue == nil {
 		return result
 	}

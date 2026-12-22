@@ -197,6 +197,12 @@ Under delegated policy allow a reversible local agent choice but require a recor
 ### CUE-063
 Persist one selected resolution, actor, reason and new issue version. Reject unavailable remedies, stale versions and blank reasons. A regeneration choice MUST surface revised direction as the next task without submitting. An acceptance MUST request a recheck. An edit MUST lead to audition and verification. Bind the choice to the issue version, evidence digest and policy. Policy or evidence changes require a fresh decision against verified evidence. Preserve prior rationale.
 
+### CUE-064
+Cue MUST require a selected remedy, current issue version, nonempty evidence and valid window on the applicable current audio. Acceptance rechecks the cited original. A replacement must identify a new recording. A repair must identify the committed result. Block verification of unavailable results. Reject stale, unrelated or preview-only evidence.
+
+### CUE-065
+Pass MUST record result identity, exact range, actor and outcome and close the issue. Fail MUST retain evidence and reopen a choice. A new issue may explicitly supersede a resolved one. Show only current outcomes in the handoff and all events in history. No action here grants approval.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -482,3 +488,13 @@ Persist one selected resolution, actor, reason and new issue version. Reject una
 - editorial-authority: An effective policy change after a selection exposes a fresh issue version and no active resolution. Issue detail retains superseded choices in chronological order in `prior_resolutions`, even when the policy returns to a previous mode.
 
 - editorial-authority: Resume leads with the earliest open issue in an active scene, then the earliest selected remedy awaiting follow-up. If the cited original is missing or altered, resume asks for the exact bytes to be restored or for a fresh report and decision about different audio.
+
+- verified-outcome: `verify` takes the bare issue ID and records the CLI actor as `agent`. Each recorded check advances `issue_version` independently of the project content revision.
+
+- verified-outcome: `issues ID` exposes a passing check as `verification` with `ref`, `audio_sha256`, `stage`, `start_ms`, `end_ms`, `actor`, `outcome`, and `evidence`. The handoff in `next` exposes current passing checks in `issue_outcomes`, with each entry carrying the issue `id` and `verification` summary.
+
+- verified-outcome: The report's optional `supersedes` field takes the bare ID of a resolved issue. Filing the successor removes the earlier outcome from the handoff and records a link from the earlier issue to its successor.
+
+- verified-outcome: `history issue:ID` returns the issue reference and a chronological `history` array. Events use `action` values `file`, `decide`, `verify`, and `supersede` for filing, choosing, checking, and supersession, with `resolution`, `verification`, and `superseded_by` on the corresponding events.
+
+- verified-outcome: Supersession advances the predecessor's issue version and permits one direct successor. A further correction can supersede the successor after it passes verification.

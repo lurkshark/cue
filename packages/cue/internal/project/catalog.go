@@ -43,6 +43,7 @@ type catalogTx struct {
 	hasDecisions          bool
 	hasIssues             bool
 	hasIssueResolutions   bool
+	hasIssueOutcomeEvents bool
 }
 
 func (p *Project) beginCatalog(mode catalogMode) (*catalogTx, error) {
@@ -69,8 +70,9 @@ func (p *Project) beginCatalog(mode catalogMode) (*catalogTx, error) {
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'transcript_alignments'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'review_decisions'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'review_issues'),
-		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'issue_resolutions')`).
-		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasVoiceSamples, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions)
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'issue_resolutions'),
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'issue_outcome_events')`).
+		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasVoiceSamples, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents)
 	if err != nil {
 		c.close()
 		return nil, err

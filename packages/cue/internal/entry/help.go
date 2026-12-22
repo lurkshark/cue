@@ -56,7 +56,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"next", []string{"cue [--project DIR] next"},
-		"Resume from the committed project. The task explains who acts and why. Run next_args as arguments to cue after replacing any indicated placeholders. A pending issue leads to its evidence and remedy choices under the current editorial policy. A selected remedy leads to its follow-up task. The ordinary production step appears in planned_work.",
+		"Resume from the committed project. The task explains who acts and why. Run next_args as arguments to cue after replacing any indicated placeholders. A pending issue leads to its evidence and remedy choices under the current editorial policy. A selected remedy leads to its follow-up task. The ordinary production step appears in planned_work. Current passing checks appear in issue_outcomes.",
 		[]string{"cue --project ./production next"},
 	},
 	{
@@ -133,13 +133,18 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"issue", []string{issueUsage},
-		"File a defect using one UTF-8 JSON object at a caller-relative or absolute path. Supply a bare id, the exact retained take:ID in ref, its original digest in audio_sha256, and raw in stage. Supply start_ms and end_ms as a half-open interval on the take's clock. Describe the intended result in expected, what you heard in observed, and the concrete listening evidence in evidence. Offer at least two distinct remedies from edit, regenerate, and accept as objects with action, rationale, and optional JSON booleans significant and additional_spend. Set the flags to true for a significant change or extra spending. Omitted flags default to false. Put one offered action in recommendation. Key tradeoffs by the offered actions and give quality, continuity, performance_risk, and cost for each. Use listen_args to replay the evidence and follow any playback next_args to hear the remainder.",
+		"File a defect using one UTF-8 JSON object at a caller-relative or absolute path. Supply a bare id, the exact retained take:ID in ref, its original digest in audio_sha256, and raw in stage. Supply start_ms and end_ms as a half-open interval on the take's clock. Describe the intended result in expected, what you heard in observed, and the concrete listening evidence in evidence. Offer at least two distinct remedies from edit, regenerate, and accept as objects with action, rationale, and optional JSON booleans significant and additional_spend. Set the flags to true for a significant change or extra spending. Omitted flags default to false. Put one offered action in recommendation. Key tradeoffs by the offered actions and give quality, continuity, performance_risk, and cost for each. Use listen_args to replay the evidence and follow any playback next_args to hear the remainder. To supersede a resolved issue, supply its bare ID in supersedes.",
 		[]string{"cue issue 01 bell-issue.json", "cue issues bell-overlap"},
 	},
 	{
 		"issues", []string{issuesUsage},
-		"List reports in filing order or read one by its bare issue ID. Each report retains its own issue_version and the playback command for its exact take and interval. Issue detail shows the current editorial authority, selected remedy, and any superseded choices.",
+		"List reports in filing order or read one by its bare issue ID. Each report retains its own issue_version and the playback command for its exact take and interval. Issue detail shows the current editorial authority, remedy choices, any passing check, and links to superseding reports.",
 		[]string{"cue issues", "cue issues bell-overlap"},
+	},
+	{
+		"verify", []string{verifyUsage},
+		"After listening, supply the bare issue ID and the current issue_version from cue issues ID. For acceptance, recheck the exact cited take. Use its half-open source range in whole milliseconds and describe what you heard with --evidence. A pass closes the issue. A fail keeps the evidence and reopens the remedy choice. Approval requires a separate decision.",
+		[]string{`cue verify bell-overlap "$ISSUE_VERSION" pass take:local-01 1000 4500 --evidence "The reply is clear under the chime."`},
 	},
 	{
 		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|alignment:ID}", "cue [--project DIR] show brief --at REV", "cue [--project DIR] show scene:ID --at REV", "cue show HANDLE"},
@@ -198,9 +203,9 @@ var helpEntries = []helpEntry{
 			`cue decide issue:bell-overlap edit --revision "$ISSUE_VERSION" --reason "Preserve the delivery and fade the bell tail"`},
 	},
 	{
-		"history", []string{"cue [--project DIR] history [TARGET]", "cue [--project DIR] history brief", "cue [--project DIR] history take:ID"},
-		"Read decision events in commit order for the project or one script:ID, voice:ID, take:ID, or scene:ID. Use a take reference to also read its listening observations. Use history brief for brief replacements and their old and new revisions.",
-		[]string{"cue history", "cue history script:01", "cue history brief", "cue history take:local-01"},
+		"history", []string{"cue [--project DIR] history [TARGET]", "cue [--project DIR] history brief", "cue [--project DIR] history take:ID", "cue [--project DIR] history issue:ID"},
+		"Read decision events in commit order for the project or one script:ID, voice:ID, take:ID, or scene:ID. Use a take reference to also read its listening observations. Use history brief for brief replacements and their old and new revisions. Use an issue reference to read its filing, remedy choices, checks, and supersession in order.",
+		[]string{"cue history", "cue history script:01", "cue history brief", "cue history take:local-01", "cue history issue:bell-overlap"},
 	},
 	{
 		"retire", []string{"cue [--project DIR] retire scene:ID --base REV --reason TEXT"},
@@ -263,6 +268,7 @@ func rootHelp() any {
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue review to listen through a take in overlapping pages and report heard intervals. Use cue status for coverage and cue history take:ID for evidence.",
 			"Use the issue_report action from project listening or review to file a defect with evidence and remedy choices. Use cue issues to reopen it and cue decide issue:ID to record a remedy under the current policy.",
+			"Use cue verify to record an issue outcome after listening. Use cue history issue:ID to revisit its choices, checks, and supersession.",
 			"Use approval tokens from cue status with cue decide to record approvals, revision requests, and notes. Use cue history to read decisions and their attribution.",
 			"Use cue analyze to locate quiet spans, tones, and sharp attacks, then audition the relevant passage with cue listen.",
 			"Use cue windows to plan full listening coverage or find candidate excerpts for endings, effects, and sample matches.",

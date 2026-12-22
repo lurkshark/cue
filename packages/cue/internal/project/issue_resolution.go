@@ -25,6 +25,7 @@ CREATE INDEX issue_resolutions_history ON issue_resolutions (issue_id, position)
 var (
 	ErrIssueVersion   = errors.New("the issue version is stale or missing")
 	ErrIssueResolved  = errors.New("the issue already has a selected remedy")
+	ErrIssueClosed    = errors.New("the issue is closed")
 	ErrIssueRemedy    = errors.New("the report does not offer this remedy")
 	ErrIssueAuthority = errors.New("the producer must choose this remedy")
 )
@@ -44,10 +45,6 @@ func (r IssueRemedy) RequiresProducer(policy string) bool {
 }
 
 func (p *Project) DecideIssue(id, version, action, actor, reason string) (Identity, Issue, EditorialPolicy, error) {
-	target := IssuePrefix + id
-	if !catalogID.MatchString(id) {
-		return Identity{}, Issue{}, EditorialPolicy{}, sceneProblem(ErrIssueID, target, "supply issue:ID")
-	}
 	resolution := IssueResolution{Action: action, Actor: actor, Reason: reason, BasedOn: version}
 	switch actor {
 	case "agent":
@@ -69,19 +66,19 @@ func (p *Project) DecideIssue(id, version, action, actor, reason string) (Identi
 	if tx != nil {
 		defer tx.close()
 	}
-	issues, err := tx.issues(id, false)
+	issue, err := tx.requireIssue(id)
 	if err != nil {
 		return Identity{}, Issue{}, EditorialPolicy{}, err
 	}
-	if len(issues) == 0 {
-		return Identity{}, Issue{}, EditorialPolicy{}, sceneProblem(ErrIssueMissing, target, "choose an ID from cue issues")
-	}
-	issue := issues[0]
 	if issue.retired {
 		return Identity{}, Issue{}, EditorialPolicy{}, sceneProblem(ErrSceneRetired, issue.Scene, "restore the scene before choosing a remedy")
 	}
-	if version != issue.IssueVersion {
-		return Identity{}, Issue{}, EditorialPolicy{}, sceneProblem(ErrIssueVersion, target, "current issue version is "+issue.IssueVersion)
+	if err := issue.checkVersion(version); err != nil {
+		return Identity{}, Issue{}, EditorialPolicy{}, err
+	}
+	target := IssuePrefix + id
+	if issue.Verification != nil {
+		return Identity{}, Issue{}, EditorialPolicy{}, sceneProblem(ErrIssueClosed, target, "use a new report to supersede this outcome")
 	}
 	if issue.Resolution != nil {
 		return Identity{}, Issue{}, EditorialPolicy{}, sceneProblem(ErrIssueResolved, target, "the selected remedy is "+issue.Resolution.Action)
@@ -133,29 +130,6 @@ func (c *catalogTx) saveIssueResolution(issue *Issue, resolution IssueResolution
 	return nil
 }
 
-func (c *catalogTx) readIssueResolutions(issue *Issue) error {
-	rows, err := c.Query(`SELECT version, action, actor, attribution_source, reason, based_on, audio_sha256, policy
-		FROM issue_resolutions WHERE issue_id = ? ORDER BY position`, issue.ID)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var version string
-		var resolution IssueResolution
-		if err := rows.Scan(&version, &resolution.Action, &resolution.Actor, &resolution.AttributionSource,
-			&resolution.Reason, &resolution.BasedOn, &resolution.AudioSHA256, &resolution.Policy); err != nil {
-			return err
-		}
-		if version == issue.IssueVersion && resolution.AudioSHA256 == issue.AudioSHA256 {
-			issue.Resolution = &resolution
-		} else {
-			issue.PriorResolutions = append(issue.PriorResolutions, resolution)
-		}
-	}
-	return rows.Err()
-}
-
 func (c *catalogTx) reopenSelectedIssues() error {
 	if !c.hasIssueResolutions {
 		return nil
@@ -173,9 +147,15 @@ func (p *Project) resumeIssues(tx *catalogTx, state *Production) error {
 		return err
 	}
 	for _, issue := range issues {
-		if issue.Resolution == nil {
+		switch {
+		case issue.SupersededBy != "":
+		case issue.Verification != nil:
+			summary := *issue.Verification
+			summary.Evidence = ""
+			state.IssueOutcomes = append(state.IssueOutcomes, IssueOutcome{issue.ID, summary})
+		case issue.Resolution == nil:
 			state.OpenIssues = append(state.OpenIssues, issue)
-		} else if state.SelectedIssue == nil {
+		case state.SelectedIssue == nil:
 			state.SelectedIssue = &issue
 		}
 	}
@@ -187,7 +167,7 @@ func (p *Project) resumeIssues(tx *catalogTx, state *Production) error {
 }
 
 func (p *Project) checkSelectedIssueEvidence(tx *catalogTx, issue *Issue) {
-	if issue.Resolution != nil {
+	if issue.Resolution != nil && issue.Verification == nil {
 		issue.EvidenceUnavailable = p.verifyIssueEvidence(tx, issue.Scene, issue.issueInput) != nil
 	}
 }

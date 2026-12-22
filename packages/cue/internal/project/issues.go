@@ -57,16 +57,20 @@ type issueInput struct {
 	Remedies       []IssueRemedy            `json:"remedies"`
 	Recommendation string                   `json:"recommendation"`
 	Tradeoffs      map[string]IssueTradeoff `json:"tradeoffs"`
+	Supersedes     string                   `json:"supersedes,omitempty"`
 }
 
 type Issue struct {
 	issueInput
-	Scene               string            `json:"scene"`
-	IssueVersion        string            `json:"issue_version"`
-	Resolution          *IssueResolution  `json:"resolution"`
-	PriorResolutions    []IssueResolution `json:"prior_resolutions,omitempty"`
-	EvidenceUnavailable bool              `json:"-"`
+	Scene               string             `json:"scene"`
+	IssueVersion        string             `json:"issue_version"`
+	Resolution          *IssueResolution   `json:"resolution"`
+	PriorResolutions    []IssueResolution  `json:"prior_resolutions,omitempty"`
+	Verification        *IssueVerification `json:"verification,omitempty"`
+	SupersededBy        string             `json:"superseded_by,omitempty"`
+	EvidenceUnavailable bool               `json:"-"`
 	retired             bool
+	history             []IssueEvent
 }
 
 func readIssue(path string) (issueInput, error) {
@@ -90,14 +94,24 @@ func readIssue(path string) (issueInput, error) {
 func (input *issueInput) decode(body []byte) error {
 	var remedies []json.RawMessage
 	var tradeoffs json.RawMessage
-	err := requiredJSONFields(body, map[string]any{
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(body, &keys); err != nil {
+		return err
+	}
+	fields := map[string]any{
 		"id": &input.ID, "ref": &input.Ref, "audio_sha256": &input.AudioSHA256, "stage": &input.Stage,
 		"start_ms": &input.StartMS, "end_ms": &input.EndMS, "expected": &input.Expected,
 		"observed": &input.Observed, "evidence": &input.Evidence, "remedies": &remedies,
 		"recommendation": &input.Recommendation, "tradeoffs": &tradeoffs,
-	})
-	if err != nil {
+	}
+	if _, present := keys["supersedes"]; present {
+		fields["supersedes"] = &input.Supersedes
+	}
+	if err := requiredJSONFields(body, fields); err != nil {
 		return err
+	}
+	if _, present := keys["supersedes"]; present && !catalogID.MatchString(input.Supersedes) {
+		return errors.New("supersedes requires the bare ID of a resolved issue")
 	}
 	if !issueText(input.Expected, input.Observed, input.Evidence) {
 		return errors.New("expected, observed, and evidence each require nonblank text")
@@ -255,6 +269,16 @@ func (c *catalogTx) saveIssue(sceneID string, input issueInput) (Issue, error) {
 		}
 		return saved, nil
 	}
+	var predecessor Issue
+	if input.Supersedes != "" {
+		predecessor, err = c.requireIssue(input.Supersedes)
+		if errors.Is(err, ErrIssueMissing) || err == nil && (predecessor.Verification == nil || predecessor.SupersededBy != "") {
+			return Issue{}, sceneProblem(ErrIssueSupersession, IssuePrefix+input.Supersedes, "choose a resolved issue with no successor")
+		}
+		if err != nil {
+			return Issue{}, err
+		}
+	}
 	body, err := json.Marshal(input)
 	if err != nil {
 		return Issue{}, err
@@ -268,6 +292,11 @@ func (c *catalogTx) saveIssue(sceneID string, input issueInput) (Issue, error) {
 	if _, err := c.Exec(`INSERT INTO review_issues (id, scene_id, version, body) VALUES (?, ?, ?, ?)`,
 		input.ID, sceneID, issue.IssueVersion, string(body)); err != nil {
 		return Issue{}, err
+	}
+	if input.Supersedes != "" {
+		if _, err := c.saveIssueOutcome(predecessor, nil, input.ID); err != nil {
+			return Issue{}, err
+		}
 	}
 	return issue, c.Commit()
 }
@@ -326,12 +355,24 @@ func (c *catalogTx) issues(id string, activeOnly bool) ([]Issue, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if c.hasIssueResolutions {
-		for i := range issues {
-			if err := c.readIssueResolutions(&issues[i]); err != nil {
-				return nil, err
-			}
+	for i := range issues {
+		if err := c.readIssueEvents(&issues[i]); err != nil {
+			return nil, err
 		}
 	}
 	return issues, nil
+}
+
+func (c *catalogTx) requireIssue(id string) (Issue, error) {
+	if !catalogID.MatchString(id) {
+		return Issue{}, sceneProblem(ErrIssueID, id, "supply a bare issue ID")
+	}
+	issues, err := c.issues(id, false)
+	if err != nil {
+		return Issue{}, err
+	}
+	if len(issues) == 0 {
+		return Issue{}, sceneProblem(ErrIssueMissing, IssuePrefix+id, "choose an ID from cue issues")
+	}
+	return issues[0], nil
 }
