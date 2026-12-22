@@ -12,6 +12,9 @@ type Limits struct {
 	Steps         int `json:"steps"`
 	ResultBytes   int `json:"result_bytes"`
 	TimeMS        int `json:"time_ms"`
+	DecodedFrames int `json:"decoded_frames"`
+	ScratchBytes  int `json:"scratch_bytes"`
+	AudioFrames   int `json:"audio_frames"`
 }
 
 // SnapshotBytes limits the total JSON captured for an invocation, including
@@ -20,6 +23,8 @@ const SnapshotBytes = 16 << 20
 
 const ResultNesting = 128
 
+const MaxAuditionFrames = 48_000 * 120
+
 func EffectiveLimits(config string) Limits {
 	limits := Limits{
 		ProgramBytes:  1 << 20,
@@ -27,6 +32,9 @@ func EffectiveLimits(config string) Limits {
 		Steps:         1_000_000,
 		ResultBytes:   1 << 20,
 		TimeMS:        5_000,
+		DecodedFrames: 16_000_000,
+		ScratchBytes:  128 << 20,
+		AudioFrames:   MaxAuditionFrames,
 	}
 	var overrides map[string]json.RawMessage
 	if json.Unmarshal([]byte(config), &overrides) != nil {
@@ -43,6 +51,9 @@ func EffectiveLimits(config string) Limits {
 	lower("steps", &limits.Steps)
 	lower("result_bytes", &limits.ResultBytes)
 	lower("time_ms", &limits.TimeMS)
+	lower("decoded_frames", &limits.DecodedFrames)
+	lower("scratch_bytes", &limits.ScratchBytes)
+	lower("audio_frames", &limits.AudioFrames)
 	return limits
 }
 

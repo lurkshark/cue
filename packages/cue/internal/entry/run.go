@@ -137,7 +137,7 @@ func dispatch(args []string, in io.Reader, handles audioHandles) (any, *commandE
 		if len(args) != 2 {
 			return nil, usageError()
 		}
-		return handles.show(args[1])
+		return handles.show(args[1], override)
 	}
 	if !validProjectArgs(args) {
 		return nil, usageError()

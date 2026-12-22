@@ -8,6 +8,7 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 
+	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
@@ -28,12 +29,18 @@ func (o *object) Type() string         { return o.family }
 func (o *object) Truth() starlark.Bool { return starlark.True }
 func (o *object) Freeze()              {}
 func (o *object) Hash() (uint32, error) {
+	if o.family == "Audio" {
+		return 0, fmt.Errorf("unhashable type: Audio")
+	}
 	return starlark.String(o.family + ":" + o.scope + ":" + o.id).Hash()
 }
 
 func (o *object) CompareSameType(op syntax.Token, value starlark.Value, _ int) (bool, error) {
 	other := value.(*object)
 	equal := o.family == other.family && o.id == other.id && o.scope == other.scope
+	if equal && o.family == "Audio" {
+		equal = o.data.(media.Audio).SameSelection(other.data.(media.Audio))
+	}
 	switch op {
 	case syntax.EQL:
 		return equal, nil
@@ -45,6 +52,9 @@ func (o *object) CompareSameType(op syntax.Token, value starlark.Value, _ int) (
 }
 
 func (o *object) MarshalJSON() ([]byte, error) {
+	if o.family == "Audio" {
+		return json.Marshal(o.data.(media.Audio).Metadata())
+	}
 	return json.Marshal(struct {
 		ID       string `json:"id"`
 		Type     string `json:"type"`
@@ -173,7 +183,7 @@ func sceneTake(o *object, job string) (starlark.Value, error) {
 	if take == nil {
 		return starlark.None, nil
 	}
-	return &object{host: o.host, base: o.base, family: "Take", id: strings.TrimPrefix(take.Ref, project.TakePrefix), revision: take.Revision}, nil
+	return &object{host: o.host, base: o.base, family: "Take", id: strings.TrimPrefix(take.Ref, project.TakePrefix), revision: take.Revision, data: take.Take}, nil
 }
 
 func cueStart(o *object) (starlark.Value, error) {

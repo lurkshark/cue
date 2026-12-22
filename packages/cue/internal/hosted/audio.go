@@ -1,0 +1,197 @@
+package hosted
+
+import (
+	"errors"
+	"math"
+	"strings"
+	"unicode/utf8"
+
+	"go.starlark.net/starlark"
+
+	"github.com/lurkshark/cue/packages/cue/internal/media"
+	"github.com/lurkshark/cue/packages/cue/internal/project"
+)
+
+type Audition struct {
+	Audio media.Audio
+	Label string
+}
+
+type audioExecution struct {
+	budget    Limits
+	sources   map[string]media.Audio
+	auditions []Audition
+}
+
+func (e *execution) checkTime() error { return CheckDeadline(e.deadline) }
+
+func (e *execution) debitScratch(bytes int64) error {
+	if bytes > int64(e.audio.budget.ScratchBytes) {
+		return LimitError("scratch_bytes")
+	}
+	e.audio.budget.ScratchBytes -= int(bytes)
+	return e.checkTime()
+}
+
+func takeAudio(o *object) (starlark.Value, error) {
+	take := o.data.(project.Take)
+	e := o.host
+	if source, ok := e.audio.sources[take.Digest]; ok {
+		return e.audioObject(source), nil
+	}
+	if take.Frames <= 0 || take.SampleRate <= 0 {
+		return nil, &Error{Subject: &take.Ref, Err: project.ErrReviewSource}
+	}
+	if take.Frames > int64(e.audio.budget.DecodedFrames) {
+		return nil, LimitError("decoded_frames")
+	}
+	e.audio.budget.DecodedFrames -= int(take.Frames)
+	// MP3 can decode into stereo even for a mono source. Reserve both the
+	// decoded input and the working audio used during conversion.
+	frames := media.StereoFrames(take.Frames, take.SampleRate)
+	if err := e.debitScratch((take.Frames + frames) * media.StereoFrameBytes); err != nil {
+		return nil, err
+	}
+	source, err := o.view().TakeAudio(take, e.checkTime)
+	if err != nil {
+		return nil, &Error{Subject: &take.Ref, Err: err}
+	}
+	if e.audio.sources == nil {
+		e.audio.sources = make(map[string]media.Audio)
+	}
+	e.audio.sources[take.Digest] = source
+	return e.audioObject(source), nil
+}
+
+func (e *execution) audioObject(a media.Audio) *object {
+	return &object{host: e, family: "Audio", data: a}
+}
+
+func audioMethod(name string, call func(*object, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error)) func(*object) (starlark.Value, error) {
+	return func(o *object) (starlark.Value, error) {
+		return starlark.NewBuiltin(o.family+"."+name, func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			return call(o, b, args, kwargs)
+		}), nil
+	}
+}
+
+func audioClip(o *object, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var start, end int64
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "start", &start, "end", &end); err != nil {
+		return nil, err
+	}
+	source := o.data.(media.Audio)
+	if b.Name() == "Audio.clip" {
+		if start < 0 || end <= start || end > media.DurationMS(source.Frames(), media.StereoRate) {
+			return nil, errors.New("choose a nonempty millisecond range within the audio duration")
+		}
+		start = media.FrameAtMS(start, media.StereoRate)
+		end = min(source.Frames(), media.FrameAtMS(end, media.StereoRate))
+	}
+	clip, err := source.Clip(start, end)
+	if err != nil {
+		return nil, err
+	}
+	return o.host.audioObject(clip), nil
+}
+
+func audioSilence(o *object, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var ms int64
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "ms", &ms); err != nil {
+		return nil, err
+	}
+	if ms <= 0 {
+		return nil, errors.New("silence duration must be positive")
+	}
+	frames := media.FrameAtMS(ms, media.StereoRate)
+	if frames > int64(o.host.audio.budget.ScratchBytes)/media.StereoFrameBytes {
+		return nil, LimitError("scratch_bytes")
+	}
+	if err := o.host.debitScratch(frames * media.StereoFrameBytes); err != nil {
+		return nil, err
+	}
+	return o.host.audioObject(media.Silence(frames)), nil
+}
+
+func audioGain(o *object, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var value starlark.Value
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "db", &value); err != nil {
+		return nil, err
+	}
+	db, ok := starlark.AsFloat(value)
+	if !ok || math.IsInf(db, 0) || math.IsNaN(db) {
+		return nil, errors.New("gain must be a finite number of decibels")
+	}
+	if db == 0 {
+		return o, nil
+	}
+	source := o.data.(media.Audio)
+	if err := o.host.debitScratch(source.Frames() * media.StereoFrameBytes); err != nil {
+		return nil, err
+	}
+	output, err := source.Gain(db, o.host.checkTime)
+	if err != nil {
+		return nil, err
+	}
+	return o.host.audioObject(output), nil
+}
+
+func audioFade(o *object, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var in, out int64
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "in_ms", &in, "out_ms", &out); err != nil {
+		return nil, err
+	}
+	if in < 0 || out < 0 {
+		return nil, errors.New("fade lengths must be nonnegative")
+	}
+	if in == 0 && out == 0 {
+		return o, nil
+	}
+	source := o.data.(media.Audio)
+	inFrames, outFrames := media.FrameAtMS(in, media.StereoRate), media.FrameAtMS(out, media.StereoRate)
+	if inFrames > source.Frames() || outFrames > source.Frames()-inFrames {
+		return nil, errors.New("fade lengths together exceed the audio's frames")
+	}
+	if err := o.host.debitScratch(source.Frames() * media.StereoFrameBytes); err != nil {
+		return nil, err
+	}
+	output, err := source.Fade(inFrames, outFrames, o.host.checkTime)
+	if err != nil {
+		return nil, err
+	}
+	return o.host.audioObject(output), nil
+}
+
+func (e *execution) listen(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var value starlark.Value
+	var label string
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "audio", &value, "label", &label); err != nil {
+		return nil, err
+	}
+	o, ok := value.(*object)
+	if !ok || o.family != "Audio" {
+		return nil, errors.New("listen requires an Audio value")
+	}
+	if len(label) > e.remaining {
+		return nil, LimitError("snapshot bytes")
+	}
+	if !utf8.ValidString(label) || strings.TrimSpace(label) == "" {
+		return nil, errors.New("listen requires a nonblank UTF-8 label")
+	}
+	audio := o.data.(media.Audio)
+	if audio.Frames() > int64(e.audio.budget.AudioFrames) {
+		return nil, LimitError("audio_frames")
+	}
+	if err := e.debitScratch(media.StereoWAVSize(audio.Frames())); err != nil {
+		return nil, err
+	}
+	// Keep auditions small enough to retain until the bounded receipt is built.
+	cost := len(label) + 256
+	if cost > e.remaining {
+		return nil, LimitError("snapshot bytes")
+	}
+	e.remaining -= cost
+	e.audio.budget.AudioFrames -= int(audio.Frames())
+	e.audio.auditions = append(e.audio.auditions, Audition{audio, label})
+	return starlark.None, nil
+}

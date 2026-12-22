@@ -154,6 +154,7 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 		return nil, diagnostic
 	}
 	if strings.HasPrefix(req.file, audioHandlePrefix) {
+		req.projectOverride = override
 		return handles.export(req)
 	}
 	var window media.Window

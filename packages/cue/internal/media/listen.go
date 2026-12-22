@@ -108,7 +108,11 @@ func (w Window) WAVSize(frames int64, rate, channels int) int {
 }
 
 func (w Window) OutputFrames(frames int64, rate int) int {
-	return int((frames*int64(rate) + w.SampleRate - 1) / w.SampleRate)
+	return int(outputFrames(frames, w.SampleRate, int64(rate)))
+}
+
+func outputFrames(frames, sourceRate, rate int64) int64 {
+	return (frames*rate + sourceRate - 1) / sourceRate
 }
 
 func (w Window) WAV(frames int64, rate, channels int, mix string) []byte {

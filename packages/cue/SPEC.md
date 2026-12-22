@@ -248,6 +248,15 @@ Create a narrator and character, an ordered scene citing a source, location meta
 ### CUE-080
 A bad cross-reference, duplicate cue or invalid duration MUST roll back the entire batch. Preview MUST show additions and preserve the existing brief and unrelated scenes. Changing strategy requires revalidation and reports incompatible direction without losing the canonical script.
 
+### CUE-081
+Audio values MUST retain digest, source rate, channels, exact frame counts, stage and time map. Resolve source selections once onto 48 kHz stereo with channel preservation, mono duplication and duration-correct resampling. Nested frame clips MUST equal direct selection. Reject contradictory units, empty and invalid spans.
+
+### CUE-082
+Silence MUST have exact length. Gain and fades MUST affect only the returned value. Zero gain adjustment preserves samples. Disallow nonfinite parameters and overlapping fades longer than the material. Reusing an input in two alternatives MUST leave both independent.
+
+### CUE-083
+listen MUST return only requested labeled audio handles with range, stage, duration, identity and expiry. A new process MUST be able to hear the exact preview via the ordinary bridge. Reject wrong-project or expired handles and offer regeneration without granting a decision.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -615,3 +624,15 @@ A bad cross-reference, duplicate cue or invalid duration MUST roll back the enti
 - script-authoring: An effect with no duration uses 1,000 ms. `scene.set_location` defaults `exterior` to false, and dialogue drafted without direction still has a delivery blocker.
 
 - script-authoring: A run that returns a scene to its starting membership cancels that staged transition. A committed membership change records the reason for the transition that remains.
+
+- immutable-clips: `report(audio_value)` exposes `digest`, `stage`, `source_sample_rate`, `source_channels`, and `source_frames` alongside the working `sample_rate`, `channels`, and `frames`. For a source selection, `time_map.start_frame` and `time_map.end_frame` locate the clip in the take's source-aligned 48 kHz clock.
+
+- immutable-clips: A clip's arguments are relative to its immediate input. A source extent that falls between working frames rounds up, consistent with existing stereo playback.
+
+- immutable-clips: A hosted run exposes requested auditions under `audio` in call order. Each entry uses the bridge's `handle`, `label`, `digest`, `stage`, `duration_ms`, and `expires_at` fields, with `start_frame` and `end_frame` in the source-aligned working clock for excerpts of a take. Unprocessed take excerpts keep the `raw` stage.
+
+- immutable-clips: Hosted audition handles replay through `cue listen HANDLE --out FILE` as 48 kHz stereo WAVs. Use `INVALID_AUDIO_HANDLE` for retrieval in a different project and `AUDIO_HANDLE_EXPIRED` once the expiry timestamp is reached, with the handle as the diagnostic subject and guidance to reopen the correct project or rerun the script.
+
+- immutable-clips: Synthetic silence uses the digest of its full 48 kHz stereo WAV and measures excerpt ranges from the start of that generated audio. Nonzero gain and fades use the `preview` stage and retain the input digest and time map. Fades are linear and gain saturates at the PCM16 limits.
+
+- immutable-clips: Auditions use the existing one-hour cache lifetime and scope retrieval to the physical project root and marker identity. Hosted audio uses cumulative decoded frame, scratch byte, and audition frame limits that can be lowered through `CUE_HOST_LIMITS`.

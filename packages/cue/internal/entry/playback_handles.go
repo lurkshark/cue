@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lurkshark/cue/packages/cue/internal/hosted"
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
@@ -30,9 +31,10 @@ type audioHandles struct {
 
 type playbackReceipt struct {
 	listenResult
-	Source    []byte `json:"source"` // Keep filesystem path bytes even on systems allowing non-UTF-8 names.
-	ExpiresAt int64  `json:"expires_at"`
-	TakeRef   string `json:"take_ref,omitempty"` // Source is the project root for a take.
+	Source        []byte `json:"source"` // Keep filesystem path bytes even on systems allowing non-UTF-8 names.
+	ExpiresAt     int64  `json:"expires_at"`
+	TakeRef       string `json:"take_ref,omitempty"`       // Source is the project root for a take or hosted audition.
+	PreviewDigest string `json:"preview_digest,omitempty"` // Digest of the cached WAV.
 }
 
 func (h audioHandles) issue(req listenRequest, result listenResult) (any, *commandError) {
@@ -127,7 +129,7 @@ func cueCacheDir(getenv func(string) string, kind string) string {
 	return filepath.Join(base, "cue", kind)
 }
 
-func (h audioHandles) lookup(ref string) (playbackReceipt, *commandError) {
+func (h audioHandles) lookup(ref, override string) (playbackReceipt, *commandError) {
 	invalid := &commandError{Code: "INVALID_AUDIO_HANDLE", Message: "The audio handle is invalid or unknown.", Hint: "Use the complete handle from cue listen or cue review, or reopen the original audio for a fresh handle.", Subject: ref}
 	id := strings.TrimPrefix(ref, audioHandlePrefix)
 	if !cacheTokenID.MatchString(id) {
@@ -142,10 +144,21 @@ func (h audioHandles) lookup(ref string) (playbackReceipt, *commandError) {
 	if err != nil || json.Unmarshal(data, &receipt) != nil ||
 		!filepath.IsAbs(string(receipt.Source)) || len(receipt.Digest) != 64 ||
 		(receipt.TakeRef != "" && (receipt.Identity == nil || !strings.HasPrefix(receipt.TakeRef, project.TakePrefix))) ||
-		(receipt.Stage != "" && (receipt.Stage != project.RawReviewStage || receipt.TakeRef == "" || receipt.Channels != 1)) ||
 		receipt.SourceSampleRate <= 0 || receipt.StartFrame < 0 || receipt.EndFrame <= receipt.StartFrame ||
 		(receipt.SampleRate != media.StereoRate || receipt.Channels != 2) &&
 			(receipt.SampleRate != media.CompactRate || receipt.Channels != 1) {
+		return playbackReceipt{}, invalid
+	}
+	if receipt.PreviewDigest != "" {
+		if len(receipt.PreviewDigest) != 64 || receipt.Identity == nil || receipt.TakeRef != "" ||
+			receipt.Stage == "" || receipt.Channels != 2 || receipt.SourceSampleRate != media.StereoRate ||
+			receipt.EndFrame-receipt.StartFrame > hosted.MaxAuditionFrames {
+			return playbackReceipt{}, invalid
+		}
+		if diagnostic := receipt.checkAuditionScope(ref, override); diagnostic != nil {
+			return playbackReceipt{}, diagnostic
+		}
+	} else if receipt.Stage != "" && (receipt.Stage != project.RawReviewStage || receipt.TakeRef == "" || receipt.Channels != 1) {
 		return playbackReceipt{}, invalid
 	}
 	if h.now().UnixMilli() >= receipt.ExpiresAt {
@@ -156,24 +169,33 @@ func (h audioHandles) lookup(ref string) (playbackReceipt, *commandError) {
 		if receipt.Stage == project.RawReviewStage {
 			hint = "Reopen the page with cue review to obtain a new handle."
 		}
+		if receipt.PreviewDigest != "" {
+			hint = "Rerun the script to regenerate the audition."
+		}
 		return playbackReceipt{}, &commandError{Code: "AUDIO_HANDLE_EXPIRED", Message: "The audio handle has expired.", Hint: hint, Subject: ref}
 	}
 	return receipt, nil
 }
 
-func (h audioHandles) show(ref string) (any, *commandError) {
-	receipt, diagnostic := h.lookup(ref)
+func (h audioHandles) show(ref, override string) (any, *commandError) {
+	receipt, diagnostic := h.lookup(ref, override)
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
-	file, _, diagnostic := receipt.openSource(ref)
-	if diagnostic != nil {
-		return nil, diagnostic
-	}
-	defer file.Close()
-	digest, err := media.Digest(file)
-	if err != nil || digest != receipt.Digest {
-		return nil, receipt.staleSource(ref)
+	if receipt.PreviewDigest != "" {
+		if _, diagnostic := h.auditionWindow(receipt, ref); diagnostic != nil {
+			return nil, diagnostic
+		}
+	} else {
+		file, _, diagnostic := receipt.openSource(ref)
+		if diagnostic != nil {
+			return nil, diagnostic
+		}
+		defer file.Close()
+		digest, err := media.Digest(file)
+		if err != nil || digest != receipt.Digest {
+			return nil, receipt.staleSource(ref)
+		}
 	}
 	stage := receipt.Stage
 	if stage == "" {
@@ -191,7 +213,7 @@ func (h audioHandles) show(ref string) (any, *commandError) {
 }
 
 func (h audioHandles) export(req listenRequest) (any, *commandError) {
-	receipt, diagnostic := h.lookup(req.file)
+	receipt, diagnostic := h.lookup(req.file, req.projectOverride)
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
@@ -202,13 +224,13 @@ func (h audioHandles) export(req listenRequest) (any, *commandError) {
 	if req.endMS > receipt.DurationMS {
 		return nil, handleRangeError(req.file)
 	}
-	window, mix, diagnostic := receipt.playbackWindow(req.file)
+	window, mix, diagnostic := h.playbackWindow(receipt, req.file)
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
 	sourceFrames := receipt.EndFrame - receipt.StartFrame
 	frames := sourceFrames
-	if receipt.Stage == project.RawReviewStage {
+	if receipt.Stage == project.RawReviewStage && receipt.PreviewDigest == "" {
 		frames = window.Frames
 		result.MixMethod = mix
 		mix = "mono" // The cached audio is already downmixed.
@@ -235,7 +257,11 @@ func (h audioHandles) export(req listenRequest) (any, *commandError) {
 	return writeListenWAV(result, wav)
 }
 
-func (r playbackReceipt) playbackWindow(handle string) (media.Window, string, *commandError) {
+func (h audioHandles) playbackWindow(r playbackReceipt, handle string) (media.Window, string, *commandError) {
+	if r.PreviewDigest != "" {
+		window, diagnostic := h.auditionWindow(r, handle)
+		return window, "", diagnostic
+	}
 	if r.Stage == project.RawReviewStage {
 		p, take, diagnostic := r.resolveTake(handle)
 		if diagnostic != nil {

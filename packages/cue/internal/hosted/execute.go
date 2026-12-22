@@ -27,10 +27,11 @@ type execution struct {
 	reports   []Report
 	remaining int
 	deadline  time.Time
+	audio     audioExecution
 }
 
 func Eval(view *project.Inspection, expression string, limits Limits, deadline time.Time) (Report, error) {
-	e := &execution{view: view, remaining: SnapshotBytes, deadline: deadline}
+	e := &execution{view: view, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}}
 	thread, done := scriptThread(limits, deadline)
 	defer done()
 	globals := e.globals()
@@ -54,17 +55,23 @@ func Eval(view *project.Inspection, expression string, limits Limits, deadline t
 	return Report{}, executionError("eval", err, thread, limits, deadline)
 }
 
-func Run(view *project.Inspection, working *project.WorkingCopy, filename string, source []byte, limits Limits, deadline time.Time) ([]Report, error) {
-	e := &execution{view: view, working: working, remaining: SnapshotBytes, deadline: deadline}
+type RunOutput struct {
+	Reports   []Report
+	Auditions []Audition
+}
+
+func Run(view *project.Inspection, working *project.WorkingCopy, filename string, source []byte, limits Limits, deadline time.Time) (RunOutput, error) {
+	e := &execution{view: view, working: working, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}}
 	thread, done := scriptThread(limits, deadline)
 	defer done()
 	globals := e.globals()
 	globals[reportSymbol.Name] = starlark.NewBuiltin(reportSymbol.Name, e.report)
+	globals[listenSymbol.Name] = starlark.NewBuiltin(listenSymbol.Name, e.listen)
 	options := &syntax.FileOptions{TopLevelControl: true, GlobalReassign: true}
 	if _, err := starlark.ExecFileOptions(options, thread, filename, source, globals); err != nil || CheckDeadline(deadline) != nil {
-		return nil, executionError("run", err, thread, limits, deadline)
+		return RunOutput{}, executionError("run", err, thread, limits, deadline)
 	}
-	return e.reports, nil
+	return RunOutput{e.reports, e.audio.auditions}, nil
 }
 
 func executionError(mode string, err error, thread *starlark.Thread, limits Limits, deadline time.Time) *Error {
@@ -85,6 +92,7 @@ func executionError(mode string, err error, thread *starlark.Thread, limits Limi
 func (e *execution) globals() starlark.StringDict {
 	return starlark.StringDict{
 		"project": &object{host: e, family: "project", id: e.view.Project, revision: e.view.Revision},
+		"audio":   &object{host: e, family: "audio"},
 	}
 }
 

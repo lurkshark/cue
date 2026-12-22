@@ -1,6 +1,7 @@
 package entry
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -80,7 +81,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		if err != nil {
 			return nil, scriptError(err)
 		}
-		result, diagnostic := pages.receipt(p, view.Identity, mode, []hosted.Report{value}, nil, nil, limits, deadline)
+		result, diagnostic := pages.receipt(p, view.Identity, mode, []hosted.Report{value}, nil, nil, nil, limits, deadline)
 		if diagnostic != nil {
 			return nil, diagnostic
 		}
@@ -104,7 +105,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		filename = "<stdin>"
 	}
 	working := view.WorkingCopy()
-	reports, err := hosted.Run(view, working, filename, source, limits, deadline)
+	output, err := hosted.Run(view, working, filename, source, limits, deadline)
 	if err != nil {
 		return nil, scriptError(err)
 	}
@@ -113,9 +114,17 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		return nil, hostedRunError(err, deadline)
 	}
 	view.Close()
+	handles := audioHandles(pages)
 	if !request.apply {
-		result, diagnostic := pages.receipt(p, view.Identity, "preview", reports, &impact, nil, limits, deadline)
+		var audio []auditionReceipt
+		if len(output.Auditions) != 0 {
+			audio = auditionReceipts(output.Auditions, pages.now())
+		}
+		result, diagnostic := pages.receipt(p, view.Identity, "preview", output.Reports, audio, &impact, nil, limits, deadline)
 		if diagnostic != nil {
+			return nil, diagnostic
+		}
+		if _, diagnostic := handles.saveAuditions(p, view.Identity, audio, output.Auditions, deadline); diagnostic != nil {
 			return nil, diagnostic
 		}
 		return result, nil
@@ -124,15 +133,27 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	if err := hosted.CheckDeadline(deadline); err != nil {
 		return nil, scriptError(err)
 	}
-	commit := working.PrepareCommit(inputs, pages.now().UnixMilli())
+	now := pages.now()
+	commit := working.PrepareCommit(inputs, now.UnixMilli())
+	audio := auditionReceipts(output.Auditions, now)
 	receipt := commit.Receipt()
-	encoded, diagnostic := pages.receipt(p, commit.ResultIdentity(), "apply", reports, &impact, &receipt, limits, deadline)
+	identity := commit.ResultIdentity()
+	encoded, diagnostic := pages.receipt(p, identity, "apply", output.Reports, audio, &impact, &receipt, limits, deadline)
+	if diagnostic != nil {
+		return nil, diagnostic
+	}
+	cleanup, diagnostic := handles.saveAuditions(p, identity, audio, output.Auditions, deadline)
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
 	result, err := commit.Commit(ctx, encoded)
 	if err != nil {
+		cleanup()
 		return nil, hostedRunError(err, deadline)
+	}
+	if !bytes.Equal(result, encoded) {
+		// A concurrent retry may have committed first and saved its own handles.
+		cleanup()
 	}
 	// The transaction handles the deadline before publication. After a successful
 	// commit, return its receipt even if encoding or scheduling used the last of the time budget.
@@ -257,7 +278,7 @@ func scriptError(err error) *commandError {
 	case errors.Is(err, project.ErrVoiceMissing):
 		diagnostic = projectError(err)
 		diagnostic.Hint = "Run cue status for voice references, then pass the bare ID to project.voice."
-	case errors.Is(err, project.ErrRecordingJob),
+	case errors.Is(err, project.ErrRecordingJob), errors.Is(err, project.ErrReviewSource),
 		errors.Is(err, project.ErrSourceMissing), errors.Is(err, project.ErrSourceID),
 		errors.Is(err, project.ErrSceneID), errors.Is(err, project.ErrSceneConflict), errors.Is(err, project.ErrInvalidScene),
 		errors.Is(err, project.ErrSceneActive), errors.Is(err, project.ErrSceneReason),
@@ -301,7 +322,7 @@ func scriptAPI(args []string, getenv func(string) string) (any, *commandError) {
 				ResultNesting int           `json:"result_nesting"`
 				Guidance      string        `json:"guidance"`
 			}{topic, hosted.EffectiveLimits(getenv("CUE_HOST_LIMITS")), hosted.SnapshotBytes, hosted.ResultNesting,
-				"Set CUE_HOST_LIMITS to a JSON object to lower individual limits with positive integers. Program bytes cover the explicit source. Argument bytes cover separate run or eval operands, including a script path and any project override. Result bytes cover the complete run, eval, or report page receipt. Time limits measure computation after the program is read."}, nil
+				"Set CUE_HOST_LIMITS to a JSON object to lower individual limits with positive integers. Program bytes cover the explicit source. Argument bytes cover separate run or eval operands, including a script path and any project override. Result bytes cover the complete run, eval, or report page receipt. Time limits measure computation after the program is read. Audio limits count decoded source frames, cumulative scratch allocations, and stereo audition frames across all listen calls."}, nil
 		}
 		if symbols := hosted.Symbols(topic); topic != "" && len(symbols) > 0 {
 			return struct {

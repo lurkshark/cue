@@ -1,0 +1,192 @@
+package media
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+)
+
+const StereoFrameBytes = 4
+
+var errAudioExtent = errors.New("audio does not match the recorded frame count")
+
+type AudioTimeMap struct {
+	StartFrame int64 `json:"start_frame"`
+	EndFrame   int64 `json:"end_frame"`
+}
+
+type AudioMetadata struct {
+	Digest           string       `json:"digest"`
+	Stage            string       `json:"stage"`
+	SourceSampleRate int64        `json:"source_sample_rate"`
+	SourceChannels   int          `json:"source_channels"`
+	SourceFrames     int64        `json:"source_frames"`
+	SampleRate       int          `json:"sample_rate"`
+	Channels         int          `json:"channels"`
+	Frames           int64        `json:"frames"`
+	TimeMap          AudioTimeMap `json:"time_map"`
+}
+
+// Audio owns or shares read-only interleaved stereo PCM16 on the working clock.
+type Audio struct {
+	pcm    []byte
+	source audioInfo
+	stage  string
+	origin int64
+}
+
+func (a Audio) Frames() int64 { return int64(len(a.pcm) / StereoFrameBytes) }
+
+// SameSelection compares views of the same immutable PCM range.
+func (a Audio) SameSelection(b Audio) bool {
+	return len(a.pcm) == len(b.pcm) && len(a.pcm) != 0 && &a.pcm[0] == &b.pcm[0]
+}
+
+func (a Audio) Metadata() AudioMetadata {
+	return AudioMetadata{
+		Digest: a.source.Digest, Stage: a.stage, SourceSampleRate: a.source.SampleRate,
+		SourceChannels: a.source.Channels, SourceFrames: a.source.Frames,
+		SampleRate: StereoRate, Channels: 2, Frames: a.Frames(),
+		TimeMap: AudioTimeMap{a.origin, a.origin + a.Frames()},
+	}
+}
+
+// StereoFrames rounds up the extent, retaining a fractional final frame.
+func StereoFrames(frames, rate int64) int64 {
+	return outputFrames(frames, rate, StereoRate)
+}
+
+// ReadWorkingAudio validates and converts the entire bounded source at the same
+// origin as full stereo playback. All subsequent clips index into that PCM.
+func ReadWorkingAudio(source io.Reader, label string, expected ProbeResult, check func() error) (Audio, error) {
+	var w Window
+	info, _, err := readAudio(checkedReader{source, check}, label, func(input io.Reader, rate int64, channels, pcmChannels int) (int64, error) {
+		if rate != expected.SampleRate || channels != expected.Channels || expected.Frames <= 0 {
+			return 0, errAudioExtent
+		}
+		w.pcm = make([]byte, expected.Frames*int64(2*pcmChannels))
+		w.pcmChannels = pcmChannels
+		if _, err := io.ReadFull(checkedReader{input, check}, w.pcm); err != nil {
+			return 0, err
+		}
+		var extra [1]byte
+		if _, err := io.ReadFull(input, extra[:]); err != io.EOF {
+			if err != nil {
+				return 0, err
+			}
+			return 0, errAudioExtent
+		}
+		return expected.Frames, nil
+	})
+	if err != nil {
+		return Audio{}, err
+	}
+	if info.Digest != expected.Digest {
+		return Audio{}, errAudioExtent
+	}
+	w.audioInfo = info
+	pcm := w.pcm
+	if w.SampleRate != StereoRate || w.pcmChannels != 2 || w.Channels != 2 {
+		frames := w.OutputFrames(w.Frames, StereoRate)
+		pcm = make([]byte, 0, frames*StereoFrameBytes)
+		const blockFrames = 4096
+		for start := 0; start < frames; start += blockFrames {
+			if err := check(); err != nil {
+				return Audio{}, err
+			}
+			pcm = w.appendPCM(pcm, w.Frames, start, min(start+blockFrames, frames), StereoRate, 2, "")
+		}
+	}
+	return Audio{pcm: pcm, source: info, stage: "raw"}, nil
+}
+
+type checkedReader struct {
+	io.Reader
+	check func() error
+}
+
+func (r checkedReader) Read(p []byte) (int, error) {
+	if err := r.check(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(p[:min(len(p), 32<<10)])
+}
+
+func Silence(frames int64) Audio {
+	a := Audio{pcm: make([]byte, frames*StereoFrameBytes), stage: "silence",
+		source: audioInfo{SampleRate: StereoRate, Channels: 2, Frames: frames}}
+	header := a.wavHeader()
+	digest := sha256.New()
+	digest.Write(header[:])
+	digest.Write(a.pcm)
+	a.source.Digest = fmt.Sprintf("%x", digest.Sum(nil))
+	return a
+}
+
+func (a Audio) Clip(start, end int64) (Audio, error) {
+	if start < 0 || end <= start || end > a.Frames() {
+		return Audio{}, fmt.Errorf("choose a nonempty frame range within the audio's %d frames", a.Frames())
+	}
+	a.pcm = a.pcm[start*StereoFrameBytes : end*StereoFrameBytes]
+	a.origin += start
+	return a, nil
+}
+
+func (a Audio) Gain(db float64, check func() error) (Audio, error) {
+	// Larger multipliers already saturate every nonzero PCM16 sample.
+	level := min(32768, math.Pow(10, db/20))
+	return a.scale(func(int64) float64 { return level }, check)
+}
+
+func (a Audio) Fade(inFrames, outFrames int64, check func() error) (Audio, error) {
+	return a.scale(func(frame int64) float64 {
+		if frame < inFrames {
+			return float64(frame) / float64(max(1, inFrames-1))
+		}
+		if remaining := a.Frames() - 1 - frame; remaining < outFrames {
+			return float64(remaining) / float64(max(1, outFrames-1))
+		}
+		return 1
+	}, check)
+}
+
+// scale applies a per-frame multiplier to both channels and saturates to PCM16.
+func (a Audio) scale(multiplier func(frame int64) float64, check func() error) (Audio, error) {
+	pcm := make([]byte, len(a.pcm))
+	for frame := range a.Frames() {
+		if frame%4096 == 0 {
+			if err := check(); err != nil {
+				return Audio{}, err
+			}
+		}
+		level := multiplier(frame)
+		for channel := range int64(2) {
+			offset := frame*StereoFrameBytes + 2*channel
+			input := int16(binary.LittleEndian.Uint16(a.pcm[offset:]))
+			sample := math.Round(float64(input) * level)
+			binary.LittleEndian.PutUint16(pcm[offset:], uint16(int16(min(32767, max(-32768, sample)))))
+		}
+	}
+	a.pcm, a.stage = pcm, "preview"
+	return a, nil
+}
+
+func (a Audio) wavHeader() [wavHeader]byte {
+	var header [wavHeader]byte
+	writeWAVHeader(header[:], int64(len(a.pcm)), StereoRate, 2)
+	return header
+}
+
+func StereoWAVSize(frames int64) int64 {
+	return wavHeader + frames*StereoFrameBytes
+}
+
+func (a Audio) WAV() []byte {
+	header := a.wavHeader()
+	wav := make([]byte, wavHeader, wavHeader+len(a.pcm))
+	copy(wav, header[:])
+	return append(wav, a.pcm...)
+}

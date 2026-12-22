@@ -29,7 +29,7 @@ func collectionFromReport(report hosted.Report) (reportCollection, bool) {
 	return c, len(c.Values) > 1
 }
 
-func (h reportPages) receipt(p *project.Project, identity project.Identity, mode string, reports []hosted.Report, impact *project.ImpactSummary, commit *project.RunReceipt, limits hosted.Limits, deadline time.Time) (json.RawMessage, *commandError) {
+func (h reportPages) receipt(p *project.Project, identity project.Identity, mode string, reports []hosted.Report, audio []auditionReceipt, impact *project.ImpactSummary, commit *project.RunReceipt, limits hosted.Limits, deadline time.Time) (json.RawMessage, *commandError) {
 	values := make([]json.RawMessage, len(reports))
 	var result any
 	if mode == "eval" {
@@ -44,7 +44,8 @@ func (h reportPages) receipt(p *project.Project, identity project.Identity, mode
 			Reports []json.RawMessage      `json:"reports"`
 			Impact  *project.ImpactSummary `json:"impact"`
 			Receipt *project.RunReceipt    `json:"receipt,omitempty"`
-		}{identity, mode, values, impact, commit}
+			Audio   []auditionReceipt      `json:"audio,omitempty"`
+		}{identity, mode, values, impact, commit, audio}
 	}
 	raw, err := json.Marshal(result)
 	if err != nil {

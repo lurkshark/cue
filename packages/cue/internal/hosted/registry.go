@@ -138,10 +138,41 @@ var families = []family{
 		runMember("summary", "summary()", "dict", "Return affected scenes, recording dependencies, decisions, and listening work.",
 			"report(project.impact().summary())", "", impactSummary),
 	}},
+	{"audio", []member{
+		audioOperation("silence", "silence(ms: int)", "Create silence with an exact working frame count.",
+			"audio.silence(20)", "milliseconds", audioSilence),
+	}},
+	{"Audio", []member{
+		audioOperation("clip", "clip(start: int, end: int)", "Select a half-open interval relative to this audio value.",
+			"audio.silence(20).clip(2, 10)", "milliseconds", audioClip),
+		audioOperation("clip_frames", "clip_frames(start: int, end: int)", "Select a half-open range of exact frames relative to this audio value.",
+			"audio.silence(20).clip_frames(60, 90)", "48 kHz working frames", audioClip),
+		audioOperation("gain", "gain(db: int | float)", "Return audio with a relative gain adjustment on both channels.",
+			"audio.silence(20).gain(-3)", "decibels", audioGain),
+		audioOperation("fade", "fade(in_ms: int, out_ms: int)", "Return audio with linear fades at its edges.",
+			"audio.silence(20).fade(3, 5)", "milliseconds", audioFade),
+	}},
 	{"Take", []member{
+		withPrerequisite(property("audio", "Audio", "Read the retained recording as immutable 48 kHz stereo audio.",
+			`project.scene("01").take("performance").audio`, "48 kHz working frames", takeAudio),
+			"Select a performance take in scene 01."),
 		identity(`[t.id for t in [s.take("performance") for s in project.scenes] if t != None]`),
 		revision(`[t.revision for t in [s.take("performance") for s in project.scenes] if t != None]`),
 	}},
+}
+
+var listenSymbol = Symbol{
+	Name: "listen", Signature: "listen(audio: Audio, label: string)", Returns: "None",
+	Description: "Request a labeled stereo audition. Use cue listen HANDLE --out FILE in the same project to play it.",
+	Modes:       []string{"run"}, Examples: []Example{
+		{Args: []string{"run", "-"}, Stdin: "listen(audio.silence(20), label=\"Silence\")\n"},
+	},
+}
+
+func audioOperation(name, signature, description, example, units string, call func(*object, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error)) member {
+	m := property(name, "Audio", description, example, units, audioMethod(name, call))
+	m.Signature = signature
+	return m
 }
 
 var reportSymbol = Symbol{
@@ -212,11 +243,11 @@ func scriptSummaryMember() member {
 }
 
 func FamilyNames() []string {
-	names := make([]string, 0, len(families)+2)
+	names := make([]string, 0, len(families)+3)
 	for _, f := range families {
 		names = append(names, f.name)
 	}
-	return append(names, reportSymbol.Name, "limits")
+	return append(names, reportSymbol.Name, listenSymbol.Name, "limits")
 }
 
 // Symbols returns the whole registry for an empty topic.
@@ -234,6 +265,9 @@ func Symbols(topic string) []Symbol {
 	}
 	if topic == "" || topic == reportSymbol.Name {
 		symbols = append(symbols, reportSymbol)
+	}
+	if topic == "" || topic == listenSymbol.Name {
+		symbols = append(symbols, listenSymbol)
 	}
 	return symbols
 }
