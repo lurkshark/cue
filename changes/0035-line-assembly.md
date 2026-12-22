@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T160000-7959a4d6f37265c9c14c7fed
 ---
 
@@ -44,7 +44,11 @@ Preparing prose MUST create one ordered narrator line per nonempty paragraph wit
 - `CGO_ENABLED=0 GOPROXY=off go test -v -count=1 ./packages/cue/evals -run '^Test_CUE_0(89|90|91)_'` compiled and ran through the retained command boundary. All five new top-level evals failed on the existing `USAGE` response to the line-assembly arguments, with a runtime failure for each assigned ID.
 - `CGO_ENABLED=0 GOPROXY=off go test -count=1 ./... -skip '^Test_CUE_0(89|90|91)_'` passed the existing regression suite. `CGO_ENABLED=0 GOPROXY=off fireweed verify line-assembly` passed the evals phase with the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, and CUE-060.
 - Implementation can route both standalone commands before project discovery in the writable `packages/cue/internal/entry/run.go`, with help in `help.go` and plan preparation and validation alongside the command handlers. The writable `packages/cue/internal/media/` package has decoder, resampling, peak, and WAV-writing helpers in `listen.go`, `mix.go`, `wav.go`, and `mp3.go`. The existing facade supplies the fail-first behavior, so no stub is needed.
+## Audit
+
+No findings; checked CUE-089, CUE-090, CUE-091
 ## Provenance
 
 - evals 2026-12-22T16:05:42.06632Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=616 failing=12 passing=599
+- audit 2026-12-22T16:06:06.506367Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
