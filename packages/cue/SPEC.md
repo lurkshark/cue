@@ -92,6 +92,12 @@ When discovery or an explicit root encounters a symbolic link at .cue, including
 ### CUE-028
 A marker containing an impossible intake sequence (brief without story, scene without a complete brief or take without scene), an invalid take digest or inconsistent listening evidence (wrong take, blank text or range outside the take) MUST fail with nonzero exit and error.code INVALID_PROJECT on next and writes. Preserve the marker and never fall through to another project.
 
+### CUE-029
+For 16-bit PCM, a byte rate inconsistent with sample rate and frame width, or a data chunk before the format chunk, MUST fail probe and import take with nonzero exit, error.code INVALID_AUDIO and no frames. Preserve next and allow a corrected import.
+
+### CUE-030
+A directory supplied as a recording MUST fail probe and import take with nonzero exit and error.code AUDIO_UNREADABLE, with a hint to choose a file. Preserve next.
+
 ## Decisions
 
 - import-source: Retrying an import of the same bytes at the same ID returns the existing receipt without advancing the revision.

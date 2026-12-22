@@ -2,7 +2,6 @@ package entry
 
 import (
 	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -10,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/lurkshark/cue/packages/cue/internal/wave"
 )
 
 type project struct {
@@ -18,7 +19,7 @@ type project struct {
 	Story    string            `json:"story,omitempty"`
 	Brief    map[string]string `json:"brief,omitempty"`
 	Scene    *scene            `json:"scene,omitempty"`
-	Take     *waveInfo         `json:"take,omitempty"`
+	Take     *wave.Info        `json:"take,omitempty"`
 	Notes    []note            `json:"notes,omitempty"`
 	marker   string
 }
@@ -138,14 +139,7 @@ func (p *project) valid() bool {
 	if w == nil {
 		return len(p.Notes) == 0
 	}
-	if p.Scene == nil || w.Rate <= 0 || w.Rate > 1<<32-1 || w.Frames <= 0 || w.Frames > 1<<31-1 ||
-		(w.Channels != 1 && w.Channels != 2) || w.Duration != (w.Frames*1000+w.Rate-1)/w.Rate {
-		return false
-	}
-	if len(w.Digest) != 64 || w.Digest != strings.ToLower(w.Digest) {
-		return false
-	}
-	if _, err := hex.DecodeString(w.Digest); err != nil {
+	if p.Scene == nil || w.Frames == 0 || !w.Valid() {
 		return false
 	}
 	// Notes from earlier brief revisions still refer to this immutable take.

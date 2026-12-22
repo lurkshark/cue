@@ -73,7 +73,7 @@ func (p *project) resume(result map[string]any) {
 	var page []string
 	for _, n := range reports {
 		if n.Start > through && page == nil {
-			page = p.Take.page(through, n.Start)
+			page = p.page(through, n.Start)
 		}
 		if n.End > through {
 			heard += n.End - max(through, n.Start)
@@ -88,7 +88,7 @@ func (p *project) resume(result map[string]any) {
 		return
 	}
 	if page == nil {
-		page = p.Take.page(through, p.Take.Frames)
+		page = p.page(through, p.Take.Frames)
 	}
 	result["coverage"] = "partial"
 	result["next_args"] = page
