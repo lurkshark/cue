@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T132346-e5b676e986180ef1ff31aa1a
 ---
 
@@ -43,7 +43,11 @@ Pass MUST record result identity, exact range, actor and outcome and close the i
 - `fireweed verify verified-outcome` passed in the evals phase with CGO disabled, Go dependency resolution offline, and temporary caches. The existing module suite passed with CUE-064 and CUE-065 excluded. Fireweed reported existing case-count warnings for CUE-005, CUE-013, CUE-018, and CUE-060.
 
 - The retained facade needs no stub. Command dispatch, help, issue detail, and the handoff can use the implementation-writable `packages/cue/internal/entry/run.go`, `help.go`, and `issues.go`. Verification, supersession, and event history can use `packages/cue/internal/project/issues.go`, `issue_resolution.go`, `catalog.go`, and `setup.go` or a new internal sibling file. Successful committed repair and replacement verification are exercised by later changes.
+## Audit
+
+No findings; checked CUE-064, CUE-065
 ## Provenance
 
 - evals 2026-12-22T13:28:59.850542Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=424 failing=16 passing=404
+- audit 2026-12-22T13:29:21.354507Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
