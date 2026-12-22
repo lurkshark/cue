@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20261222T230416-87bbc6678267ec055c09cf66
 ---
 
@@ -47,6 +47,8 @@ Delivery review MUST page through the complete long master and transitions. Term
 - `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(141|142|143)_' -count=1` compiled and all six new evals failed at runtime. CUE-141 reached the absent playable handoff and corruption diagnostic. CUE-142 reached the absent approval target and `INVALID_DECISION_TARGET` for a registered delivery. CUE-143 reached `INVALID_TAKE_ID` for delivery review and `USAGE` for `--delivery`.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify delivery-handoff` passed the evals phase. It reported existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060 and CUE-117.
 - Implementation can extend the writable `packages/cue/internal/entry/run.go`, `decide.go`, `review.go`, `compare_term.go` and `help.go`. Project integration can use the writable `packages/cue/internal/project/delivery.go`, `program_artifact.go`, `review_ledger.go`, `review.go`, `review_audio.go` and `term_comparison.go` for existing retained media, transactions, review and reel paths. The public facade compiles without a stub.
+- The CUE-142 audit follow-up compares component approval states, tokens, and blockers against the baseline in the same `status` response that reports the delivery approved, before reopening it. The offline targeted rerun compiled and all six evals failed on the missing delivery behavior. The new assertion awaits implementation of delivery approval.
+- The audit follow-up passed `CGO_ENABLED=0 GOPROXY=off fireweed verify delivery-handoff` for the evals phase with the same five B02 case-count warnings.
 ## Audit
 
 - CUE-142: "Neither program acceptance nor verification may change component approvals." - The eval checks component approvals after verification and again after reopening the delivery. It never asserts that they remain unchanged while the delivery is approved, so reopening could mask a change caused by acceptance.
@@ -54,4 +56,5 @@ Delivery review MUST page through the complete long master and transitions. Term
 
 - evals 2026-12-22T23:15:47.310485Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=932 failing=9 passing=923
 - audit 2026-12-22T23:16:17.855199Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- evals 2026-12-22T23:19:52.825238Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=932 failing=9 passing=923
 

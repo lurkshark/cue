@@ -259,7 +259,9 @@ func Test_CUE_142_ProducerDecidesExactDeliveryAndCanReopenIt(t *testing.T) {
 	const accept = "The producer accepted this exact master."
 	const revise = "The producer wants a longer pause before the opening."
 	assertLedgerSuccess(t, call(decideArgs(pending, "approve", "producer", accept)...), f.current)
-	approved := readApproval(t, f.current, call("status"), prior.Ref, "approved")
+	approvedStatus := call("status")
+	approved := readApproval(t, f.current, approvedStatus, prior.Ref, "approved")
+	assertDeliveryComponentApprovals(t, f.current, approvedStatus, components)
 	assertStaleDecision(t, call(decideArgs(pending, "revise", "producer", revise)...), prior.Ref)
 	assertLedgerSuccess(t, call(decideArgs(approved, "revise", "producer", revise)...), f.current)
 	readApproval(t, f.current, call("status"), prior.Ref, "revision_requested")
