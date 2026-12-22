@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20261222T224014-c1d606ea76ff3c91d50f31d7
 ---
 
@@ -41,6 +41,8 @@ Export MUST copy verified bytes to a new path without registering approval. Publ
 - The focused CGO-disabled run compiled and failed at runtime in all five new evals. CUE-139 reached missing default measurements, `USAGE` for the mastering flags, and `SCRIPT_FAILED` for the missing hosted method. CUE-140 verified fresh export and reached `USAGE` for publication, including the temporary, stale and damaged render cases.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify deliver-lossless` passed the evals phase and accepted fail-first evidence for both IDs. It reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060 and CUE-117.
 - Implementation can extend the writable `packages/cue/internal/entry/program.go`, `run.go` and `help.go` for CLI calls and `internal/hosted/program.go` and `registry.go` for hosted access. The writable `internal/project/program_artifact.go`, `program_pcm.go`, `program.go` and `mix_artifact.go` contain the assembly, retained media and verified export paths. Delivery storage can use a disposable project file and the existing catalog transactions. The retained facade compiles without a stub.
+- The audit follow-up requires gain correction in the structured hint for CLI NaN gain, CLI gain multiplier overflow, and hosted infinite gain. Overload and peak ceiling rejections also require gain correction. The eval accepts guidance to reduce gain or choose a usable setting without requiring exact wording and checks that rejection preserves the last render.
+- The focused CGO-disabled rerun compiled and failed at runtime for both IDs. The nonfinite CLI cases returned `USAGE` and the hosted case returned `SCRIPT_FAILED`, both without gain correction. Publication still returned `USAGE`. `CGO_ENABLED=0 GOPROXY=off fireweed verify deliver-lossless` passed again in evals with the same five B02 warnings.
 ## Audit
 
 - CUE-139: "Block overload, nonfinite samples or a ceiling violation with an actionable gain adjustment." - No assertion requires a gain adjustment when blocking nonfinite samples. The nonfinite gain and multiplier overflow cases accept any nonempty hint. Only overload and ceiling violations check for gain guidance.
@@ -48,4 +50,5 @@ Export MUST copy verified bytes to a new path without registering approval. Publ
 
 - evals 2026-12-22T22:47:39.854141Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=921 failing=11 passing=910
 - audit 2026-12-22T22:48:28.692058Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- evals 2026-12-22T22:53:31.546815Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=923 failing=13 passing=910
 

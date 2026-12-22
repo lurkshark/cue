@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -127,43 +128,60 @@ func Test_CUE_139_InvalidAndUnsafeMasterSettingsLeaveTheLastRenderIntact(t *test
 	saved := f.call(t, "show", "program")
 	before := snapshotTree(t, f.root)
 	for _, tc := range []struct {
-		name    string
-		options []string
-		code    string
+		name     string
+		options  []string
+		code     string
+		gainHint bool
 	}{
-		{"overload", []string{"--gain-db", "8"}, "MIX_OVERLOAD"},
-		{"ceiling", []string{"--gain-db", "-2", "--peak-limit", "-8"}, "MASTER_PEAK_LIMIT"},
-		{"nonfinite gain", []string{"--gain-db", "NaN"}, "INVALID_MASTER_PROFILE"},
-		{"gain multiplier overflow", []string{"--gain-db", "1e308"}, "INVALID_MASTER_PROFILE"},
-		{"nonfinite ceiling", []string{"--peak-limit", "+Inf"}, "INVALID_MASTER_PROFILE"},
-		{"above full-scale ceiling", []string{"--peak-limit", "1"}, "INVALID_MASTER_PROFILE"},
+		{"overload", []string{"--gain-db", "8"}, "MIX_OVERLOAD", true},
+		{"ceiling", []string{"--gain-db", "-2", "--peak-limit", "-8"}, "MASTER_PEAK_LIMIT", true},
+		{"nonfinite gain", []string{"--gain-db", "NaN"}, "INVALID_MASTER_PROFILE", true},
+		{"gain multiplier overflow", []string{"--gain-db", "1e308"}, "INVALID_MASTER_PROFILE", true},
+		{"nonfinite ceiling", []string{"--peak-limit", "+Inf"}, "INVALID_MASTER_PROFILE", false},
+		{"above full-scale ceiling", []string{"--peak-limit", "1"}, "INVALID_MASTER_PROFILE", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rejected := f.call(t, append([]string{"render", "program"}, tc.options...)...)
 			assertProgramRejection(t, rejected, tc.code, "program")
-			if tc.code == "MIX_OVERLOAD" || tc.code == "MASTER_PEAK_LIMIT" {
-				var diagnostic struct{ Error struct{ Hint string } }
-				requireOK(t, json.Unmarshal(rejected.body, &diagnostic))
-				hint := strings.ToLower(diagnostic.Error.Hint)
-				if !strings.Contains(hint, "gain") {
-					t.Errorf("expected a corrective gain adjustment, got %s", rejected.body)
-				}
+			if tc.gainHint {
+				assertMasterGainRecovery(t, rejected)
 			}
 			assertEquivalentWorkflowResults(t, saved, f.call(t, "show", "program"))
 			assertTree(t, f.root, before)
 		})
 	}
-	script := `report(project.program.master({"peak_limit_dbfs": -8, "gain_db": -2}))`
-	hosted := f.run(t, f.now, script)
-	assertProgramRejection(t, hosted, "MASTER_PEAK_LIMIT", "program")
-	assertNoHostedReports(t, hosted)
-	assertTree(t, f.root, before)
+	for _, tc := range []struct{ name, profile, code string }{
+		{"hosted ceiling", `{"peak_limit_dbfs": -8, "gain_db": -2}`, "MASTER_PEAK_LIMIT"},
+		{"hosted nonfinite gain", `{"gain_db": float("+inf")}`, "INVALID_MASTER_PROFILE"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			script := `report(project.program.master(` + tc.profile + `))`
+			rejected := f.run(t, f.now, script)
+			assertProgramRejection(t, rejected, tc.code, "program")
+			assertMasterGainRecovery(t, rejected)
+			assertNoHostedReports(t, rejected)
+			assertTree(t, f.root, before)
+		})
+	}
 
 	safe := readMasteredProgram(t, f, f.call(t, "render", "program", "--gain-db", "-6", "--peak-limit", "-8"))
 	_, _, source := readListenWAV(t, f.exportArtifact(t, prior.programArtifact))
 	_, _, pcm := readListenWAV(t, f.exportArtifact(t, safe.programArtifact))
 	assertMasterMeasurements(t, safe.Manifest, -6, -8, source, pcm)
 	assertScaledProgram(t, source, pcm, math.Pow(10, -6.0/20))
+}
+
+var masterGainRecovery = regexp.MustCompile(`\b(lower|reduce|decrease|smaller|attenuate|default|unity|finite)\b|` +
+	`(?:--gain-db|gain_db)\s*[:=]?\s*[+-]?[0-9]`)
+
+func assertMasterGainRecovery(t *testing.T, result commandResult) {
+	t.Helper()
+	var diagnostic struct{ Error struct{ Hint string } }
+	requireOK(t, json.Unmarshal(result.body, &diagnostic))
+	hint := strings.ReplaceAll(strings.ToLower(diagnostic.Error.Hint), "non-finite", "nonfinite")
+	if !strings.Contains(hint, "gain") || !masterGainRecovery.MatchString(hint) {
+		t.Errorf("expected guidance to lower gain or choose a usable gain value, got %s", result.body)
+	}
 }
 
 func Test_CUE_140_ExportAndPublicationRecordDifferentEffects(t *testing.T) {
