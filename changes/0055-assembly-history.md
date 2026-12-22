@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T222713-77c3ff6499a39a2901437f68
 ---
 
@@ -38,7 +38,11 @@ A new candidate MUST allow recalling one chapter into the current edit while kee
 - The focused CGO-disabled run compiled and failed for both assigned IDs. CUE-137 reached the absent hosted `Program.history` method. CUE-138 reached the missing CLI history route (`INVALID_DECISION_TARGET`) and the absent hosted `Program.at` method. The neighboring CUE-130, CUE-135, and CUE-136 evals passed. A temporary control using an explicitly authored chapter override passed through the retained facade, including preserved causeway approval and stale-pin rejection.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify assembly-history` passed the evals phase and accepted fail-first evidence. The existing B02 case-count warnings were for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
 - The implementation-writable paths for history persistence and retrieval are `packages/cue/internal/project/program_edit.go` and `run_commit.go`, with proposal application in `proposal_apply.go`. Hosted lookup and API registration can use `packages/cue/internal/hosted/program.go` and `registry.go`. CLI history routing and help can use `packages/cue/internal/entry/run.go` and `help.go`. The retained facade needs no stub.
+## Audit
+
+No findings; checked CUE-137, CUE-138
 ## Provenance
 
 - evals 2026-12-22T22:34:14.808634Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=910 failing=6 passing=904
+- audit 2026-12-22T22:34:39.259085Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
