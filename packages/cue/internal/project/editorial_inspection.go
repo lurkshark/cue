@@ -129,6 +129,7 @@ func (v *Inspection) DecisionHistory(scene, target string) (DecisionHistory, err
 	if err != nil || scene == "" {
 		return history, err
 	}
+	history.Deliveries = nil
 	id := strings.TrimPrefix(scene, ScenePrefix)
 	view, err := v.approvals()
 	if err != nil {

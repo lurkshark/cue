@@ -15,6 +15,7 @@ var (
 )
 
 type ProgramManifest struct {
+	*MasterMeasurements
 	Digest        string             `json:"digest"`
 	InputRevision string             `json:"input_revision"`
 	Format        string             `json:"format"`

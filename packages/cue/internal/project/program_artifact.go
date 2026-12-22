@@ -15,7 +15,12 @@ import (
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 )
 
-const programRenderSchema = `CREATE TABLE IF NOT EXISTS latest_program_render (
+const programRenderSchema = `
+CREATE TABLE IF NOT EXISTS program_renders (
+	ref TEXT PRIMARY KEY,
+	receipt TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS latest_program_render (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	receipt TEXT NOT NULL
 ) STRICT`
@@ -88,20 +93,28 @@ func (s *programSpool) prepare(view *Inspection, plan ProgramPlan) error {
 	return nil
 }
 
-func (s *programSpool) measure() error {
-	if len(s.manifest.Transitions) == 0 && len(s.manifest.Placements) == 0 {
+func (s *programSpool) master(profile MasterProfile, gain, ceiling float64) error {
+	s.manifest.MasterMeasurements = &MasterMeasurements{MasterProfile: profile}
+	if gain == 1 && ceiling == 1 && len(s.manifest.Transitions) == 0 && len(s.manifest.Placements) == 0 {
 		for _, chapter := range s.manifest.Chapters {
 			s.manifest.Peak = max(s.manifest.Peak, chapter.Peak)
 		}
+		s.manifest.PrePeak, s.manifest.PostPeak = s.manifest.Peak, s.manifest.Peak
 		return nil
 	}
-	// Measure the assembled PCM after all processing, including cancellation.
 	reader := io.NewSectionReader(s.pcm, 0, s.manifest.Frames*media.StereoFrameBytes)
-	peak, err := media.StereoPCMPeak(reader)
-	s.manifest.Peak = peak
+	var writer io.Writer
+	if gain != 1 {
+		writer = io.NewOffsetWriter(s.pcm, 0)
+	}
+	pre, post, err := media.MasterStereoPCM(reader, writer, s.manifest.Frames, gain, ceiling, context.Background().Err)
+	if errors.Is(err, media.ErrMasterOverload) || errors.Is(err, media.ErrMasterCeiling) {
+		return masterSignalError(err)
+	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
 	}
+	s.manifest.PrePeak, s.manifest.PostPeak, s.manifest.Peak = pre, post, post
 	return nil
 }
 
@@ -116,7 +129,7 @@ func (p *Project) CheckProgram(plan *ProgramPlan) (Identity, ProgramManifest, er
 		return Identity{}, ProgramManifest{}, err
 	}
 	defer spool.close()
-	if err := spool.measure(); err != nil {
+	if err := spool.master(MasterProfile{}, 1, 1); err != nil {
 		return Identity{}, ProgramManifest{}, err
 	}
 
@@ -128,13 +141,20 @@ func (p *Project) CheckProgram(plan *ProgramPlan) (Identity, ProgramManifest, er
 	return spool.identity, spool.manifest, nil
 }
 
-func (p *Project) RenderProgram(plan *ProgramPlan) (Identity, ProgramRender, error) {
+func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile) (Identity, ProgramRender, error) {
+	gain, ceiling, err := profile.levels()
+	if err != nil {
+		return Identity{}, ProgramRender{}, err
+	}
+	// Canonicalize signed zero before hashing and storing the settings.
+	profile.GainDB += 0
+	profile.PeakLimitDBFS += 0
 	spool, err := p.prepareProgram(plan)
 	if err != nil {
 		return Identity{}, ProgramRender{}, err
 	}
 	defer spool.close()
-	if err := spool.measure(); err != nil {
+	if err := spool.master(profile, gain, ceiling); err != nil {
 		return Identity{}, ProgramRender{}, err
 	}
 	result := ProgramRender{Manifest: spool.manifest, ChapterArtifacts: make(map[string]MixArtifactRef)}
@@ -176,6 +196,7 @@ func (p *Project) RenderProgram(plan *ProgramPlan) (Identity, ProgramRender, err
 		hash := sha256.New()
 		hash.Write([]byte("program/" + scene + "/"))
 		hash.Write(manifestDigest[:])
+		hash.Write([]byte(spool.inputs))
 		return MixArtifactRef{Ref: fmt.Sprintf("%s%x", MixArtifactPrefix, hash.Sum(nil)), Digest: digest}
 	}
 	result.MixArtifactRef = artifact("", digest)
@@ -204,6 +225,10 @@ func (p *Project) RenderProgram(plan *ProgramPlan) (Identity, ProgramRender, err
 			return err
 		}
 		if _, err := tx.Exec(programRenderSchema); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO program_renders (ref, receipt) VALUES (?, ?)
+			ON CONFLICT (ref) DO NOTHING`, result.Ref, string(receipt)); err != nil {
 			return err
 		}
 		_, err := tx.Exec(`INSERT INTO latest_program_render (id, receipt) VALUES (1, ?)

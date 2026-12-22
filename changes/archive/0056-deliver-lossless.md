@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: impl
+phase: applied
 run: 20261222T224014-c1d606ea76ff3c91d50f31d7
 ---
 
@@ -34,6 +34,8 @@ Export MUST copy verified bytes to a new path without registering approval. Publ
 - Mastering diagnostics identify `program`. Invalid settings, including a nonfinite gain multiplier, use `INVALID_MASTER_PROFILE`. Full-scale overload uses `MIX_OVERLOAD`, and a lower ceiling violation uses `MASTER_PEAK_LIMIT`.
 - Publish and show return the delivery's `ref`, media `digest`, `settings` and full render `manifest`. Project `history` lists registered delivery references in order under `deliveries`. Equivalent numeric settings reuse the fact for the same revision, and distinct ceilings remain distinct even when the output bytes match.
 - Publishing a private render uses `RENDER_NOT_PUBLISHABLE`, a stale program render uses `STALE_PROGRAM_RENDER`, and altered WAV bytes reuse `RENDER_STORE_FAILED`. These diagnostics identify the supplied render reference.
+- Publication checks the saved project revision and assembly inputs. Masters from before delivery registration need a fresh render to publish because their references lack a retained mastering receipt.
+- Outstanding active-scene issues or missing current scene approvals return `PUBLICATION_BLOCKED` with the render reference as the subject. An unknown delivery reference returns `DELIVERY_NOT_FOUND`.
 
 ## Notes
 
@@ -43,6 +45,8 @@ Export MUST copy verified bytes to a new path without registering approval. Publ
 - Implementation can extend the writable `packages/cue/internal/entry/program.go`, `run.go` and `help.go` for CLI calls and `internal/hosted/program.go` and `registry.go` for hosted access. The writable `internal/project/program_artifact.go`, `program_pcm.go`, `program.go` and `mix_artifact.go` contain the assembly, retained media and verified export paths. Delivery storage can use a disposable project file and the existing catalog transactions. The retained facade compiles without a stub.
 - The audit follow-up requires gain correction in the structured hint for CLI NaN gain, CLI gain multiplier overflow, and hosted infinite gain. Overload and peak ceiling rejections also require gain correction. The eval accepts guidance to reduce gain or choose a usable setting without requiring exact wording and checks that rejection preserves the last render.
 - The focused CGO-disabled rerun compiled and failed at runtime for both IDs. The nonfinite CLI cases returned `USAGE` and the hosted case returned `SCRIPT_FAILED`, both without gain correction. Publication still returned `USAGE`. `CGO_ENABLED=0 GOPROXY=off fireweed verify deliver-lossless` passed again in evals with the same five B02 warnings.
+- All five CUE-139 and CUE-140 evals passed with `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(139|140)_' -count=1` after implementation. Supplementary offline facade checks exercised the publication approval and issue gates, signed-zero retries, and publication of an earlier render from the current revision. The CLI help and hosted API registry expose the new entry points.
+- `CGO_ENABLED=0 GOPROXY=off fireweed verify deliver-lossless` passed in the implementation phase. It reported the existing B02 warnings for CUE-005, CUE-013, CUE-018, CUE-060 and CUE-117.
 ## Audit
 
 No findings; checked CUE-139, CUE-140
@@ -52,4 +56,5 @@ No findings; checked CUE-139, CUE-140
 - audit 2026-12-22T22:48:28.692058Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-22T22:53:31.546815Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=923 failing=13 passing=910
 - audit 2026-12-22T22:53:58.557802Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-22T23:03:56.456913Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=923 failing=0 passing=923
 

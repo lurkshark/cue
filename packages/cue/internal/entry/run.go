@@ -247,13 +247,13 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 3
 	case "show":
 		return len(args) == 2 || len(args) == 4 && (args[1] == "brief" || strings.HasPrefix(args[1], project.ScenePrefix)) && args[2] == "--at" && args[3] != ""
-	case "context", "check":
+	case "context", "check", "publish":
 		return len(args) == 2
 	case "program":
 		return validProgramArgs(args[1:])
 	case "mix-check", "suggest", "render", "master":
 		if args[0] == "render" && len(args) > 1 && args[1] == "program" {
-			return validProgramPath(args[2:])
+			return true
 		}
 		return validMixArgs(args)
 	case "review":
@@ -348,10 +348,14 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 	case "check":
 		return checkRecordings(p, override, args[1])
 	case "program":
-		result, err = programCommand(p, override, args[1:])
+		result, err = programCommand(p, override, args[1:], project.MasterProfile{})
 	case "mix-check", "suggest", "render", "master":
 		if args[0] == "render" && args[1] == "program" {
-			result, err = programCommand(p, override, args[2:])
+			plan, profile, diagnostic := parseProgramRenderArgs(args[2:])
+			if diagnostic != nil {
+				return nil, diagnostic
+			}
+			result, err = programCommand(p, override, plan, profile)
 		} else {
 			result, err = runMixCommand(p, override, args)
 		}
@@ -392,6 +396,9 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			Ref  string `json:"ref"`
 			Path string `json:"path"`
 		}{projectResult{identity, next}, args[1], args[2]}, exportErr
+	case "publish":
+		identity, delivery, publishErr := p.PublishProgram(args[1])
+		result, err = deliveryResult(identity, delivery, override), publishErr
 	case "history":
 		if len(args) == 2 {
 			if id, ok := strings.CutPrefix(args[1], project.IssuePrefix); ok {
@@ -434,6 +441,11 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			NextArgs []string `json:"next_args"`
 		}{history, next}, historyErr
 	case "show":
+		if strings.HasPrefix(args[1], project.DeliveryPrefix) {
+			identity, delivery, showErr := p.ShowDelivery(args[1])
+			result, err = deliveryResult(identity, delivery, override), showErr
+			break
+		}
 		if args[1] == "program" {
 			identity, render, showErr := p.ShowProgram()
 			result, err = programRenderResult(identity, render, override), showErr
@@ -954,6 +966,10 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "INVALID_MIX_JOIN", Message: message, Hint: "For a layered draft, use a sound cue ID. For an integrated draft, use an incoming cut name or omit JOIN for the first join."}
 	case errors.Is(err, project.ErrMixOverload):
 		return &commandError{Code: "MIX_OVERLOAD", Message: message, Hint: "Reduce gain or overlap in the overloaded mix. Check the mix again before rendering."}
+	case errors.Is(err, project.ErrInvalidMasterProfile):
+		return &commandError{Code: "INVALID_MASTER_PROFILE", Message: message, Hint: "Choose a finite gain with a finite multiplier or use the default gain of 0 dB. Set a finite peak ceiling of 0 dBFS or lower."}
+	case errors.Is(err, project.ErrMasterPeakLimit):
+		return &commandError{Code: "MASTER_PEAK_LIMIT", Message: message, Hint: "Reduce master gain until the encoded peak fits the requested ceiling, then render again."}
 	case errors.Is(err, project.ErrMixSelection):
 		return &commandError{Code: "RECORDING_CHECK_FAILED", Message: message, Hint: "Run cue next for the recording import command."}
 	case errors.Is(err, project.ErrMixStrategy):
@@ -970,6 +986,14 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "PROGRAM_TOO_LARGE", Message: message, Hint: "Shorten the gaps or assemble fewer scenes to fit a stereo RIFF WAV."}
 	case errors.Is(err, project.ErrProgramMissing):
 		return &commandError{Code: "RENDER_NOT_FOUND", Message: message, Hint: "Run cue program to assemble the current active scenes."}
+	case errors.Is(err, project.ErrRenderNotPublishable):
+		return &commandError{Code: "RENDER_NOT_PUBLISHABLE", Message: message, Hint: "Run cue render program and publish the returned master reference."}
+	case errors.Is(err, project.ErrStaleProgramRender):
+		return &commandError{Code: "STALE_PROGRAM_RENDER", Message: message, Hint: "Render the current program with the intended master settings before publishing."}
+	case errors.Is(err, project.ErrPublicationBlocked):
+		return &commandError{Code: "PUBLICATION_BLOCKED", Message: message, Hint: "Use cue issues to find outstanding checks and cue status for current approval tokens before retrying."}
+	case errors.Is(err, project.ErrDeliveryMissing):
+		return &commandError{Code: "DELIVERY_NOT_FOUND", Message: message, Hint: "Use cue history to find registered deliveries in this project."}
 	case errors.Is(err, project.ErrMixArtifactMissing):
 		return &commandError{Code: "RENDER_NOT_FOUND", Message: message, Hint: "Use a ref returned by cue render or cue master in this project."}
 	case errors.Is(err, project.ErrMixArtifactStore):

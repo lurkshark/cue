@@ -115,3 +115,29 @@ func renderProgram(o *object, b *starlark.Builtin, args starlark.Tuple, kwargs [
 	}
 	return o.host.spliceResult(o.view().ProgramAudio(&plan, o.host.loadAudio, o.host.debitScratch, o.host.checkTime))
 }
+
+func masterProgram(o *object, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var settings *starlark.Dict
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "profile", &settings); err != nil {
+		return nil, project.InvalidMasterProfile(err.Error())
+	}
+	var profile project.MasterProfile
+	for key, value := range settings.Entries() {
+		name, _ := starlark.AsString(key)
+		switch name {
+		case "gain_db", "peak_limit_dbfs":
+			number, ok := starlark.AsFloat(value)
+			if !ok {
+				return nil, project.InvalidMasterProfile(name + " requires a number in decibels")
+			}
+			if name == "gain_db" {
+				profile.GainDB = number
+			} else {
+				profile.PeakLimitDBFS = number
+			}
+		default:
+			return nil, project.InvalidMasterProfile("use only gain_db and peak_limit_dbfs in the master profile")
+		}
+	}
+	return o.host.spliceResult(o.view().MasterProgramAudio(profile, o.host.loadAudio, o.host.debitScratch, o.host.checkTime))
+}

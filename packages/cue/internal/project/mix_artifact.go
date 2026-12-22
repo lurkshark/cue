@@ -193,31 +193,43 @@ func (p *Project) ExportSceneMix(ref, path string) (Identity, error) {
 	if err != nil {
 		return Identity{}, err
 	}
+	file, err := p.openRenderWAV(ref, digest)
+	if err != nil {
+		return Identity{}, err
+	}
+	defer file.Close()
+	err = WriteAudioExport(path, func(w io.Writer) error {
+		return copyRenderWAV(w, file, ref, digest)
+	})
+	if err != nil && !errors.Is(err, ErrMixArtifactStore) {
+		err = exportDestinationError(path, err)
+	}
+	return identity, err
+}
+
+func (p *Project) openRenderWAV(ref, digest string) (*os.File, error) {
 	if !validMediaDigest(digest) {
-		return Identity{}, sceneProblem(ErrMixArtifactStore, ref, "invalid stored WAV digest")
+		return nil, sceneProblem(ErrMixArtifactStore, ref, "invalid stored WAV digest")
 	}
 	file, err := p.openStoredMedia(mixWAVName(digest))
 	if errors.Is(err, fs.ErrNotExist) {
 		file, err = p.openStoredMedia(recordingMediaName(digest, "wav"))
 	}
 	if err != nil {
-		return Identity{}, sceneProblem(ErrMixArtifactStore, ref, err.Error())
+		return nil, sceneProblem(ErrMixArtifactStore, ref, err.Error())
 	}
-	defer file.Close()
-	err = WriteAudioExport(path, func(w io.Writer) error {
-		actual := sha256.New()
-		if _, err := io.Copy(io.MultiWriter(w, actual), file); err != nil {
-			return err
-		}
-		if fmt.Sprintf("%x", actual.Sum(nil)) != digest {
-			return sceneProblem(ErrMixArtifactStore, ref, "the retained WAV differs from its digest")
-		}
-		return nil
-	})
-	if err != nil && !errors.Is(err, ErrMixArtifactStore) {
-		err = exportDestinationError(path, err)
+	return file, nil
+}
+
+func copyRenderWAV(dst io.Writer, src io.Reader, ref, digest string) error {
+	actual := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(dst, actual), src); err != nil {
+		return err
 	}
-	return identity, err
+	if fmt.Sprintf("%x", actual.Sum(nil)) != digest {
+		return sceneProblem(ErrMixArtifactStore, ref, "the retained WAV differs from its digest")
+	}
+	return nil
 }
 
 func (p *Project) mixArtifactDigest(id string) (Identity, string, error) {

@@ -422,6 +422,12 @@ Cue MUST return stable IDs, actor, decision reason, active flag, parent and chan
 ### CUE-138
 A new candidate MUST allow recalling one chapter into the current edit while keeping other chapters, order, sounds and decisions. Revalidate dependencies and reject stale pins. The resulting commit MUST have the previous current edit as parent. Missing history MUST give an actionable error.
 
+### CUE-139
+Cue MUST apply explicit master gain and peak ceiling to the whole assembled stereo signal. Report pre/post peaks, gain, format, frame count and digest. Default leaves compliant PCM unchanged. Block overload, nonfinite samples or a ceiling violation with an actionable gain adjustment. No silent clipping or hidden normalization.
+
+### CUE-140
+Export MUST copy verified bytes to a new path without registering approval. Publish MUST register a committed current render with stable ID, media digest, settings and manifest. Refuse temporary, stale or corrupted results. Repeated publication of the same revision and settings MUST avoid duplicate facts.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1051,3 +1057,17 @@ A new candidate MUST allow recalling one chapter into the current edit while kee
 - assembly-history: Chapter lookup includes the transition into that chapter and placements anchored to it. Absolute program placements are available through the complete plan.
 
 - assembly-history: A catalog that saved only the active plan before assembly history can still use that plan. Its history starts with the first program edit committed after this change.
+
+- deliver-lossless: The mastering profile uses `gain_db` and `peak_limit_dbfs`, both defaulting to zero. The hosted method accepts these fields in a dictionary and returns a listenable Audio value.
+
+- deliver-lossless: The render manifest adds `gain_db`, `peak_limit_dbfs`, `pre_peak` and `post_peak`. Peaks use linear sample amplitude. Chapter artifact exports are slices of the mastered WAV, and the chapter manifest still identifies the input scene renders.
+
+- deliver-lossless: Mastering diagnostics identify `program`. Invalid settings, including a nonfinite gain multiplier, use `INVALID_MASTER_PROFILE`. Full-scale overload uses `MIX_OVERLOAD`, and a lower ceiling violation uses `MASTER_PEAK_LIMIT`.
+
+- deliver-lossless: Publish and show return the delivery's `ref`, media `digest`, `settings` and full render `manifest`. Project `history` lists registered delivery references in order under `deliveries`. Equivalent numeric settings reuse the fact for the same revision, and distinct ceilings remain distinct even when the output bytes match.
+
+- deliver-lossless: Publishing a private render uses `RENDER_NOT_PUBLISHABLE`, a stale program render uses `STALE_PROGRAM_RENDER`, and altered WAV bytes reuse `RENDER_STORE_FAILED`. These diagnostics identify the supplied render reference.
+
+- deliver-lossless: Publication checks the saved project revision and assembly inputs. Masters from before delivery registration need a fresh render to publish because their references lack a retained mastering receipt.
+
+- deliver-lossless: Outstanding active-scene issues or missing current scene approvals return `PUBLICATION_BLOCKED` with the render reference as the subject. An unknown delivery reference returns `DELIVERY_NOT_FOUND`.

@@ -71,6 +71,7 @@ type DecisionHistory struct {
 	Decisions         []DecisionEvent      `json:"decisions"`
 	Observations      *[]ReviewObservation `json:"observations,omitempty"`
 	RecordingSwitches []RecordingSwitch    `json:"recording_switches,omitempty"`
+	Deliveries        *[]DeliveryRef       `json:"deliveries,omitempty"`
 }
 
 func decisionTarget(ref string) (kind, id string, err error) {
@@ -172,7 +173,13 @@ func (p *Project) DecisionHistory(target string) (DecisionHistory, error) {
 
 func (tx *catalogTx) decisionHistory(identity Identity, target string) (DecisionHistory, error) {
 	history := DecisionHistory{Identity: identity, Ref: target, Decisions: []DecisionEvent{}}
-	if target != "" {
+	if target == "" {
+		deliveries, err := tx.deliveryHistory()
+		if err != nil {
+			return history, err
+		}
+		history.Deliveries = &deliveries
+	} else {
 		observations, err := tx.decisionTargetHistory(target)
 		if err != nil {
 			return history, err

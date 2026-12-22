@@ -280,6 +280,9 @@ report(i.verify("pass", r["ref"], r["start_ms"], r["end_ms"], version=i.issue_ve
 		withPrerequisite(audioOperation("render", "render(*, gap_ms: int = 0, gap_before_ms: dict = {})",
 			"Return the active stereo program as immutable audio. With gap keywords, assemble a separate gap-only plan in scene order.",
 			`project.program.render(gap_ms=120)`, "whole milliseconds and 48 kHz working frames", renderProgram), programPrerequisite),
+		withPrerequisite(audioOperation("master", "master(profile: dict)",
+			"Return the mastered program as listenable stereo Audio. Set gain_db and peak_limit_dbfs to adjust gain and enforce a peak ceiling. Both default to zero. An unsafe level fails before playback.",
+			`project.program.master({"gain_db": -3, "peak_limit_dbfs": -1})`, "dB, dBFS, and 48 kHz working frames", masterProgram), programPrerequisite),
 	}},
 	{"SceneMix", []member{
 		sceneMixRenderMember(),
