@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20261222T213733-1cfe8315760a0ad1b154cd21
 ---
 
@@ -47,10 +47,13 @@ For a searchable sample and verified manifest, one reel MUST merge exact placeme
 - The CGO-disabled focused run compiled and exercised CUE-128 through CUE-134. All nine preceding CUE-128 through CUE-131 evals passed. CUE-132 through CUE-134 reproduced fail-first behavior after fixture setup, with `USAGE` from the absent `cue reel` command and located `SCRIPT_FAILED` diagnostics for the absent `review.reel` and `review.compare` methods.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify recurring-reel` passed the evals phase and accepted fail-first evidence for all three IDs. It reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117. `git diff --check` passed.
 - Implementation can extend the writable dispatcher and help in `packages/cue/internal/entry/run.go` and `help.go`, with a reel handler alongside `reel.go` and `batch.go`. The writable `internal/hosted/review.go` and `registry.go`, `internal/project/program*.go` and `placements.go`, and `internal/media/reel.go` and `sound_search.go` provide the relevant hosted, manifest, and signal paths. The current facade supplies runtime fail-first diagnostics without a stub.
+- Replaced the word-boundary check for the absolute manifest path with exact JSON subject equality in all three rejection cases. Retained the code and absent-destination assertions.
+
 ## Provenance
 
 - evals 2026-12-22T21:47:08.868376Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=891 failing=17 passing=874
 - audit 2026-12-22T22:00:28.576305Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- evals 2026-12-22T22:02:13.085248Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=891 failing=17 passing=874
 
 ## Audit
 

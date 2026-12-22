@@ -156,7 +156,11 @@ func Test_CUE_132_RejectsStaleMasterAndInvalidChapterBounds(t *testing.T) {
 			out := filepath.Join(t.TempDir(), "reel")
 			result := runRecordingCommand(t, "reel", tc.master, f.sample, "--program", tc.manifest, "--out", out)
 			assertSceneRejection(t, result, "INVALID_REEL_MANIFEST")
-			assertSceneErrorSubject(t, result, tc.manifest)
+			var diagnostic struct{ Error struct{ Subject string } }
+			requireOK(t, json.Unmarshal(result.body, &diagnostic))
+			if diagnostic.Error.Subject != tc.manifest {
+				t.Errorf("error.subject = %q, want manifest path %q", diagnostic.Error.Subject, tc.manifest)
+			}
 			if _, err := os.Lstat(out); !os.IsNotExist(err) {
 				t.Errorf("invalid manifest created the export destination: %v", err)
 			}
