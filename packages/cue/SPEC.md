@@ -65,6 +65,15 @@ Root help MUST work without a project, describe discovery and creation and route
 ### CUE-019
 Each ready transition through source, interview, adaptation, casting and awaiting a recording MUST return one actionable next_args array, guidance explaining the next decision and actor, and any input placeholders. status MUST show ordered scene readiness and blockers without mutating progress. Additional commands MUST supply help as they land. Until recording import exists, explain the missing recording and offer the supported scene context action.
 
+### CUE-020
+probe MUST report input sample rate, decoded channels, frame count per channel, duration_ms rounded upward, byte digest, absolute peak and downmixed peak for PCM16 WAV. Honor ancillary chunks and odd padding. Distinguish nearly canceled stereo from actual silence.
+
+### CUE-021
+For MP3 probe MUST measure decoded audio, including both channels, and support files longer than a single audition without returning samples. Probe uses caller paths independently of project state.
+
+### CUE-022
+Missing files, unsupported formats, truncated PCM, partial final frames and undecodable streams MUST give distinguishable actionable failures with no misleading successful metadata or modifications.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -126,3 +135,11 @@ Each ready transition through source, interview, adaptation, casting and awaitin
 - workflow-help: `status SCENE` accepts a bare scene ID and reports that scene's readiness and blockers from the same committed state as project status.
 
 - workflow-help: When an uncast draft can use an existing voice card, `next` offers to export a working copy for assignment. It also offers export when the document only needs to be marked ready.
+
+- audio-probe: The probe JSON reports `sample_rate` in Hz and uses `channels`, `frames`, `duration_ms`, `digest`, `peak`, and `downmixed_peak` as its other measurement keys. Mono MP3 reports one channel even if the decoder expands it internally.
+
+- audio-probe: Peaks are linear amplitudes relative to full scale, with PCM16 samples scaled by 32768. The stereo downmix peak is taken after averaging each frame's signed samples with equal weights.
+
+- audio-probe: Each of the five failure categories in CUE-022 has its own `error.code`. A WAV whose declared PCM bytes are missing is truncated, while a complete data chunk ending mid-frame has a partial final frame.
+
+- audio-probe: Probe recognizes WAV and MP3 by content. A `.mp3` file with an unrecognizable header is reported as undecodable, and an MP3 stream that changes sample rate or channel count is rejected because the result describes a single format.

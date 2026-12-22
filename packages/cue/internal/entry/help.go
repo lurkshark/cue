@@ -31,6 +31,11 @@ var helpEntries = []helpEntry{
 		[]string{"cue init ./production"},
 	},
 	{
+		"probe", []string{"cue probe FILE"},
+		"Inspect a mono or stereo PCM16 WAV or MP3 without opening a project. Use a caller-relative or absolute file path. The result reports sample rate, channels, frames per channel, duration rounded up to milliseconds, file digest, peak, and downmixed peak.",
+		[]string{"cue probe recordings/take.wav", "cue probe final.mp3"},
+	},
+	{
 		"next", []string{"cue [--project DIR] next"},
 		"Resume from the committed project. The task explains who acts and why. Run next_args as arguments to cue after replacing any indicated placeholders.",
 		[]string{"cue --project ./production next"},

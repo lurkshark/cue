@@ -60,6 +60,12 @@ func dispatch(args []string) (any, *commandError) {
 		}
 		return initProject(args[1])
 	}
+	if args[0] == "probe" {
+		if len(args) != 2 || args[1] == "" {
+			return nil, &commandError{Code: "USAGE", Message: "Probe requires one file path.", Hint: "Run cue help probe for usage."}
+		}
+		return probe(args[1])
+	}
 	if !validProjectArgs(args) {
 		return nil, usageError()
 	}
