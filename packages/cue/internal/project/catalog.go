@@ -25,19 +25,16 @@ CREATE TABLE IF NOT EXISTS brief (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	revision TEXT NOT NULL,
 	body TEXT NOT NULL
-) STRICT;
-CREATE TABLE IF NOT EXISTS scenes (
-	id TEXT PRIMARY KEY,
-	source_id TEXT NOT NULL REFERENCES sources(id),
-	draft INTEGER NOT NULL CHECK (draft IN (0, 1))
 ) STRICT;`
 
 type catalogTx struct {
 	*sql.Tx
-	db         *sql.DB
-	hasSources bool
-	hasVoices  bool
-	versioned  bool
+	db           *sql.DB
+	hasSources   bool
+	hasVoices    bool
+	versioned    bool
+	legacyScenes bool
+	hasSceneBook bool
 }
 
 func (p *Project) beginCatalog(mode catalogMode) (*catalogTx, error) {
@@ -54,8 +51,10 @@ func (p *Project) beginCatalog(mode catalogMode) (*catalogTx, error) {
 	err = c.QueryRow(`SELECT
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sources'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'voices'),
-		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'content_revisions')`).
-		Scan(&c.hasSources, &c.hasVoices, &c.versioned)
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'content_revisions'),
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'scenes'),
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'scene_book')`).
+		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.legacyScenes, &c.hasSceneBook)
 	if err != nil {
 		c.close()
 		return nil, err

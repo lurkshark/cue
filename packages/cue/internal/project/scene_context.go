@@ -1,0 +1,102 @@
+package project
+
+import "strings"
+
+type Pronunciation struct {
+	Term    string `json:"term"`
+	Reading string `json:"reading"`
+}
+
+type SceneContext struct {
+	SceneSummary
+	SceneScript
+	Brief          Brief           `json:"brief"`
+	SourceText     string          `json:"source_text"`
+	Voices         []Voice         `json:"voices"`
+	Pronunciations []Pronunciation `json:"pronunciations"`
+	Strategy       string          `json:"strategy"`
+	Guidance       string          `json:"guidance"`
+}
+
+func (p *Project) SceneContext(id string) (Identity, SceneContext, error) {
+	if !catalogID.MatchString(id) {
+		return Identity{}, SceneContext{}, invalidSceneID(id)
+	}
+	tx, err := p.beginCatalog(catalogRead)
+	if err != nil {
+		return Identity{}, SceneContext{}, err
+	}
+	if tx != nil {
+		defer tx.close()
+	}
+	stored, err := tx.scene(id)
+	if err != nil {
+		return Identity{}, SceneContext{}, err
+	}
+	scene, err := stored.document()
+	if err != nil {
+		return Identity{}, SceneContext{}, err
+	}
+	view := SceneContext{SceneSummary: scene.SceneSummary, SceneScript: scene.SceneScript, Voices: []Voice{}}
+	if view.Brief, err = tx.brief(); err != nil {
+		return Identity{}, SceneContext{}, err
+	}
+	if view.Source != "" {
+		err := tx.QueryRow(`SELECT body FROM sources WHERE id = ?`, strings.TrimPrefix(view.Source, sourcePrefix)).
+			Scan(&view.SourceText)
+		if err != nil {
+			return Identity{}, SceneContext{}, err
+		}
+	}
+	seen := make(map[string]bool)
+	for _, cue := range scene.Cues {
+		if cue.Kind != "dialogue" || cue.Voice == "" || seen[cue.Voice] {
+			continue
+		}
+		voice, err := tx.sceneVoice(cue.Voice)
+		if err != nil {
+			return Identity{}, SceneContext{}, err
+		}
+		view.Voices = append(view.Voices, voice)
+		seen[cue.Voice] = true
+	}
+	if view.Pronunciations, err = tx.pronunciations(); err != nil {
+		return Identity{}, SceneContext{}, err
+	}
+	// Match the context's strategy to the interview that produced its frozen brief.
+	err = tx.QueryRow(`SELECT json_extract(i.interview, '$.answers.strategy')
+		FROM content_revisions AS i JOIN content_revisions AS b ON b.revision = ?
+		WHERE i.interview IS NOT NULL AND i.position <= b.position
+		ORDER BY i.position DESC LIMIT 1`, view.Brief.BriefRevision).Scan(&view.Strategy)
+	if err != nil {
+		return Identity{}, SceneContext{}, err
+	}
+	switch view.Strategy {
+	case "integrated-scene@1":
+		view.Guidance = "Direct the full scene as a single performance. Use the sound cues to describe what should happen around the dialogue."
+	case "layered-scene@1":
+		view.Guidance = "Direct separate dialogue, effects, ambience, and music layers. Use the timed cues to guide assembly of the mix."
+	}
+	identity, err := tx.identity(p.initial)
+	return identity, view, err
+}
+
+func (c *catalogTx) pronunciations() ([]Pronunciation, error) {
+	entries := []Pronunciation{}
+	if !c.hasSceneBook {
+		return entries, nil
+	}
+	rows, err := c.Query(`SELECT term, reading FROM pronunciations ORDER BY term`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var entry Pronunciation
+		if err := rows.Scan(&entry.Term, &entry.Reading); err != nil {
+			return nil, err
+		}
+		entries = append(entries, entry)
+	}
+	return entries, rows.Err()
+}

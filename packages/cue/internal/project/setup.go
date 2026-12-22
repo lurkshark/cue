@@ -7,23 +7,21 @@ import (
 	"strings"
 )
 
-const (
-	openingID  = "01"
-	OpeningRef = "scene:" + openingID
-)
+const openingID = "01"
 
 var (
 	ErrSetupIncomplete = errors.New("production setup is incomplete")
 	ErrBriefMissing    = errors.New("no frozen brief")
-	ErrSceneMissing    = errors.New("scene is not in the catalog")
 )
 
 type Production struct {
 	Identity
-	Sources   []SourceSummary
-	Scenes    []Scene
-	Voices    []VoiceSummary
-	Interview Interview
+	Sources       []SourceSummary
+	Scenes        []SceneSummary
+	RetiredScenes []SceneSummary
+	Voices        []VoiceSummary
+	Interview     Interview
+	HasBrief      bool
 }
 
 func (p Production) FirstSource() string {
@@ -31,12 +29,6 @@ func (p Production) FirstSource() string {
 		return ""
 	}
 	return p.Sources[0].Ref
-}
-
-type Scene struct {
-	Ref    string `json:"ref"`
-	Source string `json:"source"`
-	Draft  bool   `json:"draft"`
 }
 
 type Brief struct {
@@ -50,7 +42,10 @@ func (p *Project) Production() (Production, error) {
 		return Production{}, err
 	}
 	if tx == nil {
-		return Production{Identity: p.initial, Sources: []SourceSummary{}, Scenes: []Scene{}, Voices: []VoiceSummary{}}, nil
+		return Production{
+			Identity: p.initial, Sources: []SourceSummary{}, Voices: []VoiceSummary{},
+			Scenes: []SceneSummary{}, RetiredScenes: []SceneSummary{},
+		}, nil
 	}
 	defer tx.close()
 	return tx.production(p.initial)
@@ -68,8 +63,13 @@ func (c *catalogTx) production(initial Identity) (Production, error) {
 	if state.Interview, err = c.interview(); err != nil {
 		return Production{}, err
 	}
-	if state.Scenes, err = c.scenes(); err != nil {
+	if state.Scenes, state.RetiredScenes, err = c.scenes(); err != nil {
 		return Production{}, err
+	}
+	if c.versioned {
+		if err := c.QueryRow(`SELECT EXISTS(SELECT 1 FROM brief WHERE id = 1)`).Scan(&state.HasBrief); err != nil {
+			return Production{}, err
+		}
 	}
 	state.Voices, err = c.voices()
 	return state, err
@@ -107,7 +107,7 @@ func (p *Project) Setup() (Identity, error) {
 	if err != nil {
 		return Identity{}, err
 	}
-	if len(state.Scenes) > 0 {
+	if state.HasBrief {
 		return state.Identity, nil
 	}
 	ref := state.FirstSource()
@@ -128,31 +128,17 @@ func (p *Project) Setup() (Identity, error) {
 		state.Revision, state.Bible()); err != nil {
 		return Identity{}, err
 	}
-	if _, err := tx.Exec(`INSERT INTO scenes (id, source_id, draft) VALUES (?, ?, 1)`,
-		openingID, strings.TrimPrefix(ref, sourcePrefix)); err != nil {
+	if err := tx.ensureSceneBook(); err != nil {
+		return Identity{}, err
+	}
+	if _, err := tx.scene(openingID); errors.Is(err, ErrSceneMissing) {
+		if err := tx.appendScene(openingID, state.Revision, ref, true, nil); err != nil {
+			return Identity{}, err
+		}
+	} else if err != nil {
 		return Identity{}, err
 	}
 	return state.Identity, tx.Commit()
-}
-
-func (c *catalogTx) scenes() ([]Scene, error) {
-	scenes := []Scene{}
-	if !c.versioned {
-		return scenes, nil
-	}
-	rows, err := c.Query(`SELECT 'scene:' || id, 'source:' || source_id, draft FROM scenes ORDER BY id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var scene Scene
-		if err := rows.Scan(&scene.Ref, &scene.Source, &scene.Draft); err != nil {
-			return nil, err
-		}
-		scenes = append(scenes, scene)
-	}
-	return scenes, rows.Err()
 }
 
 func (p *Project) ShowBrief() (Identity, Brief, error) {
@@ -164,14 +150,7 @@ func (p *Project) ShowBrief() (Identity, Brief, error) {
 		return Identity{}, Brief{}, ErrBriefMissing
 	}
 	defer tx.close()
-	if !tx.versioned {
-		return Identity{}, Brief{}, ErrBriefMissing
-	}
-	var brief Brief
-	err = tx.QueryRow(`SELECT revision, body FROM brief WHERE id = 1`).Scan(&brief.BriefRevision, &brief.Text)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Identity{}, Brief{}, ErrBriefMissing
-	}
+	brief, err := tx.brief()
 	if err != nil {
 		return Identity{}, Brief{}, err
 	}
@@ -179,28 +158,14 @@ func (p *Project) ShowBrief() (Identity, Brief, error) {
 	return identity, brief, err
 }
 
-func (p *Project) ShowScene(ref string) (Identity, Scene, error) {
-	tx, err := p.beginCatalog(catalogRead)
-	if err != nil {
-		return Identity{}, Scene{}, err
+func (c *catalogTx) brief() (Brief, error) {
+	var brief Brief
+	if !c.versioned {
+		return brief, ErrBriefMissing
 	}
-	missing := fmt.Errorf("%w: %s", ErrSceneMissing, ref)
-	if tx == nil {
-		return Identity{}, Scene{}, missing
-	}
-	defer tx.close()
-	if !tx.versioned {
-		return Identity{}, Scene{}, missing
-	}
-	scene := Scene{Ref: ref}
-	err = tx.QueryRow(`SELECT 'source:' || source_id, draft FROM scenes WHERE id = ?`,
-		strings.TrimPrefix(ref, "scene:")).Scan(&scene.Source, &scene.Draft)
+	err := c.QueryRow(`SELECT revision, body FROM brief WHERE id = 1`).Scan(&brief.BriefRevision, &brief.Text)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Identity{}, Scene{}, missing
+		return brief, ErrBriefMissing
 	}
-	if err != nil {
-		return Identity{}, Scene{}, err
-	}
-	identity, err := tx.identity(p.initial)
-	return identity, scene, err
+	return brief, err
 }

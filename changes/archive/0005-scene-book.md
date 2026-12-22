@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: impl
+phase: applied
 run: 20261222T084031-6e93e0b6372ed60d278ee3b6
 ---
 
@@ -47,6 +47,9 @@ A director MUST be able to retire and restore a scene at the current revision wi
 - Scene context includes ordered timed cues in `cues` and used voice cards in `voices`. It identifies the selected strategy by its versioned name.
 - Scene context exposes recorded pronunciations in `pronunciations` as objects with `term` and `reading` fields.
 - Scene reads expose chronological membership events in `history`. Each event records the `action` (`retire` or `restore`), resulting `revision`, and supplied `reason`.
+- An imported draft may omit its source. If a scene already occupies `01` when setup first freezes the brief, setup preserves that scene.
+- An import with the current base reuses the current revision when the scene document is identical.
+- Scene context uses the strategy captured when setup froze the brief. Voice cards appear in order of first use.
 
 ## Notes
 
@@ -55,12 +58,15 @@ A director MUST be able to retire and restore a scene at the current revision wi
 - The context evals exercise both strategies using state created through public commands. The pronunciation eval records a reading with `cue terms`, reopens the project, checks the exact term and reading in context, and verifies that the canonical script is preserved. It skips while `cue help terms` reports `USAGE` because reading-glossary introduces that public command.
 - After the audit follow-up, `fireweed verify scene-book` accepted the fail-first evals and reported the existing CUE-005 case-count warning. CUE-001 through CUE-011 passed, and the focused pronunciation eval reported its expected skip. These checks ran with CGO disabled and `GOPROXY=off`.
 - The writable `packages/cue/internal/entry/run.go` can route the new commands and expose their results. The writable `packages/cue/internal/project/setup.go` and `catalog.go` contain the scene lookups, production state, and transaction support. Scene validation, context, and membership logic can live in writable files under `packages/cue/internal/project/`. The retained API already supports these evals.
+- Implementation passed `go test ./...` and `fireweed verify scene-book` with CGO disabled and `GOPROXY=off`. Fireweed reported case-count warnings for CUE-005 and CUE-013. The public pronunciation eval skips until reading-glossary adds `cue terms`.
+- An offline CLI smoke check reopened a legacy opening draft, retired and restored it, checked the frozen strategy and read a seeded pronunciation entry. Competing imports using the same base produced one successful draft and one `STALE_SCENE_BASE` rejection.
 ## Provenance
 
 - evals 2026-12-22T08:47:34.448088Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=65 failing=8 passing=57
 - audit 2026-12-22T08:49:48.804378Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-22T08:51:58.763598Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=66 failing=8 passing=57
 - audit 2026-12-22T08:52:40.90596Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-22T08:59:02.535207Z agent=codex fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=86 failing=0 passing=85
 
 ## Audit
 

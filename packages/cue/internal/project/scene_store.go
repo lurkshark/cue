@@ -1,0 +1,172 @@
+package project
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+)
+
+const sceneBookSchema = `
+CREATE TABLE scene_book (
+	position INTEGER PRIMARY KEY,
+	id TEXT NOT NULL UNIQUE
+) STRICT;
+CREATE TABLE scene_documents (
+	position INTEGER PRIMARY KEY,
+	scene_id TEXT NOT NULL REFERENCES scene_book(id),
+	revision TEXT NOT NULL REFERENCES content_revisions(revision),
+	source_id TEXT REFERENCES sources(id),
+	draft INTEGER NOT NULL CHECK (draft IN (0, 1)),
+	script TEXT,
+	UNIQUE (scene_id, revision)
+) STRICT;
+CREATE INDEX scene_documents_latest ON scene_documents (scene_id, position DESC);
+CREATE TABLE scene_membership (
+	position INTEGER PRIMARY KEY,
+	scene_id TEXT NOT NULL REFERENCES scene_book(id),
+	revision TEXT NOT NULL REFERENCES content_revisions(revision),
+	action TEXT NOT NULL CHECK (action IN ('retire', 'restore')),
+	reason TEXT NOT NULL,
+	UNIQUE (scene_id, revision)
+) STRICT;
+CREATE INDEX scene_membership_latest ON scene_membership (scene_id, position DESC);
+CREATE TABLE pronunciations (
+	term TEXT PRIMARY KEY NOT NULL,
+	reading TEXT NOT NULL
+) STRICT;
+CREATE VIEW current_scenes AS
+SELECT b.position, b.id, COALESCE('source:' || d.source_id, '') AS source, d.draft, d.script,
+	COALESCE((SELECT action = 'retire' FROM scene_membership
+		WHERE scene_id = b.id ORDER BY position DESC LIMIT 1), 0) AS retired
+FROM scene_book AS b
+JOIN scene_documents AS d ON d.position = (SELECT position FROM scene_documents
+	WHERE scene_id = b.id ORDER BY position DESC LIMIT 1);`
+
+func (c *catalogTx) ensureSceneBook() error {
+	if c.hasSceneBook {
+		return nil
+	}
+	if err := c.ensureSchema(); err != nil {
+		return err
+	}
+	if _, err := c.Exec(sceneBookSchema); err != nil {
+		return err
+	}
+	if c.legacyScenes {
+		// Earlier versions stored only the setup-created opening draft.
+		if _, err := c.Exec(`
+			INSERT INTO scene_book (id) SELECT id FROM scenes ORDER BY id;
+			INSERT INTO scene_documents (scene_id, revision, source_id, draft)
+				SELECT s.id, b.revision, s.source_id, s.draft FROM scenes AS s CROSS JOIN brief AS b;
+			DROP TABLE scenes;`); err != nil {
+			return err
+		}
+		c.legacyScenes = false
+	}
+	c.hasSceneBook = true
+	return nil
+}
+
+func (c *catalogTx) appendScene(id, revision, source string, draft bool, script *string) error {
+	if _, err := c.Exec(`INSERT INTO scene_book (id) VALUES (?)`, id); err != nil {
+		return err
+	}
+	return c.saveSceneDocument(id, revision, source, draft, script)
+}
+
+func (c *catalogTx) saveSceneDocument(id, revision, source string, draft bool, script *string) error {
+	_, err := c.Exec(`INSERT INTO scene_documents (scene_id, revision, source_id, draft, script)
+		VALUES (?, ?, NULLIF(?, ''), ?, ?)`, id, revision, strings.TrimPrefix(source, sourcePrefix), draft, script)
+	return err
+}
+
+func (c *catalogTx) scenes() (active, retired []SceneSummary, err error) {
+	active, retired = []SceneSummary{}, []SceneSummary{}
+	var query string
+	switch {
+	case c.hasSceneBook:
+		query = `SELECT id, source, draft, retired FROM current_scenes ORDER BY position`
+	case c.legacyScenes:
+		query = `SELECT id, 'source:' || source_id, draft, 0 FROM scenes ORDER BY id`
+	default:
+		return active, retired, nil
+	}
+	rows, err := c.Query(query)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var scene SceneSummary
+		var isRetired bool
+		if err := rows.Scan(&id, &scene.Source, &scene.Draft, &isRetired); err != nil {
+			return nil, nil, err
+		}
+		scene.Ref = ScenePrefix + id
+		if isRetired {
+			retired = append(retired, scene)
+		} else {
+			active = append(active, scene)
+		}
+	}
+	return active, retired, rows.Err()
+}
+
+type storedScene struct {
+	SceneSummary
+	script  sql.NullString
+	retired bool
+}
+
+func (c *catalogTx) scene(id string) (storedScene, error) {
+	ref := ScenePrefix + id
+	scene := storedScene{SceneSummary: SceneSummary{Ref: ref}}
+	var err error
+	switch {
+	case c == nil:
+		err = sql.ErrNoRows
+	case c.hasSceneBook:
+		err = c.QueryRow(`SELECT source, draft, script, retired FROM current_scenes WHERE id = ?`, id).
+			Scan(&scene.Source, &scene.Draft, &scene.script, &scene.retired)
+	case c.legacyScenes:
+		err = c.QueryRow(`SELECT 'source:' || source_id, draft FROM scenes WHERE id = ?`, id).
+			Scan(&scene.Source, &scene.Draft)
+	default:
+		err = sql.ErrNoRows
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return storedScene{}, sceneProblem(ErrSceneMissing, ref, "no scene has this reference")
+	}
+	return scene, err
+}
+
+func (s storedScene) document() (Scene, error) {
+	scene := Scene{SceneSummary: s.SceneSummary, Retired: s.retired}
+	if !s.script.Valid {
+		return scene, nil
+	}
+	err := json.Unmarshal([]byte(s.script.String), &scene.SceneScript)
+	return scene, err
+}
+
+func (c *catalogTx) sceneHistory(id string) ([]SceneEvent, error) {
+	history := []SceneEvent{}
+	if !c.hasSceneBook {
+		return history, nil
+	}
+	rows, err := c.Query(`SELECT action, revision, reason FROM scene_membership WHERE scene_id = ? ORDER BY position`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var event SceneEvent
+		if err := rows.Scan(&event.Action, &event.Revision, &event.Reason); err != nil {
+			return nil, err
+		}
+		history = append(history, event)
+	}
+	return history, rows.Err()
+}

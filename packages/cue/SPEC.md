@@ -41,6 +41,18 @@ Creating a voice MUST accept a narrator with just name and direction and retain 
 ### CUE-011
 Updating a card MUST require the current content revision, retain its stable identity and unrelated cards, and change revision only on semantic differences. Reject missing or stale bases, empty direction and unknown fields without changing stored data.
 
+### CUE-012
+add-scene MUST append a unique draft citing an existing source. Import of the documented JSON shape MUST fill a draft or append a new scene, maintain playback order on replacement and require the current base for replacement of authored material. Show the exact ordered document and stable cue IDs on reopen.
+
+### CUE-013
+A ready scene MUST have a title, source, beat, at least one dialogue cue with voice and canonical text, and one turn with delivery per spoken cue. Reject unresolved voices, duplicated IDs, extra turns and missing deliveries with the offending subject. Drafts may be incomplete and MUST be marked as such.
+
+### CUE-014
+Accept pause, sfx, ambience and music cues with description text and positive duration_ms, optional nonnegative start_ms, without assigning speech. context MUST combine the brief, cited text, beat, notes, pronunciation entries when present, only used voices, timed cues and strategy guidance. Leave other scenes untouched on edits.
+
+### CUE-015
+A director MUST be able to retire and restore a scene at the current revision with a recorded reason. Preserve its ID, script, history and place in the source order. Show retired scenes separately. Exclude them from active work and next. Reject stale bases, duplicate transitions and reuse of a retired ID. Restoring a draft brings back its blockers.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -68,3 +80,21 @@ Updating a card MUST require the current content revision, retain its stable ide
 - voice-cards: A new card may include `--base`. When supplied, it must match the current project revision. A card's `voice_revision` is the project revision that last changed that card.
 
 - voice-cards: Card fields use exact JSON keys and string values. Duplicate keys are invalid. Omitted and empty optional strings represent the same card content.
+
+- scene-book: `show scene:ID` exposes the scene document fields alongside `ref`. `status.scenes` lists active scene summaries in playback order and `status.retired_scenes` lists retired scene summaries.
+
+- scene-book: Scene base checks use the current project content revision. A stale base returns `STALE_SCENE_BASE` for imports and membership changes.
+
+- scene-book: Unresolved voice diagnostics name the voice identifier in `error.subject`. Duplicate cues, extra turns, and missing deliveries name the affected cue there.
+
+- scene-book: Scene context includes ordered timed cues in `cues` and used voice cards in `voices`. It identifies the selected strategy by its versioned name.
+
+- scene-book: Scene context exposes recorded pronunciations in `pronunciations` as objects with `term` and `reading` fields.
+
+- scene-book: Scene reads expose chronological membership events in `history`. Each event records the `action` (`retire` or `restore`), resulting `revision`, and supplied `reason`.
+
+- scene-book: An imported draft may omit its source. If a scene already occupies `01` when setup first freezes the brief, setup preserves that scene.
+
+- scene-book: An import with the current base reuses the current revision when the scene document is identical.
+
+- scene-book: Scene context uses the strategy captured when setup froze the brief. Voice cards appear in order of first use.

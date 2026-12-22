@@ -16,6 +16,11 @@ const (
 	nextUsage         = "cue [--project DIR] next"
 	importSourceUsage = "cue [--project DIR] import source PATH --id ID"
 	importVoiceUsage  = "cue [--project DIR] import voice FILE --id ID [--base REV]"
+	importSceneUsage  = "cue [--project DIR] import scene FILE --id ID [--base REV]"
+	addSceneUsage     = "cue [--project DIR] add-scene ID SOURCE_REF"
+	contextUsage      = "cue [--project DIR] context ID"
+	retireUsage       = "cue [--project DIR] retire scene:ID --base REV --reason TEXT"
+	restoreUsage      = "cue [--project DIR] restore scene:ID --base REV --reason TEXT"
 	showUsage         = "cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID}"
 	statusUsage       = "cue [--project DIR] status"
 	answerUsage       = "cue [--project DIR] answer KEY VALUE ... [--reason TEXT]"
@@ -26,6 +31,7 @@ type commandError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	Hint    string `json:"hint"`
+	Subject string `json:"subject,omitempty"`
 }
 
 func Run(args []string, _ io.Reader, out, _ io.Writer, _ func(string) string, _ func() time.Time, _ http.RoundTripper) int {
@@ -73,9 +79,9 @@ func dispatch(args []string) (any, *commandError) {
 	p, err := project.Resolve(override)
 	switch {
 	case errors.Is(err, project.ErrMissing):
-		return nil, &commandError{"NO_PROJECT", "No Cue project marker was found.", "Try cue --project ./production next, replacing ./production with the project root."}
+		return nil, &commandError{Code: "NO_PROJECT", Message: "No Cue project marker was found.", Hint: "Try cue --project ./production next, replacing ./production with the project root."}
 	case err != nil:
-		return nil, &commandError{"INVALID_PROJECT", err.Error(), "Check marker permissions and remove symbolic links from the metadata path. Restore damaged metadata from a backup."}
+		return nil, &commandError{Code: "INVALID_PROJECT", Message: err.Error(), Hint: "Check marker permissions and remove symbolic links from the metadata path. Restore damaged metadata from a backup."}
 	}
 	defer p.Close()
 	return runProjectCommand(p, override, args)
@@ -90,9 +96,9 @@ func initProject(path string) (any, *commandError) {
 	id, err := project.Init(path)
 	switch {
 	case errors.Is(err, project.ErrExists):
-		return nil, &commandError{"PROJECT_EXISTS", err.Error(), "Choose a new or empty directory."}
+		return nil, &commandError{Code: "PROJECT_EXISTS", Message: err.Error(), Hint: "Choose a new or empty directory."}
 	case err != nil:
-		return nil, &commandError{"PROJECT_INIT_FAILED", err.Error(), "Check the destination path and write permissions, then retry cue init PATH."}
+		return nil, &commandError{Code: "PROJECT_INIT_FAILED", Message: err.Error(), Hint: "Check the destination path and write permissions, then retry cue init PATH."}
 	}
 	return projectResult{id, scopedArgs(path, "next")}, nil
 }
@@ -108,12 +114,16 @@ func validProjectArgs(args []string) bool {
 		switch args[1] {
 		case "source":
 			return len(args) == 5
-		case "voice":
+		case "voice", "scene":
 			return len(args) == 5 || len(args) == 7 && args[5] == "--base" && args[6] != ""
 		}
 		return false
-	case "show":
+	case "add-scene":
+		return len(args) == 3
+	case "show", "context":
 		return len(args) == 2
+	case "retire", "restore":
+		return len(args) == 6 && args[2] == "--base" && args[4] == "--reason"
 	case "answer":
 		return len(args) >= 3 && len(args)%2 == 1
 	case "setup":
@@ -135,10 +145,23 @@ func runProjectCommand(p *project.Project, override string, args []string) (any,
 		state, readErr := p.Production()
 		result, err = struct {
 			projectResult
-			Sources []project.SourceSummary `json:"sources"`
-			Scenes  []project.Scene         `json:"scenes"`
-			Voices  []project.VoiceSummary  `json:"voices"`
-		}{projectResult{state.Identity, next}, state.Sources, state.Scenes, state.Voices}, readErr
+			Sources       []project.SourceSummary `json:"sources"`
+			Scenes        []project.SceneSummary  `json:"scenes"`
+			RetiredScenes []project.SceneSummary  `json:"retired_scenes"`
+			Voices        []project.VoiceSummary  `json:"voices"`
+		}{projectResult{state.Identity, next}, state.Sources, state.Scenes, state.RetiredScenes, state.Voices}, readErr
+	case "add-scene":
+		identity, scene, sceneErr := p.AddScene(args[1], args[2])
+		result, err = sceneResult{projectResult{identity, next}, scene}, sceneErr
+	case "retire", "restore":
+		identity, scene, sceneErr := p.SetSceneRetired(args[1], args[3], args[5], args[0] == "retire")
+		result, err = sceneResult{projectResult{identity, next}, scene}, sceneErr
+	case "context":
+		identity, context, contextErr := p.SceneContext(args[1])
+		result, err = struct {
+			projectResult
+			project.SceneContext
+		}{projectResult{identity, next}, context}, contextErr
 	case "import":
 		result, err = importFile(p, args, next)
 	case "show":
@@ -165,17 +188,31 @@ func runProjectCommand(p *project.Project, override string, args []string) (any,
 		}
 	}
 	if err != nil {
-		return nil, projectError(err)
+		diagnostic := projectError(err)
+		var problem *project.SceneProblem
+		if errors.As(err, &problem) {
+			diagnostic.Subject = problem.Subject
+		}
+		return nil, diagnostic
 	}
 	return result, nil
 }
 
+type sceneResult struct {
+	projectResult
+	project.SceneSummary
+}
+
 func importFile(p *project.Project, args, next []string) (any, error) {
-	if args[1] == "voice" {
-		var base string
-		if len(args) == 7 {
-			base = args[6]
-		}
+	var base string
+	if len(args) == 7 {
+		base = args[6]
+	}
+	switch args[1] {
+	case "scene":
+		identity, scene, err := p.ImportScene(args[2], args[4], base)
+		return sceneResult{projectResult{identity, next}, scene}, err
+	case "voice":
 		identity, voice, err := p.ImportVoice(args[2], args[4], base)
 		return struct {
 			projectResult
@@ -210,7 +247,7 @@ func show(p *project.Project, ref string, next []string) (any, error) {
 			projectResult
 			project.Brief
 		}{projectResult{identity, next}, brief}, err
-	case strings.HasPrefix(ref, "scene:"):
+	case strings.HasPrefix(ref, project.ScenePrefix):
 		identity, scene, err := p.ShowScene(ref)
 		return struct {
 			projectResult
@@ -252,10 +289,22 @@ func nextIntake(override string, state project.Production) intakeResult {
 		result.Stage = "source"
 		result.Task = "Import a story to begin intake. Replace <path> with the story file path and <id> with a source ID."
 		result.NextArgs = scopedArgs(override, "import", "source", "<path>", "--id", "<id>")
-	case len(state.Scenes) > 0:
+	case state.HasBrief:
 		result.Stage = "adaptation"
-		result.Task = "Open the draft and use the frozen brief to begin adapting the story into an opening scene."
-		result.NextArgs = scopedArgs(override, "show", project.OpeningRef)
+		for _, scene := range state.Scenes {
+			if scene.Draft {
+				result.Task = "Finish the adaptation draft " + scene.Ref + " using the frozen brief and cited story."
+				result.NextArgs = scopedArgs(override, "context", strings.TrimPrefix(scene.Ref, project.ScenePrefix))
+				return result
+			}
+		}
+		if len(state.Scenes) == 0 {
+			result.Task = "Add an active scene draft. Replace <id> with an unused scene ID."
+			result.NextArgs = scopedArgs(override, "add-scene", "<id>", source)
+		} else {
+			result.Task = "Review the script and performance context for " + state.Scenes[0].Ref + "."
+			result.NextArgs = scopedArgs(override, "context", strings.TrimPrefix(state.Scenes[0].Ref, project.ScenePrefix))
+		}
 	default:
 		result.Stage = "brief"
 		remaining := state.Interview.Remaining(source)
@@ -286,41 +335,59 @@ func projectError(err error) *commandError {
 	message := err.Error()
 	switch {
 	case errors.Is(err, project.ErrSourceID):
-		return &commandError{"INVALID_SOURCE_ID", message, "Use an ID starting with an ASCII letter or digit, followed by letters, digits, underscores or hyphens. Use source:ID with cue show."}
+		return &commandError{Code: "INVALID_SOURCE_ID", Message: message, Hint: "Use an ID starting with an ASCII letter or digit, followed by letters, digits, underscores or hyphens. Use source:ID with cue show."}
 	case errors.Is(err, project.ErrSourceConflict):
-		return &commandError{"SOURCE_ID_CONFLICT", message, "Choose another ID for the changed file or retry this ID with the original bytes."}
+		return &commandError{Code: "SOURCE_ID_CONFLICT", Message: message, Hint: "Choose another ID for the changed file or retry this ID with the original bytes."}
 	case errors.Is(err, project.ErrSourceMissing):
-		return &commandError{"SOURCE_NOT_FOUND", message, "Run cue status to find an imported source reference."}
+		return &commandError{Code: "SOURCE_NOT_FOUND", Message: message, Hint: "Run cue status to find an imported source reference."}
 	case errors.Is(err, project.ErrSourceFileAbsent):
-		return &commandError{"SOURCE_FILE_NOT_FOUND", message, "Check the file path from your working directory or supply an absolute path."}
+		return &commandError{Code: "SOURCE_FILE_NOT_FOUND", Message: message, Hint: "Check the file path from your working directory or supply an absolute path."}
 	case errors.Is(err, project.ErrSourceFile):
-		return &commandError{"SOURCE_READ_FAILED", message, "Choose a readable, regular source file and retry the import."}
+		return &commandError{Code: "SOURCE_READ_FAILED", Message: message, Hint: "Choose a readable, regular source file and retry the import."}
 	case errors.Is(err, project.ErrSourceEncoding):
-		return &commandError{"INVALID_SOURCE_UTF8", message, "Resave the source file in UTF-8 and retry the import."}
+		return &commandError{Code: "INVALID_SOURCE_UTF8", Message: message, Hint: "Resave the source file in UTF-8 and retry the import."}
 	case errors.Is(err, project.ErrSourceEmpty):
-		return &commandError{"EMPTY_SOURCE", message, "Supply a file with nonempty story text."}
+		return &commandError{Code: "EMPTY_SOURCE", Message: message, Hint: "Supply a file with nonempty story text."}
 	case errors.Is(err, project.ErrInvalidAnswers):
-		return &commandError{"INVALID_ANSWERS", message, "Run cue setup --preview for unanswered questions. Supply each field once with a nonblank answer and use --reason for a policy change."}
+		return &commandError{Code: "INVALID_ANSWERS", Message: message, Hint: "Run cue setup --preview for unanswered questions. Supply each field once with a nonblank answer and use --reason for a policy change."}
 	case errors.Is(err, project.ErrSetupIncomplete):
-		return &commandError{"SETUP_INCOMPLETE", message, "Run cue next for the next intake step or cue setup --preview to review the remaining questions."}
+		return &commandError{Code: "SETUP_INCOMPLETE", Message: message, Hint: "Run cue next for the next intake step or cue setup --preview to review the remaining questions."}
 	case errors.Is(err, project.ErrBriefMissing):
-		return &commandError{"BRIEF_NOT_FOUND", message, "Run cue setup --preview to review the interview, then run cue setup once intake is complete."}
+		return &commandError{Code: "BRIEF_NOT_FOUND", Message: message, Hint: "Run cue setup --preview to review the interview, then run cue setup once intake is complete."}
 	case errors.Is(err, project.ErrSceneMissing):
-		return &commandError{"SCENE_NOT_FOUND", message, "Run cue status to find scene references or cue setup to create the opening draft."}
+		return &commandError{Code: "SCENE_NOT_FOUND", Message: message, Hint: "Run cue status to find scene references or cue setup to create the opening draft."}
+	case errors.Is(err, project.ErrSceneID):
+		return &commandError{Code: "INVALID_SCENE_ID", Message: message, Hint: "Use an ID starting with an ASCII letter or digit, followed by letters, digits, underscores or hyphens. Use scene:ID with show, retire, or restore."}
+	case errors.Is(err, project.ErrSceneConflict):
+		return &commandError{Code: "SCENE_ID_CONFLICT", Message: message, Hint: "Run cue status to find active and retired IDs, then choose an unused ID."}
+	case errors.Is(err, project.ErrSceneFile):
+		return &commandError{Code: "SCENE_READ_FAILED", Message: message, Hint: "Supply a readable scene file using a caller-relative or absolute path."}
+	case errors.Is(err, project.ErrInvalidScene):
+		return &commandError{Code: "INVALID_SCENE", Message: message, Hint: "Correct the scene JSON and retry. Run cue help import scene for usage."}
+	case errors.Is(err, project.ErrSceneBase):
+		return &commandError{Code: "SCENE_BASE_REQUIRED", Message: message, Hint: "Run cue status for the current project revision and pass it with --base REV."}
+	case errors.Is(err, project.ErrStaleScene):
+		return &commandError{Code: "STALE_SCENE_BASE", Message: message, Hint: "Review the scene and current project revision before retrying with --base REV."}
+	case errors.Is(err, project.ErrSceneRetired):
+		return &commandError{Code: "SCENE_RETIRED", Message: message, Hint: "Use cue restore with the current revision and a reason to return the scene to active work."}
+	case errors.Is(err, project.ErrSceneActive):
+		return &commandError{Code: "SCENE_ALREADY_ACTIVE", Message: message, Hint: "Run cue status to choose a retired scene to restore."}
+	case errors.Is(err, project.ErrSceneReason):
+		return &commandError{Code: "SCENE_REASON_REQUIRED", Message: message, Hint: "Use --reason TEXT to record the director's reason for the change."}
 	case errors.Is(err, project.ErrVoiceID):
-		return &commandError{"INVALID_VOICE_ID", message, "Use an ID starting with an ASCII letter or digit, followed by letters, digits, underscores or hyphens. Use voice:ID with cue show."}
+		return &commandError{Code: "INVALID_VOICE_ID", Message: message, Hint: "Use an ID starting with an ASCII letter or digit, followed by letters, digits, underscores or hyphens. Use voice:ID with cue show."}
 	case errors.Is(err, project.ErrVoiceMissing):
-		return &commandError{"VOICE_NOT_FOUND", message, "Run cue status to find imported voice references."}
+		return &commandError{Code: "VOICE_NOT_FOUND", Message: message, Hint: "Run cue status to find imported voice references."}
 	case errors.Is(err, project.ErrVoiceFile):
-		return &commandError{"VOICE_READ_FAILED", message, "Supply a readable voice card file using a caller-relative or absolute path."}
+		return &commandError{Code: "VOICE_READ_FAILED", Message: message, Hint: "Supply a readable voice card file using a caller-relative or absolute path."}
 	case errors.Is(err, project.ErrInvalidVoice):
-		return &commandError{"INVALID_VOICE_CARD", message, "Use one UTF-8 JSON object with nonblank name and direction strings and optional character and fish_id strings."}
+		return &commandError{Code: "INVALID_VOICE_CARD", Message: message, Hint: "Use one UTF-8 JSON object with nonblank name and direction strings and optional character and fish_id strings."}
 	case errors.Is(err, project.ErrVoiceBase):
-		return &commandError{"VOICE_BASE_REQUIRED", message, "Run cue show voice:ID and pass its project revision with --base REV."}
+		return &commandError{Code: "VOICE_BASE_REQUIRED", Message: message, Hint: "Run cue show voice:ID and pass its project revision with --base REV."}
 	case errors.Is(err, project.ErrStaleVoice):
-		return &commandError{"STALE_VOICE_BASE", message, "Run cue status for the current revision and review the existing card before retrying with --base REV."}
+		return &commandError{Code: "STALE_VOICE_BASE", Message: message, Hint: "Run cue status for the current revision and review the existing card before retrying with --base REV."}
 	default:
-		return &commandError{"SOURCE_CATALOG_FAILED", message, "Check access to the project metadata and retry. If the catalog is damaged, restore it from a backup."}
+		return &commandError{Code: "SOURCE_CATALOG_FAILED", Message: message, Hint: "Check access to the project metadata and retry. If the catalog is damaged, restore it from a backup."}
 	}
 }
 
@@ -332,7 +399,8 @@ func help(args []string) (any, *commandError) {
 	if len(args) > 0 && args[0] == "help" {
 		args = args[1:]
 	}
-	usage := []string{initUsage, nextUsage, importSourceUsage, importVoiceUsage, showUsage, statusUsage, answerUsage, setupUsage}
+	usage := []string{initUsage, nextUsage, importSourceUsage, importVoiceUsage, importSceneUsage, addSceneUsage,
+		showUsage, contextUsage, retireUsage, restoreUsage, statusUsage, answerUsage, setupUsage}
 	switch {
 	case len(args) == 0:
 	case len(args) == 1 && isHelp(args[0]):
@@ -341,11 +409,21 @@ func help(args []string) (any, *commandError) {
 	case len(args) == 1 && args[0] == "next":
 		usage = []string{nextUsage}
 	case len(args) == 1 && args[0] == "import":
-		usage = []string{importSourceUsage, importVoiceUsage}
+		usage = []string{importSourceUsage, importVoiceUsage, importSceneUsage}
 	case len(args) == 2 && args[0] == "import" && args[1] == "source":
 		usage = []string{importSourceUsage}
 	case len(args) == 2 && args[0] == "import" && args[1] == "voice":
 		usage = []string{importVoiceUsage}
+	case len(args) == 2 && args[0] == "import" && args[1] == "scene":
+		usage = []string{importSceneUsage}
+	case len(args) == 1 && args[0] == "add-scene":
+		usage = []string{addSceneUsage}
+	case len(args) == 1 && args[0] == "context":
+		usage = []string{contextUsage}
+	case len(args) == 1 && args[0] == "retire":
+		usage = []string{retireUsage}
+	case len(args) == 1 && args[0] == "restore":
+		usage = []string{restoreUsage}
 	case len(args) == 1 && args[0] == "show":
 		usage = []string{showUsage}
 	case len(args) == 1 && args[0] == "status":
@@ -363,5 +441,5 @@ func help(args []string) (any, *commandError) {
 }
 
 func usageError() *commandError {
-	return &commandError{"USAGE", "Invalid Cue arguments.", "Run cue help for command usage."}
+	return &commandError{Code: "USAGE", Message: "Invalid Cue arguments.", Hint: "Run cue help for command usage."}
 }
