@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T044302-45e9363063b9bcfa370207f6
 ---
 
 ## Motivation
@@ -12,10 +14,10 @@ Use cue.Run. Recover comparison evidence by the chosen ID without listing unrela
 
 ## Added
 
-### new:comparison
+### CUE-052
 After apply, show ID MUST include comparison listing just the frozen batch in order with id, label, frames and sha256 per entry. Show active true for the installed choice, false for siblings. Include the current verification for the active ID matching next alongside its immutable receipt. Another session MUST be able to replay a sibling from this list without changing the decision.
 
-### new:reversal
+### CUE-053
 After undo, next MUST expose last_undo with id, revision and reason. show ID using that ID MUST return active false and the same comparison with the original receipt and checks, preserving next. Help MUST explain recovering alternatives after selection.
 
 ## Modified
@@ -23,3 +25,7 @@ After undo, next MUST expose last_undo with id, revision and reason. show ID usi
 ## Removed
 
 ## Decisions
+## Provenance
+
+- evals 2026-12-22T04:43:26.042886Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=56 failing=2 passing=54
+
