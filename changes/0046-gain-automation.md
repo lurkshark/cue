@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T192715-37ded1ffb7351c71cdef827e
 ---
 
@@ -37,7 +37,11 @@ Reject overlapping or out-of-bounds intervals, incompatible targets and fades lo
 - `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(116|117)_' -count=1` compiled and exercised `cue.RunWith` using synthetic stereo PCM and an offline transport. CUE-116 and the envelope cases in CUE-117 failed with `SCRIPT_FAILED` because `Scene.set_envelopes` is absent. The valid replacement cases in CUE-117 failed with `INVALID_PLACEMENT` because `Scene.place` rejected `replace_ms`.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify gain-automation` passed the evals phase and accepted the fail-first results. It reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, and CUE-060.
 - Implementation can extend the writable hosted bindings in `packages/cue/internal/hosted/placements.go` and `registry.go`, the mix check in `packages/cue/internal/entry/mix.go`, and the PCM processing in `packages/cue/internal/media/`. The writable project files `placements.go`, `placement_store.go`, `working_copy.go`, `run_commit.go`, and `placement_repair.go` can support staged settings, dry identity and timing validation, and repair authority. The retained facade builds without a stub.
+## Audit
+
+No findings; checked CUE-116, CUE-117
 ## Provenance
 
 - evals 2026-12-22T19:34:15.783861Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=787 failing=7 passing=780
+- audit 2026-12-22T19:35:02.197388Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
