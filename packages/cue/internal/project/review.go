@@ -32,10 +32,11 @@ type ReviewSpan struct {
 
 type ReviewPage struct {
 	ReviewSpan
-	Page   int64           `json:"page"`
-	CueIDs []string        `json:"cue_ids"`
-	Source ReviewSource    `json:"-"`
-	Policy EditorialPolicy `json:"-"`
+	Page    int64             `json:"page"`
+	CueIDs  []string          `json:"cue_ids"`
+	TimeMap *media.MixTimeMap `json:"time_map,omitempty"`
+	Source  ReviewSource      `json:"-"`
+	Policy  EditorialPolicy   `json:"-"`
 }
 
 type ReviewSource struct {
@@ -122,6 +123,9 @@ func (p *Project) ReviewPage(ref string, number int64) (Identity, ReviewPage, er
 		Source: source, Page: number,
 		ReviewSpan: ReviewSpan{start, start + min(reviewPageSeconds*source.SampleRate, source.Frames-start)},
 	}
+	if source.edit != nil {
+		page.TimeMap = &media.MixTimeMap{Spans: reviewContributors(source.edit.Spans, page.ReviewSpan)}
+	}
 	page.CueIDs, err = tx.reviewCueIDs(source, page.ReviewSpan)
 	if err != nil {
 		return Identity{}, ReviewPage{}, err
@@ -135,6 +139,23 @@ func (p *Project) ReviewPage(ref string, number int64) (Identity, ReviewPage, er
 	}
 	identity, err := tx.identity(p.initial)
 	return identity, page, err
+}
+
+func reviewContributors(spans []media.AudioSpan, window ReviewSpan) []media.AudioSpan {
+	clipped := []media.AudioSpan{}
+	for _, span := range spans {
+		start, end := max(window.StartFrame, span.ResultStart), min(window.EndFrame, span.ResultEnd)
+		if start >= end {
+			continue
+		}
+		if span.SourceDigest != "" {
+			span.SourceStart += start - span.ResultStart
+			span.SourceEnd -= span.ResultEnd - end
+		}
+		span.ResultStart, span.ResultEnd = start, end
+		clipped = append(clipped, span)
+	}
+	return clipped
 }
 
 // reviewPageFor chooses the first page containing frame, retaining the most

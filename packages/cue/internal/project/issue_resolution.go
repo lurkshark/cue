@@ -136,8 +136,12 @@ func (c *catalogTx) reopenSelectedIssues() error {
 	}
 	// Moving the current version away from the decision preserves the receipt
 	// and prevents it from reviving if a later policy has the same name.
-	_, err := c.Exec(`UPDATE review_issues SET version = 'issue_' || lower(hex(randomblob(16)))
-		WHERE version IN (SELECT version FROM issue_resolutions)`)
+	query := `UPDATE review_issues SET version = 'issue_' || lower(hex(randomblob(16)))
+		WHERE version IN (SELECT version FROM issue_resolutions)`
+	if c.hasPerformanceEdits {
+		query += ` OR version IN (SELECT issue_version FROM performance_repair_links)`
+	}
+	_, err := c.Exec(query)
 	return err
 }
 

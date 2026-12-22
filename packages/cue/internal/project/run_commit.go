@@ -197,6 +197,9 @@ func (c RunCommit) writePerformanceEdits(tx *catalogTx, repairs map[string][]rep
 			digest, edit.audio.Frames(), string(timing)); err != nil {
 			return err
 		}
+		if err := tx.linkRechecks(edit, ref); err != nil {
+			return err
+		}
 		for _, repair := range repairs[id] {
 			if _, err := tx.Exec(`INSERT INTO performance_repair_links (edit_ref, issue_id, issue_version, start_frame, end_frame)
 				VALUES (?, ?, ?, ?, ?)`, ref, repair.issue.ID, repair.issue.IssueVersion,

@@ -2,6 +2,7 @@ package project
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"unicode/utf8"
@@ -193,50 +194,72 @@ func (c *catalogTx) readIssueEvents(issue *Issue) error {
 	if !c.hasIssueResolutions {
 		return nil
 	}
-	const resolutionFields = `SELECT r.version, r.action, r.actor, r.attribution_source, r.reason, r.based_on, r.audio_sha256, r.policy, `
-	query := resolutionFields + `'', '' FROM issue_resolutions AS r`
-	if c.hasIssueOutcomeEvents {
-		// Each check follows its exact choice. A successor can only follow a
-		// passing check, so the original decision order also orders the events.
-		query = resolutionFields + `COALESCE(v.verification, ''), COALESCE(s.superseded_by, '')
-			FROM issue_resolutions AS r
-			LEFT JOIN issue_outcome_events AS v ON v.based_on = r.version
-			LEFT JOIN issue_outcome_events AS s ON s.based_on = v.version`
-	}
-	rows, err := c.Query(query+` WHERE r.issue_id = ? ORDER BY r.position`, issue.ID)
+	rows, err := c.Query(`SELECT version, action, actor, attribution_source, reason, based_on, audio_sha256, policy
+		FROM issue_resolutions WHERE issue_id = ? ORDER BY position`, issue.ID)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var version, verification, successor string
+		var version string
 		var choice IssueResolution
 		if err := rows.Scan(&version, &choice.Action, &choice.Actor, &choice.AttributionSource,
-			&choice.Reason, &choice.BasedOn, &choice.AudioSHA256, &choice.Policy, &verification, &successor); err != nil {
+			&choice.Reason, &choice.BasedOn, &choice.AudioSHA256, &choice.Policy); err != nil {
 			return err
 		}
 		issue.history = append(issue.history, IssueEvent{Action: "decide", Resolution: &choice})
-		current := version == issue.IssueVersion && choice.AudioSHA256 == issue.AudioSHA256
-		if verification != "" {
-			var check IssueVerification
-			if err := json.Unmarshal([]byte(verification), &check); err != nil {
-				return err
-			}
-			issue.history = append(issue.history, IssueEvent{Action: "verify", Verification: &check})
-			if check.Outcome == "pass" {
-				issue.Verification = &check
-				current = true
-			}
+		current, err := c.readIssueOutcomes(issue, version)
+		if err != nil {
+			return err
 		}
-		if successor != "" {
-			issue.SupersededBy = successor
-			issue.history = append(issue.history, IssueEvent{Action: "supersede", SupersededBy: successor})
-		}
-		if current {
+		if current && choice.AudioSHA256 == issue.AudioSHA256 {
 			issue.Resolution = &choice
 		} else {
 			issue.PriorResolutions = append(issue.PriorResolutions, choice)
 		}
 	}
 	return rows.Err()
+}
+
+// A recheck follows the preceding pass. The chain keeps every listening
+// result under the decision that authorized the repair.
+func (c *catalogTx) readIssueOutcomes(issue *Issue, version string) (bool, error) {
+	var last *IssueVerification
+	var successor string
+	for c.hasIssueOutcomeEvents {
+		var next, verification string
+		err := c.QueryRow(`SELECT version, COALESCE(verification, ''), COALESCE(superseded_by, '')
+			FROM issue_outcome_events WHERE based_on = ?`, version).Scan(&next, &verification, &successor)
+		if errors.Is(err, sql.ErrNoRows) {
+			break
+		}
+		if err != nil {
+			return false, err
+		}
+		version = next
+		if successor != "" {
+			issue.history = append(issue.history, IssueEvent{Action: "supersede", SupersededBy: successor})
+			break
+		}
+		var check IssueVerification
+		if err := json.Unmarshal([]byte(verification), &check); err != nil {
+			return false, err
+		}
+		last = &check
+		issue.history = append(issue.history, IssueEvent{Action: "verify", Verification: last})
+	}
+	if version != issue.IssueVersion || last != nil && last.Outcome == "fail" {
+		return false, nil
+	}
+	if last != nil {
+		ref, _, err := c.issueRepair(issue.ID, version)
+		if err != nil {
+			return false, err
+		}
+		if ref == "" {
+			issue.Verification = last
+		}
+	}
+	issue.SupersededBy = successor
+	return true, nil
 }

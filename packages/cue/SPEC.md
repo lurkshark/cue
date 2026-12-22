@@ -314,6 +314,12 @@ Keep and replay MUST bind the exact active cuts and rendered digest independentl
 ### CUE-102
 Cue MUST list prior edit IDs, reasons, parents and current flag. Resolve an old direct edit as well as a proposal without recreating it in new code. Allow staging a prior version as a new edit with normal validation. Preserve newer history and never relabel the old commit as current.
 
+### CUE-103
+Expose independent raw and edited progress, map result frames to source spans including both sides of a crossfade, and mark generated silence. The active repair MUST lead to affected output windows on resume. Raw observations remain available without granting edited coverage.
+
+### CUE-104
+Bind a heard interval to the exact edited audio identity. If the edit changes, earlier progress MUST remain attributable without covering different output. Restore the earliest outstanding check and identify the verified edit after a later pass. Reject raw clock offsets offered for edited evidence.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -767,3 +773,7 @@ Cue MUST list prior edit IDs, reasons, parents and current flag. Resolve an old 
 - edit-recall: `scene.edit_at(ID).audio` exposes the full saved audio for a bare committed edit ID or saved proposal ID belonging to the scene. Pass the audio to `scene.set_edit` to stage it against the live edit.
 
 - edit-recall: Edit history entries expose any saved comparison names and their reasons under `names`.
+
+- repair-coverage: An edited review page returns `time_map.spans` clipped to the page. Result frames stay absolute on the 48 kHz edit clock, source contributors use the existing source-aligned frame map, and generated silence uses `kind: "gap"`.
+
+- repair-coverage: A later edit that moves or changes a previously verified passage makes the check outstanding again. Its earlier pass remains in issue history with the original edit identity.

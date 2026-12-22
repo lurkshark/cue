@@ -321,7 +321,11 @@ func (edit stagedPerformance) affectedEditedIssue(tx *catalogTx, issue Issue) (R
 	if edit.samePassage(window) {
 		return ReviewSpan{}, false, nil
 	}
+	result, err := edit.remapEditedWindow(window, issue)
+	return result, true, err
+}
 
+func (edit stagedPerformance) remapEditedWindow(window ReviewSpan, issue Issue) (ReviewSpan, error) {
 	var result ReviewSpan
 	if cited, err := edit.before.Clip(window.StartFrame, window.EndFrame); err == nil {
 		for span := range cited.Contributors() {
@@ -339,7 +343,7 @@ func (edit stagedPerformance) affectedEditedIssue(tx *catalogTx, issue Issue) (R
 				offset := window.StartFrame + span.ResultStart - span.SourceStart
 				at := slices.IndexFunc(proposed, func(part mappedEvidence) bool { return part.offset == offset })
 				if at < 0 {
-					return ReviewSpan{}, false, sceneProblem(ErrRepairScope, IssuePrefix+issue.ID,
+					return ReviewSpan{}, sceneProblem(ErrRepairScope, IssuePrefix+issue.ID,
 						"the cited edited passage could map to multiple new positions; clarify which occurrence to recheck")
 				}
 				proposed = proposed[at : at+1]
@@ -348,10 +352,56 @@ func (edit stagedPerformance) affectedEditedIssue(tx *catalogTx, issue Issue) (R
 		}
 	}
 	if result.EndFrame != 0 {
-		return result, true, nil
+		return result, nil
+	}
+	if issue.Ref == edit.take.Ref {
+		// A repair can replace the entire cited passage with silence. Use
+		// the original evidence to find its replacement in the new edit.
+		start, end := sourceInterval(edit.take.ProbeResult, issue.StartMS, issue.EndMS)
+		for _, part := range projectEvidence(edit.timing.Spans, start, end) {
+			result = unionWindow(result, part.window())
+		}
+		if result.EndFrame != 0 {
+			return result, nil
+		}
+		return replacementWindow(edit.timing.Spans, start, end, edit.audio.Frames()), nil
 	}
 	frames := edit.audio.Frames()
-	return ReviewSpan{min(window.StartFrame, frames-1), min(window.EndFrame, frames)}, true, nil
+	return ReviewSpan{min(window.StartFrame, frames-1), min(window.EndFrame, frames)}, nil
+}
+
+// A changed result needs another check under the recorded remedy. The link
+// uses the passing issue version so the earlier verification remains intact.
+func (c *catalogTx) linkRechecks(edit stagedPerformance, ref string) error {
+	if edit.previous == nil || !c.hasIssueOutcomeEvents {
+		return nil
+	}
+	issues, err := c.issues("", false)
+	if err != nil {
+		return err
+	}
+	for _, issue := range issues {
+		if issue.Scene != edit.take.Scene || issue.SupersededBy != "" || issue.Verification == nil ||
+			issue.Verification.Stage != EditReviewStage || issue.Resolution == nil || issue.Resolution.Action != "edit" {
+			continue
+		}
+		_, window, err := c.issueRepair(issue.ID, "")
+		if err != nil {
+			return err
+		}
+		if window.EndFrame == 0 || edit.samePassage(window) {
+			continue
+		}
+		window, err = edit.remapEditedWindow(window, issue)
+		if err != nil {
+			return err
+		}
+		if _, err := c.Exec(`INSERT INTO performance_repair_links (edit_ref, issue_id, issue_version, start_frame, end_frame)
+			VALUES (?, ?, ?, ?, ?)`, ref, issue.ID, issue.IssueVersion, window.StartFrame, window.EndFrame); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c *catalogTx) issueRepair(id, version string) (string, ReviewSpan, error) {
