@@ -83,6 +83,12 @@ Default compact playback MUST return a bounded 16 kHz mono PCM WAV audio_url up 
 ### CUE-025
 Stereo parts MUST cover the requested range in ordered contiguous windows of at most 3500 ms. Honor supplied whole-response byte budgets including encoding and metadata by shortening with continuation or returning a recoverable handle. For impossibly small limits return a size error. Never emit truncated base64 or silently omit a tail.
 
+### CUE-026
+A returned handle MUST remain usable on a later invocation through its stated lifetime. Show source digest, stage, time origin, length and expiry without media. A partial stereo export MUST equal the corresponding part of a full stereo export.
+
+### CUE-027
+After expiry or a source replacement, retrieving an unfrozen handle MUST fail with a specific expiry or stale-source recovery action rather than substituting different audio. Reject an arbitrary path masquerading as a handle and never overwrite a requested output.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -164,3 +170,13 @@ Stereo parts MUST cover the requested range in ordered contiguous windows of at 
 - listening-bridge: Stereo playback uses 48 kHz PCM16 and duplicates mono into both channels. A part cap that falls between source frames rounds down to a whole frame.
 
 - listening-bridge: Compact clips are also addressable with `--part`. When `--out` saves a part with audio remaining, `next_args` continues inline. When an inline byte budget shortens a part, `next_args` starts a new requested range at the exact cut and retains the budget.
+
+- playback-handles: A standalone budget fallback returns an opaque `audio:` reference in `handle`, an `expires_at` Unix timestamp in integer milliseconds, and `next_args` that fetch the selected playback interval by handle into a fresh WAV using `<path>` as the destination placeholder. A handle expires when the supplied clock reaches `expires_at`.
+
+- playback-handles: `show HANDLE` reports the file-byte SHA-256 as `digest`, the standalone `source` stage as `stage`, the source-clock start as `time_origin_ms`, the selected interval's rounded-up `duration_ms`, and the original `expires_at`. Handle export inherits the playback format, defaults to the entire selected interval, and interprets supplied half-open times relative to the start of that interval.
+
+- playback-handles: Standalone file handles refer to unfrozen source bytes. Retrieval uses `AUDIO_HANDLE_EXPIRED` with guidance to obtain a new handle and `STALE_AUDIO_SOURCE` with guidance to restore the original source or select the intended file again. Malformed `audio:` references return `INVALID_AUDIO_HANDLE`.
+
+- playback-handles: Standalone handles expire one hour after issuance and resolve through the same user cache on later invocations. An absolute `XDG_CACHE_HOME` overrides the platform's usual user cache directory.
+
+- playback-handles: When a handle covers one part of a longer listen request, exporting the whole excerpt returns the original continuation.

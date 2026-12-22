@@ -36,9 +36,9 @@ var helpEntries = []helpEntry{
 		[]string{"cue probe recordings/take.wav", "cue probe final.mp3"},
 	},
 	{
-		"listen", []string{"cue listen FILE [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]"},
-		"Play a caller-relative or absolute WAV or MP3 without opening a project. The start is included and the end is excluded. Compact playback defaults to 16 kHz mono in parts of up to 20 seconds. Stereo playback uses 48 kHz stereo in parts of up to 3500 ms. Parts start at 1. Use --out to save the selected part in a fresh WAV, or --max-bytes to limit the encoded JSON response. Follow next_args to retrieve audio or continue through the range. Choose a remedy under the applicable editorial policy before correcting a defect. Approval requires a separate decision.",
-		[]string{"cue listen rehearsal.mp3 1000 4500", "cue listen recordings/take.wav --stereo --part 2 --out excerpt.wav"},
+		"listen", []string{"cue listen FILE [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue listen HANDLE [START_MS END_MS] --out FILE"},
+		"Play a caller-relative or absolute WAV or MP3 without opening a project. The start is included and the end is excluded. Compact playback defaults to 16 kHz mono in parts of up to 20 seconds. Stereo playback uses 48 kHz stereo in parts of up to 3500 ms. Parts start at 1. Use --out to save a fresh WAV, or --max-bytes to limit the encoded JSON response. Follow next_args to continue playback or retrieve an excerpt by handle. Pass the returned audio: handle and --out to export the whole excerpt in its selected format. Optional times are relative to the start of the excerpt. Choose a remedy under the applicable editorial policy before correcting a defect. Approval requires a separate decision.",
+		[]string{"cue listen rehearsal.mp3 1000 4500", "cue listen recordings/take.wav --stereo --part 2 --out excerpt.wav", `cue listen "$HANDLE" 100 450 --out excerpt.wav`},
 	},
 	{
 		"next", []string{"cue [--project DIR] next"},
@@ -79,9 +79,9 @@ var helpEntries = []helpEntry{
 		[]string{"cue import document bible.md --id brief --base r42"},
 	},
 	{
-		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID}", "cue [--project DIR] show brief --at REV"},
-		"Read the committed source, voice card, brief, or scene. Use cue history brief to find a brief revision to substitute for r42.",
-		[]string{"cue show scene:01", "cue show brief --at r42"},
+		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID}", "cue [--project DIR] show brief --at REV", "cue show HANDLE"},
+		"Read the committed source, voice card, brief, or scene. Use cue history brief to find a brief revision to substitute for r42. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry without opening a project.",
+		[]string{"cue show scene:01", "cue show brief --at r42", `cue show "$HANDLE"`},
 	},
 	{
 		"answer", []string{"cue [--project DIR] answer KEY VALUE ... [--reason TEXT]"},

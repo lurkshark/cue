@@ -58,6 +58,10 @@ func DurationMS(frames, rate int64) int64 {
 	return frames/rate*1000 + (frames%rate*1000+rate-1)/rate
 }
 
+func FloorMS(frames, rate int64) int64 {
+	return frames/rate*1000 + frames%rate*1000/rate
+}
+
 // FrameAtMS returns the first frame at or after a millisecond boundary.
 func FrameAtMS(ms, rate int64) int64 {
 	seconds, fraction := ms/1000, (ms%1000*rate+999)/1000
@@ -91,15 +95,21 @@ func (w Window) MixMethod(frames int64) string {
 }
 
 func (w Window) WAVSize(frames int64, rate, channels int) int {
-	return wavHeader + 2*channels*w.outputFrames(frames, rate)
+	return wavHeader + 2*channels*w.OutputFrames(frames, rate)
 }
 
-func (w Window) outputFrames(frames int64, rate int) int {
+func (w Window) OutputFrames(frames int64, rate int) int {
 	return int((frames*int64(rate) + w.SampleRate - 1) / w.SampleRate)
 }
 
 func (w Window) WAV(frames int64, rate, channels int, mix string) []byte {
-	wav := make([]byte, wavHeader, w.WAVSize(frames, rate, channels))
+	return w.WAVRange(frames, 0, w.OutputFrames(frames, rate), rate, channels, mix)
+}
+
+// WAVRange uses output frame indices relative to this window's original
+// resampling origin, including when the selected range ends before the window.
+func (w Window) WAVRange(frames int64, start, end, rate, channels int, mix string) []byte {
+	wav := make([]byte, wavHeader, wavHeader+(end-start)*2*channels)
 	copy(wav, "RIFF\x00\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00")
 	binary.LittleEndian.PutUint32(wav[4:], uint32(cap(wav)-8))
 	binary.LittleEndian.PutUint16(wav[22:], uint16(channels))
@@ -111,9 +121,9 @@ func (w Window) WAV(frames int64, rate, channels int, mix string) []byte {
 	binary.LittleEndian.PutUint32(wav[40:], uint32(cap(wav)-wavHeader))
 
 	if int64(rate) == w.SampleRate && channels == w.pcmChannels && (mix == "" || mix == "mono") {
-		return append(wav, w.pcm[:frames*int64(2*channels)]...)
+		return append(wav, w.pcm[start*2*channels:end*2*channels]...)
 	}
-	for i := range w.outputFrames(frames, rate) {
+	for i := start; i < end; i++ {
 		for channel := range channels {
 			sample := w.resample(int64(i), frames, int64(rate), channel, mix)
 			pcm := int16(math.Round(sample))

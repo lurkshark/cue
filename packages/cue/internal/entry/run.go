@@ -18,8 +18,8 @@ type commandError struct {
 	Subject string `json:"subject,omitempty"`
 }
 
-func Run(args []string, _ io.Reader, out, _ io.Writer, _ func(string) string, _ func() time.Time, _ http.RoundTripper) int {
-	result, err := dispatch(args)
+func Run(args []string, _ io.Reader, out, _ io.Writer, getenv func(string) string, now func() time.Time, _ http.RoundTripper) int {
+	result, err := dispatch(args, audioHandles{getenv: getenv, now: now})
 	status := 0
 	if err != nil {
 		result = struct {
@@ -33,7 +33,7 @@ func Run(args []string, _ io.Reader, out, _ io.Writer, _ func(string) string, _ 
 	return status
 }
 
-func dispatch(args []string) (any, *commandError) {
+func dispatch(args []string, handles audioHandles) (any, *commandError) {
 	var override string
 	if len(args) > 0 && args[0] == "--project" {
 		if len(args) < 2 || args[1] == "" {
@@ -67,7 +67,13 @@ func dispatch(args []string) (any, *commandError) {
 		return probe(args[1])
 	}
 	if args[0] == "listen" {
-		return listen(args[1:])
+		return listen(args[1:], handles)
+	}
+	if args[0] == "show" && len(args) > 1 && strings.HasPrefix(args[1], audioHandlePrefix) {
+		if len(args) != 2 {
+			return nil, usageError()
+		}
+		return handles.show(args[1])
 	}
 	if !validProjectArgs(args) {
 		return nil, usageError()

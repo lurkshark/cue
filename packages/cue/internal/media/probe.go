@@ -51,15 +51,33 @@ func Probe(path string) (ProbeResult, error) {
 // The MP3 decoder emits stereo PCM even when the source has one channel.
 type consumePCM func(input io.Reader, rate int64, channels, pcmChannels int) (frames int64, err error)
 
-func readAudio(path string, consume consumePCM) (audioInfo, error) {
+func openAudio(path string) (*os.File, error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return audioInfo{}, err
+		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return audioInfo{}, fmt.Errorf("expected a regular audio file at %q", path)
+		return nil, fmt.Errorf("expected a regular audio file at %q", path)
 	}
-	file, err := os.Open(path)
+	return os.Open(path)
+}
+
+func FileDigest(path string) (string, error) {
+	file, err := openAudio(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+
+	digest := sha256.New()
+	if _, err := io.Copy(digest, file); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", digest.Sum(nil)), nil
+}
+
+func readAudio(path string, consume consumePCM) (audioInfo, error) {
+	file, err := openAudio(path)
 	if err != nil {
 		return audioInfo{}, err
 	}

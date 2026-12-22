@@ -46,7 +46,7 @@ func parseListen(args []string) (listenRequest, *commandError) {
 		return listenRequest{}, &commandError{Code: "USAGE", Message: message, Hint: "Run cue help listen for usage."}
 	}
 	if len(args) == 0 || args[0] == "" {
-		return invalid("Listen requires a file path.")
+		return invalid("Listen requires a file path or audio handle.")
 	}
 	req := listenRequest{file: args[0], part: 1}
 	args = args[1:]
@@ -99,6 +99,9 @@ func parseListen(args []string) (listenRequest, *commandError) {
 	if seen["--compact"] && seen["--stereo"] {
 		return invalid("Choose one of --compact or --stereo.")
 	}
+	if strings.HasPrefix(req.file, audioHandlePrefix) && (seen["--compact"] || seen["--stereo"] || seen["--part"] || seen["--max-bytes"]) {
+		return invalid("Audio handles already select a playback interval and format. Supply an optional range and --out FILE.")
+	}
 	return req, nil
 }
 
@@ -139,10 +142,13 @@ func (r listenRequest) bounds(rate int64) (start, end int64) {
 	return start, end
 }
 
-func listen(args []string) (any, *commandError) {
+func listen(args []string, handles audioHandles) (any, *commandError) {
 	req, diagnostic := parseListen(args)
 	if diagnostic != nil {
 		return nil, diagnostic
+	}
+	if strings.HasPrefix(req.file, audioHandlePrefix) {
+		return handles.export(req)
 	}
 	window, err := media.ReadWindow(req.file, req.bounds)
 	if err != nil {
@@ -180,32 +186,18 @@ func listen(args []string) (any, *commandError) {
 			return nil, listenSizeError()
 		}
 		wav := window.WAV(end-start, result.SampleRate, result.Channels, result.MixMethod)
-		if err := media.WriteWAV(req.output, wav); err != nil {
-			code, hint := "AUDIO_WRITE_FAILED", "Choose a fresh WAV path in an existing writable directory."
-			if errors.Is(err, fs.ErrExist) {
-				code = "AUDIO_OUTPUT_EXISTS"
-			}
-			return nil, &commandError{Code: code, Message: err.Error(), Hint: hint, Subject: req.output}
-		}
-		return result, nil
+		return writeListenWAV(result, wav)
 	}
-	return inlineListen(req, result, window)
+	return inlineListen(req, result, window, handles)
 }
 
-func inlineListen(req listenRequest, result listenResult, window media.Window) (any, *commandError) {
+func inlineListen(req listenRequest, result listenResult, window media.Window, handles audioHandles) (any, *commandError) {
 	result.AudioURL = wavDataURL
 	if !fitsListenBudget(req.budget, result, listenPayloadBytes(result, window)) {
 		if shorter, ok := shortenListen(req, result, window); ok {
 			result = shorter
 		} else {
-			recovery := req
-			recovery.budget, recovery.output = 0, "<path>"
-			result.AudioURL, result.NextArgs = "", recovery.args()
-			result.Guidance += " Replace <path> with a fresh WAV path to retrieve this excerpt."
-			if !fitsListenBudget(req.budget, result, 0) {
-				return nil, listenSizeError()
-			}
-			return result, nil
+			return handles.issue(req, result)
 		}
 	}
 	wav := window.WAV(result.EndFrame-result.StartFrame, result.SampleRate, result.Channels, result.MixMethod)
@@ -217,8 +209,7 @@ func shortenListen(req listenRequest, result listenResult, window media.Window) 
 	rate := window.SampleRate
 	// Cut only at millisecond boundaries so the next command starts at the
 	// exact source frame where this part ends.
-	floorMS := func(frame int64) int64 { return frame/rate*1000 + frame%rate*1000/rate }
-	low, high := floorMS(result.StartFrame)+1, floorMS(result.EndFrame-1)
+	low, high := media.FloorMS(result.StartFrame, rate)+1, media.FloorMS(result.EndFrame-1, rate)
 	next := req
 	next.part = 1
 	if next.endMS == 0 {
@@ -253,13 +244,24 @@ func listenPayloadBytes(result listenResult, window media.Window) int {
 	return base64.StdEncoding.EncodedLen(size)
 }
 
-func fitsListenBudget(budget int64, result listenResult, payloadBytes int) bool {
+func fitsListenBudget(budget int64, result any, payloadBytes int) bool {
 	if budget == 0 {
 		return true
 	}
 	// Match Run's JSON encoding, including escaped metadata and the newline.
 	metadata, err := json.Marshal(result)
 	return err == nil && int64(len(metadata))+int64(payloadBytes)+1 <= budget
+}
+
+func writeListenWAV(result listenResult, wav []byte) (any, *commandError) {
+	if err := media.WriteWAV(result.Path, wav); err != nil {
+		code := "AUDIO_WRITE_FAILED"
+		if errors.Is(err, fs.ErrExist) {
+			code = "AUDIO_OUTPUT_EXISTS"
+		}
+		return nil, &commandError{Code: code, Message: err.Error(), Hint: "Choose a fresh WAV path in an existing writable directory.", Subject: result.Path}
+	}
+	return result, nil
 }
 
 func listenSizeError() *commandError {
