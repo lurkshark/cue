@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T081944-b80d74ceec897009ea568c95
 ---
 
@@ -40,7 +40,11 @@ Preview MUST expose a readable Markdown bible and missing answers without persis
 - The CGO-disabled module evals ran offline with a writable Go build cache and `GOPROXY=off`. CUE-007 failed when a valid partial answer returned `USAGE`. CUE-008 failed when an explicit mode with a producer rationale returned `USAGE`. CUE-009 failed when a preview of an unanswered interview returned `USAGE`. Existing CUE-001 through CUE-006 evals passed.
 - `fireweed verify producer-interview` accepted the fail-first results and reported the existing CUE-005 case-count warning.
 - `packages/cue/internal/entry/run.go` is writable for command dispatch, guidance, and JSON results. `packages/cue/internal/project/source.go` and new files under `packages/cue/internal/project/` are writable for answer and policy state, content revisions, the frozen brief, and the opening draft. The retained command boundary already supports the evals.
+## Audit
+
+No findings; checked CUE-007, CUE-008, CUE-009
 ## Provenance
 
 - evals 2026-12-22T08:24:46.924136Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=44 failing=5 passing=39
+- audit 2026-12-22T08:25:12.31864Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
