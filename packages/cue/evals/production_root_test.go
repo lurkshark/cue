@@ -212,8 +212,9 @@ type commandResult struct {
 		Code string `json:"code"`
 	} `json:"error"`
 
-	status int
-	body   []byte
+	status      int
+	body        []byte
+	stdoutBytes int
 }
 
 func runCommand(t *testing.T, args ...string) commandResult {
@@ -225,7 +226,7 @@ func runCommand(t *testing.T, args ...string) commandResult {
 	if err := json.Unmarshal(body, &result); err != nil || !bytes.HasPrefix(body, []byte("{")) {
 		t.Fatalf("cue %q must return one JSON object on stdout, got status %d, stdout %q, stderr %q (%v)", args, status, body, stderr.String(), err)
 	}
-	result.status, result.body = status, body
+	result.status, result.body, result.stdoutBytes = status, body, stdout.Len()
 	return result
 }
 
