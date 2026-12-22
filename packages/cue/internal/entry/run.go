@@ -37,17 +37,32 @@ func execute(args []string) (any, *diagnostic) {
 			return nil, usage
 		}
 	}
-	if len(args) != 1 || args[0] != "next" {
+	next := len(args) == 1 && args[0] == "next"
+	show := len(args) == 2 && args[0] == "show" && args[1] == "source:story"
+	ingest := len(args) == 5 && args[0] == "import" && args[1] == "source" && args[3] == "--id" && args[4] == "story"
+	if !next && !show && !ingest {
 		return nil, usage
 	}
 	p, problem := resolve(root)
 	if problem != nil {
 		return nil, problem
 	}
+	if ingest {
+		return p.importStory(args[2])
+	}
+	if show {
+		return p.showStory()
+	}
 	return p.next(), nil
 }
 
 func (p *project) next() any {
+	if p.Story != "" {
+		return map[string]any{
+			"project": p.ID, "revision": p.Revision,
+			"stage": "brief", "guidance": "How should we adapt this story, and who is the intended audience? Use cue show source:story to read it.",
+		}
+	}
 	return map[string]any{
 		"project": p.ID, "revision": p.Revision,
 		"stage":     "source",

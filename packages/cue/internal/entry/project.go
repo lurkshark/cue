@@ -12,6 +12,8 @@ import (
 type project struct {
 	ID       string `json:"project"`
 	Revision string `json:"revision"`
+	Story    string `json:"story,omitempty"`
+	marker   string
 }
 
 func create(root string) (*project, *diagnostic) {
@@ -86,6 +88,7 @@ func resolve(root string) (*project, *diagnostic) {
 			if err != nil || !utf8.Valid(data) || json.Unmarshal(data, &p) != nil || p.ID == "" || p.Revision == "" {
 				return nil, invalid
 			}
+			p.marker = marker
 			return &p, nil
 		}
 		if !errors.Is(err, os.ErrNotExist) {
@@ -97,4 +100,31 @@ func resolve(root string) (*project, *diagnostic) {
 		}
 		root = parent
 	}
+}
+
+// Serialize the revision check and atomic replacement across invocations.
+func (p *project) save(updated project) *diagnostic {
+	lock := p.marker + ".lock"
+	f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return &diagnostic{"PROJECT_BUSY", "Retry after the other writer finishes. Check for an abandoned .cue/project.json.lock if this persists."}
+	}
+	failed := &diagnostic{"SAVE_FAILED", "Check production folder permissions and free space before retrying."}
+	if err != nil {
+		return failed
+	}
+	defer os.Remove(lock)
+	if f.Close() != nil {
+		return failed
+	}
+	current, err := os.ReadFile(p.marker)
+	var base project
+	if err != nil || json.Unmarshal(current, &base) != nil || base.ID != p.ID || base.Revision != p.Revision {
+		return &diagnostic{"STALE_PROJECT", "Run cue next to check the current production before retrying."}
+	}
+	data, err := json.Marshal(updated)
+	if err != nil || publish(p.marker, data) != nil {
+		return failed
+	}
+	return nil
 }
