@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T104923-92220d33243193f5edde4e21
 ---
 
@@ -44,7 +44,11 @@ Voice comparison MUST include listening references followed by selected performa
 - The positive confirmed-span eval uses the public `cue mark` interface when available. That interface is introduced by `verified-anchors`, so the eval skips in this phase. The current-phase eval checks that authored timing and a general heard interval still leave a cue unresolved.
 - The existing Go suite passed with CUE-038 through CUE-040 excluded. The boundary hook and `fireweed verify batch-reels` passed in evals with CGO disabled and `GOPROXY=off`. Fireweed reported existing case-count warnings for CUE-005, CUE-013, and CUE-018.
 - Implementation-writable dispatch and help live in `packages/cue/internal/entry/run.go` and `help.go`. Batch parsing and receipts can use disposable entry files alongside `listen.go`, with PCM assembly under `internal/media/`. Voice comparison can use `entry/reference.go` and disposable project files alongside `voice_samples.go`, `generation_reference.go`, and `recording_check.go`. No public API stub is needed.
+## Audit
+
+No findings; checked CUE-038, CUE-039, CUE-040
 ## Provenance
 
 - evals 2026-12-22T10:57:09.023815Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=237 failing=11 passing=223
+- audit 2026-12-22T10:57:38.679894Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
