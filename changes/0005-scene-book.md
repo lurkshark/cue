@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: audit
+phase: impl
 run: 20261222T084031-6e93e0b6372ed60d278ee3b6
 ---
 
@@ -60,7 +60,8 @@ A director MUST be able to retire and restore a scene at the current revision wi
 - evals 2026-12-22T08:47:34.448088Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=65 failing=8 passing=57
 - audit 2026-12-22T08:49:48.804378Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-22T08:51:58.763598Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=66 failing=8 passing=57
+- audit 2026-12-22T08:52:40.90596Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
 ## Audit
 
-- CUE-014: "pronunciation entries when present" - No assertion checks that scene context includes a pronunciation entry once one is present.
+No findings; checked CUE-012, CUE-013, CUE-014, CUE-015
