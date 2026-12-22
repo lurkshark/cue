@@ -164,7 +164,7 @@ func (p *Project) ShowSound(ref string) (Identity, Sound, error) {
 }
 
 func IsRetainedPlaybackRef(ref string) bool {
-	return strings.HasPrefix(ref, TakePrefix) || strings.HasPrefix(ref, EditPrefix) || strings.HasPrefix(ref, SoundPrefix) || strings.HasPrefix(ref, PlacementMixPrefix) || strings.HasPrefix(ref, MixArtifactPrefix)
+	return strings.HasPrefix(ref, TakePrefix) || strings.HasPrefix(ref, EditPrefix) || strings.HasPrefix(ref, SoundPrefix) || strings.HasPrefix(ref, PlacementMixPrefix) || strings.HasPrefix(ref, MixArtifactPrefix) || strings.HasPrefix(ref, DeliveryPrefix)
 }
 
 // ShowPlaybackSource also accepts library assets, which have no review scene.

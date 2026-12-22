@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -32,30 +33,39 @@ type ReviewSpan struct {
 
 type ReviewPage struct {
 	ReviewSpan
-	Page    int64             `json:"page"`
-	CueIDs  []string          `json:"cue_ids"`
-	TimeMap *media.MixTimeMap `json:"time_map,omitempty"`
-	Source  ReviewSource      `json:"-"`
-	Policy  EditorialPolicy   `json:"-"`
+	Page        int64             `json:"page"`
+	CueIDs      []string          `json:"cue_ids"`
+	Transitions []ProgramOverlap  `json:"transitions,omitempty"`
+	TimeMap     *media.MixTimeMap `json:"time_map,omitempty"`
+	Source      ReviewSource      `json:"-"`
+	Policy      EditorialPolicy   `json:"-"`
 }
 
 type ReviewSource struct {
 	Ref, Scene, Stage string
 	media.ProbeResult
-	take *Take
-	edit *PerformanceEdit
-	mix  *placementMix
+	take     *Take
+	edit     *PerformanceEdit
+	mix      *placementMix
+	delivery *ProgramManifest
 }
 
 func rawReviewSource(take Take) ReviewSource {
-	return ReviewSource{take.Ref, take.Scene, RawReviewStage, take.ProbeResult, &take, nil, nil}
+	return ReviewSource{Ref: take.Ref, Scene: take.Scene, Stage: RawReviewStage, ProbeResult: take.ProbeResult, take: &take}
 }
 
 func editedReviewSource(edit *PerformanceEdit, take Take) ReviewSource {
-	return ReviewSource{edit.Ref, edit.Scene, EditReviewStage, edit.Probe(), &take, edit, nil}
+	return ReviewSource{Ref: edit.Ref, Scene: edit.Scene, Stage: EditReviewStage, ProbeResult: edit.Probe(), take: &take, edit: edit}
 }
 
 func (c *catalogTx) reviewSource(ref string) (ReviewSource, error) {
+	if strings.HasPrefix(ref, DeliveryPrefix) {
+		saved, err := c.deliveryRender(ref)
+		if err != nil {
+			return ReviewSource{}, err
+		}
+		return saved.delivery(c.projectID).reviewSource(), nil
+	}
 	if strings.HasPrefix(ref, MixArtifactPrefix) {
 		return c.programRepairSource(ref)
 	}
@@ -97,6 +107,9 @@ func (p *Project) ShowReviewSource(ref string) (Identity, ReviewSource, error) {
 }
 
 func (p *Project) OpenReviewSource(source ReviewSource) (*os.File, error) {
+	if source.delivery != nil {
+		return p.openRenderWAV(source.Ref, source.Digest)
+	}
 	if source.Stage == ProgramReviewStage {
 		return p.openStoredMedia(mixWAVName(source.Digest))
 	}
@@ -116,6 +129,9 @@ func (p *Project) OpenReviewSource(source ReviewSource) (*os.File, error) {
 }
 
 func (p *Project) verifyReviewSource(source ReviewSource) error {
+	if source.delivery != nil {
+		return p.verifyMasterWAV(source.Ref, source.Digest)
+	}
 	if source.Stage == ProgramReviewStage {
 		return p.verifyMedia(mixWAVName(source.Digest), source.Digest)
 	}
@@ -152,12 +168,20 @@ func (p *Project) ReviewPage(ref string, number int64) (Identity, ReviewPage, er
 		Source: source, Page: number,
 		ReviewSpan: ReviewSpan{start, start + min(reviewPageSeconds*source.SampleRate, source.Frames-start)},
 	}
-	if source.edit != nil {
+	if source.delivery != nil {
+		page.Transitions = slices.DeleteFunc(slices.Clone(source.delivery.Transitions), func(t ProgramOverlap) bool {
+			return t.EndFrame <= page.StartFrame || t.StartFrame >= page.EndFrame
+		})
+	} else if source.edit != nil {
 		page.TimeMap = &media.MixTimeMap{Spans: reviewContributors(source.edit.Spans, page.ReviewSpan)}
 	} else if source.mix != nil {
 		page.TimeMap = &media.MixTimeMap{Spans: reviewContributors(source.mix.spans, page.ReviewSpan)}
 	}
-	page.CueIDs, err = tx.reviewCueIDs(source, page.ReviewSpan)
+	if source.delivery == nil {
+		page.CueIDs, err = tx.reviewCueIDs(source, page.ReviewSpan)
+	} else {
+		page.CueIDs = []string{}
+	}
 	if err != nil {
 		return Identity{}, ReviewPage{}, err
 	}

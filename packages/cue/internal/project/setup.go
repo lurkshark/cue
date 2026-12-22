@@ -16,18 +16,22 @@ var (
 
 type Production struct {
 	Identity
-	Sources         []SourceSummary
-	Scenes          []SceneStatus
-	RetiredScenes   []SceneStatus
-	Voices          []VoiceSummary
-	Interview       Interview
-	HasBrief        bool
-	Approvals       []ApprovalStatus
-	RevisionRequest string
-	OpenIssues      []Issue
-	SelectedIssue   *Issue
-	IssueOutcomes   []IssueOutcome
-	PendingChoices  []ProposalSummary
+	Sources            []SourceSummary
+	Scenes             []SceneStatus
+	RetiredScenes      []SceneStatus
+	Voices             []VoiceSummary
+	Interview          Interview
+	HasBrief           bool
+	Approvals          []ApprovalStatus
+	RevisionRequest    string
+	OpenIssues         []Issue
+	SelectedIssue      *Issue
+	IssueOutcomes      []IssueOutcome
+	PendingChoices     []ProposalSummary
+	Delivery           *DeliveryHandoff
+	DeliveryDiagnostic error
+	DeliveryReview     []ReviewCoverage
+	ReusableRecordings []Performance
 }
 
 func (p Production) FirstSource() string {
@@ -70,19 +74,24 @@ func (p *Project) production(mode ProductionView, now time.Time) (Production, er
 	if err != nil || mode == ProductionPreview {
 		return state, err
 	}
-	if mode == ProductionResume {
-		err = p.resumeIssues(tx, &state)
-		if err == nil && (state.SelectedIssue == nil || state.SelectedIssue.RepairRef == "") {
-			var proposals []proposalRecord
-			proposals, err = p.proposalsAt(tx, state.Identity, "", now)
-			for _, proposal := range proposals {
-				if proposal.Applicability == "applicable" {
-					state.PendingChoices = append(state.PendingChoices, proposal.ProposalSummary)
-				}
-			}
+	if tx == nil {
+		if mode == ProductionStatus {
+			state.Approvals = []ApprovalStatus{}
 		}
-		if err != nil || tx == nil || !tx.hasDecisions {
+		return state, nil
+	}
+	if err := p.resumeIssues(tx, &state); err != nil {
+		return state, err
+	}
+	if mode == ProductionResume && (state.SelectedIssue == nil || state.SelectedIssue.RepairRef == "") {
+		proposals, err := p.proposalsAt(tx, state.Identity, "", now)
+		if err != nil {
 			return state, err
+		}
+		for _, proposal := range proposals {
+			if proposal.Applicability == "applicable" {
+				state.PendingChoices = append(state.PendingChoices, proposal.ProposalSummary)
+			}
 		}
 	}
 	view, err := p.approvalView(tx)
@@ -91,8 +100,20 @@ func (p *Project) production(mode ProductionView, now time.Time) (Production, er
 	}
 	if mode == ProductionResume {
 		state.RevisionRequest, err = view.firstRevisionRequest()
-	} else {
+		if err != nil {
+			return state, err
+		}
+	}
+	if mode == ProductionStatus {
 		state.Approvals, err = view.projectStatuses(state)
+	}
+	if err == nil {
+		err = p.loadDeliveryHandoff(tx, &state)
+	}
+	if err == nil && mode == ProductionResume && (state.Delivery != nil || state.DeliveryDiagnostic != nil) {
+		component, readErr := view.projectStatuses(state)
+		state.Approvals = append(component, state.Approvals...)
+		err = readErr
 	}
 	return state, err
 }

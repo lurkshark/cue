@@ -31,6 +31,7 @@ type catalogTx struct {
 	*sql.Tx
 	db                    *sql.DB
 	ctx                   context.Context
+	projectID             string
 	hasSources            bool
 	hasVoices             bool
 	versioned             bool
@@ -72,7 +73,7 @@ func (p *Project) beginCatalogContext(ctx context.Context, mode catalogMode) (*c
 		db.Close()
 		return nil, err
 	}
-	c := &catalogTx{Tx: tx, db: db, ctx: ctx}
+	c := &catalogTx{Tx: tx, db: db, ctx: ctx, projectID: p.initial.Project}
 	err = c.QueryRow(`SELECT
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sources'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'voices'),

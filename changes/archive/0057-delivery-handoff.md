@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: impl
+phase: applied
 run: 20261222T230416-87bbc6678267ec055c09cf66
 ---
 
@@ -41,6 +41,9 @@ Delivery review MUST page through the complete long master and transitions. Term
 - `compare --term TEXT --delivery` uses the current saved delivery, and reel index source frames are absolute on the master. An intact confirmed line mapping is eligible for playback and a partially removed mapping needs fresh offsets.
 - `--at SCENE:CUE:START_MS:END_MS` takes current chapter-local bounds. An explicit range outside its chapter returns `INVALID_TERM_SELECTOR` for the affected cue.
 
+- A saved program keeps its delivery reference when it is published. When a committed program repair has a pending recheck, `next_args` opens that exact verification window and `delivery.listen_args` opens the saved master for review.
+- A render saves confirmed chapter ranges with its receipt. For earlier receipts without that evidence, term playback uses explicit chapter offsets, and a changed revision with untracked inputs is reported conservatively as stale.
+
 ## Notes
 
 - The public-boundary evals use synthetic PCM, the injected clock and offline transport. They cover a pending script handoff with an open issue and a verified repair, stale and corrupt master recovery, producer decisions and reopening, separate decisions for identical WAV bytes, long review with a transition and fractional tail, and confirmed, deleted and manual term timing.
@@ -49,6 +52,11 @@ Delivery review MUST page through the complete long master and transitions. Term
 - Implementation can extend the writable `packages/cue/internal/entry/run.go`, `decide.go`, `review.go`, `compare_term.go` and `help.go`. Project integration can use the writable `packages/cue/internal/project/delivery.go`, `program_artifact.go`, `review_ledger.go`, `review.go`, `review_audio.go` and `term_comparison.go` for existing retained media, transactions, review and reel paths. The public facade compiles without a stub.
 - The CUE-142 audit follow-up compares component approval states, tokens, and blockers against the baseline in the same `status` response that reports the delivery approved, before reopening it. The offline targeted rerun compiled and all six evals failed on the missing delivery behavior. The new assertion awaits implementation of delivery approval.
 - The audit follow-up passed `CGO_ENABLED=0 GOPROXY=off fireweed verify delivery-handoff` for the evals phase with the same five B02 case-count warnings.
+
+- The first implementation verification found that the delivery page displaced the existing CUE-136 verification window in `next`. The command now preserves the exact committed program recheck action while exposing the saved master in the same handoff.
+- `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(136|141|142|143)_' -count=1` passed after the repair. It used the checked-in offline fixtures and the retained command boundary.
+- `CGO_ENABLED=0 GOPROXY=off fireweed verify delivery-handoff` passed the implementation phase with the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060 and CUE-117.
+
 ## Audit
 
 No findings; checked CUE-141, CUE-142, CUE-143
@@ -58,4 +66,5 @@ No findings; checked CUE-141, CUE-142, CUE-143
 - audit 2026-12-22T23:16:17.855199Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-22T23:19:52.825238Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=932 failing=9 passing=923
 - audit 2026-12-22T23:20:15.668994Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-22T23:30:43.730518Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=932 failing=0 passing=932
 

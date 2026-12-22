@@ -63,6 +63,8 @@ type DecisionEvent struct {
 	RecordedAt        int64  `json:"recorded_at"`
 	Revision          string `json:"revision"`
 	SceneRevision     string `json:"scene_revision,omitempty"`
+	InputRevision     string `json:"input_revision,omitempty"`
+	Digest            string `json:"digest,omitempty"`
 }
 
 type DecisionHistory struct {
@@ -72,6 +74,7 @@ type DecisionHistory struct {
 	Observations      *[]ReviewObservation `json:"observations,omitempty"`
 	RecordingSwitches []RecordingSwitch    `json:"recording_switches,omitempty"`
 	Deliveries        *[]DeliveryRef       `json:"deliveries,omitempty"`
+	Approval          *ApprovalStatus      `json:"approval,omitempty"`
 }
 
 func decisionTarget(ref string) (kind, id string, err error) {
@@ -81,12 +84,16 @@ func decisionTarget(ref string) (kind, id string, err error) {
 		if catalogID.MatchString(id) {
 			return kind, id, nil
 		}
+	case "delivery":
+		if validMediaDigest(id) {
+			return kind, id, nil
+		}
 	case "take":
 		if validTakeID(id) {
 			return kind, id, nil
 		}
 	}
-	return "", "", sceneProblem(ErrDecisionTarget, ref, "use script:ID, voice:ID, take:ID, or scene:ID")
+	return "", "", sceneProblem(ErrDecisionTarget, ref, "use script:ID, voice:ID, take:ID, scene:ID, or delivery:ID")
 }
 
 func (p *Project) Decide(target, token, action, actor, reason string, now func() time.Time) (Identity, DecisionEvent, error) {
@@ -98,6 +105,9 @@ func (p *Project) Decide(target, token, action, actor, reason string, now func()
 		event.AttributionSource = "agent_reported"
 	default:
 		return Identity{}, DecisionEvent{}, ErrDecisionActor
+	}
+	if strings.HasPrefix(target, DeliveryPrefix) && actor != "producer" {
+		return Identity{}, DecisionEvent{}, sceneProblem(ErrDecisionActor, target, "report the producer's choice with --actor producer")
 	}
 	switch action {
 	case "approve", "revise", "note":
@@ -120,13 +130,26 @@ func (p *Project) Decide(target, token, action, actor, reason string, now func()
 	if err != nil {
 		return Identity{}, DecisionEvent{}, err
 	}
-	view, err := p.approvalView(tx)
-	if err != nil {
-		return Identity{}, DecisionEvent{}, err
-	}
-	status, err := view.status(target)
-	if err != nil {
-		return Identity{}, DecisionEvent{}, err
+	var status ApprovalStatus
+	if strings.HasPrefix(target, DeliveryPrefix) {
+		saved, err := tx.deliveryRender(target)
+		if err != nil {
+			return Identity{}, DecisionEvent{}, err
+		}
+		event.InputRevision, event.Digest = saved.Manifest.InputRevision, saved.Digest
+		status, err = tx.deliveryApproval(saved.delivery(identity.Project), p.verifyProgramMaster(saved))
+		if err != nil {
+			return Identity{}, DecisionEvent{}, err
+		}
+	} else {
+		view, err := p.approvalView(tx)
+		if err != nil {
+			return Identity{}, DecisionEvent{}, err
+		}
+		status, err = view.status(target)
+		if err != nil {
+			return Identity{}, DecisionEvent{}, err
+		}
 	}
 	if token != status.Token {
 		return Identity{}, DecisionEvent{}, ErrDecisionToken
@@ -168,7 +191,17 @@ func (p *Project) DecisionHistory(target string) (DecisionHistory, error) {
 	if err != nil {
 		return DecisionHistory{}, err
 	}
-	return tx.decisionHistory(identity, target)
+	history, err := tx.decisionHistory(identity, target)
+	if err != nil || !strings.HasPrefix(target, DeliveryPrefix) {
+		return history, err
+	}
+	saved, err := tx.deliveryRender(target)
+	if err != nil {
+		return history, err
+	}
+	status, err := tx.deliveryApproval(saved.delivery(identity.Project), p.verifyProgramMaster(saved))
+	history.Approval = &status
+	return history, err
 }
 
 func (tx *catalogTx) decisionHistory(identity Identity, target string) (DecisionHistory, error) {
@@ -215,11 +248,29 @@ func (tx *catalogTx) decisionHistory(identity Identity, target string) (Decision
 		}
 		history.Decisions = append(history.Decisions, event)
 	}
-	return history, rows.Err()
+	if err := rows.Err(); err != nil {
+		return history, err
+	}
+	deliveries := make(map[string]savedProgramRender)
+	for i, event := range history.Decisions {
+		if !strings.HasPrefix(event.Target, DeliveryPrefix) {
+			continue
+		}
+		saved, ok := deliveries[event.Target]
+		if !ok {
+			saved, err = tx.deliveryRender(event.Target)
+			if err != nil {
+				return history, err
+			}
+			deliveries[event.Target] = saved
+		}
+		history.Decisions[i].InputRevision, history.Decisions[i].Digest = saved.Manifest.InputRevision, saved.Digest
+	}
+	return history, nil
 }
 
 func (c *catalogTx) decisionTargetHistory(target string) (*[]ReviewObservation, error) {
-	if strings.HasPrefix(target, EditPrefix) || strings.HasPrefix(target, PlacementMixPrefix) {
+	if strings.HasPrefix(target, EditPrefix) || strings.HasPrefix(target, PlacementMixPrefix) || strings.HasPrefix(target, DeliveryPrefix) {
 		source, err := c.reviewSource(target)
 		if err != nil {
 			return nil, err
@@ -290,6 +341,9 @@ func (v *approvalView) firstRevisionRequest() (string, error) {
 		if err := rows.Scan(&target); err != nil {
 			return "", err
 		}
+		if strings.HasPrefix(target, DeliveryPrefix) {
+			continue
+		}
 		if id, isTake := strings.CutPrefix(target, TakePrefix); isTake {
 			take, err := v.tx.take(id)
 			if err != nil {
@@ -309,4 +363,18 @@ func (v *approvalView) firstRevisionRequest() (string, error) {
 		}
 	}
 	return "", rows.Err()
+}
+
+// Delivery identity is immutable. Unlike component approvals it has no
+// upstream verdicts, and it can be reopened after a newer master is saved.
+func (tx *catalogTx) deliveryApproval(delivery Delivery, mediaErr error) (ApprovalStatus, error) {
+	status := ApprovalStatus{
+		Target: delivery.Ref, Blockers: []string{},
+		inputs: fingerprint(delivery.Manifest.InputRevision, delivery.Digest),
+	}
+	if mediaErr != nil {
+		status.Blockers = append(status.Blockers, "Restore the exact retained master before approving this delivery.")
+	}
+	err := tx.applyDecisions(tx.projectID, &status)
+	return status, err
 }

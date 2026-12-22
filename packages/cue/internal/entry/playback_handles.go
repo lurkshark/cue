@@ -164,7 +164,7 @@ func (h audioHandles) lookup(ref, override string) (playbackReceipt, *commandErr
 			return playbackReceipt{}, diagnostic
 		}
 	} else if receipt.isReviewPage() && (receipt.TakeRef == "" || receipt.Channels != 1 || receipt.Stage == project.SoundStage) ||
-		receipt.Stage != "" && receipt.Stage != project.RawReviewStage && receipt.Stage != project.EditReviewStage && receipt.Stage != project.SoundStage && receipt.Stage != project.MixReviewStage {
+		receipt.Stage != "" && receipt.Stage != project.RawReviewStage && receipt.Stage != project.EditReviewStage && receipt.Stage != project.SoundStage && receipt.Stage != project.MixReviewStage && receipt.Stage != project.DeliveryReviewStage {
 		return playbackReceipt{}, invalid
 	}
 	if h.now().UnixMilli() >= receipt.ExpiresAt {
@@ -344,6 +344,9 @@ func (r playbackReceipt) staleSource(ref string) *commandError {
 }
 
 func staleTakeSource(ref string) *commandError {
+	if strings.HasPrefix(ref, project.DeliveryPrefix) {
+		return &commandError{Code: "STALE_AUDIO_SOURCE", Message: "The saved delivery WAV is unavailable or damaged.", Hint: "Restore the retained master from an intact copy or run cue render program.", Subject: ref}
+	}
 	if strings.HasPrefix(ref, project.SoundPrefix) {
 		return &commandError{Code: "STALE_AUDIO_SOURCE", Message: "The saved sound WAV is unavailable or damaged.", Hint: "Restore the retained sound WAV from an intact copy.", Subject: ref}
 	}

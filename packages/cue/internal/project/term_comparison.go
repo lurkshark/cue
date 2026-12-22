@@ -231,3 +231,163 @@ func estimateTermRange(take Take, pairs []wordPair, start, end int) *TranscriptR
 	}
 	return &span
 }
+
+// Capture confirmed dialogue ranges from the exact chapter timeline assembled
+// into the saved master. Store frame bounds so replay never rounds a cut.
+func (v *Inspection) confirmedDeliveryLines(chapter programScene, audio media.Audio) (map[string]ReviewSpan, error) {
+	if !v.tx.hasTakeMarks {
+		return nil, nil
+	}
+	take, _, err := v.placementPerformance(chapter.scene)
+	if err != nil || take.Ref == "" {
+		return nil, err
+	}
+	settings, err := v.placementSettings(chapter.id)
+	if err != nil {
+		return nil, err
+	}
+	spans := []media.AudioSpan{}
+	for span := range audio.Contributors() {
+		// The retained layered manifest identifies its dialogue take
+		// separately from its named layers.
+		if span.SourceDigest == take.Digest && span.Name == "" &&
+			(span.SourceRef == take.Ref || span.SourceRef == "" && settings.Layered != nil) {
+			spans = append(spans, span)
+		}
+	}
+	replacements, err := v.ResolvedPlacements(chapter.id, settings.Placements)
+	if err != nil {
+		return nil, err
+	}
+	lines := make(map[string]ReviewSpan)
+	for _, cue := range chapter.scene.dialogueCues() {
+		mark, err := v.tx.takeMark(take, cue.ID)
+		if err != nil {
+			return nil, err
+		}
+		if mark == nil || mark.Digest != take.Digest || mark.StartMS >= mark.EndMS {
+			continue
+		}
+		start, end := sourceInterval(take.ProbeResult, mark.StartMS, mark.EndMS)
+		mapped := projectEvidence(spans, start, end)
+		if end <= start || len(mapped) != 1 || mapped[0].source != (ReviewSpan{start, end}) {
+			continue
+		}
+		window := mapped[0].window()
+		if slices.ContainsFunc(replacements, func(p Placement) bool {
+			return p.ReplaceMS > 0 && p.StartFrame < window.EndFrame &&
+				p.StartFrame+media.FrameAtMS(p.ReplaceMS, media.StereoRate) > window.StartFrame
+		}) {
+			continue
+		}
+		lines[cue.ID] = window
+	}
+	return lines, nil
+}
+
+func (p *Project) CompareDeliveryTerm(term string, selectors []ComparisonSelector) (Identity, ReviewSource, []TermMatch, error) {
+	if !glossaryTextValid(term) {
+		return Identity{}, ReviewSource{}, nil, ErrInvalidTerm
+	}
+	tx, err := p.beginCatalog(catalogRead)
+	if err != nil {
+		return Identity{}, ReviewSource{}, nil, err
+	}
+	if tx != nil {
+		defer tx.close()
+	}
+	saved, err := tx.latestProgramRender()
+	if err != nil {
+		return Identity{}, ReviewSource{}, nil, err
+	}
+	if saved.Ref == "" {
+		return Identity{}, ReviewSource{}, nil, sceneProblem(ErrProgramMissing, "program", "save a master with cue render program before comparing delivery terms")
+	}
+	source := saved.delivery(tx.projectID).reviewSource()
+	if err := p.verifyMasterWAV(source.Ref, source.Digest); err != nil {
+		return Identity{}, source, nil, err
+	}
+	identity, err := tx.identity(p.initial)
+	if err != nil {
+		return identity, source, nil, err
+	}
+	matches, err := tx.deliveryTermMatches(saved, source, term, selectors)
+	return identity, source, matches, err
+}
+
+func (tx *catalogTx) deliveryTermMatches(saved savedProgramRender, source ReviewSource, term string, selectors []ComparisonSelector) ([]TermMatch, error) {
+	scenes, err := tx.activeSceneDocuments(true)
+	if err != nil {
+		return nil, err
+	}
+	revisions := make(map[string]string, len(scenes))
+	for _, scene := range scenes {
+		doc, err := tx.scene(strings.TrimPrefix(scene.Ref, ScenePrefix))
+		if err != nil {
+			return nil, err
+		}
+		revisions[scene.Ref] = doc.revision
+	}
+	chapters := make(map[string]ProgramChapter, len(saved.Manifest.Chapters))
+	for _, chapter := range saved.Manifest.Chapters {
+		chapters[chapter.Scene] = chapter
+	}
+	matches := []TermMatch{}
+	for _, scene := range scenes {
+		matches, err = tx.appendTermMatches(matches, scene, term, "", nil, false)
+		if err != nil {
+			return nil, err
+		}
+	}
+	occurrences := make(map[ComparisonLine]int)
+	for _, match := range matches {
+		occurrences[ComparisonLine{Scene: match.Scene, Cue: match.Cue}]++
+	}
+	manual := make(map[ComparisonLine]ReviewSpan, len(selectors))
+	for _, selector := range selectors {
+		cue := selector.ComparisonLine
+		chapter, exists := chapters[cue.Scene]
+		if !exists || occurrences[cue] != 1 {
+			return nil, sceneProblem(ErrTermSelector, cue.Cue, "choose a delivery chapter and an active cue with one matching occurrence")
+		}
+		if _, repeated := manual[cue]; repeated {
+			return nil, sceneProblem(ErrTermSelector, cue.Cue, "supply --at once per cue")
+		}
+		frames := chapter.EndFrame - chapter.StartFrame
+		start, end := media.FrameAtMS(selector.StartMS, media.StereoRate), media.FrameAtMS(selector.EndMS, media.StereoRate)
+		if selector.StartMS < 0 || selector.EndMS > media.DurationMS(frames, media.StereoRate) || start >= min(end, frames) {
+			return nil, sceneProblem(ErrTermSelector, cue.Cue, "use a nonempty range within this delivery chapter's duration")
+		}
+		manual[cue] = ReviewSpan{start, min(end, frames)}
+	}
+	for i := range matches {
+		match := &matches[i]
+		match.Ref, match.SourceDigest, match.Stage = source.Ref, source.Digest, source.Stage
+		cue := ComparisonLine{Scene: match.Scene, Cue: match.Cue}
+		chapter, exists := chapters[match.Scene]
+		if !exists {
+			continue
+		}
+		window, explicit := manual[cue]
+		switch {
+		case explicit:
+			match.Timing = TimingExplicit
+		case saved.Delivery != nil && occurrences[cue] == 1 && revisions[match.Scene] == chapter.SceneRevision:
+			window = saved.Delivery.Lines[match.Scene][match.Cue]
+			if window.EndFrame <= window.StartFrame {
+				continue
+			}
+			match.Timing = "confirmed"
+		default:
+			continue
+		}
+		window.StartFrame += chapter.StartFrame
+		window.EndFrame += chapter.StartFrame
+		match.ResultWindows = []ReviewSpan{window}
+		match.TranscriptRange = &TranscriptRange{
+			StartMS: media.FloorMS(window.StartFrame, media.StereoRate),
+			EndMS:   media.DurationMS(window.EndFrame, media.StereoRate),
+		}
+	}
+	return matches, nil
+}

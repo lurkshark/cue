@@ -428,6 +428,15 @@ Cue MUST apply explicit master gain and peak ceiling to the whole assembled ster
 ### CUE-140
 Export MUST copy verified bytes to a new path without registering approval. Publish MUST register a committed current render with stable ID, media digest, settings and manifest. Refuse temporary, stale or corrupted results. Repeated publication of the same revision and settings MUST avoid duplicate facts.
 
+### CUE-141
+Cue MUST lead with the current playable delivery, first listen action, pending decisions, open issues, verified fixes and reusable recordings even when script approvals are pending. If edited, report the last playable version as stale with affected chapters and reasons. If damaged, identify the failure and offer an intact alternative or rebuild. No implicit render.
+
+### CUE-142
+Cue MUST record a human program decision against exact revision and media identity. A change creates a new unapproved target while preserving the older decision. Neither program acceptance nor verification may change component approvals. Support reopening a prior decision with a reason.
+
+### CUE-143
+Delivery review MUST page through the complete long master and transitions. Term playback MUST use confirmed output mappings or explicit current chapter offsets. Never silently transfer source ranges through deletions. Preserve listening coverage by exact stage and identity.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1071,3 +1080,23 @@ Export MUST copy verified bytes to a new path without registering approval. Publ
 - deliver-lossless: Publication checks the saved project revision and assembly inputs. Masters from before delivery registration need a fresh render to publish because their references lack a retained mastering receipt.
 
 - deliver-lossless: Outstanding active-scene issues or missing current scene approvals return `PUBLICATION_BLOCKED` with the render reference as the subject. An unknown delivery reference returns `DELIVERY_NOT_FOUND`.
+
+- delivery-handoff: `next` and `status` expose the saved master under `delivery` with `ref`, `digest`, `input_revision`, `duration_ms`, `stale` and runnable `listen_args`. The `next_args` field opens the first listen action in `next`.
+
+- delivery-handoff: An unpublished committed master has a delivery review and decision reference without a publication event.
+
+- delivery-handoff: The handoff keeps `approvals`, `open_issues` and `issue_outcomes` in their existing shapes and reports available named takes under `reusable_recordings` using their catalog fields.
+
+- delivery-handoff: A stale delivery gives scene references and reasons in `affected_chapters`. A failed media check reports the delivery reference, code and recovery hint in `delivery_diagnostic`.
+
+- delivery-handoff: Program decisions use the existing token and rationale conventions. `--actor producer` records the producer's reported choice with `agent_reported` attribution. `revise` reopens the decision, and `history delivery:ID` records the delivery's `input_revision` and WAV `digest` on each event.
+
+- delivery-handoff: Delivery review uses stage `delivery` on the `program` clock and the existing compact pages with intersecting transitions in program frames. Project status includes delivery listening coverage in `review`, and `history delivery:ID` retains heard intervals under `observations`.
+
+- delivery-handoff: `compare --term TEXT --delivery` uses the current saved delivery, and reel index source frames are absolute on the master. An intact confirmed line mapping is eligible for playback and a partially removed mapping needs fresh offsets.
+
+- delivery-handoff: `--at SCENE:CUE:START_MS:END_MS` takes current chapter-local bounds. An explicit range outside its chapter returns `INVALID_TERM_SELECTOR` for the affected cue.
+
+- delivery-handoff: A saved program keeps its delivery reference when it is published. When a committed program repair has a pending recheck, `next_args` opens that exact verification window and `delivery.listen_args` opens the saved master for review.
+
+- delivery-handoff: A render saves confirmed chapter ranges with its receipt. For earlier receipts without that evidence, term playback uses explicit chapter offsets, and a changed revision with untracked inputs is reported conservatively as stale.

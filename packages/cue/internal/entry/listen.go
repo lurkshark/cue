@@ -183,7 +183,7 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 			return nil, staleTakeSource(req.file)
 		}
 		identity, label = &id, source.Ref
-		if source.Stage == project.EditReviewStage || source.Stage == project.SoundStage || source.Stage == project.MixReviewStage || source.Stage == project.ProgramReviewStage {
+		if source.Stage == project.EditReviewStage || source.Stage == project.SoundStage || source.Stage == project.MixReviewStage || source.Stage == project.ProgramReviewStage || source.Stage == project.DeliveryReviewStage {
 			stage = source.Stage
 		}
 		req.projectOverride, req.projectRoot = override, p.RootPath()
@@ -217,7 +217,7 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 		Label: label, SampleRate: media.CompactRate, Channels: 1,
 		Guidance: listenGuidance, IssueReport: report,
 	}
-	if stage == project.ProgramReviewStage {
+	if stage == project.ProgramReviewStage || stage == project.DeliveryReviewStage {
 		result.Clock = project.ProgramReviewStage
 	}
 	if req.stereo {

@@ -34,8 +34,9 @@ type ProgramRender struct {
 
 type savedProgramRender struct {
 	ProgramRender
-	ExplicitPlan *ProgramPlan `json:"explicit_plan,omitempty"`
-	Inputs       string       `json:"inputs,omitempty"`
+	ExplicitPlan *ProgramPlan    `json:"explicit_plan,omitempty"`
+	Inputs       string          `json:"inputs,omitempty"`
+	Delivery     *deliveryInputs `json:"delivery_inputs,omitempty"`
 }
 
 // Every saved chapter is a section of the same finished PCM spool.
@@ -44,6 +45,7 @@ type programSpool struct {
 	manifest ProgramManifest
 	pcm      *os.File
 	inputs   string
+	delivery *deliveryInputs
 }
 
 func (s *programSpool) close() {
@@ -51,7 +53,7 @@ func (s *programSpool) close() {
 	os.Remove(s.pcm.Name())
 }
 
-func (p *Project) prepareProgram(explicit *ProgramPlan) (*programSpool, error) {
+func (p *Project) prepareProgram(explicit *ProgramPlan, saveDelivery bool) (*programSpool, error) {
 	view, err := p.Inspect(context.Background())
 	if err != nil {
 		return nil, err
@@ -68,15 +70,29 @@ func (p *Project) prepareProgram(explicit *ProgramPlan) (*programSpool, error) {
 	spool := &programSpool{identity: view.Identity, pcm: pcm, manifest: ProgramManifest{
 		InputRevision: view.Revision, Format: "wav", SampleRate: media.StereoRate, Channels: 2,
 	}}
-	if err := spool.prepare(view, plan); err != nil {
+	if err := spool.prepare(view, plan, saveDelivery); err != nil {
 		spool.close()
 		return nil, err
 	}
 	return spool, nil
 }
 
-func (s *programSpool) prepare(view *Inspection, plan ProgramPlan) error {
+func (s *programSpool) prepare(view *Inspection, plan ProgramPlan, saveDelivery bool) error {
 	options := programAudioOptions{check: context.Background().Err, measureDry: true}
+	if saveDelivery {
+		inputs, err := view.deliveryInputs(plan)
+		if err != nil {
+			return err
+		}
+		s.delivery = &inputs
+		options.capture = func(chapter programScene, report ProgramChapter, audio media.Audio) error {
+			lines, err := view.confirmedDeliveryLines(chapter, audio)
+			if len(lines) != 0 {
+				s.delivery.Lines[report.Scene] = lines
+			}
+			return err
+		}
+	}
 	timeline, err := view.spoolProgramPCM(plan, s.pcm, options)
 	if err != nil {
 		return err
@@ -124,7 +140,7 @@ func (s *programSpool) writeMaster(w io.Writer) error {
 }
 
 func (p *Project) CheckProgram(plan *ProgramPlan) (Identity, ProgramManifest, error) {
-	spool, err := p.prepareProgram(plan)
+	spool, err := p.prepareProgram(plan, false)
 	if err != nil {
 		return Identity{}, ProgramManifest{}, err
 	}
@@ -149,7 +165,7 @@ func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile) (Ident
 	// Canonicalize signed zero before hashing and storing the settings.
 	profile.GainDB += 0
 	profile.PeakLimitDBFS += 0
-	spool, err := p.prepareProgram(plan)
+	spool, err := p.prepareProgram(plan, true)
 	if err != nil {
 		return Identity{}, ProgramRender{}, err
 	}
@@ -216,7 +232,7 @@ func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile) (Ident
 		refs = append(refs, ref)
 		result.ChapterArtifacts[id] = ref
 	}
-	receipt, err := json.Marshal(savedProgramRender{ProgramRender: result, ExplicitPlan: plan, Inputs: spool.inputs})
+	receipt, err := json.Marshal(savedProgramRender{ProgramRender: result, ExplicitPlan: plan, Inputs: spool.inputs, Delivery: spool.delivery})
 	if err != nil {
 		return Identity{}, ProgramRender{}, err
 	}
@@ -228,7 +244,7 @@ func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile) (Ident
 			return err
 		}
 		if _, err := tx.Exec(`INSERT INTO program_renders (ref, receipt) VALUES (?, ?)
-			ON CONFLICT (ref) DO NOTHING`, result.Ref, string(receipt)); err != nil {
+			ON CONFLICT (ref) DO UPDATE SET receipt = excluded.receipt`, result.Ref, string(receipt)); err != nil {
 			return err
 		}
 		_, err := tx.Exec(`INSERT INTO latest_program_render (id, receipt) VALUES (1, ?)
@@ -248,31 +264,32 @@ func (p *Project) ShowProgram() (Identity, ProgramRender, error) {
 	}
 	defer view.Close()
 
-	missing := sceneProblem(ErrProgramMissing, "program", "run cue program to assemble the current active scenes")
-	if view.tx == nil {
-		return Identity{}, ProgramRender{}, missing
-	}
-	var exists bool
-	if err := view.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'latest_program_render')`).Scan(&exists); err != nil {
-		return Identity{}, ProgramRender{}, err
-	}
-	if !exists {
-		return Identity{}, ProgramRender{}, missing
-	}
-	var receipt string
-	err = view.tx.QueryRow(`SELECT receipt FROM latest_program_render WHERE id = 1`).Scan(&receipt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Identity{}, ProgramRender{}, missing
-	}
+	saved, err := view.tx.latestProgramRender()
 	if err != nil {
 		return Identity{}, ProgramRender{}, err
 	}
-	var saved savedProgramRender
-	if err := json.Unmarshal([]byte(receipt), &saved); err != nil {
-		return Identity{}, ProgramRender{}, err
+	if saved.Ref == "" {
+		return Identity{}, ProgramRender{}, sceneProblem(ErrProgramMissing, "program", "run cue program to assemble the current active scenes")
 	}
 	saved.Stale = new(view.programRenderStale(saved))
 	return view.Identity, saved.ProgramRender, nil
+}
+
+func (tx *catalogTx) latestProgramRender() (savedProgramRender, error) {
+	var saved savedProgramRender
+	exists, err := tx.hasDeliveryTable("latest_program_render")
+	if err != nil || !exists {
+		return saved, err
+	}
+	var receipt string
+	err = tx.QueryRow(`SELECT receipt FROM latest_program_render WHERE id = 1`).Scan(&receipt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return saved, nil
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(receipt), &saved)
+	}
+	return saved, err
 }
 
 func (v *Inspection) programRenderStale(saved savedProgramRender) bool {

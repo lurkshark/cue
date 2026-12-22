@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/cue/internal/project"
@@ -104,6 +105,10 @@ func openReviewPage(p *project.Project, ref string, number int64, handles audioH
 		SampleRate: media.CompactRate, Channels: 1, MixMethod: mix,
 		Guidance: listenGuidance, IssueReport: newIssueReport(p.RootPath(), page.Source.Scene, page.Source.Ref, page.Source.Digest),
 	}
+	if page.Source.Stage == project.DeliveryReviewStage {
+		result.Clock = project.ProgramReviewStage
+		result.IssueReport = newIssueReport(p.RootPath(), "", "", "")
+	}
 	receipt := playbackReceipt{
 		listenResult: result, Source: []byte(p.RootPath()), TakeRef: ref, PreparedReview: true,
 		ExpiresAt: handles.now().Add(audioHandleLifetime).UnixMilli(),
@@ -114,7 +119,7 @@ func openReviewPage(p *project.Project, ref string, number int64, handles audioH
 	}
 	var policy *project.EditorialPolicy
 	guidance := reviewExportGuidance
-	if page.TimeMap != nil {
+	if page.TimeMap != nil || result.Clock != "" {
 		guidance += " Use absolute milliseconds on the cited audio's timeline for heard reports."
 	}
 	if number == 1 {
@@ -128,16 +133,17 @@ func openReviewPage(p *project.Project, ref string, number int64, handles audioH
 	return struct {
 		listenResult
 		*project.EditorialPolicy
-		Ref        string            `json:"ref"`
-		Scene      string            `json:"scene"`
-		Page       int64             `json:"page"`
-		CueIDs     []string          `json:"cue_ids"`
-		TimeMap    *media.MixTimeMap `json:"time_map,omitempty"`
-		Handle     string            `json:"handle"`
-		ExpiresAt  int64             `json:"expires_at"`
-		ListenArgs []string          `json:"listen_args"`
+		Ref         string                   `json:"ref"`
+		Scene       string                   `json:"scene"`
+		Page        int64                    `json:"page"`
+		CueIDs      []string                 `json:"cue_ids"`
+		Transitions []project.ProgramOverlap `json:"transitions,omitempty"`
+		TimeMap     *media.MixTimeMap        `json:"time_map,omitempty"`
+		Handle      string                   `json:"handle"`
+		ExpiresAt   int64                    `json:"expires_at"`
+		ListenArgs  []string                 `json:"listen_args"`
 	}{
-		result, policy, ref, page.Source.Scene, number, page.CueIDs, page.TimeMap, handle, receipt.ExpiresAt,
+		result, policy, ref, page.Source.Scene, number, page.CueIDs, page.Transitions, page.TimeMap, handle, receipt.ExpiresAt,
 		[]string{"listen", handle, "--out", "<path>"},
 	}, nil
 }
@@ -159,6 +165,11 @@ func reviewError(ref string, err error) *commandError {
 		diagnostic.Code = "HEARD_NOTE_REQUIRED"
 		diagnostic.Hint = "Supply nonblank UTF-8 evidence of what you heard with --note TEXT."
 	case errors.Is(err, project.ErrReviewSource):
+		if strings.HasPrefix(ref, project.DeliveryPrefix) {
+			diagnostic.Code = "STALE_AUDIO_SOURCE"
+			diagnostic.Hint = "Use the digest from cue review REF. If the master is damaged, restore it from an intact copy or run cue render program."
+			return diagnostic
+		}
 		diagnostic.Code = "STALE_AUDIO_SOURCE"
 		diagnostic.Hint = "Reopen the intended audio with cue review REF and use its digest for --sha. If the retained original is damaged, restore its bytes and run cue check."
 	case errors.Is(err, project.ErrReviewCache):

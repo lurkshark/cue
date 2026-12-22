@@ -2,6 +2,7 @@ package entry
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
@@ -62,10 +63,13 @@ func decisionError(target string, err error) *commandError {
 	switch {
 	case errors.Is(err, project.ErrDecisionToken):
 		diagnostic.Code = "STALE_DECISION_TOKEN"
-		diagnostic.Hint = "Run cue status for a fresh token and review the current inputs and cue history for this target before retrying."
+		diagnostic.Hint = "Run cue status or cue history TARGET for a fresh token, then review the target before retrying."
 	case errors.Is(err, project.ErrDecisionActor):
 		diagnostic.Code = "INVALID_DECISION_ACTOR"
 		diagnostic.Hint = "Use --actor agent for your own decision or --actor producer to report the producer's choice."
+		if strings.HasPrefix(target, project.DeliveryPrefix) {
+			diagnostic.Hint = "Use --actor producer to report the producer's choice about this delivery."
+		}
 	case errors.Is(err, project.ErrDecisionReason):
 		diagnostic.Code = "DECISION_REASON_REQUIRED"
 		diagnostic.Hint = "Use --reason TEXT to record a nonblank rationale."

@@ -281,10 +281,34 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		if readErr != nil {
 			return nil, projectError(readErr)
 		}
-		return nextWithIssues(override, p.RootPath(), state), nil
+		result := nextWithIssues(override, p.RootPath(), state)
+		result.deliveryHandoff = productionDelivery(p.RootPath(), state)
+		result.Approvals = state.Approvals
+		programCheck := result.VerificationWindow != nil && result.VerificationWindow.Clock == project.ProgramReviewStage
+		if !programCheck && (result.Delivery != nil || result.DeliveryDiagnostic != nil) {
+			if result.PlannedWork == nil {
+				planned := result.productionStep
+				result.PlannedWork = &planned
+			}
+			switch {
+			case result.Delivery == nil:
+				result.productionStep = productionStep{Stage: "delivery",
+					Task:     "The saved master is damaged. Restore its exact WAV or rebuild the program explicitly.",
+					NextArgs: scopedArgs(p.RootPath(), "render", "program")}
+			case result.Delivery.Stale:
+				result.productionStep = productionStep{Stage: "delivery",
+					Task:     "Listen to the last playable master and review the affected chapters before preparing a new delivery.",
+					NextArgs: result.Delivery.ListenArgs}
+			default:
+				result.productionStep = productionStep{Stage: "delivery",
+					Task:     "Listen to the saved master, then review the pending decisions and editorial work.",
+					NextArgs: result.Delivery.ListenArgs}
+			}
+		}
+		return result, nil
 	case "status":
 		if len(args) == 2 {
-			identity, status, statusErr := p.SceneStatus(args[1])
+			identity, status, statusErr := p.SceneStatus(strings.TrimPrefix(args[1], project.ScenePrefix))
 			result, err = struct {
 				projectResult
 				project.SceneStatus
@@ -299,7 +323,11 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			RetiredScenes []project.SceneStatus    `json:"retired_scenes"`
 			Voices        []project.VoiceSummary   `json:"voices"`
 			Approvals     []project.ApprovalStatus `json:"approvals"`
-		}{projectResult{state.Identity, next}, state.Sources, state.Scenes, state.RetiredScenes, state.Voices, state.Approvals}, readErr
+			OpenIssues    []openIssue              `json:"open_issues,omitempty"`
+			IssueOutcomes []project.IssueOutcome   `json:"issue_outcomes,omitempty"`
+			deliveryHandoff
+		}{projectResult{state.Identity, next}, state.Sources, state.Scenes, state.RetiredScenes, state.Voices, state.Approvals,
+			openIssueSummaries(state.OpenIssues), state.IssueOutcomes, productionDelivery(p.RootPath(), state)}, readErr
 	case "decide":
 		if id, ok := strings.CutPrefix(args[1], project.IssuePrefix); ok {
 			return decideIssue(p, id, args[2:])
@@ -664,10 +692,40 @@ func show(p *project.Project, args, next []string) (any, error) {
 	}
 }
 
+type playableDelivery struct {
+	project.DeliveryHandoff
+	ListenArgs []string `json:"listen_args"`
+}
+
+type deliveryHandoff struct {
+	Delivery           *playableDelivery        `json:"delivery,omitempty"`
+	DeliveryDiagnostic *commandError            `json:"delivery_diagnostic,omitempty"`
+	ReusableRecordings []project.Performance    `json:"reusable_recordings,omitempty"`
+	Review             []project.ReviewCoverage `json:"review,omitempty"`
+}
+
+func productionDelivery(root string, state project.Production) deliveryHandoff {
+	result := deliveryHandoff{ReusableRecordings: state.ReusableRecordings, Review: state.DeliveryReview}
+	if state.DeliveryDiagnostic != nil {
+		result.DeliveryDiagnostic = projectCommandError(state.DeliveryDiagnostic)
+		result.DeliveryDiagnostic.Hint = "Restore the exact retained WAV, review an intact saved delivery, or run cue render program to rebuild."
+	}
+	if state.Delivery != nil {
+		page := int64(1)
+		if len(state.DeliveryReview) != 0 && state.DeliveryReview[0].Uncovered != nil {
+			page = state.DeliveryReview[0].ResumePage()
+		}
+		result.Delivery = &playableDelivery{*state.Delivery, reviewPageArgs(root, state.Delivery.Ref, page)}
+	}
+	return result
+}
+
 type intakeResult struct {
 	project.Identity
 	project.EditorialPolicy
 	productionStep
+	deliveryHandoff
+	Approvals      []project.ApprovalStatus  `json:"approvals,omitempty"`
 	PolicyOptions  string                    `json:"policy_options"`
 	OpenIssues     []openIssue               `json:"open_issues,omitempty"`
 	PlannedWork    *productionStep           `json:"planned_work,omitempty"`
@@ -993,7 +1051,7 @@ func projectError(err error) *commandError {
 	case errors.Is(err, project.ErrPublicationBlocked):
 		return &commandError{Code: "PUBLICATION_BLOCKED", Message: message, Hint: "Use cue issues to find outstanding checks and cue status for current approval tokens before retrying."}
 	case errors.Is(err, project.ErrDeliveryMissing):
-		return &commandError{Code: "DELIVERY_NOT_FOUND", Message: message, Hint: "Use cue history to find registered deliveries in this project."}
+		return &commandError{Code: "DELIVERY_NOT_FOUND", Message: message, Hint: "Find the current delivery in cue status and published deliveries in cue history."}
 	case errors.Is(err, project.ErrMixArtifactMissing):
 		return &commandError{Code: "RENDER_NOT_FOUND", Message: message, Hint: "Use a ref returned by cue render or cue master in this project."}
 	case errors.Is(err, project.ErrMixArtifactStore):

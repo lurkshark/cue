@@ -327,15 +327,20 @@ func nextWithIssues(override, root string, state project.Production) intakeResul
 		result.productionStep = selectedIssueStep(root, issueWithPlayback(root, *state.SelectedIssue))
 		return result
 	}
-	result.OpenIssues = make([]openIssue, 0, len(state.OpenIssues))
-	for _, issue := range state.OpenIssues {
-		result.OpenIssues = append(result.OpenIssues, openIssue{
-			ID: issue.ID, Scene: issue.Scene, Remedies: issue.Remedies, Recommendation: issue.Recommendation, Tradeoffs: issue.Tradeoffs,
-		})
-	}
+	result.OpenIssues = openIssueSummaries(state.OpenIssues)
 	issue := state.OpenIssues[0]
 	result.productionStep = productionStep{
 		Stage: "issue", Task: issueGuidance(issue, result.Policy), NextArgs: scopedArgs(root, "issues", issue.ID),
+	}
+	return result
+}
+
+func openIssueSummaries(issues []project.Issue) []openIssue {
+	result := make([]openIssue, 0, len(issues))
+	for _, issue := range issues {
+		result = append(result, openIssue{
+			ID: issue.ID, Scene: issue.Scene, Remedies: issue.Remedies, Recommendation: issue.Recommendation, Tradeoffs: issue.Tradeoffs,
+		})
 	}
 	return result
 }
