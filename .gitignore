@@ -1,0 +1,9 @@
+.fireweed/runs/
+/cue
+/bin/
+.env
+.env.*
+.cue/
+.local/
+*.sqlite*
+.DS_Store

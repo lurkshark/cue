@@ -1,0 +1,43 @@
+agent:
+    commands:
+        worker:
+            - codex
+            - exec
+            - --sandbox
+            - workspace-write
+            - '{prompt}'
+    default: worker
+authoring:
+    max_unapproved: 96
+audit:
+    enabled: true
+base: dev/upfront-changes
+fireweed: '>=0.3, <0.4'
+hooks:
+    boundaries: go run .fireweed/hooks.go boundaries
+    eval: go run .fireweed/hooks.go eval {module_dir} {report}
+    setup: go list -deps github.com/gopxl/beep/v2/mp3 modernc.org/sqlite go.starlark.net/starlark
+module_defaults:
+    disposable:
+        - internal/**
+    evals:
+        - evals/**
+    interface:
+        - api.go
+modules:
+    - packages/*
+protected:
+    - cue-design.md
+    - main.go
+    - go.mod
+    - testdata/**
+    - README.md
+    - scripts/**
+    - .fireweed/**
+    - fireweed.yaml
+    - AGENTS.md
+    - SYSTEM.md
+remote: origin
+version: 1
+worker_writable:
+    - go.sum
