@@ -1,0 +1,267 @@
+package media
+
+import (
+	"encoding/binary"
+	"io"
+	"math"
+	"strings"
+)
+
+const (
+	maxMixFrames    = (math.MaxUint32 - (wavHeader - 8)) / StereoFrameBytes
+	mixWindowFrames = 3500 * StereoRate / 1000
+)
+
+type MixCut struct {
+	Name        string
+	StartMS     int64
+	EndMS       int64
+	GapBeforeMS int64
+	GainDB      float64
+	CrossfadeMS int64
+}
+
+type MixProblem struct {
+	Cut    string
+	Reason string
+}
+
+func (e *MixProblem) Error() string { return e.Reason }
+
+type MixTimeMap struct {
+	Spans []AudioSpan `json:"spans"`
+}
+
+type MixLevels struct {
+	Peak      float64 `json:"peak"`
+	Overloads int64   `json:"overloads"`
+}
+
+type MixJoin struct {
+	Name       string
+	Start, End int64
+}
+
+type mixPart struct {
+	AudioSpan
+	gain            float64
+	fadeIn, fadeOut int64
+}
+
+// Mix is a validated timeline referencing immutable working PCM. Its contributions
+// are summed before metering or encoding, including when rendering only a window.
+type Mix struct {
+	source   Audio
+	parts    []mixPart
+	frames   int64
+	joins    []MixJoin
+	warnings []CutWarning
+}
+
+func UncutMix(source Audio, name string) (Mix, error) {
+	if source.Frames() > maxMixFrames {
+		return Mix{}, &MixProblem{Reason: "the working audio exceeds the WAV size limit"}
+	}
+	mix := Mix{source: source, frames: source.Frames()}
+	mix.parts = []mixPart{{
+		AudioSpan: AudioSpan{ResultEnd: mix.frames, SourceEnd: mix.frames, SourceDigest: source.source.Digest, Name: name},
+		gain:      1,
+	}}
+	return mix, nil
+}
+
+func CompileMix(source Audio, cuts []MixCut, tailMS int64) (Mix, error) {
+	mix := Mix{source: source}
+	if len(cuts) == 0 {
+		return Mix{}, &MixProblem{Reason: "supply at least one cut"}
+	}
+	seen := make(map[string]bool, len(cuts))
+	warned := make(map[int64]bool)
+	duration := DurationMS(source.source.Frames, source.source.SampleRate)
+	for i, cut := range cuts {
+		if strings.TrimSpace(cut.Name) == "" || seen[cut.Name] {
+			return Mix{}, &MixProblem{cut.Name, "cut names must be nonblank and unique"}
+		}
+		seen[cut.Name] = true
+		if cut.StartMS < 0 || cut.EndMS < 0 || cut.EndMS > duration {
+			return Mix{}, &MixProblem{cut.Name, "cut times must be within the source duration"}
+		}
+		start := FrameAtMS(cut.StartMS, StereoRate)
+		end := source.Frames()
+		if cut.EndMS != 0 && cut.EndMS != duration {
+			end = FrameAtMS(cut.EndMS, StereoRate)
+		}
+		if start >= end || end > source.Frames() {
+			return Mix{}, &MixProblem{cut.Name, "choose a nonempty half-open cut before EOF"}
+		}
+		gain := math.Pow(10, cut.GainDB/20)
+		// Leave room for two full-scale contributions in PCM sample units.
+		if math.IsNaN(gain) || gain > math.MaxFloat64/65536 {
+			return Mix{}, &MixProblem{cut.Name, "gain_db is too large to measure"}
+		}
+		if cut.CrossfadeMS < 0 {
+			return Mix{}, &MixProblem{cut.Name, "crossfade_ms must be nonnegative"}
+		}
+		overlap := FrameAtMS(cut.CrossfadeMS, StereoRate)
+		if overlap > end-start || (overlap > 0 &&
+			(i == 0 || cut.GapBeforeMS != 0 || overlap > mix.parts[len(mix.parts)-1].length()-mix.parts[len(mix.parts)-1].fadeIn)) {
+			return Mix{}, &MixProblem{cut.Name, "crossfade requires adjacent cuts with enough unoverlapped audio and no gap at the join"}
+		}
+		if err := mix.addGap(cut.GapBeforeMS, cut.Name); err != nil {
+			return Mix{}, err
+		}
+		outputStart := mix.frames - overlap
+		if end-start > maxMixFrames-outputStart {
+			return Mix{}, &MixProblem{cut.Name, "the mix exceeds the WAV size limit"}
+		}
+		if i > 0 {
+			mix.joins = append(mix.joins, MixJoin{cut.Name, outputStart, mix.frames})
+		}
+		if overlap > 0 {
+			mix.parts[len(mix.parts)-1].fadeOut = overlap
+		}
+		mix.frames = outputStart + end - start
+		mix.parts = append(mix.parts, mixPart{
+			AudioSpan: AudioSpan{ResultStart: outputStart, ResultEnd: mix.frames, SourceStart: start, SourceEnd: end,
+				SourceDigest: source.source.Digest, Name: cut.Name},
+			gain: gain, fadeIn: overlap,
+		})
+	}
+	for _, part := range mix.parts {
+		if part.SourceDigest == "" {
+			continue
+		}
+		for _, edge := range []struct{ frame, fade int64 }{
+			{part.SourceStart, part.fadeIn}, {part.SourceEnd, part.fadeOut},
+		} {
+			if edge.fade != 0 || warned[edge.frame] {
+				continue
+			}
+			warned[edge.frame] = true
+			if warning, ok := source.cutWarning(edge.frame); ok {
+				rate := source.source.SampleRate
+				warning.CutFrame = outputFrames(warning.CutFrame, StereoRate, rate)
+				warning.SuggestedFrame = min(source.source.Frames-1, outputFrames(warning.SuggestedFrame, StereoRate, rate))
+				mix.warnings = append(mix.warnings, warning)
+			}
+		}
+	}
+	if err := mix.addGap(tailMS, ""); err != nil {
+		return Mix{}, err
+	}
+	return mix, nil
+}
+
+func (part mixPart) length() int64 { return part.ResultEnd - part.ResultStart }
+
+func (m *Mix) addGap(ms int64, name string) error {
+	if ms < 0 || FrameAtMS(ms, StereoRate) > maxMixFrames-m.frames {
+		return &MixProblem{name, "silence duration must be nonnegative and fit within the WAV size limit"}
+	}
+	if ms > 0 {
+		end := m.frames + FrameAtMS(ms, StereoRate)
+		m.parts = append(m.parts, mixPart{AudioSpan: AudioSpan{ResultStart: m.frames, ResultEnd: end}})
+		m.frames = end
+	}
+	return nil
+}
+
+func (m Mix) Frames() int64 { return m.frames }
+
+func (m Mix) Warnings() []CutWarning { return m.warnings }
+
+func (m Mix) TimeMap(start, end int64) MixTimeMap {
+	spans := []AudioSpan{}
+	for _, part := range m.parts {
+		span := part.AudioSpan
+		first, last := max(start, span.ResultStart), min(end, span.ResultEnd)
+		if first >= last {
+			continue
+		}
+		if span.SourceDigest != "" {
+			span.SourceStart += first - span.ResultStart
+			span.SourceEnd -= span.ResultEnd - last
+		}
+		span.ResultStart, span.ResultEnd = first, last
+		spans = append(spans, span)
+	}
+	return MixTimeMap{spans}
+}
+
+func (m Mix) JoinWindow(name string) (join string, start, end int64, ok bool) {
+	for _, join := range m.joins {
+		if name == "" || join.Name == name {
+			length := min(m.frames, mixWindowFrames)
+			middle := join.Start + (join.End-join.Start)/2
+			start := min(max(0, middle-length/2), m.frames-length)
+			return join.Name, start, start + length, true
+		}
+	}
+	return "", 0, 0, false
+}
+
+// Render meters the requested interval and optionally writes it as stereo WAV.
+// Fade positions are measured in the full mix even when rendering a window.
+func (m Mix) Render(w io.Writer, start, end int64) (MixLevels, error) {
+	var levels MixLevels
+	if w != nil {
+		var header [wavHeader]byte
+		writeWAVHeader(header[:], (end-start)*StereoFrameBytes, StereoRate, 2)
+		if _, err := w.Write(header[:]); err != nil {
+			return levels, err
+		}
+	}
+	const blockFrames = 4096
+	var signal [2 * blockFrames]float64
+	var pcm [StereoFrameBytes * blockFrames]byte
+	first := 0
+	for block := start; block < end; block += blockFrames {
+		stop := min(block+blockFrames, end)
+		samples := signal[:2*(stop-block)]
+		clear(samples)
+		for first < len(m.parts) && m.parts[first].ResultEnd <= block {
+			first++
+		}
+		for i := first; i < len(m.parts) && m.parts[i].ResultStart < stop; i++ {
+			m.parts[i].addSamples(samples, m.source.pcm, block, stop)
+		}
+		for i, sample := range samples {
+			level := math.Abs(sample) / 32768
+			levels.Peak = max(levels.Peak, level)
+			if level > 1 {
+				levels.Overloads++
+			}
+			if w != nil {
+				encoded := int16(min(32767, max(-32768, math.Round(sample))))
+				binary.LittleEndian.PutUint16(pcm[2*i:], uint16(encoded))
+			}
+		}
+		if w != nil {
+			if _, err := w.Write(pcm[:len(samples)*2]); err != nil {
+				return levels, err
+			}
+		}
+	}
+	return levels, nil
+}
+
+func (part mixPart) addSamples(dst []float64, pcm []byte, start, end int64) {
+	if part.SourceDigest == "" {
+		return
+	}
+	for frame := max(start, part.ResultStart); frame < min(end, part.ResultEnd); frame++ {
+		local := frame - part.ResultStart
+		level := part.gain
+		if local < part.fadeIn {
+			incoming, _ := overlapWeights(local, part.fadeIn)
+			level *= incoming
+		} else if fadeFrame := local - (part.length() - part.fadeOut); fadeFrame >= 0 {
+			_, outgoing := overlapWeights(fadeFrame, part.fadeOut)
+			level *= outgoing
+		}
+		src := (part.SourceStart + local) * StereoFrameBytes
+		index := 2 * (frame - start)
+		dst[index] += float64(pcm16(pcm[src:])) * level
+		dst[index+1] += float64(pcm16(pcm[src+2:])) * level
+	}
+}

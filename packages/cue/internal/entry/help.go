@@ -141,6 +141,27 @@ var helpEntries = []helpEntry{
 		[]string{"cue check 01"},
 	},
 	{
+		"mix-check", []string{"cue [--project DIR] mix-check SCENE [DRAFT]"},
+		"Measure the selected integrated performance or a caller-relative or absolute draft JSON file. Use a bare scene ID or scene:ID. Set audio_sha256 to the take digest from cue show take:ID. List cuts in playback order with unique names and half-open whole-millisecond start_ms and end_ms ranges in the take. Use end_ms 0 for EOF. Use gap_before_ms for silence or crossfade_ms for overlap before that cut. Use gain_db to adjust its level and tail_ms for silence after the last cut. The report includes source duration, output spans, loud source boundaries, peak, and overloads before encoding.",
+		[]string{"cue mix-check 01", "cue mix-check scene:01 rhythm.json",
+			`Draft JSON uses {"audio_sha256":"TAKE_DIGEST","cuts":[{"name":"lead","start_ms":0,"end_ms":2000},{"name":"reply","start_ms":2200,"end_ms":0,"gap_before_ms":80,"gain_db":-1}],"tail_ms":90}`},
+	},
+	{
+		"audition", []string{"cue [--project DIR] audition SCENE DRAFT [JOIN]"},
+		"Play up to 3500 ms of stereo audio around a draft join. Use the incoming cut's name or omit JOIN for the first join. The excerpt includes absolute 48 kHz output frames and the corresponding source spans. Choose a remedy under the applicable editorial policy before correcting a defect.",
+		[]string{"cue audition 01 rhythm.json", "cue audition 01 rhythm.json reply"},
+	},
+	{
+		"render", []string{"cue [--project DIR] render SCENE [DRAFT]"},
+		"Keep an exportable 48 kHz stereo WAV and mix manifest for the scene. A supplied draft creates a separate preview of the selected take. With no draft, render the active audio. Use cue export with the returned ref to save a copy.",
+		[]string{"cue render 01", "cue render 01 rhythm.json"},
+	},
+	{
+		"master", []string{"cue [--project DIR] master SCENE"},
+		"Master the active integrated performance as a 48 kHz stereo PCM16 WAV, using the uncut selection by default. Run cue mix-check to inspect levels and correct overloads before retrying. Use cue export with the returned ref to save a copy.",
+		[]string{"cue master scene:01"},
+	},
+	{
 		"takes", []string{takesUsage, keepPerformanceUsage, comparePerformancesUsage, replayPerformanceUsage, selectRecordingUsage, restorePerformanceUsage},
 		"List a scene's earlier and matching performances, auditions, and sound jobs. Use a bare scene ID or scene:ID. Use current to refer to the raw selection. Use --keep to save a case-sensitive name and reason with the retained performance. Quote names with spaces and use names without colons. Use cue show scene:ID --at REV with the listed scene_revision to recover its script. To compare, give each short ref or saved name its own half-open millisecond range. Give a single saved name to play the entire recording. Follow next_args for more compact pages, or use --out to export the full stereo reel to a fresh path. Use --select with a retained take:ID and the project revision from cue status to switch a recording for its matching job. Use --restore with two saved names to switch the entire script and its performance together. The --from name must match the live script and raw selection. Read switch history with cue history scene:ID. Approval requires a separate decision.",
 		[]string{"cue takes scene:01", `cue takes 01 --keep first-reading current --reason "Keep the quiet opening."`,
@@ -215,9 +236,9 @@ var helpEntries = []helpEntry{
 		[]string{`cue terms --find "river gate"`, `cue terms --set "river gate" "RIV-er gayt"`, `cue terms --remove "river gate" --apply --base "$REVISION"`},
 	},
 	{
-		"export", []string{"cue [--project DIR] export {brief|voice:ID|scene:ID} PATH"},
-		"Write a working copy of a committed brief, voice card, or scene to a fresh file in an existing directory. Use the returned project revision as --base when importing edits.",
-		[]string{"cue export brief bible.md", "cue export scene:01 opening.json"},
+		"export", []string{"cue [--project DIR] export {brief|voice:ID|scene:ID|render:ID} PATH"},
+		"Write a working copy of a committed brief, voice card, scene, or saved render to a fresh file in an existing directory. Use the returned project revision as --base when importing document edits. Use the ref from cue render or cue master to export its WAV.",
+		[]string{"cue export brief bible.md", "cue export scene:01 opening.json", `cue export "$REF" opening.wav`},
 	},
 	{
 		"decide", []string{decideUsage, decideIssueUsage},
@@ -298,6 +319,7 @@ func rootHelp() any {
 			"Use cue analyze to locate quiet spans, tones, and sharp attacks, then audition the relevant passage with cue listen.",
 			"Use cue windows to plan full listening coverage or find candidate excerpts for endings, effects, and sample matches.",
 			"Use cue import transcript to attach optional evidence. Use cue review take:ID --diff to find playback windows for discrepancies.",
+			"Use cue mix-check to measure the integrated performance, cue audition to hear draft joins, and cue render or cue master to keep an exportable WAV.",
 			"Use cue export to make working copies for editing. Use cue help TOPIC for argument shapes and examples.",
 		},
 		Examples: []string{"cue init ./production", "cue --project ./production import source story.txt --id story", "cue --project ./production next"},

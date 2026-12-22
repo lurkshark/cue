@@ -24,12 +24,16 @@ func (p *Project) ExportDocument(ref, path string) (Identity, error) {
 		return Identity{}, err
 	}
 	if err := writeExport(path, body); err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			return Identity{}, fmt.Errorf("%w %q", ErrExportExists, path)
-		}
-		return Identity{}, fmt.Errorf("%w %q: %w", ErrExportPath, path, err)
+		return Identity{}, exportDestinationError(path, err)
 	}
 	return identity, nil
+}
+
+func exportDestinationError(path string, err error) error {
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("%w %q", ErrExportExists, path)
+	}
+	return fmt.Errorf("%w %q: %w", ErrExportPath, path, err)
 }
 
 func (p *Project) exportDocumentBody(ref string) (Identity, []byte, error) {

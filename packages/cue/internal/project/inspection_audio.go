@@ -7,7 +7,11 @@ import (
 )
 
 func (v *Inspection) TakeAudio(take Take, check func() error) (media.Audio, error) {
-	file, err := v.project.OpenTakeOriginal(take)
+	return v.project.readTakeAudio(take, check)
+}
+
+func (p *Project) readTakeAudio(take Take, check func() error) (media.Audio, error) {
+	file, err := p.OpenTakeOriginal(take)
 	if err != nil {
 		return media.Audio{}, fmt.Errorf("%w: %w", ErrReviewSource, err)
 	}

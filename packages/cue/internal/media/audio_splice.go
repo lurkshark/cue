@@ -14,6 +14,7 @@ type AudioSpan struct {
 	ResultStart, ResultEnd int64
 	SourceStart, SourceEnd int64
 	SourceDigest           string // Empty for explicit silence.
+	Name                   string
 }
 
 func (s AudioSpan) MarshalJSON() ([]byte, error) {
@@ -26,8 +27,9 @@ func (s AudioSpan) MarshalJSON() ([]byte, error) {
 		Kind  string `json:"kind"`
 		Start int64  `json:"result_start_frame"`
 		End   int64  `json:"result_end_frame"`
+		Name  string `json:"name,omitempty"`
 		*source
-	}{Kind: "gap", Start: s.ResultStart, End: s.ResultEnd}
+	}{Kind: "gap", Start: s.ResultStart, End: s.ResultEnd, Name: s.Name}
 	if s.SourceDigest != "" {
 		span.Kind = "source"
 		span.source = &source{s.SourceDigest, s.SourceStart, s.SourceEnd}
@@ -146,11 +148,7 @@ func splicePCM(dst, src []byte, overlap int64, check func() error) error {
 				return err
 			}
 		}
-		position := 0.5
-		if overlap > 1 {
-			position = float64(frame) / float64(overlap-1)
-		}
-		incoming, outgoing := math.Sincos(position * math.Pi / 2)
+		incoming, outgoing := overlapWeights(frame, overlap)
 		for channel := range int64(2) {
 			offset := frame*StereoFrameBytes + 2*channel
 			sample := math.Round(float64(pcm16(dst[offset:]))*outgoing + float64(pcm16(src[offset:]))*incoming)
@@ -165,6 +163,14 @@ func splicePCM(dst, src []byte, overlap int64, check func() error) error {
 		copy(dst[start:end], src[start:end])
 	}
 	return check()
+}
+
+func overlapWeights(frame, overlap int64) (incoming, outgoing float64) {
+	position := 0.5
+	if overlap > 1 {
+		position = float64(frame) / float64(overlap-1)
+	}
+	return math.Sincos(position * math.Pi / 2)
 }
 
 func pcm16(pcm []byte) int16 { return int16(binary.LittleEndian.Uint16(pcm)) }

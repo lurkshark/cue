@@ -263,6 +263,15 @@ Concatenate, trim, repeat and reorder immutable selections, with explicit gaps a
 ### CUE-085
 An interior insertion MUST add material length minus twice its overlap and preserve samples outside both joins. Replacement and removal MUST close the intended range only. Reject excessive overlaps, negative durations and cuts outside the available source. Warn and suggest nearby quieter boundaries for abrupt nonquiet cuts.
 
+### CUE-086
+Check MUST validate the selected source digest and cut list, report decoded duration, named output spans, loud boundaries, peak and overloads without writing a master. Support repeated cuts, end_ms zero through EOF, independent pauses, trims and crossfades. Fail stale sources and invalid ranges.
+
+### CUE-087
+Audition MUST produce a bounded stereo window around the selected join with source and output clocks. render with a supplied draft MUST produce a separate preview artifact and manifest without changing selection. The same frames MUST match the full preview.
+
+### CUE-088
+master MUST render the active edit, defaulting to uncut audio, with stable PCM, provenance, peak and frame count. Reject clipped output with recovery guidance before finalizing. Preserve earlier renders and allow explicit export to a fresh file. No automatic publication.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -652,3 +661,19 @@ An interior insertion MUST add material length minus twice its overlap and prese
 - cut-and-insert: Splices are available in `cue run`. An insertion at either endpoint uses a single overlap, and removing the full range returns a reportable zero-frame value.
 
 - cut-and-insert: A one-frame overlap samples the midpoint of the equal-power curve. Abrupt cuts search within 10 ms for a lower local peak across both channels and report the original cut frame when no quieter boundary is found.
+
+- integrated-master: `gap_before_ms` inserts silence before the named cut, `crossfade_ms` overlaps the preceding audio with the start of the named cut, and `tail_ms` appends silence after the last cut. A cut ending at EOF includes the fractional final millisecond.
+
+- integrated-master: `mix-check` reports `take`, `source_digest`, `source_sample_rate`, `source_frames`, and `source_duration_ms` for the decoded selection. Its 48 kHz stereo result reports `sample_rate`, `channels`, `frames`, `peak`, `overloads`, and `time_map.spans`, using the existing frame map with names on the source spans and source-clock `warnings.cut_frame` values for loud cut boundaries. Peak and overload measurements use the signal before PCM16 encoding.
+
+- integrated-master: `audition` selects a join by the incoming cut name and defaults to the first join. The result identifies `join`, gives the absolute `output_start_frame` and `output_end_frame` on the 48 kHz output clock, and provides the intersecting `time_map.spans` in those same absolute coordinates. Stereo playback is at most 3,500 ms and uses an `audio_url` or a handle for the exact window.
+
+- integrated-master: `render` and `master` return an exportable `ref`, the WAV byte `digest`, and a `manifest` with the mix report fields. A supplied draft gives a `preview` and `master` gives a `master` in `stage`. Use `cue export REF PATH` to copy either artifact to a fresh path.
+
+- integrated-master: A draft digest mismatch or changed original uses `STALE_AUDIO_SOURCE` with the selected take as its subject. Invalid cut fields use `INVALID_MIX_DRAFT` with the cut name when known, an unknown join uses `INVALID_MIX_JOIN` with the join name, and an overload that prevents finalization uses `MIX_OVERLOAD` with corrective guidance.
+
+- integrated-master: Cut names must be unique. A join can insert a gap or use a crossfade, and a crossfade cannot reuse frames already overlapped by the preceding join.
+
+- integrated-master: `overloads` counts individual channel samples above full scale in absolute amplitude. Preview audio with overloads encodes those samples at the PCM16 limits.
+
+- integrated-master: A render without a draft has stage `render`. All saved mixes use project-scoped `render:` references derived from the stage, manifest, and WAV digest.

@@ -230,6 +230,8 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 2 || len(args) == 4 && (args[1] == "brief" || strings.HasPrefix(args[1], project.ScenePrefix)) && args[2] == "--at" && args[3] != ""
 	case "context", "check":
 		return len(args) == 2
+	case "mix-check", "audition", "render", "master":
+		return validMixArgs(args)
 	case "review":
 		return len(args) >= 2
 	case "takes":
@@ -308,6 +310,8 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		}{projectResult{identity, next}, context}, contextErr
 	case "check":
 		return checkRecordings(p, override, args[1])
+	case "mix-check", "audition", "render", "master":
+		result, err = runMixCommand(p, override, args)
 	case "takes":
 		return takes(p, args[1], args[2:])
 	case "review":
@@ -325,7 +329,11 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			return nil, audioError(args[2], inputErr.Err)
 		}
 	case "export":
-		identity, exportErr := p.ExportDocument(args[1], args[2])
+		export := p.ExportDocument
+		if strings.HasPrefix(args[1], project.MixArtifactPrefix) {
+			export = p.ExportSceneMix
+		}
+		identity, exportErr := export(args[1], args[2])
 		result, err = struct {
 			projectResult
 			Ref  string `json:"ref"`
@@ -772,6 +780,22 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "ALIGNMENT_NOT_FOUND", Message: message, Hint: "Use the alignment reference from cue import transcript in this project."}
 	case errors.Is(err, project.ErrReviewSource):
 		return &commandError{Code: "STALE_AUDIO_SOURCE", Message: message, Hint: "Restore the original audio bytes for the take and run cue check on its scene."}
+	case errors.Is(err, project.ErrMixDraftSource):
+		return &commandError{Code: "STALE_AUDIO_SOURCE", Message: message, Hint: "Use the selected take's digest from cue show take:ID and recheck the draft's cut times."}
+	case errors.Is(err, project.ErrInvalidMixDraft):
+		return &commandError{Code: "INVALID_MIX_DRAFT", Message: message, Hint: "Run cue help mix-check for the draft JSON fields and valid cut ranges."}
+	case errors.Is(err, project.ErrInvalidMixJoin):
+		return &commandError{Code: "INVALID_MIX_JOIN", Message: message, Hint: "Use the name of the second or a later cut, or omit JOIN for the first available join."}
+	case errors.Is(err, project.ErrMixOverload):
+		return &commandError{Code: "MIX_OVERLOAD", Message: message, Hint: "Reduce gain or shorten or remove an overlapping crossfade. Use cue mix-check to verify headroom before mastering again."}
+	case errors.Is(err, project.ErrMixSelection):
+		return &commandError{Code: "RECORDING_CHECK_FAILED", Message: message, Hint: "Run cue next for the recording import command."}
+	case errors.Is(err, project.ErrMixStrategy):
+		return &commandError{Code: "INVALID_RECORDING_JOB", Message: message, Hint: "Use cue check to inspect the recording jobs for this scene."}
+	case errors.Is(err, project.ErrMixArtifactMissing):
+		return &commandError{Code: "RENDER_NOT_FOUND", Message: message, Hint: "Use a ref returned by cue render or cue master in this project."}
+	case errors.Is(err, project.ErrMixArtifactStore):
+		return &commandError{Code: "RENDER_STORE_FAILED", Message: message, Hint: "Check project storage and restore any damaged render from an intact copy."}
 	case errors.Is(err, project.ErrVoiceID):
 		return &commandError{Code: "INVALID_VOICE_ID", Message: message, Hint: "Use an ID starting with an ASCII letter or digit, followed by letters, digits, underscores or hyphens. Use voice:ID with cue show."}
 	case errors.Is(err, project.ErrVoiceMissing):
