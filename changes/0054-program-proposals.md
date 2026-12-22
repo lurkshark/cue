@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T220353-7ffa8df6d1ef9761609ab5fb
 ---
 
 ## Motivation
@@ -16,10 +18,10 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 6–9.
 
 ## Added
 
-### new:program-proposals-multi
+### CUE-135
 Freeze complete staged programs, placements, gaps, scene edits, named issue links and input pins. A comparison MUST preserve sibling independence and list changed scenes, impacted decisions and windows in explicit clocks. Require a current link and covering window for every affected repair. Reject omitted links, missing evidence or mismatched issue scope before saving any option.
 
-### new:program-proposals-handover
+### CUE-136
 Restore exact stereo preview parts after restart without recomputation from mutable files. Apply exactly one complete program atomically through the existing conflict and retry rules. Compare every selected window with its final frames. Verification MUST reject a wrong chapter, unrelated window or stale render. Map each pending check to its own resulting range and issue version. Verifying one MUST leave the others pending across restarts.
 
 ## Modified
@@ -27,3 +29,17 @@ Restore exact stereo preview parts after restart without recomputation from muta
 ## Removed
 
 ## Decisions
+
+- A program candidate uses `candidate.listen(start, end)` with half-open milliseconds on the frozen program clock. Proposal details expose the frozen assembly edit in `operations.program` and identify the 48 kHz window coordinates with `clock: "program"`.
+- A pending program repair uses the committed program playback reference and its mapped 48 kHz program range in `next.verification_window`, with `clock: "program"`. The existing verification command takes milliseconds on that same clock for the referenced result.
+
+## Notes
+
+- The offline public-boundary fixture uses two independent issues, distinct stereo takes, and two options with different scene edits, chapter gaps, and anchored placements. Each option has a window long enough to split into stereo parts, followed by a separate window in the second chapter.
+- A focused CGO-disabled run passed the direct-apply control. It rejected an omitted closing link, permitted a same-length edit outside both disputed ranges, and reproduced the independently calculated program digest after direct apply with both links. The first full focused run compiled and reproduced fail-first behavior for CUE-135 and CUE-136 with a located `SCRIPT_FAILED` diagnostic for the absent `project.candidate` method.
+- `CGO_ENABLED=0 GOPROXY=off fireweed verify program-proposals` passed the evals phase and accepted fail-first evidence for both assigned IDs. It reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
+- The implementation-writable paths for candidate capture and registration are `packages/cue/internal/hosted/candidate.go`, `program.go`, and `registry.go`. The capture, repair mapping, proposal store, and apply paths are under `packages/cue/internal/project/` in `candidate.go`, `program_repair.go`, `proposals.go`, `proposal_apply.go`, `repair.go`, and `issue_verification.go`. The public command routing and handoff are under `packages/cue/internal/entry/` in `proposals.go` and `issues.go`. The retained command facade already enables fail-first evidence without a stub.
+## Provenance
+
+- evals 2026-12-22T22:11:42.292185Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=900 failing=8 passing=892
+
