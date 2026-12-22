@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T132346-e5b676e986180ef1ff31aa1a
 ---
 
 ## Motivation
@@ -14,10 +16,10 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 7–10.
 
 ## Added
 
-### new:verified-outcome-verify
+### CUE-064
 Cue MUST require a selected remedy, current issue version, nonempty evidence and valid window on the applicable current audio. Acceptance rechecks the cited original. A replacement must identify a new recording. A repair must identify the committed result. Block verification of unavailable results. Reject stale, unrelated or preview-only evidence.
 
-### new:verified-outcome-outcome
+### CUE-065
 Pass MUST record result identity, exact range, actor and outcome and close the issue. Fail MUST retain evidence and reopen a choice. A new issue may explicitly supersede a resolved one. Show only current outcomes in the handoff and all events in history. No action here grants approval.
 
 ## Modified
@@ -25,3 +27,23 @@ Pass MUST record result identity, exact range, actor and outcome and close the i
 ## Removed
 
 ## Decisions
+
+- `verify` takes the bare issue ID and records the CLI actor as `agent`. Each recorded check advances `issue_version` independently of the project content revision.
+
+- `issues ID` exposes a passing check as `verification` with `ref`, `audio_sha256`, `stage`, `start_ms`, `end_ms`, `actor`, `outcome`, and `evidence`. The handoff in `next` exposes current passing checks in `issue_outcomes`, with each entry carrying the issue `id` and `verification` summary.
+
+- The report's optional `supersedes` field takes the bare ID of a resolved issue. Filing the successor removes the earlier outcome from the handoff and records a link from the earlier issue to its successor.
+
+- `history issue:ID` returns the issue reference and a chronological `history` array. Events use `action` values `file`, `decide`, `verify`, and `supersede` for filing, choosing, checking, and supersession, with `resolution`, `verification`, and `superseded_by` on the corresponding events.
+
+## Notes
+
+- The focused offline eval run compiled and reached `verify` through the retained CLI facade. CUE-064 received `USAGE` for the valid acceptance recheck and for unavailable results that need actionable diagnostics. CUE-065 received `USAGE` when recording both a failed recheck and a passing exception that a later issue would supersede.
+
+- `fireweed verify verified-outcome` passed in the evals phase with CGO disabled, Go dependency resolution offline, and temporary caches. The existing module suite passed with CUE-064 and CUE-065 excluded. Fireweed reported existing case-count warnings for CUE-005, CUE-013, CUE-018, and CUE-060.
+
+- The retained facade needs no stub. Command dispatch, help, issue detail, and the handoff can use the implementation-writable `packages/cue/internal/entry/run.go`, `help.go`, and `issues.go`. Verification, supersession, and event history can use `packages/cue/internal/project/issues.go`, `issue_resolution.go`, `catalog.go`, and `setup.go` or a new internal sibling file. Successful committed repair and replacement verification are exercised by later changes.
+## Provenance
+
+- evals 2026-12-22T13:28:59.850542Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=424 failing=16 passing=404
+
