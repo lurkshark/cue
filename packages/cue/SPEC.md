@@ -53,6 +53,12 @@ Accept pause, sfx, ambience and music cues with description text and positive du
 ### CUE-015
 A director MUST be able to retire and restore a scene at the current revision with a recorded reason. Preserve its ID, script, history and place in the source order. Show retired scenes separately. Exclude them from active work and next. Reject stale bases, duplicate transitions and reuse of a retired ID. Restoring a draft brings back its blockers.
 
+### CUE-016
+Export MUST write the committed Markdown brief or round-trippable JSON card or scene to a fresh caller path and return its base revision. Editing that copy alone leaves the project unchanged. Refuse overwrites, protected project paths and path escapes through links.
+
+### CUE-017
+Import MUST atomically replace the long-form brief at an exact base, preserving structured intake facts, strategy, policy and unrelated documents. Reject stale, empty or malformed input. history MUST identify old and new revisions and show REF --at REV MUST recover prior content.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -98,3 +104,13 @@ A director MUST be able to retire and restore a scene at the current revision wi
 - scene-book: An import with the current base reuses the current revision when the scene document is identical.
 
 - scene-book: Scene context uses the strategy captured when setup froze the brief. Voice cards appear in order of first use.
+
+- document-exchange: Export returns the current project content `revision` as the value to pass to `--base`, including after an unrelated edit. A brief's `brief_revision` identifies its Markdown version for historical reads.
+
+- document-exchange: `history brief` reports replacements in chronological order in `history`, with each replacement carrying `old_revision` and `new_revision` for the brief versions.
+
+- document-exchange: Brief imports preserve nonblank UTF-8 Markdown verbatim, including line endings, and reject embedded NUL bytes.
+
+- document-exchange: Reimporting identical Markdown at the current base reuses the project and brief revisions.
+
+- document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.

@@ -38,7 +38,7 @@ func (p *Project) SceneContext(id string) (Identity, SceneContext, error) {
 		return Identity{}, SceneContext{}, err
 	}
 	view := SceneContext{SceneSummary: scene.SceneSummary, SceneScript: scene.SceneScript, Voices: []Voice{}}
-	if view.Brief, err = tx.brief(); err != nil {
+	if view.Brief, err = tx.brief(""); err != nil {
 		return Identity{}, SceneContext{}, err
 	}
 	if view.Source != "" {
@@ -63,11 +63,12 @@ func (p *Project) SceneContext(id string) (Identity, SceneContext, error) {
 	if view.Pronunciations, err = tx.pronunciations(); err != nil {
 		return Identity{}, SceneContext{}, err
 	}
-	// Match the context's strategy to the interview that produced its frozen brief.
+	// The setup brief anchors strategy even after its Markdown is replaced.
 	err = tx.QueryRow(`SELECT json_extract(i.interview, '$.answers.strategy')
-		FROM content_revisions AS i JOIN content_revisions AS b ON b.revision = ?
+		FROM brief AS setup JOIN content_revisions AS b ON b.revision = setup.revision
+		CROSS JOIN content_revisions AS i
 		WHERE i.interview IS NOT NULL AND i.position <= b.position
-		ORDER BY i.position DESC LIMIT 1`, view.Brief.BriefRevision).Scan(&view.Strategy)
+		ORDER BY i.position DESC LIMIT 1`).Scan(&view.Strategy)
 	if err != nil {
 		return Identity{}, SceneContext{}, err
 	}

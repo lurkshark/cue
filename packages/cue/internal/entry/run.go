@@ -12,19 +12,23 @@ import (
 )
 
 const (
-	initUsage         = "cue init PATH"
-	nextUsage         = "cue [--project DIR] next"
-	importSourceUsage = "cue [--project DIR] import source PATH --id ID"
-	importVoiceUsage  = "cue [--project DIR] import voice FILE --id ID [--base REV]"
-	importSceneUsage  = "cue [--project DIR] import scene FILE --id ID [--base REV]"
-	addSceneUsage     = "cue [--project DIR] add-scene ID SOURCE_REF"
-	contextUsage      = "cue [--project DIR] context ID"
-	retireUsage       = "cue [--project DIR] retire scene:ID --base REV --reason TEXT"
-	restoreUsage      = "cue [--project DIR] restore scene:ID --base REV --reason TEXT"
-	showUsage         = "cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID}"
-	statusUsage       = "cue [--project DIR] status"
-	answerUsage       = "cue [--project DIR] answer KEY VALUE ... [--reason TEXT]"
-	setupUsage        = "cue [--project DIR] setup [--preview]"
+	initUsage           = "cue init PATH"
+	nextUsage           = "cue [--project DIR] next"
+	importSourceUsage   = "cue [--project DIR] import source PATH --id ID"
+	importVoiceUsage    = "cue [--project DIR] import voice FILE --id ID [--base REV]"
+	importSceneUsage    = "cue [--project DIR] import scene FILE --id ID [--base REV]"
+	importDocumentUsage = "cue [--project DIR] import document PATH --id brief --base REV"
+	exportUsage         = "cue [--project DIR] export {brief|voice:ID|scene:ID} PATH"
+	historyUsage        = "cue [--project DIR] history brief"
+	addSceneUsage       = "cue [--project DIR] add-scene ID SOURCE_REF"
+	contextUsage        = "cue [--project DIR] context ID"
+	retireUsage         = "cue [--project DIR] retire scene:ID --base REV --reason TEXT"
+	restoreUsage        = "cue [--project DIR] restore scene:ID --base REV --reason TEXT"
+	showUsage           = "cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID}"
+	showBriefAtUsage    = "cue [--project DIR] show brief --at REV"
+	statusUsage         = "cue [--project DIR] status"
+	answerUsage         = "cue [--project DIR] answer KEY VALUE ... [--reason TEXT]"
+	setupUsage          = "cue [--project DIR] setup [--preview]"
 )
 
 type commandError struct {
@@ -114,13 +118,15 @@ func validProjectArgs(args []string) bool {
 		switch args[1] {
 		case "source":
 			return len(args) == 5
-		case "voice", "scene":
+		case "voice", "scene", "document":
 			return len(args) == 5 || len(args) == 7 && args[5] == "--base" && args[6] != ""
 		}
 		return false
-	case "add-scene":
+	case "add-scene", "export":
 		return len(args) == 3
-	case "show", "context":
+	case "show":
+		return len(args) == 2 || len(args) == 4 && args[1] == "brief" && args[2] == "--at" && args[3] != ""
+	case "context", "history":
 		return len(args) == 2
 	case "retire", "restore":
 		return len(args) == 6 && args[2] == "--base" && args[4] == "--reason"
@@ -164,8 +170,22 @@ func runProjectCommand(p *project.Project, override string, args []string) (any,
 		}{projectResult{identity, next}, context}, contextErr
 	case "import":
 		result, err = importFile(p, args, next)
+	case "export":
+		identity, exportErr := p.ExportDocument(args[1], args[2])
+		result, err = struct {
+			projectResult
+			Ref  string `json:"ref"`
+			Path string `json:"path"`
+		}{projectResult{identity, next}, args[1], args[2]}, exportErr
+	case "history":
+		identity, history, historyErr := p.BriefHistory(args[1])
+		result, err = struct {
+			projectResult
+			Ref     string                     `json:"ref"`
+			History []project.BriefReplacement `json:"history"`
+		}{projectResult{identity, next}, args[1], history}, historyErr
 	case "show":
-		result, err = show(p, args[1], next)
+		result, err = show(p, args, next)
 	case "answer":
 		answers, reason := parseAnswers(args[1:])
 		state, answerErr := p.Answer(answers, reason)
@@ -209,6 +229,13 @@ func importFile(p *project.Project, args, next []string) (any, error) {
 		base = args[6]
 	}
 	switch args[1] {
+	case "document":
+		identity, revision, err := p.ImportBrief(args[2], args[4], base)
+		return struct {
+			projectResult
+			Ref           string `json:"ref"`
+			BriefRevision string `json:"brief_revision"`
+		}{projectResult{identity, next}, args[4], revision}, err
 	case "scene":
 		identity, scene, err := p.ImportScene(args[2], args[4], base)
 		return sceneResult{projectResult{identity, next}, scene}, err
@@ -239,10 +266,15 @@ func parseAnswers(args []string) ([]project.Answer, string) {
 	return answers, reason
 }
 
-func show(p *project.Project, ref string, next []string) (any, error) {
+func show(p *project.Project, args, next []string) (any, error) {
+	ref := args[1]
 	switch {
 	case ref == "brief":
-		identity, brief, err := p.ShowBrief()
+		var at string
+		if len(args) == 4 {
+			at = args[3]
+		}
+		identity, brief, err := p.ShowBrief(at)
 		return struct {
 			projectResult
 			project.Brief
@@ -293,7 +325,7 @@ func nextIntake(override string, state project.Production) intakeResult {
 		result.Stage = "adaptation"
 		for _, scene := range state.Scenes {
 			if scene.Draft {
-				result.Task = "Finish the adaptation draft " + scene.Ref + " using the frozen brief and cited story."
+				result.Task = "Finish the adaptation draft " + scene.Ref + " using the committed brief and cited story."
 				result.NextArgs = scopedArgs(override, "context", strings.TrimPrefix(scene.Ref, project.ScenePrefix))
 				return result
 			}
@@ -354,6 +386,22 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "SETUP_INCOMPLETE", Message: message, Hint: "Run cue next for the next intake step or cue setup --preview to review the remaining questions."}
 	case errors.Is(err, project.ErrBriefMissing):
 		return &commandError{Code: "BRIEF_NOT_FOUND", Message: message, Hint: "Run cue setup --preview to review the interview, then run cue setup once intake is complete."}
+	case errors.Is(err, project.ErrBriefRevision):
+		return &commandError{Code: "BRIEF_REVISION_NOT_FOUND", Message: message, Hint: "Run cue history brief for the revisions available to cue show brief --at REV."}
+	case errors.Is(err, project.ErrDocumentRef):
+		return &commandError{Code: "INVALID_DOCUMENT_REF", Message: message, Hint: "Use brief for document import or history. For export, use brief, voice:ID, or scene:ID."}
+	case errors.Is(err, project.ErrBriefFile):
+		return &commandError{Code: "BRIEF_READ_FAILED", Message: message, Hint: "Supply a readable Markdown file using a caller-relative or absolute path."}
+	case errors.Is(err, project.ErrInvalidBrief):
+		return &commandError{Code: "INVALID_BRIEF", Message: message, Hint: "Save the brief as nonblank UTF-8 Markdown without NUL bytes."}
+	case errors.Is(err, project.ErrBriefBase):
+		return &commandError{Code: "BRIEF_BASE_REQUIRED", Message: message, Hint: "Pass the project revision from cue export brief PATH with --base REV."}
+	case errors.Is(err, project.ErrStaleBrief):
+		return &commandError{Code: "STALE_BRIEF_BASE", Message: message, Hint: "Review cue show brief and reconcile your edits before retrying with the current project revision."}
+	case errors.Is(err, project.ErrExportExists):
+		return &commandError{Code: "EXPORT_EXISTS", Message: message, Hint: "Choose a fresh destination file path."}
+	case errors.Is(err, project.ErrExportPath):
+		return &commandError{Code: "INVALID_EXPORT_PATH", Message: message, Hint: "Choose a fresh file in an existing writable directory outside project metadata and use its direct path."}
 	case errors.Is(err, project.ErrSceneMissing):
 		return &commandError{Code: "SCENE_NOT_FOUND", Message: message, Hint: "Run cue status to find scene references or cue setup to create the opening draft."}
 	case errors.Is(err, project.ErrSceneID):
@@ -399,8 +447,8 @@ func help(args []string) (any, *commandError) {
 	if len(args) > 0 && args[0] == "help" {
 		args = args[1:]
 	}
-	usage := []string{initUsage, nextUsage, importSourceUsage, importVoiceUsage, importSceneUsage, addSceneUsage,
-		showUsage, contextUsage, retireUsage, restoreUsage, statusUsage, answerUsage, setupUsage}
+	usage := []string{initUsage, nextUsage, importSourceUsage, importVoiceUsage, importSceneUsage, importDocumentUsage, addSceneUsage,
+		showUsage, showBriefAtUsage, exportUsage, historyUsage, contextUsage, retireUsage, restoreUsage, statusUsage, answerUsage, setupUsage}
 	switch {
 	case len(args) == 0:
 	case len(args) == 1 && isHelp(args[0]):
@@ -409,13 +457,19 @@ func help(args []string) (any, *commandError) {
 	case len(args) == 1 && args[0] == "next":
 		usage = []string{nextUsage}
 	case len(args) == 1 && args[0] == "import":
-		usage = []string{importSourceUsage, importVoiceUsage, importSceneUsage}
+		usage = []string{importSourceUsage, importVoiceUsage, importSceneUsage, importDocumentUsage}
 	case len(args) == 2 && args[0] == "import" && args[1] == "source":
 		usage = []string{importSourceUsage}
 	case len(args) == 2 && args[0] == "import" && args[1] == "voice":
 		usage = []string{importVoiceUsage}
 	case len(args) == 2 && args[0] == "import" && args[1] == "scene":
 		usage = []string{importSceneUsage}
+	case len(args) == 2 && args[0] == "import" && args[1] == "document":
+		usage = []string{importDocumentUsage}
+	case len(args) == 1 && args[0] == "export":
+		usage = []string{exportUsage}
+	case len(args) == 1 && args[0] == "history":
+		usage = []string{historyUsage}
 	case len(args) == 1 && args[0] == "add-scene":
 		usage = []string{addSceneUsage}
 	case len(args) == 1 && args[0] == "context":
@@ -425,7 +479,7 @@ func help(args []string) (any, *commandError) {
 	case len(args) == 1 && args[0] == "restore":
 		usage = []string{restoreUsage}
 	case len(args) == 1 && args[0] == "show":
-		usage = []string{showUsage}
+		usage = []string{showUsage, showBriefAtUsage}
 	case len(args) == 1 && args[0] == "status":
 		usage = []string{statusUsage}
 	case len(args) == 1 && args[0] == "answer":

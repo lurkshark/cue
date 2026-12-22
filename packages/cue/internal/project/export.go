@@ -1,0 +1,167 @@
+package project
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+var (
+	ErrExportExists = errors.New("export destination already exists")
+	ErrExportPath   = errors.New("cannot write export destination")
+)
+
+func (p *Project) ExportDocument(ref, path string) (Identity, error) {
+	identity, body, err := p.exportDocumentBody(ref)
+	if err != nil {
+		return Identity{}, err
+	}
+	if err := writeExport(path, body); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return Identity{}, fmt.Errorf("%w %q", ErrExportExists, path)
+		}
+		return Identity{}, fmt.Errorf("%w %q: %w", ErrExportPath, path, err)
+	}
+	return identity, nil
+}
+
+func (p *Project) exportDocumentBody(ref string) (Identity, []byte, error) {
+	var identity Identity
+	var doc any
+	switch {
+	case ref == briefRef:
+		id, brief, err := p.ShowBrief("")
+		return id, []byte(brief.Text), err
+	case strings.HasPrefix(ref, ScenePrefix):
+		id, scene, err := p.ShowScene(ref)
+		if err != nil {
+			return Identity{}, nil, err
+		}
+		identity, doc = id, sceneInput{SceneScript: scene.SceneScript, Source: scene.Source, Draft: scene.Draft}
+	case strings.HasPrefix(ref, VoicePrefix):
+		id, voice, err := p.ShowVoice(ref)
+		if err != nil {
+			return Identity{}, nil, err
+		}
+		identity, doc = id, struct {
+			Name      string `json:"name"`
+			Direction string `json:"direction"`
+			Character string `json:"character,omitempty"`
+			FishID    string `json:"fish_id,omitempty"`
+		}{voice.Name, voice.Direction, voice.Character, voice.FishID}
+	default:
+		return Identity{}, nil, fmt.Errorf("%w %q", ErrDocumentRef, ref)
+	}
+	body, err := json.MarshalIndent(doc, "", "  ")
+	return identity, append(body, '\n'), err
+}
+
+func writeExport(path string, body []byte) error {
+	if !filepath.IsAbs(path) {
+		caller, err := physicalCaller()
+		if err != nil {
+			return err
+		}
+		// Keep the original components so a link followed by ".." is checked.
+		path = caller + string(filepath.Separator) + path
+	}
+	parent, name := filepath.Split(path)
+	if !filepath.IsLocal(name) || name == "." || strings.EqualFold(name, metadataDir) {
+		return errors.New("expected a file path outside project metadata")
+	}
+	dir, err := openExportParent(parent)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+
+	file, err := dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, writeErr := file.Write(body)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return errors.Join(err, dir.Remove(name))
+	}
+	return nil
+}
+
+func openExportParent(path string) (*os.Root, error) {
+	volume := filepath.VolumeName(path)
+	root, err := os.OpenRoot(volume + string(filepath.Separator))
+	if err != nil {
+		return nil, err
+	}
+	dirs := []*os.Root{root}
+	defer func() {
+		for _, dir := range dirs {
+			dir.Close()
+		}
+	}()
+	for _, name := range strings.Split(filepath.ToSlash(path[len(volume):]), "/") {
+		switch {
+		case name == "" || name == ".":
+			continue
+		case name == "..":
+			if len(dirs) > 1 {
+				dirs[len(dirs)-1].Close()
+				dirs = dirs[:len(dirs)-1]
+			}
+			continue
+		}
+		parent := dirs[len(dirs)-1]
+		// macOS exposes these system directories as aliases at the volume root.
+		if runtime.GOOS == "darwin" && len(dirs) == 1 && (name == "var" || name == "tmp") {
+			if target, err := parent.Readlink(name); err == nil && target == "private/"+name {
+				private, err := openExportChild(parent, "private")
+				if err != nil {
+					return nil, err
+				}
+				dirs = append(dirs, private)
+				parent = private
+			}
+		}
+		child, err := openExportChild(parent, name)
+		if err != nil {
+			return nil, err
+		}
+		dirs = append(dirs, child)
+	}
+	parent := dirs[len(dirs)-1]
+	dirs = dirs[:len(dirs)-1]
+	return parent, nil
+}
+
+func openExportChild(parent *os.Root, name string) (*os.Root, error) {
+	if strings.EqualFold(name, metadataDir) {
+		return nil, errors.New("project metadata is protected")
+	}
+	if !filepath.IsLocal(name) {
+		return nil, fmt.Errorf("invalid destination component %q", name)
+	}
+	info, err := parent.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("destination component %q must be a real directory", name)
+	}
+	// Also recognize filesystem aliases for the metadata directory.
+	if metadata, err := parent.Lstat(metadataDir); err == nil && os.SameFile(info, metadata) {
+		return nil, errors.New("project metadata is protected")
+	}
+	child, err := parent.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	if opened, err := child.Stat("."); err != nil || !os.SameFile(info, opened) {
+		child.Close()
+		return nil, fmt.Errorf("destination directory %q changed while opening it", name)
+	}
+	return child, nil
+}

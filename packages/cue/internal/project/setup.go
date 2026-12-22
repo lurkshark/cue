@@ -1,7 +1,6 @@
 package project
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -139,33 +138,4 @@ func (p *Project) Setup() (Identity, error) {
 		return Identity{}, err
 	}
 	return state.Identity, tx.Commit()
-}
-
-func (p *Project) ShowBrief() (Identity, Brief, error) {
-	tx, err := p.beginCatalog(catalogRead)
-	if err != nil {
-		return Identity{}, Brief{}, err
-	}
-	if tx == nil {
-		return Identity{}, Brief{}, ErrBriefMissing
-	}
-	defer tx.close()
-	brief, err := tx.brief()
-	if err != nil {
-		return Identity{}, Brief{}, err
-	}
-	identity, err := tx.identity(p.initial)
-	return identity, brief, err
-}
-
-func (c *catalogTx) brief() (Brief, error) {
-	var brief Brief
-	if !c.versioned {
-		return brief, ErrBriefMissing
-	}
-	err := c.QueryRow(`SELECT revision, body FROM brief WHERE id = 1`).Scan(&brief.BriefRevision, &brief.Text)
-	if errors.Is(err, sql.ErrNoRows) {
-		return brief, ErrBriefMissing
-	}
-	return brief, err
 }
