@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T035737-7b6a81fad3ebae590a03633f
 ---
 
 ## Motivation
@@ -12,10 +14,10 @@ Use cue.Run with the project discovery rules of CUE-003 and CUE-004. Keep suppor
 
 ## Added
 
-### new:linked-metadata
+### CUE-027
 When discovery or an explicit root encounters a symbolic link at .cue, including a dangling link, project commands MUST fail with nonzero exit and error.code INVALID_PROJECT. Preserve the link, linked production and enclosing production. An explicit root pointing to a valid production through a symlink to its root MUST still work.
 
-### new:inconsistent-state
+### CUE-028
 A marker containing an impossible intake sequence (brief without story, scene without a complete brief or take without scene), an invalid take digest or inconsistent listening evidence (wrong take, blank text or range outside the take) MUST fail with nonzero exit and error.code INVALID_PROJECT on next and writes. Preserve the marker and never fall through to another project.
 
 ## Modified
@@ -23,3 +25,7 @@ A marker containing an impossible intake sequence (brief without story, scene wi
 ## Removed
 
 ## Decisions
+## Provenance
+
+- evals 2026-12-22T03:58:05.731035Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=28 failing=2 passing=26
+
