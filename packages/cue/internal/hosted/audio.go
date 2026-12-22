@@ -33,6 +33,14 @@ func (e *execution) debitScratch(bytes int64) error {
 	return e.checkTime()
 }
 
+func (e *execution) debitCapture(bytes int64) error {
+	if bytes > int64(e.remaining) {
+		return LimitError("snapshot bytes")
+	}
+	e.remaining -= int(bytes)
+	return e.checkTime()
+}
+
 func takeAudio(o *object) (starlark.Value, error) {
 	take := o.data.(project.Take)
 	source, err := o.host.loadAudio(take.Ref, take.ProbeResult, func() (media.Audio, error) {
@@ -90,14 +98,13 @@ func audioClip(o *object, b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 		return nil, err
 	}
 	source := o.data.(media.Audio)
+	clipRange := source.Clip
 	if b.Name() == "Audio.clip" {
-		if start < 0 || end <= start || end > media.DurationMS(source.Frames(), media.StereoRate) {
-			return nil, errors.New("choose a nonempty millisecond range within the audio duration")
+		clipRange = func(start, end int64) (media.Audio, error) {
+			return clipAudioMillis(source, start, end)
 		}
-		start = media.FrameAtMS(start, media.StereoRate)
-		end = min(source.Frames(), media.FrameAtMS(end, media.StereoRate))
 	}
-	clip, err := source.Clip(start, end)
+	clip, err := clipRange(start, end)
 	if err != nil {
 		return nil, err
 	}
@@ -181,28 +188,27 @@ func (e *execution) listen(_ *starlark.Thread, b *starlark.Builtin, args starlar
 	if err != nil {
 		return nil, errors.New("listen requires an Audio value")
 	}
-	if len(label) > e.remaining {
-		return nil, LimitError("snapshot bytes")
-	}
 	if !utf8.ValidString(label) || strings.TrimSpace(label) == "" {
 		return nil, errors.New("listen requires a nonblank UTF-8 label")
 	}
+	return starlark.None, e.audition(audio, label)
+}
+
+func (e *execution) audition(audio media.Audio, label string) error {
 	if audio.Frames() == 0 {
-		return nil, errors.New("listen requires audio with at least one frame")
+		return errors.New("listen requires audio with at least one frame")
 	}
 	if audio.Frames() > int64(e.audio.budget.AudioFrames) {
-		return nil, LimitError("audio_frames")
+		return LimitError("audio_frames")
 	}
 	if err := e.debitScratch(media.StereoWAVSize(audio.Frames())); err != nil {
-		return nil, err
+		return err
 	}
 	// Keep auditions small enough to retain until the bounded receipt is built.
-	cost := len(label) + 256
-	if cost > e.remaining {
-		return nil, LimitError("snapshot bytes")
+	if err := e.debitCapture(int64(len(label)) + 256); err != nil {
+		return err
 	}
-	e.remaining -= cost
 	e.audio.budget.AudioFrames -= int(audio.Frames())
 	e.audio.auditions = append(e.audio.auditions, Audition{audio, label})
-	return starlark.None, nil
+	return nil
 }

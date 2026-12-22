@@ -38,11 +38,11 @@ var helpEntries = []helpEntry{
 		[]string{"cue probe recordings/take.wav", "cue probe final.mp3"},
 	},
 	{
-		"listen", []string{"cue listen FILE [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue [--project DIR] listen take:ID [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue [--project DIR] listen HANDLE [START_MS END_MS] --out FILE", batchUsage},
-		"Play a caller-relative or absolute WAV or MP3 without opening a project, or use a take:ID or committed edit:ID from a project. The start is included and the end is excluded. Compact playback defaults to 16 kHz mono in parts of up to 20 seconds. Stereo playback uses 48 kHz stereo in parts of up to 3500 ms. Parts start at 1. Use --out to save a fresh WAV, or --max-bytes to limit the encoded JSON response. Follow next_args to continue playback or retrieve an excerpt by handle. Pass the returned audio: handle and --out to export the whole excerpt in its selected format. Optional handle times are relative to the start of the excerpt. Retrieve hosted auditions in their originating project. Rerun the script for a fresh handle after expiry. For --batch, pass a JSON array of labeled windows from a file or stdin. Give each entry a file path or a ref containing a take:ID and both time boundaries. The reel uses 180 ms gaps. Reopen inline pages with the same plan and --page N, starting at 1. For stdin, resupply the plan on each invocation. Batch --out saves the complete stereo reel. Choose a remedy under the applicable editorial policy before correcting a defect. Approval requires a separate decision.",
+		"listen", []string{"cue listen FILE [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue [--project DIR] listen take:ID [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue [--project DIR] listen HANDLE [START_MS END_MS] --out FILE", "cue [--project DIR] listen PROPOSAL [--part N] [--out NEW.wav]", batchUsage},
+		"Play a caller-relative or absolute WAV or MP3 without opening a project, or use a take:ID or committed edit:ID from a project. The start is included and the end is excluded. Compact playback defaults to 16 kHz mono in parts of up to 20 seconds. Stereo playback uses 48 kHz stereo in parts of up to 3500 ms. Parts start at 1. Use --out to save a fresh WAV, or --max-bytes to limit the encoded JSON response. Follow next_args to continue playback or retrieve an excerpt by handle. Pass the returned audio: handle and --out to export the whole excerpt in its selected format. Optional handle times are relative to the start of the excerpt. Retrieve hosted auditions in their originating project. Rerun the script for a fresh handle after expiry. Pass a saved proposal ID to hear its stereo windows in audition order. Follow next_args in the same project to hear each part. For --batch, pass a JSON array of labeled windows from a file or stdin. Give each entry a file path or a ref containing a take:ID and both time boundaries. The reel uses 180 ms gaps. Reopen inline pages with the same plan and --page N, starting at 1. For stdin, resupply the plan on each invocation. Batch --out saves the complete stereo reel. Choose a remedy under the applicable editorial policy before correcting a defect. Approval requires a separate decision.",
 		[]string{"cue listen rehearsal.mp3 1000 4500", "cue listen take:local-01 --stereo", "cue listen recordings/take.wav --stereo --part 2 --out excerpt.wav", `cue listen "$HANDLE" 100 450 --out excerpt.wav`,
 			`rehearsals.json contains [{"label":"First reading","file":"rehearsal.wav","start_ms":0,"end_ms":3500},{"label":"Second reading","ref":"take:local-01","start_ms":1000,"end_ms":4500}]`,
-			"cue listen --batch rehearsals.json --out reel.wav"},
+			"cue listen --batch rehearsals.json --out reel.wav", `cue listen "$PROPOSAL"`},
 	},
 	{
 		"analyze", []string{analyzeUsage},
@@ -70,9 +70,9 @@ var helpEntries = []helpEntry{
 		[]string{`cue eval 'project.title'`, `cue eval '[s.id for s in project.scenes if s.stale]'`},
 	},
 	{
-		"run", []string{"cue [--project DIR] run FILE.star|-", "cue [--project DIR] run --apply --key KEY --reason TEXT FILE.star|-"},
-		"Run a Starlark file from the caller's directory, or read stdin with -. Project selection follows the caller's directory or --project. Preview returns explicit reports, requested auditions, and staged impact, then discards the edits. Use cue api Audio and cue api listen to find audition operations. Use --apply with a nonblank key and reason to commit permitted edits together and receive an attributed receipt.",
-		[]string{"cue run inspect.star", `echo 'report(project.scenes, fields=["id", "title"])' | cue run -`, `cue run --apply --key opening-revision --reason "Clarify the opening line" edit.star`},
+		"run", []string{"cue [--project DIR] run FILE.star|-", "cue [--project DIR] run --propose FILE.star|-", "cue [--project DIR] run --apply --key KEY --reason TEXT FILE.star|-"},
+		"Run a Starlark file from the caller's directory, or read stdin with -. Project selection follows the caller's directory or --project. Preview returns explicit reports, requested auditions, and staged impact, then discards the edits. Use cue api Audio and cue api listen to find audition operations. Use --propose to save auditioned options nominated with candidate.propose() and keep the active edit unchanged. Use --apply with a nonblank key and reason to commit permitted edits together and receive an attributed receipt.",
+		[]string{"cue run inspect.star", "cue run --propose pauses.star", `echo 'report(project.scenes, fields=["id", "title"])' | cue run -`, `cue run --apply --key opening-revision --reason "Clarify the opening line" edit.star`},
 	},
 	{
 		"api", []string{"cue api [TOPIC]"},
@@ -191,9 +191,14 @@ var helpEntries = []helpEntry{
 		[]string{`cue verify bell-overlap "$ISSUE_VERSION" pass take:local-01 1000 4500 --evidence "The reply is clear under the chime."`},
 	},
 	{
-		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|alignment:ID}", "cue [--project DIR] show brief --at REV", "cue [--project DIR] show scene:ID --at REV", "cue [--project DIR] show HANDLE", "cue [--project DIR] show PAGE"},
-		"Read the committed source, voice card, brief, scene, or take metadata. Pass the alignment reference from cue import transcript to see the original segments, cue matches, and unmatched words. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief for brief revisions. Use the scene_revision from a script or scene decision in cue history for a historical scene document. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry. Open hosted audition handles in their originating project. Pass a returned page: continuation in the originating project to read the next part of a hosted report.",
-		[]string{"cue show scene:01", `cue show scene:01 --at "$SCENE_REVISION"`, "cue show voice:narrator", "cue show take:local-01", "cue show brief --at r42", `cue show "$ALIGNMENT"`, `cue show "$HANDLE"`},
+		"proposals", []string{"cue [--project DIR] proposals"},
+		"List saved alternatives in nomination order with preview IDs, expiry, and current applicability. Use cue show PROPOSAL to inspect an option and cue listen PROPOSAL to replay its windows.",
+		[]string{"cue proposals"},
+	},
+	{
+		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|alignment:ID}", "cue [--project DIR] show brief --at REV", "cue [--project DIR] show scene:ID --at REV", "cue [--project DIR] show HANDLE", "cue [--project DIR] show PAGE", "cue [--project DIR] show PROPOSAL"},
+		"Read the committed source, voice card, brief, scene, or take metadata. Pass the alignment reference from cue import transcript to see the original segments, cue matches, and unmatched words. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief for brief revisions. Use the scene_revision from a script or scene decision in cue history for a historical scene document. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry. Open hosted audition handles in their originating project. Pass a returned page: continuation in the originating project to read the next part of a hosted report. Pass a saved proposal ID to inspect its captured operations, impact, repair decisions, playback windows, and siblings.",
+		[]string{"cue show scene:01", `cue show scene:01 --at "$SCENE_REVISION"`, "cue show voice:narrator", "cue show take:local-01", "cue show brief --at r42", `cue show "$ALIGNMENT"`, `cue show "$HANDLE"`, `cue show "$PROPOSAL"`},
 	},
 	{
 		"answer", []string{"cue [--project DIR] answer KEY VALUE ... [--reason TEXT]"},

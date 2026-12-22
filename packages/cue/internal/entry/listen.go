@@ -25,7 +25,7 @@ type listenRequest struct {
 	projectRoot     string
 	startMS, endMS  int64
 	part, budget    int64
-	stereo          bool
+	stereo, compact bool
 }
 
 type listenResult struct {
@@ -79,6 +79,7 @@ func parseListen(args []string) (listenRequest, *commandError) {
 		switch flag {
 		case "--compact", "--stereo":
 			req.stereo = flag == "--stereo"
+			req.compact = flag == "--compact"
 		case "--part", "--max-bytes", "--out":
 			if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "--") {
 				return invalid("Supply a value for " + flag + ".")
@@ -156,6 +157,9 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 	if strings.HasPrefix(req.file, audioHandlePrefix) {
 		req.projectOverride = override
 		return handles.export(req)
+	}
+	if strings.HasPrefix(req.file, project.ProposalPrefix) {
+		return listenProposal(req, override, handles)
 	}
 	var window media.Window
 	var identity *project.Identity

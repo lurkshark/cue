@@ -137,11 +137,7 @@ func (c RunCommit) Commit(ctx context.Context, result []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		policy := interview.Policy().Policy
-		if policy == "consultative" && c.work.documentsChanged() {
-			return nil, ErrRunAuthority
-		}
-		repairs, err := c.validateRepairs(tx, policy)
+		repairs, err := c.work.validateRunAuthority(tx, interview.Policy().Policy)
 		if err != nil {
 			return nil, err
 		}

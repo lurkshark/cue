@@ -14,12 +14,15 @@ import (
 )
 
 type repairRange struct {
-	issue  Issue
-	window ReviewSpan
+	issue            Issue
+	window           ReviewSpan
+	requiresProducer bool
 }
 
-func (c RunCommit) validateRepairs(tx *catalogTx, policy string) (map[string][]repairRange, error) {
-	w := c.work
+func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string) (map[string][]repairRange, error) {
+	if policy == "consultative" && w.documentsChanged() {
+		return nil, ErrRunAuthority
+	}
 	links := maps.Clone(w.edits.repairLinks)
 	repairs := make(map[string][]repairRange)
 	for _, id := range slices.Sorted(maps.Keys(w.edits.performance)) {
@@ -52,13 +55,8 @@ func (c RunCommit) validateRepairs(tx *catalogTx, policy string) (map[string][]r
 		if TakePrefix+selections[id][performanceJob] != edit.take.Ref {
 			return nil, sceneProblem(ErrReviewSource, edit.take.Ref, "the selected performance changed; restage the repair")
 		}
-		if err := w.project.verifyOriginal(edit.take); err != nil {
-			return nil, sceneProblem(ErrReviewSource, edit.take.Ref, err.Error())
-		}
-		if edit.previous != nil {
-			if err := w.project.verifyMedia(editWAVName(edit.previous.Ref), edit.previous.Digest); err != nil {
-				return nil, sceneProblem(ErrReviewSource, edit.previous.Ref, err.Error())
-			}
+		if err := w.project.verifyPerformanceInputs(edit.take, edit.previous); err != nil {
+			return nil, err
 		}
 	}
 
@@ -92,13 +90,14 @@ func (c RunCommit) validateRepairs(tx *catalogTx, policy string) (map[string][]r
 			if err := issue.checkVersion(version); err != nil {
 				return nil, err
 			}
-			if err := issue.authorizeRepair(policy); err != nil {
+			requiresProducer, err := issue.authorizeRepair(policy)
+			if err != nil {
 				return nil, err
 			}
 			if err := w.project.verifyIssueEvidence(tx, issue.Scene, issue.issueInput); err != nil {
 				return nil, err
 			}
-			repairs[id] = append(repairs[id], repairRange{issue, window})
+			repairs[id] = append(repairs[id], repairRange{issue, window, requiresProducer})
 			delete(links, issue.ID)
 		}
 	}
@@ -115,7 +114,19 @@ func (c RunCommit) validateRepairs(tx *catalogTx, policy string) (map[string][]r
 	return repairs, nil
 }
 
-func (issue Issue) authorizeRepair(policy string) error {
+func (p *Project) verifyPerformanceInputs(take Take, previous *PerformanceEdit) error {
+	if err := p.verifyOriginal(take); err != nil {
+		return sceneProblem(ErrReviewSource, take.Ref, err.Error())
+	}
+	if previous != nil {
+		if err := p.verifyMedia(editWAVName(previous.Ref), previous.Digest); err != nil {
+			return sceneProblem(ErrReviewSource, previous.Ref, err.Error())
+		}
+	}
+	return nil
+}
+
+func (issue Issue) authorizeRepair(policy string) (bool, error) {
 	target := IssuePrefix + issue.ID
 	choice := issue.Resolution
 	if choice == nil || choice.Action != "edit" {
@@ -123,20 +134,21 @@ func (issue Issue) authorizeRepair(policy string) error {
 		if policy == "consultative" {
 			detail = "record the producer's edit choice before applying this repair"
 		}
-		return sceneProblem(ErrRepairDecision, target, detail)
+		return false, sceneProblem(ErrRepairDecision, target, detail)
 	}
 	if choice.Policy != policy || choice.AudioSHA256 != issue.AudioSHA256 {
-		return sceneProblem(ErrRepairDecision, target, "choose the remedy again against the current policy and evidence")
+		return false, sceneProblem(ErrRepairDecision, target, "choose the remedy again against the current policy and evidence")
 	}
 	for _, remedy := range issue.Remedies {
 		if remedy.Action == "edit" {
-			if choice.Actor == "producer" || choice.Actor == "agent" && !remedy.RequiresProducer(policy) {
-				return nil
+			requiresProducer := remedy.RequiresProducer(policy)
+			if choice.Actor == "producer" || choice.Actor == "agent" && !requiresProducer {
+				return requiresProducer, nil
 			}
-			return sceneProblem(ErrIssueAuthority, target, "the current policy requires a recorded producer choice")
+			return false, sceneProblem(ErrIssueAuthority, target, "the current policy requires a recorded producer choice")
 		}
 	}
-	return sceneProblem(ErrRepairDecision, target, "the issue must offer an edit remedy")
+	return false, sceneProblem(ErrRepairDecision, target, "the issue must offer an edit remedy")
 }
 
 type mappedEvidence struct {

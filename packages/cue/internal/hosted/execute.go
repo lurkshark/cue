@@ -22,12 +22,15 @@ func (e *Error) Error() string { return e.Err.Error() }
 func (e *Error) Unwrap() error { return e.Err }
 
 type execution struct {
-	view      *project.Inspection
-	working   *project.WorkingCopy
-	reports   []Report
-	remaining int
-	deadline  time.Time
-	audio     audioExecution
+	view           *project.Inspection
+	working        *project.WorkingCopy
+	reports        []Report
+	remaining      int
+	deadline       time.Time
+	audio          audioExecution
+	directApply    bool
+	candidateCount int
+	nominations    []*candidateState
 }
 
 func Eval(view *project.Inspection, expression string, limits Limits, deadline time.Time) (Report, error) {
@@ -56,12 +59,13 @@ func Eval(view *project.Inspection, expression string, limits Limits, deadline t
 }
 
 type RunOutput struct {
-	Reports   []Report
-	Auditions []Audition
+	Reports     []Report
+	Auditions   []Audition
+	Nominations []Nomination
 }
 
-func Run(view *project.Inspection, working *project.WorkingCopy, filename string, source []byte, limits Limits, deadline time.Time) (RunOutput, error) {
-	e := &execution{view: view, working: working, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}}
+func Run(view *project.Inspection, working *project.WorkingCopy, filename string, source []byte, directApply bool, limits Limits, deadline time.Time) (RunOutput, error) {
+	e := &execution{view: view, working: working, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}, directApply: directApply}
 	thread, done := scriptThread(limits, deadline)
 	defer done()
 	globals := e.globals()
@@ -71,7 +75,16 @@ func Run(view *project.Inspection, working *project.WorkingCopy, filename string
 	if _, err := starlark.ExecFileOptions(options, thread, filename, source, globals); err != nil || CheckDeadline(deadline) != nil {
 		return RunOutput{}, executionError("run", err, thread, limits, deadline)
 	}
-	return RunOutput{e.reports, e.audio.auditions}, nil
+	output := RunOutput{Reports: e.reports, Auditions: e.audio.auditions}
+	for _, c := range e.nominations {
+		if len(c.Windows) == 0 {
+			label := c.Candidate.Label()
+			return RunOutput{}, &Error{Operation: "Candidate.propose", Line: c.nominationLine, Subject: &label,
+				Err: errors.New("a nominated candidate needs evidence from candidate.listen")}
+		}
+		output.Nominations = append(output.Nominations, c.Nomination)
+	}
+	return output, nil
 }
 
 func executionError(mode string, err error, thread *starlark.Thread, limits Limits, deadline time.Time) *Error {

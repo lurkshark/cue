@@ -290,6 +290,15 @@ Apply MUST commit the exact staged edit with provenance, keep originals and requ
 ### CUE-094
 Before persisting a repair, Cue MUST derive affected unresolved issues from the scene, source and changed spans. Include shifted audio and issues awaiting verification. Require every affected issue’s current edit decision, actor authority, matching policy and intact evidence. Reject missing, unrelated or invalid links atomically. If scope is uncertain, identify the ambiguity and request clarification. Permit clearly unrelated work. Consultative corrections require a recorded producer choice.
 
+### CUE-095
+Capture the current staged inputs plus supplied edit without installing it. Each alternative MUST retain its own immutable operations, label, base, dependencies, renderer settings, impact and exact labeled stereo windows even if variables are later mutated. A separately labeled listen cannot substitute for its evidence.
+
+### CUE-096
+Only explicit --propose MUST durably save the nominated set atomically with IDs and expiry. Leave content unchanged. Preview nominations produce no actionable IDs. Reject empty sets, mixed modes, nomination during direct apply, missing evidence and any late failure without partial proposals. Require the same repair authorization for each nominated alternative as for direct application. Bind each affected decision and evidence window to that option.
+
+### CUE-097
+List and show MUST recover the whole comparison, source clocks, policy requirements and preview identity in a fresh process. listen MUST reproduce the stored preview with ordered stereo parts and no rerun. Preserve siblings for comparison and report stale or expired applicability separately.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -715,3 +724,13 @@ Before persisting a repair, Cue MUST derive affected unresolved issues from the 
 - stage-performance: A raw issue can be ambiguous when the active edit contains multiple occurrences of its cited interval. If a proposed repair changes only one occurrence, ask which occurrence the issue refers to before applying the repair.
 
 - stage-performance: Committed performance edits use the `edited` review stage. A staged edit with clipping can be auditioned privately, and apply rejects it before replacing the active edit.
+
+- frozen-alternatives: A saved run returns ordered `candidates`, and `cue proposals` returns the saved summaries under `proposals`. Each summary exposes `id`, `label`, `base` as the captured content revision, `preview_digest` as the frozen mix digest, ordered `previews` as evidence IDs, `expires_at` in Unix milliseconds, and `applicability` as `applicable`, `stale`, or `expired`.
+
+- frozen-alternatives: `cue show ID` expands the summary with sibling IDs in `siblings`, frozen `operations` and `impact`, the original take identity and clock in `source`, and format settings in `renderer`. It reports the captured `policy` and option-specific `repairs` using the issue ID, version, original audio ref, digest, range and recorded resolution.
+
+- frozen-alternatives: Private candidate listens use the run's ordinary labeled `audio` handles. Saved details expose ordered `windows` with the preview IDs, digest, labels and half-open bounds in the renderer's frame clock, and `cue listen ID` starts at the first saved window and continues through each in call order.
+
+- frozen-alternatives: A saved option expires after one hour. Expired and stale options remain inspectable and playable from their retained audio. A changed content base or linked issue version, unavailable source or prior edit, or new unresolved issue on the captured audio inputs marks the option stale before expiry.
+
+- frozen-alternatives: Repeated nominations of the same candidate retain its first position. Proposal playback numbers stereo parts across the saved windows, starts a new part at each window boundary, and accepts `--out` to save the selected part.

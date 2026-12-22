@@ -88,6 +88,9 @@ var families = []family{
 		runMember("set_edit", "set_edit(audio: Audio, issue: string = omitted)", "None",
 			"Stage immutable performance audio. An optional issue ID links its current version.",
 			`s = project.scene("01")`+"\n"+`s.set_edit(s.edit.audio.gain(-2))`, "Select an integrated performance in scene 01.", setSceneEdit),
+		runMember("candidate", "candidate(label: string, edit: Audio, issue: string = omitted)", "Candidate",
+			"Capture staged changes and an alternative performance edit without installing it. An optional issue ID links its current version.",
+			candidateExample, "Select an integrated performance in scene 01.", sceneCandidate),
 		lookup("line", "id", "Line", "Find a dialogue cue by bare ID.",
 			`project.scene("01").line("opening")`, "Create scene 01 with a dialogue cue named opening.", sceneLine),
 		property("script", "Script", "The canonical scene script.", "project.scenes[0].script if project.scenes else None", "", sceneScript),
@@ -194,7 +197,18 @@ var families = []family{
 	{"SceneMix", []member{
 		sceneMixRenderMember(),
 	}},
+	{"Candidate", []member{
+		withUnits(runMember("listen", "listen(start: int, end: int)", "None",
+			"Audition a half-open stereo window of the captured mix and bind it to this option.",
+			candidateExample+"\nc.listen(0, 1)", "Select an integrated performance in scene 01.", candidateListen), "milliseconds in the 48 kHz mix clock"),
+		runMember("propose", "propose()", "None",
+			"Nominate this auditioned candidate. Use cue run --propose to save the comparison.",
+			candidateExample+"\nc.listen(0, 1)\nc.propose()", "Select an integrated performance in scene 01.", candidatePropose),
+	}},
 }
+
+const candidateExample = `s = project.scene("01")
+c = s.candidate(label="Lower the performance", edit=s.edit.audio.gain(-2))`
 
 func sceneMixRenderMember() member {
 	render := property("render", "Audio", "Render an immutable value of the current integrated mix.",

@@ -160,46 +160,61 @@ func (edit PerformanceEdit) Probe() media.ProbeResult {
 }
 
 func (w *WorkingCopy) SetPerformanceEdit(take Take, previous *PerformanceEdit, before, audio media.Audio, issueID string, reserve func(int64) error) error {
+	_, err := w.stagePerformanceEdit(take, previous, before, audio, issueID, reserve)
+	return err
+}
+
+func (w *WorkingCopy) stagePerformanceEdit(take Take, previous *PerformanceEdit, before, audio media.Audio, issueID string, reserve func(int64) error) (stagedPerformance, error) {
 	if audio.Frames() == 0 {
-		return sceneProblem(ErrInvalidPerformanceEdit, take.Scene, "stage at least one frame of performance audio")
+		return stagedPerformance{}, sceneProblem(ErrInvalidPerformanceEdit, take.Scene, "stage at least one frame of performance audio")
 	}
 	timing := EditTiming{Warnings: audio.Metadata().Warnings}
 	for span := range audio.Contributors() {
 		if span.SourceDigest != "" && (span.SourceRef != take.Ref || span.SourceDigest != take.Digest) {
-			return sceneProblem(ErrInvalidPerformanceEdit, take.Scene,
+			return stagedPerformance{}, sceneProblem(ErrInvalidPerformanceEdit, take.Scene,
 				"audio from "+span.SourceRef+" does not belong to the selected performance "+take.Ref)
 		}
 		if err := reserve(160); err != nil {
-			return err
+			return stagedPerformance{}, err
 		}
 		timing.Spans = append(timing.Spans, span)
 	}
 	if issueID != "" {
 		issue, err := w.tx.requireIssue(issueID)
 		if err != nil {
-			return err
+			return stagedPerformance{}, err
 		}
 		if err := w.LinkRepair(issueID, issue.IssueVersion); err != nil {
-			return err
+			return stagedPerformance{}, err
 		}
 	}
 
 	id := strings.TrimPrefix(take.Scene, ScenePrefix)
-	if before.Frames() == audio.Frames() && audio.SamePCM(before, 0, audio.Frames()) &&
-		!audio.HasClipping() && slices.Equal(timing.Spans, slices.Collect(before.Contributors())) {
+	edit := stagedPerformance{take, previous, before, audio, timing}
+	if edit.unchanged() {
 		delete(w.edits.performance, id)
-		w.approval = nil
-		return nil
+	} else {
+		if err := edit.identifyPreview(); err != nil {
+			return stagedPerformance{}, err
+		}
+		w.edits.performance[id] = edit
 	}
+	w.approval = nil
+	return edit, reserve(0)
+}
+
+func (edit stagedPerformance) unchanged() bool {
+	return edit.before.Frames() == edit.audio.Frames() && edit.audio.SamePCM(edit.before, 0, edit.audio.Frames()) &&
+		!edit.audio.HasClipping() && slices.Equal(edit.timing.Spans, slices.Collect(edit.before.Contributors()))
+}
+
+func (edit *stagedPerformance) identifyPreview() error {
 	hasher := sha256.New()
-	if err := audio.WriteWAV(hasher); err != nil {
+	if err := edit.audio.WriteWAV(hasher); err != nil {
 		return err
 	}
-	digest := fmt.Sprintf("%x", hasher.Sum(nil))
-	w.edits.performance[id] = stagedPerformance{take, previous, before,
-		audio.WithEditMap("preview", digest, timing.Spans, timing.Warnings), timing}
-	w.approval = nil
-	return reserve(0)
+	edit.audio = edit.audio.WithEditMap("preview", fmt.Sprintf("%x", hasher.Sum(nil)), edit.timing.Spans, edit.timing.Warnings)
+	return nil
 }
 
 func (w *WorkingCopy) LinkRepair(id, version string) error {

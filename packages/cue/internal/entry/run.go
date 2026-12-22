@@ -182,7 +182,7 @@ func initProject(path string) (any, *commandError) {
 
 func validProjectArgs(args []string) bool {
 	switch args[0] {
-	case "next":
+	case "next", "proposals":
 		return len(args) == 1
 	case "status", "history":
 		return len(args) <= 2
@@ -373,7 +373,27 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		if strings.HasPrefix(args[1], reportPagePrefix) {
 			return reportPages(handles).show(p, args[1], hosted.EffectiveLimits(handles.getenv("CUE_HOST_LIMITS")))
 		}
+		if strings.HasPrefix(args[1], project.ProposalPrefix) {
+			identity, proposal, showErr := p.ShowProposal(args[1], handles.now())
+			result, err = struct {
+				project.Identity
+				project.Proposal
+				NextArgs []string `json:"next_args"`
+			}{identity, proposal, scopedArgs(override, "listen", args[1])}, showErr
+			break
+		}
 		result, err = show(p, args, next)
+	case "proposals":
+		identity, proposals, listErr := p.Proposals(handles.now())
+		next := []string{"help", "run"}
+		if len(proposals) > 0 {
+			next = scopedArgs(override, "show", proposals[0].ID)
+		}
+		result, err = struct {
+			project.Identity
+			Proposals []project.ProposalSummary `json:"proposals"`
+			NextArgs  []string                  `json:"next_args"`
+		}{identity, proposals, next}, listErr
 	case "answer":
 		answers, reason := parseAnswers(args[1:])
 		state, answerErr := p.Answer(answers, reason)
@@ -686,12 +706,15 @@ func projectError(err error) *commandError {
 	message := err.Error()
 	switch {
 	case errors.Is(err, project.ErrStaleRunBase):
-		return &commandError{Code: "STALE_RUN_BASE", Message: message, Hint: "Run a fresh preview against the current revision before applying."}
+		return &commandError{Code: "STALE_RUN_BASE", Message: message, Hint: "Run a fresh preview against the current revision before saving alternatives or applying."}
+	case errors.Is(err, project.ErrProposalMissing):
+		return &commandError{Code: "PROPOSAL_NOT_FOUND", Message: message, Hint: "Choose an ID from cue proposals in the originating project."}
 	case errors.Is(err, project.ErrRunAuthority):
 		return &commandError{Code: "RUN_AUTHORITY_REQUIRED", Message: message, Hint: "Preview the edit and ask the producer to choose it under the current policy."}
 	case errors.Is(err, project.ErrRepairLink):
 		return &commandError{Code: "INVALID_REPAIR_LINK", Message: message, Hint: "Inspect the affected issues and link each current issue version in the script."}
-	case errors.Is(err, project.ErrRepairDecision), errors.Is(err, project.ErrIssueAuthority), errors.Is(err, project.ErrIssueVersion):
+	case errors.Is(err, project.ErrRepairDecision), errors.Is(err, project.ErrIssueAuthority), errors.Is(err, project.ErrIssueVersion),
+		errors.Is(err, project.ErrIssueID), errors.Is(err, project.ErrIssueMissing):
 		return issueError(err)
 	case errors.Is(err, project.ErrRepairScope):
 		return &commandError{Code: "AMBIGUOUS_REPAIR_SCOPE", Message: message, Hint: "Ask the listener which occurrence they heard before applying the repair."}

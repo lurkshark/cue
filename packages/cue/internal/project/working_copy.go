@@ -2,6 +2,7 @@ package project
 
 import (
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 )
@@ -10,6 +11,25 @@ import (
 type WorkingCopy struct {
 	*Inspection
 	base *Inspection
+}
+
+func (w *WorkingCopy) snapshot() *WorkingCopy {
+	view := *w.Inspection
+	edits := *w.edits
+	edits.scenes = maps.Clone(edits.scenes)
+	for id, scene := range edits.scenes {
+		scene.Cues = slices.Clone(scene.Cues)
+		scene.Turns = slices.Clone(scene.Turns)
+		edits.scenes[id] = scene
+	}
+	edits.voices = maps.Clone(edits.voices)
+	edits.membership = maps.Clone(edits.membership)
+	edits.newScenes = slices.Clone(edits.newScenes)
+	edits.newVoices = slices.Clone(edits.newVoices)
+	edits.performance = maps.Clone(edits.performance)
+	edits.repairLinks = maps.Clone(edits.repairLinks)
+	view.edits, view.approval = &edits, nil
+	return &WorkingCopy{Inspection: &view, base: w.base}
 }
 
 type workingEdits struct {

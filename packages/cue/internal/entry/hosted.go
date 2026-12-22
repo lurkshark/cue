@@ -81,7 +81,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		if err != nil {
 			return nil, scriptError(err)
 		}
-		result, diagnostic := pages.receipt(p, view.Identity, mode, []hosted.Report{value}, nil, nil, nil, limits, deadline)
+		result, diagnostic := pages.receipt(p, view.Identity, mode, []hosted.Report{value}, nil, nil, nil, nil, limits, deadline)
 		if diagnostic != nil {
 			return nil, diagnostic
 		}
@@ -105,9 +105,13 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		filename = "<stdin>"
 	}
 	working := view.WorkingCopy()
-	output, err := hosted.Run(view, working, filename, source, limits, deadline)
+	output, err := hosted.Run(view, working, filename, source, request.apply, limits, deadline)
 	if err != nil {
 		return nil, scriptError(err)
+	}
+	if request.propose {
+		view.Close()
+		return saveProposals(ctx, p, view.Identity, output, source, pages, limits, deadline)
 	}
 	impact, err := working.Impact()
 	if err != nil {
@@ -120,7 +124,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		if len(output.Auditions) != 0 {
 			audio = auditionReceipts(output.Auditions, pages.now())
 		}
-		result, diagnostic := pages.receipt(p, view.Identity, "preview", output.Reports, audio, &impact, nil, limits, deadline)
+		result, diagnostic := pages.receipt(p, view.Identity, "preview", output.Reports, audio, &impact, nil, nil, limits, deadline)
 		if diagnostic != nil {
 			return nil, diagnostic
 		}
@@ -138,7 +142,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	audio := auditionReceipts(output.Auditions, now)
 	receipt := commit.Receipt()
 	identity := commit.ResultIdentity()
-	encoded, diagnostic := pages.receipt(p, identity, "apply", output.Reports, audio, &impact, &receipt, limits, deadline)
+	encoded, diagnostic := pages.receipt(p, identity, "apply", output.Reports, audio, &impact, &receipt, nil, limits, deadline)
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
@@ -162,13 +166,13 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 
 type scriptRun struct {
 	path, key, reason string
-	apply             bool
+	apply, propose    bool
 }
 
 func parseScriptRun(args []string) (scriptRun, *commandError) {
 	var run scriptRun
 	usage := func(message string) (scriptRun, *commandError) {
-		return scriptRun{}, &commandError{Code: "USAGE", Message: message, Hint: "Use cue run [--apply --key KEY --reason TEXT] FILE|-. Supply a nonblank key and reason to apply."}
+		return scriptRun{}, &commandError{Code: "USAGE", Message: message, Hint: "Use cue run [--propose | --apply --key KEY --reason TEXT] FILE|-. Supply a nonblank key and reason to apply."}
 	}
 	var keySet, reasonSet bool
 	for i := 0; i < len(args); i++ {
@@ -178,6 +182,11 @@ func parseScriptRun(args []string) (scriptRun, *commandError) {
 				return usage("Supply --apply once.")
 			}
 			run.apply = true
+		case "--propose":
+			if run.propose {
+				return usage("Supply --propose once.")
+			}
+			run.propose = true
 		case "--key", "--reason":
 			if i+1 >= len(args) {
 				return usage("Supply a value for " + arg + ".")
@@ -199,6 +208,9 @@ func parseScriptRun(args []string) (scriptRun, *commandError) {
 	}
 	if run.path == "" {
 		return usage("Expected one script path or - for stdin.")
+	}
+	if run.apply && run.propose {
+		return usage("Choose one of --apply or --propose.")
 	}
 	if !run.apply && (keySet || reasonSet) {
 		return usage("--key and --reason require --apply.")
@@ -285,7 +297,7 @@ func scriptError(err error) *commandError {
 		diagnostic = projectError(err)
 		diagnostic.Hint = "Run cue status for voice references, then pass the bare ID to project.voice."
 	case errors.Is(err, project.ErrRecordingJob), errors.Is(err, project.ErrReviewSource),
-		errors.Is(err, project.ErrRepairLink), errors.Is(err, project.ErrInvalidPerformanceEdit),
+		errors.Is(err, project.ErrRepairLink), errors.Is(err, project.ErrInvalidPerformanceEdit), errors.Is(err, project.ErrIssueMissing), errors.Is(err, project.ErrIssueID),
 		errors.Is(err, project.ErrMixSelection), errors.Is(err, project.ErrMixStrategy),
 		errors.Is(err, project.ErrSourceMissing), errors.Is(err, project.ErrSourceID),
 		errors.Is(err, project.ErrSceneID), errors.Is(err, project.ErrSceneConflict), errors.Is(err, project.ErrInvalidScene),
