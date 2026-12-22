@@ -1,0 +1,267 @@
+package entry
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"math"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/lurkshark/cue/packages/cue/internal/media"
+)
+
+const (
+	wavDataURL     = "data:audio/wav;base64,"
+	listenGuidance = "Choose a remedy under the applicable editorial policy before correcting a defect. Approval requires a separate decision."
+)
+
+type listenRequest struct {
+	file, output   string
+	startMS, endMS int64
+	part, budget   int64
+	stereo         bool
+}
+
+type listenResult struct {
+	Digest           string   `json:"digest"`
+	SourceSampleRate int64    `json:"source_sample_rate"`
+	StartFrame       int64    `json:"start_frame"`
+	EndFrame         int64    `json:"end_frame"`
+	DurationMS       int64    `json:"duration_ms"`
+	Label            string   `json:"label"`
+	SampleRate       int      `json:"sample_rate"`
+	Channels         int      `json:"channels"`
+	MixMethod        string   `json:"mix_method,omitempty"`
+	AudioURL         string   `json:"audio_url,omitempty"`
+	Path             string   `json:"path,omitempty"`
+	NextArgs         []string `json:"next_args,omitempty"`
+	Guidance         string   `json:"guidance"`
+}
+
+func parseListen(args []string) (listenRequest, *commandError) {
+	invalid := func(message string) (listenRequest, *commandError) {
+		return listenRequest{}, &commandError{Code: "USAGE", Message: message, Hint: "Run cue help listen for usage."}
+	}
+	if len(args) == 0 || args[0] == "" {
+		return invalid("Listen requires a file path.")
+	}
+	req := listenRequest{file: args[0], part: 1}
+	args = args[1:]
+	if len(args) > 0 && !strings.HasPrefix(args[0], "--") {
+		if len(args) < 2 {
+			return invalid("Supply both START_MS and END_MS.")
+		}
+		start, startErr := strconv.ParseInt(args[0], 10, 64)
+		end, endErr := strconv.ParseInt(args[1], 10, 64)
+		if startErr != nil || endErr != nil || start < 0 || end <= start {
+			return invalid("Use whole milliseconds with 0 <= START_MS < END_MS.")
+		}
+		req.startMS, req.endMS = start, end
+		args = args[2:]
+	}
+	seen := make(map[string]bool)
+	for len(args) != 0 {
+		flag := args[0]
+		args = args[1:]
+		if seen[flag] {
+			return invalid("Supply each listen flag once.")
+		}
+		seen[flag] = true
+		switch flag {
+		case "--compact", "--stereo":
+			req.stereo = flag == "--stereo"
+		case "--part", "--max-bytes", "--out":
+			if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "--") {
+				return invalid("Supply a value for " + flag + ".")
+			}
+			value := args[0]
+			args = args[1:]
+			if flag == "--out" {
+				req.output = value
+				continue
+			}
+			n, err := strconv.ParseInt(value, 10, 64)
+			if err != nil || n <= 0 {
+				return invalid("Use a positive integer for " + flag + ".")
+			}
+			if flag == "--part" {
+				req.part = n
+			} else {
+				req.budget = n
+			}
+		default:
+			return invalid("Unknown listen argument " + strconv.Quote(flag) + ".")
+		}
+	}
+	if seen["--compact"] && seen["--stereo"] {
+		return invalid("Choose one of --compact or --stereo.")
+	}
+	return req, nil
+}
+
+func (r listenRequest) args() []string {
+	args := []string{"listen", r.file}
+	if r.endMS != 0 {
+		args = append(args, strconv.FormatInt(r.startMS, 10), strconv.FormatInt(r.endMS, 10))
+	}
+	if r.stereo {
+		args = append(args, "--stereo")
+	}
+	if r.part > 1 {
+		args = append(args, "--part", strconv.FormatInt(r.part, 10))
+	}
+	if r.output != "" {
+		args = append(args, "--out", r.output)
+	}
+	if r.budget != 0 {
+		args = append(args, "--max-bytes", strconv.FormatInt(r.budget, 10))
+	}
+	return args
+}
+
+func (r listenRequest) bounds(rate int64) (start, end int64) {
+	span := 20 * rate
+	if r.stereo {
+		span = 3500 * rate / 1000
+	}
+	start = media.FrameAtMS(r.startMS, rate)
+	if r.part-1 > (math.MaxInt64-start)/span {
+		return math.MaxInt64, math.MaxInt64
+	}
+	start += (r.part - 1) * span
+	end = start + min(span, math.MaxInt64-start)
+	if r.endMS != 0 {
+		end = max(start, min(end, media.FrameAtMS(r.endMS, rate)))
+	}
+	return start, end
+}
+
+func listen(args []string) (any, *commandError) {
+	req, diagnostic := parseListen(args)
+	if diagnostic != nil {
+		return nil, diagnostic
+	}
+	window, err := media.ReadWindow(req.file, req.bounds)
+	if err != nil {
+		return nil, audioError(req.file, err)
+	}
+	start, end := req.bounds(window.SampleRate)
+	limit := window.Frames
+	if req.endMS != 0 {
+		limit = min(limit, media.FrameAtMS(req.endMS, window.SampleRate))
+	}
+	end = min(end, limit)
+	if req.endMS > window.DurationMS || end <= start {
+		return nil, &commandError{Code: "INVALID_LISTEN_RANGE", Message: "The selected window is empty or exceeds the source duration.", Hint: "Use cue probe to check the duration and choose a nonempty range and an available part.", Subject: req.file}
+	}
+	result := listenResult{
+		Digest: window.Digest, SourceSampleRate: window.SampleRate,
+		StartFrame: start, EndFrame: end, DurationMS: media.DurationMS(end-start, window.SampleRate),
+		Label: filepath.Base(req.file), SampleRate: media.CompactRate, Channels: 1,
+		Guidance: listenGuidance,
+	}
+	if req.stereo {
+		result.SampleRate, result.Channels = media.StereoRate, 2
+	} else {
+		result.MixMethod = window.MixMethod(end - start)
+	}
+	if end < limit {
+		next := req
+		next.part++
+		next.output = ""
+		result.NextArgs = next.args()
+	}
+	if req.output != "" {
+		result.Path = req.output
+		if !fitsListenBudget(req.budget, result, 0) {
+			return nil, listenSizeError()
+		}
+		wav := window.WAV(end-start, result.SampleRate, result.Channels, result.MixMethod)
+		if err := media.WriteWAV(req.output, wav); err != nil {
+			code, hint := "AUDIO_WRITE_FAILED", "Choose a fresh WAV path in an existing writable directory."
+			if errors.Is(err, fs.ErrExist) {
+				code = "AUDIO_OUTPUT_EXISTS"
+			}
+			return nil, &commandError{Code: code, Message: err.Error(), Hint: hint, Subject: req.output}
+		}
+		return result, nil
+	}
+	return inlineListen(req, result, window)
+}
+
+func inlineListen(req listenRequest, result listenResult, window media.Window) (any, *commandError) {
+	result.AudioURL = wavDataURL
+	if !fitsListenBudget(req.budget, result, listenPayloadBytes(result, window)) {
+		if shorter, ok := shortenListen(req, result, window); ok {
+			result = shorter
+		} else {
+			recovery := req
+			recovery.budget, recovery.output = 0, "<path>"
+			result.AudioURL, result.NextArgs = "", recovery.args()
+			result.Guidance += " Replace <path> with a fresh WAV path to retrieve this excerpt."
+			if !fitsListenBudget(req.budget, result, 0) {
+				return nil, listenSizeError()
+			}
+			return result, nil
+		}
+	}
+	wav := window.WAV(result.EndFrame-result.StartFrame, result.SampleRate, result.Channels, result.MixMethod)
+	result.AudioURL += base64.StdEncoding.EncodeToString(wav)
+	return result, nil
+}
+
+func shortenListen(req listenRequest, result listenResult, window media.Window) (listenResult, bool) {
+	rate := window.SampleRate
+	// Cut only at millisecond boundaries so the next command starts at the
+	// exact source frame where this part ends.
+	floorMS := func(frame int64) int64 { return frame/rate*1000 + frame%rate*1000/rate }
+	low, high := floorMS(result.StartFrame)+1, floorMS(result.EndFrame-1)
+	next := req
+	next.part = 1
+	if next.endMS == 0 {
+		next.endMS = window.DurationMS
+	}
+	var best listenResult
+	candidate := result
+	if !req.stereo {
+		candidate.MixMethod = "average" // Longest possible method name.
+	}
+	for low <= high {
+		ms := low + (high-low)/2
+		next.startMS = ms
+		candidate.EndFrame = media.FrameAtMS(ms, rate)
+		candidate.DurationMS = media.DurationMS(candidate.EndFrame-candidate.StartFrame, rate)
+		candidate.NextArgs = next.args()
+		if fitsListenBudget(req.budget, candidate, listenPayloadBytes(candidate, window)) {
+			best = candidate
+			low = ms + 1
+		} else {
+			high = ms - 1
+		}
+	}
+	if !req.stereo && best.EndFrame != 0 {
+		best.MixMethod = window.MixMethod(best.EndFrame - best.StartFrame)
+	}
+	return best, best.EndFrame != 0
+}
+
+func listenPayloadBytes(result listenResult, window media.Window) int {
+	size := window.WAVSize(result.EndFrame-result.StartFrame, result.SampleRate, result.Channels)
+	return base64.StdEncoding.EncodedLen(size)
+}
+
+func fitsListenBudget(budget int64, result listenResult, payloadBytes int) bool {
+	if budget == 0 {
+		return true
+	}
+	// Match Run's JSON encoding, including escaped metadata and the newline.
+	metadata, err := json.Marshal(result)
+	return err == nil && int64(len(metadata))+int64(payloadBytes)+1 <= budget
+}
+
+func listenSizeError() *commandError {
+	return &commandError{Code: "AUDIO_RESPONSE_TOO_LARGE", Message: "The response budget is too small for a recoverable listen result.", Hint: "Increase --max-bytes or use --out with a fresh WAV path and omit the byte limit."}
+}

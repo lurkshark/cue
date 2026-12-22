@@ -12,6 +12,10 @@ func probe(path string) (any, *commandError) {
 	if err == nil {
 		return result, nil
 	}
+	return nil, audioError(path, err)
+}
+
+func audioError(path string, err error) *commandError {
 	diagnostic := &commandError{Message: err.Error(), Subject: path}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -33,5 +37,5 @@ func probe(path string) (any, *commandError) {
 		diagnostic.Code = "MEDIA_READ_FAILED"
 		diagnostic.Hint = "Choose a readable, regular audio file and retry."
 	}
-	return nil, diagnostic
+	return diagnostic
 }

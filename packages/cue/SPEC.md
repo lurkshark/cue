@@ -74,6 +74,15 @@ For MP3 probe MUST measure decoded audio, including both channels, and support f
 ### CUE-022
 Missing files, unsupported formats, truncated PCM, partial final frames and undecodable streams MUST give distinguishable actionable failures with no misleading successful metadata or modifications.
 
+### CUE-023
+listen MUST decode valid half-open windows, return source identity, actual frame interval, duration and label. --out writes a new playable WAV, never overwrites. Reject invalid bounds and conflicting flags without a partial file. Preserve exact samples from a 48 kHz stereo PCM16 master in stereo mode. Include a brief reminder to choose a remedy under the applicable policy before correcting a defect. Playback grants no approval. Standalone listening requires no project.
+
+### CUE-024
+Default compact playback MUST return a bounded 16 kHz mono PCM WAV audio_url up to 20 seconds with declared mix method. If averaging cancels an active stereo signal use a stronger channel and disclose it. Preserve a quiet ending rather than normalizing it away.
+
+### CUE-025
+Stereo parts MUST cover the requested range in ordered contiguous windows of at most 3500 ms. Honor supplied whole-response byte budgets including encoding and metadata by shortening with continuation or returning a recoverable handle. For impossibly small limits return a size error. Never emit truncated base64 or silently omit a tail.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -143,3 +152,15 @@ Missing files, unsupported formats, truncated PCM, partial final frames and unde
 - audio-probe: Each of the five failure categories in CUE-022 has its own `error.code`. A WAV whose declared PCM bytes are missing is truncated, while a complete data chunk ending mid-frame has a partial final frame.
 
 - audio-probe: Probe recognizes WAV and MP3 by content. A `.mp3` file with an unrecognizable header is reported as undecodable, and an MP3 stream that changes sample rate or channel count is rejected because the result describes a single format.
+
+- listening-bridge: Listen results report the source file byte hash as `digest`, the source clock as `source_sample_rate`, and the half-open source interval as `start_frame` and `end_frame`. Each millisecond boundary selects the first source frame at or after that time, with rounded-up EOF resolving to the exact last frame boundary. Report `duration_ms` rounded up from the actual frame count.
+
+- listening-bridge: Compact playback reports `mix_method` as `mono`, `average`, `left`, or `right`. Treat an average within half a PCM16 sample of silence as canceled when the stereo signal is active, and select the channel with the stronger peak in the source interval. Either channel may be selected on a tie.
+
+- listening-bridge: Stereo parts are numbered from 1 within the requested range, and omitting `--part` starts at part 1. Without a byte budget, stereo parts span 3500 ms each except for the final part.
+
+- listening-bridge: An inline response with a remaining tail gives a runnable `next_args` continuation. If a budgeted result returns only a handle, `next_args` retrieves the reported range, with `<path>` as the placeholder if it writes a fresh WAV. Use `AUDIO_RESPONSE_TOO_LARGE` when the limit cannot fit a recoverable response.
+
+- listening-bridge: Stereo playback uses 48 kHz PCM16 and duplicates mono into both channels. A part cap that falls between source frames rounds down to a whole frame.
+
+- listening-bridge: Compact clips are also addressable with `--part`. When `--out` saves a part with audio remaining, `next_args` continues inline. When an inline byte budget shortens a part, `next_args` starts a new requested range at the exact cut and retains the budget.

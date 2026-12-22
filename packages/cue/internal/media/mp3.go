@@ -8,30 +8,30 @@ import (
 	"github.com/hajimehoshi/go-mp3"
 )
 
-func probeMP3(input *bufio.Reader) (result ProbeResult, err error) {
+func readMP3(input *bufio.Reader, consume consumePCM) (result audioInfo, err error) {
 	if err := skipID3v2(input); err != nil {
-		return ProbeResult{}, fmt.Errorf("%w: %v", ErrDecode, err)
+		return audioInfo{}, fmt.Errorf("%w: %v", ErrDecode, err)
 	}
 	stream := &mp3Frames{input: input}
 	// Convert decoder panics on invalid compressed data to the command diagnostic.
 	defer func() {
 		if recover() != nil {
-			result, err = ProbeResult{}, fmt.Errorf("%w: invalid MP3 frame data", ErrDecode)
+			result, err = audioInfo{}, fmt.Errorf("%w: invalid MP3 frame data", ErrDecode)
 		}
 	}()
 	decoder, err := mp3.NewDecoder(stream)
 	if err != nil {
-		return ProbeResult{}, fmt.Errorf("%w: MP3: %v", ErrDecode, err)
+		return audioInfo{}, fmt.Errorf("%w: MP3: %v", ErrDecode, err)
 	}
-	// The decoder emits two PCM16 channels and duplicates samples for mono.
-	measurement, err := measurePCM(decoder, 2)
+	rate := int64(decoder.SampleRate())
+	frames, err := consume(decoder, rate, stream.channels, 2)
 	if err != nil {
-		return ProbeResult{}, fmt.Errorf("%w: MP3: %v", ErrDecode, err)
+		return audioInfo{}, fmt.Errorf("%w: MP3: %v", ErrDecode, err)
 	}
-	if measurement.Frames != stream.expectedFrames {
-		return ProbeResult{}, fmt.Errorf("%w: MP3 decoder stopped before the end of the audio", ErrDecode)
+	if frames != stream.expectedFrames {
+		return audioInfo{}, fmt.Errorf("%w: MP3 decoder stopped before the end of the audio", ErrDecode)
 	}
-	return ProbeResult{SampleRate: int64(decoder.SampleRate()), Channels: stream.channels, pcmMeasurement: measurement}, nil
+	return audioInfo{SampleRate: rate, Channels: stream.channels, Frames: frames}, nil
 }
 
 // mp3Frames exposes complete MPEG Layer III frames without a seek interface.

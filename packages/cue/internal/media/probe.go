@@ -21,24 +21,47 @@ var (
 )
 
 type ProbeResult struct {
+	audioInfo
+	Peak          float64 `json:"peak"`
+	DownmixedPeak float64 `json:"downmixed_peak"`
+}
+
+type audioInfo struct {
 	SampleRate int64  `json:"sample_rate"`
 	Channels   int    `json:"channels"`
+	Frames     int64  `json:"frames"`
 	DurationMS int64  `json:"duration_ms"`
 	Digest     string `json:"digest"`
-	pcmMeasurement
 }
 
 func Probe(path string) (ProbeResult, error) {
-	info, err := os.Stat(path)
+	var result ProbeResult
+	info, err := readAudio(path, func(input io.Reader, _ int64, _, pcmChannels int) (int64, error) {
+		measurement, err := measurePCM(input, pcmChannels)
+		result.Peak, result.DownmixedPeak = measurement.Peak, measurement.DownmixedPeak
+		return measurement.Frames, err
+	})
 	if err != nil {
 		return ProbeResult{}, err
 	}
+	result.audioInfo = info
+	return result, nil
+}
+
+// The MP3 decoder emits stereo PCM even when the source has one channel.
+type consumePCM func(input io.Reader, rate int64, channels, pcmChannels int) (frames int64, err error)
+
+func readAudio(path string, consume consumePCM) (audioInfo, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return audioInfo{}, err
+	}
 	if !info.Mode().IsRegular() {
-		return ProbeResult{}, fmt.Errorf("expected a regular audio file at %q", path)
+		return audioInfo{}, fmt.Errorf("expected a regular audio file at %q", path)
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return ProbeResult{}, err
+		return audioInfo{}, err
 	}
 	defer file.Close()
 
@@ -46,37 +69,36 @@ func Probe(path string) (ProbeResult, error) {
 	input := bufio.NewReader(io.TeeReader(file, digest))
 	signature, err := input.Peek(12)
 	if err != nil && err != io.EOF {
-		return ProbeResult{}, err
+		return audioInfo{}, err
 	}
-	var result ProbeResult
+	var result audioInfo
 	switch {
 	case bytes.HasPrefix(signature, []byte("RIFF")):
-		result, err = probeWAV(input)
+		result, err = readWAV(input, consume)
 	case bytes.HasPrefix(signature, []byte("ID3")),
 		len(signature) >= 2 && signature[0] == 0xff && signature[1]&0xe0 == 0xe0,
 		strings.EqualFold(filepath.Ext(path), ".mp3"):
-		result, err = probeMP3(input)
+		result, err = readMP3(input, consume)
 	default:
 		err = ErrUnsupported
 	}
 	if err != nil {
-		return ProbeResult{}, fmt.Errorf("%q: %w", path, err)
+		return audioInfo{}, fmt.Errorf("%q: %w", path, err)
 	}
 
 	// The digest covers the entire file, including bytes outside the RIFF form.
 	if _, err := io.Copy(io.Discard, input); err != nil {
-		return ProbeResult{}, err
+		return audioInfo{}, err
 	}
-	seconds, remainder := result.Frames/result.SampleRate, result.Frames%result.SampleRate
-	result.DurationMS = seconds*1000 + (remainder*1000+result.SampleRate-1)/result.SampleRate
+	result.DurationMS = DurationMS(result.Frames, result.SampleRate)
 	result.Digest = fmt.Sprintf("%x", digest.Sum(nil))
 	return result, nil
 }
 
 type pcmMeasurement struct {
-	Frames        int64   `json:"frames"`
-	Peak          float64 `json:"peak"`
-	DownmixedPeak float64 `json:"downmixed_peak"`
+	Frames        int64
+	Peak          float64
+	DownmixedPeak float64
 }
 
 func measurePCM(input io.Reader, channels int) (pcmMeasurement, error) {

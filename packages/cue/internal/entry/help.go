@@ -36,6 +36,11 @@ var helpEntries = []helpEntry{
 		[]string{"cue probe recordings/take.wav", "cue probe final.mp3"},
 	},
 	{
+		"listen", []string{"cue listen FILE [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]"},
+		"Play a caller-relative or absolute WAV or MP3 without opening a project. The start is included and the end is excluded. Compact playback defaults to 16 kHz mono in parts of up to 20 seconds. Stereo playback uses 48 kHz stereo in parts of up to 3500 ms. Parts start at 1. Use --out to save the selected part in a fresh WAV, or --max-bytes to limit the encoded JSON response. Follow next_args to retrieve audio or continue through the range. Choose a remedy under the applicable editorial policy before correcting a defect. Approval requires a separate decision.",
+		[]string{"cue listen rehearsal.mp3 1000 4500", "cue listen recordings/take.wav --stereo --part 2 --out excerpt.wav"},
+	},
+	{
 		"next", []string{"cue [--project DIR] next"},
 		"Resume from the committed project. The task explains who acts and why. Run next_args as arguments to cue after replacing any indicated placeholders.",
 		[]string{"cue --project ./production next"},

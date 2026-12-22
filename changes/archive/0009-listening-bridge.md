@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261222T093150-f76395aff4b80322862dd796
 ---
 
@@ -39,11 +39,17 @@ Stereo parts MUST cover the requested range in ordered contiguous windows of at 
 
 - An inline response with a remaining tail gives a runnable `next_args` continuation. If a budgeted result returns only a handle, `next_args` retrieves the reported range, with `<path>` as the placeholder if it writes a fresh WAV. Use `AUDIO_RESPONSE_TOO_LARGE` when the limit cannot fit a recoverable response.
 
+- Stereo playback uses 48 kHz PCM16 and duplicates mono into both channels. A part cap that falls between source frames rounds down to a whole frame.
+
+- Compact clips are also addressable with `--part`. When `--out` saves a part with audio remaining, `next_args` continues inline. When an inline byte budget shortens a part, `next_args` starts a new requested range at the exact cut and retains the budget.
+
 ## Notes
 
 - `CGO_ENABLED=0 go test -count=1 -json ./packages/cue/evals -run '^Test_CUE_02[345]_'` compiled and failed all seven new evals across the three assigned IDs. Valid listen invocations returned `USAGE`, and the listen help topic was unavailable.
 - `CGO_ENABLED=0 go test -count=1 ./... -skip '^Test_CUE_02[345]_'` and `go run .fireweed/hooks.go boundaries` passed. The default Go build cache was outside the writable sandbox, so verification used a temporary `GOCACHE`.
 - The existing dispatcher supplies the fail-first behavior. Standalone dispatch and help can land in disposable `packages/cue/internal/entry/run.go` and `packages/cue/internal/entry/help.go`. Window decoding, WAV output and compact mixing can land under `packages/cue/internal/media/`, with part selection, continuation and response sizing under `packages/cue/internal/entry/`. The retained API needs no changes.
+- `fireweed verify listening-bridge` and `CGO_ENABLED=0 go test -count=1 ./...` passed using a writable temporary `GOCACHE` and `GOPROXY=off`. Fireweed reported case-count warnings on CUE-005, CUE-013, and CUE-018.
+- A CLI smoke check covered contiguous stereo parts at 44,101 Hz, budgeted WAV recovery with the same digest and frame interval, and a size error that left the requested output path untouched.
 ## Audit
 
 No findings; checked CUE-023, CUE-024, CUE-025
@@ -51,4 +57,5 @@ No findings; checked CUE-023, CUE-024, CUE-025
 
 - evals 2026-12-22T09:38:35.728509Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=152 failing=11 passing=140
 - audit 2026-12-22T09:38:54.758632Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-22T09:44:48.446524Z agent=codex fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=162 failing=0 passing=161
 

@@ -6,62 +6,62 @@ import (
 	"io"
 )
 
-func probeWAV(input io.Reader) (ProbeResult, error) {
+func readWAV(input io.Reader, consume consumePCM) (audioInfo, error) {
 	var header [12]byte
 	if _, err := io.ReadFull(input, header[:]); err != nil {
-		return ProbeResult{}, wavReadError(err)
+		return audioInfo{}, wavReadError(err)
 	}
 	if string(header[8:]) != "WAVE" {
-		return ProbeResult{}, ErrUnsupported
+		return audioInfo{}, ErrUnsupported
 	}
 	remaining := int64(binary.LittleEndian.Uint32(header[4:])) - 4
-	var result ProbeResult
+	var result audioInfo
 	var dataSeen bool
 	for remaining > 0 {
 		var chunkHeader [8]byte
 		if remaining < int64(len(chunkHeader)) {
-			return ProbeResult{}, fmt.Errorf("%w: invalid RIFF chunk header size", ErrDecode)
+			return audioInfo{}, fmt.Errorf("%w: invalid RIFF chunk header size", ErrDecode)
 		}
 		if _, err := io.ReadFull(input, chunkHeader[:]); err != nil {
-			return ProbeResult{}, wavReadError(err)
+			return audioInfo{}, wavReadError(err)
 		}
 		size := int64(binary.LittleEndian.Uint32(chunkHeader[4:]))
 		padding := size % 2
 		remaining -= int64(len(chunkHeader)) + size + padding
 		if remaining < 0 {
-			return ProbeResult{}, fmt.Errorf("%w: chunk %q extends beyond the RIFF form", ErrTruncatedPCM, chunkHeader[:4])
+			return audioInfo{}, fmt.Errorf("%w: chunk %q extends beyond the RIFF form", ErrTruncatedPCM, chunkHeader[:4])
 		}
 
 		chunk := &io.LimitedReader{R: input, N: size}
 		switch string(chunkHeader[:4]) {
 		case "fmt ":
 			if result.Channels != 0 {
-				return ProbeResult{}, fmt.Errorf("%w: duplicate WAV format chunk", ErrDecode)
+				return audioInfo{}, fmt.Errorf("%w: duplicate WAV format chunk", ErrDecode)
 			}
 			rate, channels, err := wavFormat(chunk)
 			if err != nil {
-				return ProbeResult{}, err
+				return audioInfo{}, err
 			}
 			result.SampleRate, result.Channels = rate, channels
 		case "data":
 			if result.Channels == 0 || dataSeen {
-				return ProbeResult{}, fmt.Errorf("%w: expected a WAV format chunk followed by one data chunk", ErrDecode)
+				return audioInfo{}, fmt.Errorf("%w: expected a WAV format chunk followed by one data chunk", ErrDecode)
 			}
-			measurement, err := measurePCM(chunk, result.Channels)
+			frames, err := consume(chunk, result.SampleRate, result.Channels, result.Channels)
 			if chunk.N != 0 && (err == nil || err == ErrPartialFrame) {
-				return ProbeResult{}, ErrTruncatedPCM
+				return audioInfo{}, ErrTruncatedPCM
 			}
 			if err != nil {
-				return ProbeResult{}, err
+				return audioInfo{}, err
 			}
-			result.pcmMeasurement, dataSeen = measurement, true
+			result.Frames, dataSeen = frames, true
 		}
 		if _, err := io.CopyN(io.Discard, input, chunk.N+padding); err != nil {
-			return ProbeResult{}, wavReadError(err)
+			return audioInfo{}, wavReadError(err)
 		}
 	}
 	if !dataSeen {
-		return ProbeResult{}, fmt.Errorf("%w: missing WAV data chunk", ErrDecode)
+		return audioInfo{}, fmt.Errorf("%w: missing WAV data chunk", ErrDecode)
 	}
 	return result, nil
 }

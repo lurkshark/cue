@@ -66,6 +66,9 @@ func dispatch(args []string) (any, *commandError) {
 		}
 		return probe(args[1])
 	}
+	if args[0] == "listen" {
+		return listen(args[1:])
+	}
 	if !validProjectArgs(args) {
 		return nil, usageError()
 	}
