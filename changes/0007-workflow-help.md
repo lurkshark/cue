@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T090856-3373b73d8ad2b70aed76f30e
 ---
 
@@ -36,7 +36,11 @@ Each ready transition through source, interview, adaptation, casting and awaitin
 - The CGO-disabled evals compiled and failed first for CUE-018 and CUE-019. For CUE-018 the CLI returned usage without discovery guidance, concrete examples, or suggestions for `statsu` and `import scnee`. For CUE-019 an uncast draft led back to context, a ready scene's guidance omitted the missing recording, and `status z-ready` returned `USAGE`. Project status listed scenes in order but omitted their blockers.
 - The CUE-001 through CUE-017 regression run passed. `fireweed verify workflow-help` accepted the evals and reported case-count warnings for CUE-005, CUE-013, and CUE-018. Verification used `CGO_ENABLED=0`, `GOPROXY=off`, and a temporary Go build cache.
 - The implementation-writable `packages/cue/internal/entry/run.go` contains help dispatch, intake guidance, and status routing. `packages/cue/internal/project/setup.go`, `scene_store.go`, and `scene_input.go` can supply read-only readiness from the existing production snapshot and scene documents. The retained `packages/cue/api.go` already supports the evals.
+## Audit
+
+No findings; checked CUE-018, CUE-019
 ## Provenance
 
 - evals 2026-12-22T09:15:01.312946Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=127 failing=7 passing=119
+- audit 2026-12-22T09:15:28.542411Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
