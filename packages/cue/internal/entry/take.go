@@ -122,6 +122,14 @@ func (p *project) reviewGuidance(result map[string]any) {
 	p.resume(result)
 	if p.Issue != nil {
 		result["issue_id"] = p.Issue.ID
+		var ids []string
+		for _, o := range p.currentOptions() {
+			ids = append(ids, o.ID)
+		}
+		if len(ids) > 0 {
+			result["proposal_ids"] = ids
+			result["guidance"] = proposeHelp
+		}
 		result["issue_args"] = "cue show issue"
 	} else if result["coverage"] == "complete" {
 		result["guidance"] = result["guidance"].(string) + " " + issueHelp

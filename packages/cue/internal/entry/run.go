@@ -81,6 +81,10 @@ func execute(args []string, in io.Reader) (any, *diagnostic) {
 		return p.showBrief(), nil
 	case len(args) == 3 && args[0] == "export" && args[1] == "brief":
 		return p.exportBrief(args[2])
+	case len(args) == 2 && args[0] == "show":
+		return p.showOption(args[1])
+	case (len(args) == 4 || len(args) == 6) && args[0] == "review" && args[len(args)-2] == "--out":
+		return p.reviewOption(args[1], args[2:])
 	default:
 		return nil, usage
 	}
@@ -94,4 +98,4 @@ Check a recording with cue probe FILE. Use cue import take FILE for one mono or 
 
 The saved script is fixed. Note discrepancies in a listening report. If a WAV is too large for playback, request shorter frame ranges with review and continue at the exclusive end.
 
-` + issueHelp + "\n\n" + recipeHelp
+` + issueHelp + "\n\n" + recipeHelp + "\n\n" + proposeHelp

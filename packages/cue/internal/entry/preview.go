@@ -18,6 +18,7 @@ for n in [2, 3, 5]:
 Use up to six unique labels (text or integer) and 1–16 clips per option. Use each file's source frames, exclusive end. Supply mono or stereo 24 or 48 kHz PCM16 up to 32 MiB each. Listen for clicks at hard joins. Output is 48 kHz stereo, up to 60 seconds per option.`
 
 type audition struct {
+	ID string `json:"id,omitempty"`
 	recipe.Option
 	Path   string `json:"path,omitempty"`
 	Digest string `json:"sha256"`
@@ -118,12 +119,19 @@ func (p *project) runRecipe(args []string, in io.Reader) (any, *diagnostic) {
 	if p.Issue == nil {
 		return nil, &diagnostic{"NO_ISSUE", issueHelp}
 	}
-	var room string
-	if len(args) == 5 && args[1] == "--room" {
-		room = args[2]
-		args = []string{args[0], args[3], args[4]}
+	var room, dir string
+	propose := len(args) > 0 && args[0] == "--propose"
+	if propose {
+		args = args[1:]
+	} else if len(args) >= 3 && args[len(args)-2] == "--out" {
+		dir = args[len(args)-1]
+		args = args[:len(args)-2]
 	}
-	if len(args) != 3 || args[1] != "--out" {
+	if len(args) == 3 && args[1] == "--room" {
+		room = args[2]
+		args = args[:1]
+	}
+	if len(args) != 1 || (!propose && dir == "") {
 		return nil, &diagnostic{"USAGE", recipeHelp}
 	}
 	src, d := readScript(args[0], in)
@@ -134,7 +142,16 @@ func (p *project) runRecipe(args []string, in io.Reader) (any, *diagnostic) {
 	if d != nil {
 		return nil, d
 	}
-	return b, b.preview(sources, args[2])
+	if !propose {
+		return b, b.preview(sources, dir)
+	}
+	f, d := p.freeze(b, sources)
+	if d != nil {
+		return nil, d
+	}
+	updated := *p
+	updated.Frozen = append(p.Frozen, *f)
+	return b, p.save(updated)
 }
 
 // Output names are ordinal. Labels from a recipe never become paths.

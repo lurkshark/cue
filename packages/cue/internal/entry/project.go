@@ -22,6 +22,7 @@ type project struct {
 	Take     *wave.Info        `json:"take,omitempty"`
 	Notes    []note            `json:"notes,omitempty"`
 	Issue    *issue            `json:"issue,omitempty"`
+	Frozen   []frozen          `json:"frozen,omitempty"`
 	snapshot [32]byte
 	marker   string
 }
@@ -136,6 +137,9 @@ func (p *project) valid() bool {
 		}
 	}
 	if p.Scene != nil && (!p.briefComplete() || !p.Scene.valid()) {
+		return false
+	}
+	if !p.validOptions() {
 		return false
 	}
 	if p.Issue != nil && (!p.Issue.valid(p) || p.Issue.Observation.Revision != p.Revision) {

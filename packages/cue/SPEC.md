@@ -128,6 +128,15 @@ Each WAV MUST be stereo PCM16 at 48000 Hz with hard joins. Preserve 48 kHz sampl
 ### CUE-040
 With no issue return NO_ISSUE. Invalid script, load, ambient file access, empty or past-end clip, missing room binding, duplicate label or exceeding limits (8192 script bytes, six options, 16 clips each, 60 output seconds each) MUST return INVALID_RECIPE. Existing output directory returns OUTPUT_EXISTS. All failures MUST be nonzero with error.code, leaving no output or project change even on a late bad clip. Help MUST explain preview, loops, room and source frames.
 
+### CUE-041
+`cue run --propose FILE [--room WAV]` MUST save the same options as preview without requiring an output directory. Return project, unchanged revision, issue_id, take_sha256, script_sha256, supplied room_sha256 and ordered options including unique id, label, frames, WAV sha256 and clips. Nested next MUST give proposal_ids and point to show issue, which includes those options under options. Invalid recipes MUST return INVALID_RECIPE without saving any options or changing next.
+
+### CUE-042
+`cue review ID [START END] --out PATH` MUST replay a frozen WAV or exact half-open stereo excerpt (48 kHz, up to ten seconds for ranges) after removing external inputs and after brief changes. Return id, full sha256, start_frame, end_frame and stage audition. Preserve next and raw notes. Use INVALID_RANGE, OUTPUT_EXISTS, UNKNOWN_OPTION and DAMAGED_OPTION respectively for bad bounds, occupied output, absent ID and altered frozen audio. Leave destinations untouched on errors.
+
+### CUE-043
+`cue show ID` MUST return option (including clips), issue with cited observation, base_revision, project, take_sha256, script_sha256 and supplied room_sha256 even after a brief change clears proposal_ids from next. Help MUST explain how to propose, recover and hear an ID. Return approval pending on show ID even after playback.
+
 ## Decisions
 
 - import-source: Retrying an import of the same bytes at the same ID returns the existing receipt without advancing the revision.

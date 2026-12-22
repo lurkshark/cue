@@ -28,7 +28,7 @@ func (p *project) showIssue() (any, *diagnostic) {
 	if p.Issue == nil {
 		return nil, &diagnostic{"NO_ISSUE", issueHelp}
 	}
-	return map[string]any{"project": p.ID, "revision": p.Revision, "issue": p.Issue, "guidance": "Compare independent options with cue run. See cue repair --help."}, nil
+	return map[string]any{"project": p.ID, "revision": p.Revision, "issue": p.Issue, "options": p.currentOptions(), "guidance": "Compare independent options with cue run. See cue repair --help."}, nil
 }
 
 func (p *project) cite(number, rev, expect, compare string) (any, *diagnostic) {
