@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: audit
+phase: impl
 run: 20261222T230416-87bbc6678267ec055c09cf66
 ---
 
@@ -51,10 +51,11 @@ Delivery review MUST page through the complete long master and transitions. Term
 - The audit follow-up passed `CGO_ENABLED=0 GOPROXY=off fireweed verify delivery-handoff` for the evals phase with the same five B02 case-count warnings.
 ## Audit
 
-- CUE-142: "Neither program acceptance nor verification may change component approvals." - The eval checks component approvals after verification and again after reopening the delivery. It never asserts that they remain unchanged while the delivery is approved, so reopening could mask a change caused by acceptance.
+No findings; checked CUE-141, CUE-142, CUE-143
 ## Provenance
 
 - evals 2026-12-22T23:15:47.310485Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=932 failing=9 passing=923
 - audit 2026-12-22T23:16:17.855199Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-22T23:19:52.825238Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=932 failing=9 passing=923
+- audit 2026-12-22T23:20:15.668994Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
