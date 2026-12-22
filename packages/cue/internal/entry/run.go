@@ -11,8 +11,8 @@ type diagnostic struct {
 	Hint string `json:"hint"`
 }
 
-func Run(args []string, _ io.Reader, out, errOut io.Writer) int {
-	value, problem := execute(args)
+func Run(args []string, in io.Reader, out, errOut io.Writer) int {
+	value, problem := execute(args, in)
 	exit := 0
 	if problem != nil {
 		value = map[string]any{"error": problem}
@@ -25,7 +25,7 @@ func Run(args []string, _ io.Reader, out, errOut io.Writer) int {
 	return exit
 }
 
-func execute(args []string) (any, *diagnostic) {
+func execute(args []string, in io.Reader) (any, *diagnostic) {
 	if (len(args) == 1 && (args[0] == "help" || args[0] == "--help")) || (len(args) == 2 && (args[0] == "scene" || args[0] == "repair") && args[1] == "--help") {
 		return map[string]string{"guidance": offlineHelp}, nil
 	}
@@ -51,6 +51,8 @@ func execute(args []string) (any, *diagnostic) {
 		return nil, problem
 	}
 	switch {
+	case args[0] == "run":
+		return p.runRecipe(args[1:], in)
 	case len(args) == 8 && args[0] == "issue" && args[2] == "--revision" && args[4] == "--expect" && args[6] == "--compare":
 		return p.cite(args[1], args[3], args[5], args[7])
 	case len(args) == 2 && args[0] == "show" && args[1] == "issue":
@@ -92,4 +94,4 @@ Check a recording with cue probe FILE. Use cue import take FILE for one mono or 
 
 The saved script is fixed. Note discrepancies in a listening report. If a WAV is too large for playback, request shorter frame ranges with review and continue at the exclusive end.
 
-` + issueHelp
+` + issueHelp + "\n\n" + recipeHelp

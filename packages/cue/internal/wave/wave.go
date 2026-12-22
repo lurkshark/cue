@@ -122,21 +122,27 @@ func (w Info) WriteExcerpt(input io.ReaderAt, output io.Writer, start, end int64
 	}
 	width := w.Channels * 2
 	size := (end - start) * width
+	if _, err := output.Write(header(w.Rate, w.Channels, end-start)); err != nil {
+		return err
+	}
+	_, err := io.CopyN(output, io.NewSectionReader(input, w.offset+start*width, size), size)
+	return err
+}
+
+func header(rate, channels, frames int64) []byte {
+	width := channels * 2
+	size := frames * width
 	header := []byte("RIFF....WAVEfmt ....................data....")
 	le := binary.LittleEndian
 	le.PutUint32(header[4:], uint32(36+size))
 	le.PutUint32(header[16:], 16)
 	le.PutUint16(header[20:], 1)
-	le.PutUint16(header[22:], uint16(w.Channels))
-	le.PutUint32(header[24:], uint32(w.Rate))
-	le.PutUint32(header[28:], uint32(w.Rate*width))
+	le.PutUint16(header[22:], uint16(channels))
+	le.PutUint32(header[24:], uint32(rate))
+	le.PutUint32(header[28:], uint32(rate*width))
 	le.PutUint16(header[32:], uint16(width))
 	le.PutUint16(header[34:], 16)
 	le.PutUint32(header[40:], uint32(size))
 
-	if _, err := output.Write(header); err != nil {
-		return err
-	}
-	_, err := io.CopyN(output, io.NewSectionReader(input, w.offset+start*width, size), size)
-	return err
+	return header
 }
