@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T092216-0ca53d8984a7de6ad48fb99e
 ---
 
 ## Motivation
@@ -14,13 +16,13 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 5, 7.
 
 ## Added
 
-### new:audio-probe-wav
+### CUE-020
 probe MUST report input sample rate, decoded channels, frame count per channel, duration_ms rounded upward, byte digest, absolute peak and downmixed peak for PCM16 WAV. Honor ancillary chunks and odd padding. Distinguish nearly canceled stereo from actual silence.
 
-### new:audio-probe-mpeg
+### CUE-021
 For MP3 probe MUST measure decoded audio, including both channels, and support files longer than a single audition without returning samples. Probe uses caller paths independently of project state.
 
-### new:audio-probe-invalid
+### CUE-022
 Missing files, unsupported formats, truncated PCM, partial final frames and undecodable streams MUST give distinguishable actionable failures with no misleading successful metadata or modifications.
 
 ## Modified
@@ -28,3 +30,18 @@ Missing files, unsupported formats, truncated PCM, partial final frames and unde
 ## Removed
 
 ## Decisions
+
+- The probe JSON reports `sample_rate` in Hz and uses `channels`, `frames`, `duration_ms`, `digest`, `peak`, and `downmixed_peak` as its other measurement keys. Mono MP3 reports one channel even if the decoder expands it internally.
+- Peaks are linear amplitudes relative to full scale, with PCM16 samples scaled by 32768. The stereo downmix peak is taken after averaging each frame's signed samples with equal weights.
+- Each of the five failure categories in CUE-022 has its own `error.code`. A WAV whose declared PCM bytes are missing is truncated, while a complete data chunk ending mid-frame has a partial final frame.
+
+## Notes
+
+- `CGO_ENABLED=0 go test -count=1 ./packages/cue/evals -run '^Test_CUE_02[012]_' -v` compiled and failed for all three assigned IDs. WAV and MP3 probes returned `USAGE`, probe help was unavailable, and the five invalid inputs shared the generic `USAGE` diagnostic.
+- `CGO_ENABLED=0 go test -count=1 ./... -skip '^Test_CUE_02[012]_'` and the Fireweed boundary check passed. Verification used a temporary Go build cache because the default cache was outside the writable sandbox.
+- The generated MP3s were checked offline. The stereo file decodes to 1,874,304 frames per channel at 48 kHz, with signal beginning after a 36-second silent lead-in. The mono file decodes to 4,608 silent frames at 48 kHz.
+- Implementation can route the project-independent command in disposable `packages/cue/internal/entry/run.go`, register its help in `packages/cue/internal/entry/help.go`, and add the media measurement and diagnostics in new disposable files under `packages/cue/internal/`. The existing dispatcher provides the fail-first behavior, so no temporary stub is needed.
+## Provenance
+
+- evals 2026-12-22T09:26:28.367516Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=141 failing=14 passing=126
+
