@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T123149-b0dbe022b3cabf00cdf591ee
 ---
 
 ## Motivation
@@ -16,13 +18,13 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 7–10.
 
 ## Added
 
-### new:review-ledger-targets
+### CUE-054
 Expose independent revision tokens, blockers and pending, approved, revision-requested and stale states. An approval MUST bind only its target and current inputs. Reject approval of an incomplete or damaged target. Require upstream readiness for component scene approval. Bind each token to the target, current inputs and latest event for that target. Atomically reject an intervening decision or note even on unchanged content. Events elsewhere leave it valid.
 
-### new:review-ledger-history
+### CUE-055
 Persist actor, attribution source, target, token, action, rationale and chronology. A note MUST leave an earlier approval in force. A revision request MUST surface on resume. Distinguish an agent reporting a producer choice from authenticated human approval. Reject stale tokens, missing reasons and identity claims outside authority.
 
-### new:review-ledger-invalidation
+### CUE-056
 A changed line MUST retire coverage of the affected script, dependent selection and scene without changing unaffected voice decisions or other scenes. Changing listening-only evidence may warrant review but MUST preserve matched audio. Prior versions and their decisions stay inspectable.
 
 ## Modified
@@ -30,3 +32,25 @@ A changed line MUST retire coverage of the affected script, dependent selection 
 ## Removed
 
 ## Decisions
+
+- Project and scene status expose an `approvals` array with `target`, `token`, `state`, and `blockers` for each target. Scene status includes the script, used voices, selected take targets including stale selections, and the scene itself. The revision-requested state is encoded as `revision_requested`.
+
+- A scene needs current script, used voice, and required selected take approvals, with all required recordings usable. Listening reports can be recorded before or after approval.
+
+- The CLI accepts `--actor agent` for the agent's own action and `--actor producer` to report the producer's choice. History records `attribution_source` as `agent` or `agent_reported` respectively. The CLI has no authenticated human identity input.
+
+- `history [TARGET]` returns decision events in commit order in `decisions`, with the accepted token and the supplied rationale in `reason`. Decisions preserve the project content revision, and a stale token returns `STALE_DECISION_TOKEN` with the target in `error.subject`.
+
+- Script and scene decisions expose the document version as `scene_revision`. Pass that value to `cue show scene:ID --at REV` to recover the document tied to the decision.
+
+## Notes
+
+- The focused public-facade run compiled and failed all seven new evals. For CUE-054, status lacks decision tokens and help does not recognize `decide`. For CUE-055, project-wide `history` returns `USAGE` after successful playback and a heard report. For CUE-056, status lacks the approval entries needed to start the line-edit and listening-sample scenarios.
+
+- The existing Go suite passed with CUE-054 through CUE-056 excluded. The boundary hook and `fireweed verify review-ledger` passed. Verification ran with CGO disabled and `GOPROXY=off`. Fireweed reported existing case-count warnings for CUE-005, CUE-013, and CUE-018.
+
+- CUE-054 and CUE-055 can use implementation-writable `packages/cue/internal/entry/run.go` and `help.go` for dispatch, status, history, and resume, with a disposable ledger file beside `packages/cue/internal/project/catalog.go` for the transaction and event storage. CUE-056 can use the versioned documents and selection inputs in `scene_store.go`, `recording.go`, and `voice_samples.go`, with the existing media checks in `recording_check.go`. The public facade compiled without a stub.
+## Provenance
+
+- evals 2026-12-22T12:37:26.183022Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=340 failing=7 passing=330
+
