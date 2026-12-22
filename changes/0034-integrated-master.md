@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20261222T153910-a701d30942e3ff5c0b3ec997
 ---
 
@@ -44,10 +44,13 @@ master MUST render the active edit, defaulting to uncut audio, with stable PCM, 
 - The CUE-088 committed-edit and overload-finalization scenario skips while `cue api Scene.set_edit` reports `API_SYMBOL_NOT_FOUND`. The queued stage-performance change supplies the public setup operation. The CUE-086 overload case already exercises a valid pair of repeated cuts whose equal-power overlap exceeds full scale, and CUE-088 separately exercises the uncut master, export, and persisted renders after a selection change.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify integrated-master` passed the evals phase with the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, and CUE-060. `CGO_ENABLED=0 GOPROXY=off go test -count=1 ./... -skip '^Test_CUE_08[6-8]_'` passed.
 - Implementation can add command dispatch and help in `packages/cue/internal/entry/run.go` and `help.go`, with command handlers alongside `listen.go`. PCM processing and maps can live alongside `packages/cue/internal/media/audio_splice.go`. Selection and immutable artifacts can use the implementation-writable `packages/cue/internal/project/` package alongside `recording_check.go`, `media_store.go`, and `export.go`. The retained facade already compiles and returns the fail-first diagnostics, so no stub is needed.
+- The CUE-088 audit eval checks public `history` and `next` before finishing and after audition, draft render, active render, master and master export. It accepts an unpublished delivery in `next` and checks that no registration appears in project history. The targeted offline rerun compiled and reported eight top-level failures with the expected `USAGE` diagnostics across CUE-086 through CUE-088, including the new eval at its first audition. The committed-edit scenario still skips pending stage-performance.
+- After the audit update, `CGO_ENABLED=0 GOPROXY=off fireweed verify integrated-master` passed the evals phase with the same four B02 warnings. The offline regression suite passed with `go test -count=1 ./... -skip '^Test_CUE_08[6-8]_'`.
 ## Provenance
 
 - evals 2026-12-22T15:46:34.570687Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=603 failing=14 passing=584
 - audit 2026-12-22T15:48:21.835679Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- evals 2026-12-22T15:51:02.613433Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=604 failing=15 passing=584
 
 ## Audit
 

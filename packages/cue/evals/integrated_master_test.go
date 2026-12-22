@@ -224,6 +224,41 @@ func Test_CUE_088_RenderWithoutDraftUsesTheActiveAudio(t *testing.T) {
 	assertEditPCM(t, pcm, source)
 }
 
+func Test_CUE_088_RenderAuditionAndExportLeavePublicationUnregistered(t *testing.T) {
+	f, _, draft := newIntegratedMix(t)
+	path := writeMixDraft(t, draft)
+	before := callMix(t, f, "history")
+	assertLedgerSuccess(t, before, f.current)
+
+	assertUnpublished := func(operation string) {
+		t.Helper()
+		assertEquivalentWorkflowResults(t, before, callMix(t, f, "history"))
+		result := callMix(t, f, "next")
+		assertLedgerSuccess(t, result, f.current)
+		var state struct {
+			Delivery struct {
+				Published bool `json:"published"`
+			} `json:"delivery"`
+		}
+		requireOK(t, json.Unmarshal(result.body, &state))
+		if state.Delivery.Published {
+			t.Errorf("%s must leave publication unregistered, got %s", operation, result.body)
+		}
+	}
+
+	assertUnpublished("project setup")
+	assertLedgerSuccess(t, callMix(t, f, "audition", "01", path, "coda"), f.current)
+	assertUnpublished("audition")
+	readMixArtifact(t, f, callMix(t, f, "render", "01", path), "preview")
+	assertUnpublished("draft render")
+	readMixArtifact(t, f, callMix(t, f, "render", "01"), "")
+	assertUnpublished("render")
+	master := readMixArtifact(t, f, callMix(t, f, "master", "01"), "master")
+	assertUnpublished("master")
+	exportMix(t, f, master)
+	assertUnpublished("master export")
+}
+
 func Test_CUE_088_MasterUsesACommittedEditWhenStagingIsAvailable(t *testing.T) {
 	f, source, _ := newIntegratedMix(t)
 	api := callMix(t, f, "api", "Scene.set_edit")
