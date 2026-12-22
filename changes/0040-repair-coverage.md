@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T172919-9c41cbfc1b11166973f6a742
 ---
 
 ## Motivation
@@ -14,10 +16,10 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 4, 6, 8
 
 ## Added
 
-### new:repair-coverage-clocks
+### CUE-103
 Expose independent raw and edited progress, map result frames to source spans including both sides of a crossfade, and mark generated silence. The active repair MUST lead to affected output windows on resume. Raw observations remain available without granting edited coverage.
 
-### new:repair-coverage-recheck
+### CUE-104
 Bind a heard interval to the exact edited audio identity. If the edit changes, earlier progress MUST remain attributable without covering different output. Restore the earliest outstanding check and identify the verified edit after a later pass. Reject raw clock offsets offered for edited evidence.
 
 ## Modified
@@ -25,3 +27,16 @@ Bind a heard interval to the exact edited audio identity. If the edit changes, e
 ## Removed
 
 ## Decisions
+
+- An edited review page returns `time_map.spans` clipped to the page. Result frames stay absolute on the 48 kHz edit clock, source contributors use the existing source-aligned frame map, and generated silence uses `kind: "gap"`.
+- A later edit that moves or changes a previously verified passage makes the check outstanding again. Its earlier pass remains in issue history with the original edit identity.
+
+## Notes
+
+- `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_10[34]_' -count=1 -v` compiled and exercised both IDs through `cue.RunWith` with synthetic audio. CUE-103 reached page 2 of the committed edit, where the page omitted the contributors present in `show edit:ID`. CUE-104 committed the second trim and found that `next` still reported the earlier pass and led with the later issue, skipping the earlier passage at its new position.
+- The implementation-writable paths are `packages/cue/internal/entry/review.go` and `packages/cue/internal/project/review.go` for page maps, and `packages/cue/internal/project/repair.go`, `issue_resolution.go`, and `issue_verification.go` for repair validity, issue history, and resume. The retained facade provides runtime fail-first evidence without a stub.
+- `CGO_ENABLED=0 GOPROXY=off fireweed verify repair-coverage` passed the evals phase with 664 passing cases, 2 skipped cases, and the 2 expected fail-first cases. Existing B02 case-count warnings remain for CUE-005, CUE-013, CUE-018, and CUE-060.
+## Provenance
+
+- evals 2026-12-22T17:35:31.885563Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=668 failing=2 passing=664
+
