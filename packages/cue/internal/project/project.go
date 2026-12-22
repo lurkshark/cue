@@ -34,6 +34,15 @@ type marker struct {
 	Identity
 }
 
+type Project struct {
+	initial  Identity
+	metadata *os.Root
+}
+
+func (p *Project) Close() {
+	p.metadata.Close()
+}
+
 func Init(path string) (Identity, error) {
 	info, err := os.Stat(path)
 	switch {
@@ -114,69 +123,88 @@ func publishMarker(root *os.Root, value marker) error {
 	return metadata.Rename(tempName, markerName)
 }
 
-func Resolve(override string) (Identity, error) {
+func Resolve(override string) (*Project, error) {
 	if override != "" {
 		info, err := os.Stat(override)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			return Identity{}, ErrMissing
+			return nil, ErrMissing
 		case err != nil:
-			return Identity{}, err
+			return nil, err
 		case !info.IsDir():
-			return Identity{}, ErrMissing
+			return nil, ErrMissing
 		}
 		root, err := filepath.EvalSymlinks(override)
 		if err != nil {
-			return Identity{}, err
+			return nil, err
 		}
-		return readMarker(root)
+		if !filepath.IsAbs(root) {
+			caller, err := physicalCaller()
+			if err != nil {
+				return nil, err
+			}
+			root = filepath.Join(caller, root)
+		}
+		return openProject(root)
 	}
 
-	cwd, err := os.Getwd()
+	root, err := physicalCaller()
 	if err != nil {
-		return Identity{}, err
-	}
-	root, err := filepath.EvalSymlinks(cwd)
-	if err != nil {
-		return Identity{}, err
+		return nil, err
 	}
 	for {
-		id, err := readMarker(root)
+		p, err := openProject(root)
 		if !errors.Is(err, ErrMissing) {
-			return id, err
+			return p, err
 		}
 		parent := filepath.Dir(root)
 		if parent == root {
-			return Identity{}, ErrMissing
+			return nil, ErrMissing
 		}
 		root = parent
 	}
 }
 
-func readMarker(root string) (Identity, error) {
+func physicalCaller() (string, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(cwd)
+}
+
+func openProject(root string) (*Project, error) {
 	dir := filepath.Join(root, metadataDir)
 	info, err := os.Lstat(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return Identity{}, ErrMissing
+		return nil, ErrMissing
 	case err != nil:
-		return Identity{}, err
+		return nil, err
 	case info.Mode()&fs.ModeSymlink != 0:
-		return Identity{}, fmt.Errorf("project metadata directory %q is a symbolic link", dir)
+		return nil, fmt.Errorf("project metadata directory %q is a symbolic link", dir)
 	case !info.IsDir():
-		return Identity{}, ErrMissing
+		return nil, ErrMissing
 	}
 	metadata, err := os.OpenRoot(dir)
 	if err != nil {
-		return Identity{}, err
+		return nil, err
 	}
-	defer metadata.Close()
 	if opened, err := metadata.Stat("."); err != nil || !os.SameFile(info, opened) {
-		return Identity{}, fmt.Errorf("project metadata directory %q changed while opening it", dir)
+		metadata.Close()
+		return nil, fmt.Errorf("project metadata directory %q changed while opening it", dir)
 	}
+	id, err := readMarker(metadata)
+	if err != nil {
+		metadata.Close()
+		return nil, err
+	}
+	return &Project{initial: id, metadata: metadata}, nil
+}
 
-	path := filepath.Join(dir, markerName)
-	info, err = metadata.Lstat(markerName)
+func readMarker(metadata *os.Root) (Identity, error) {
+	path := filepath.Join(metadata.Name(), markerName)
+	info, err := metadata.Lstat(markerName)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return Identity{}, ErrMissing
