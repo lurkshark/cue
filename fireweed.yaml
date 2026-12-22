@@ -1,0 +1,35 @@
+agent:
+    commands:
+        worker:
+            - codex
+            - exec
+            - '{prompt}'
+    default: worker
+audit:
+    enabled: true
+authoring:
+    max_unapproved: 32
+base: main
+fireweed: '>=0.3, <0.4'
+hooks:
+    boundaries: go run .fireweed/hooks.go boundaries
+    eval: go run .fireweed/hooks.go eval {module_dir} {report}
+    setup: go mod download
+module_defaults:
+    disposable:
+        - internal/**
+    evals:
+        - evals/**
+    interface:
+        - api.go
+modules:
+    - packages/*
+protected:
+    - .fireweed/**
+    - fireweed.yaml
+    - AGENTS.md
+    - SYSTEM.md
+remote: origin
+version: 1
+worker_writable:
+    - go.sum

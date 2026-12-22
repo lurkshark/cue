@@ -1,0 +1,22 @@
+{
+  "signal.wav": {
+    "sample_rate_hz": 48000,
+    "channels": 2,
+    "frames": 153601,
+    "duration_ms": 3201,
+    "sha256": "d7f23ba2e886fda0fe3b6cdf817916ac5fae18dab055340ff8f5392ba4f5cae5"
+  },
+  "room.wav": {
+    "sample_rate_hz": 24000,
+    "channels": 1,
+    "frames": 24000,
+    "duration_ms": 1000,
+    "sha256": "84300806b57fef20bc71c96b3a52e619f89543ce1f9ada533609a36056ced090"
+  },
+  "story.txt": {
+    "sha256": "b7992879ebd8bc2c65ea93b58bea3bc588c13e63b9114d475a6dda6687eb254a"
+  },
+  "brief.md": {
+    "sha256": "36d02e0fea9a77651e8e3795da8dcf0eee361c2f93c1ed1d728d428f3a88e677"
+  }
+}
