@@ -1,6 +1,7 @@
 ---
+audit_rounds: 1
 module: cue
-phase: audit
+phase: evals
 run: 20261222T213733-1cfe8315760a0ad1b154cd21
 ---
 
@@ -49,4 +50,8 @@ For a searchable sample and verified manifest, one reel MUST merge exact placeme
 ## Provenance
 
 - evals 2026-12-22T21:47:08.868376Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=891 failing=17 passing=874
+- audit 2026-12-22T22:00:28.576305Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
+## Audit
+
+- CUE-132: "Reject inconsistent supplied manifests." - The rejection check lacks a valid assertion of the absolute manifest path. A leading word boundary rejects even the exact expected subject.
