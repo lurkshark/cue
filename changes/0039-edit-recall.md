@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T171237-e0addadeb1d8f74ad34c94e8
 ---
 
@@ -38,7 +38,11 @@ Cue MUST list prior edit IDs, reasons, parents and current flag. Resolve an old 
 - The evals use separate invocations, a fresh audition cache, and synthetic stereo recordings. They check saved edit provenance and replay, independent comparison windows, damaged render and source bytes, historical direct and proposal lookup, repair validation, and a new commit that preserves playback of the superseded cut.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify edit-recall` passed the evals phase with 658 passing cases, 2 skipped cases, and 4 expected fail-first cases including the history subtest. Existing B02 case-count warnings remain for CUE-005, CUE-013, CUE-018, and CUE-060.
 - The writable command paths are in `packages/cue/internal/entry/takes.go`, `run.go`, `listen.go`, `batch.go`, and `help.go`. Catalog and history can extend `packages/cue/internal/project/performances.go`, `performance_edit.go`, `run_commit.go`, `review.go`, and `proposals.go`. Hosted lookup and discovery can extend `packages/cue/internal/hosted/performance_edit.go` and `registry.go`. The existing public facade provides fail-first evidence without a new stub.
+## Audit
+
+No findings; checked CUE-101, CUE-102
 ## Provenance
 
 - evals 2026-12-22T17:19:54.145765Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=664 failing=4 passing=658
+- audit 2026-12-22T17:20:18.446477Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
