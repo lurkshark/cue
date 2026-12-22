@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T120721-55bd60545d858a1563c99b95
 ---
 
@@ -41,7 +41,11 @@ A supplied sample MUST find repeated occurrences even with different levels, rep
 - The Go suite passed with CUE-050 and CUE-051 excluded. `fireweed verify listening-windows` passed in the evals phase with the existing case-count warnings for CUE-005, CUE-013, and CUE-018. Verification used `CGO_ENABLED=0`, `GOPROXY=off`, and a temporary Go build cache.
 
 - The retained public facade compiles without a stub. Dispatch and help are implementation-writable in `packages/cue/internal/entry/run.go` and `help.go`. Plan construction and candidate receipts can live in a new disposable file under `packages/cue/internal/entry/`. The media analysis and sample matcher can live under `packages/cue/internal/media/`, using the retained-take resolver in `packages/cue/internal/project/reel_sources.go`.
+## Audit
+
+No findings; checked CUE-050, CUE-051
 ## Provenance
 
 - evals 2026-12-22T12:13:23.565776Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=312 failing=14 passing=295
+- audit 2026-12-22T12:13:47.952227Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
