@@ -73,10 +73,12 @@ func reviewTiming(p *project.Project, scene string, args []string) (any, *comman
 		}
 		return struct {
 			projectResult
-			Scene    string                `json:"scene"`
-			Sounds   []project.TimingSound `json:"sounds"`
-			Guidance string                `json:"guidance"`
-		}{projectResult{timing.Identity, next}, timing.Scene, timing.Sounds, guidance}, nil
+			Scene       string                `json:"scene"`
+			Sounds      []project.TimingSound `json:"sounds"`
+			Guidance    string                `json:"guidance"`
+			IssueReport *issueReport          `json:"issue_report"`
+		}{projectResult{timing.Identity, next}, timing.Scene, timing.Sounds, guidance,
+			newIssueReport(root, timing.Scene, timing.Take.Ref, timing.Take.Digest)}, nil
 	}
 	return timingPairResult(root, timing), nil
 }
@@ -131,11 +133,13 @@ func timingPairResult(root string, timing project.TimingReview) any {
 		LineMinusSoundMS *int64                 `json:"line_minus_sound_ms"`
 		Plan             []windowsPlanEntry     `json:"plan"`
 		Guidance         string                 `json:"guidance"`
+		IssueReport      *issueReport           `json:"issue_report"`
 	}{
 		projectResult: projectResult{timing.Identity, next}, Scene: timing.Scene,
 		Ref: timing.Take.Ref, Stage: stage, Digest: timing.Take.Digest, Sound: timing.Sound,
 		Line:             timingLine{timing.Line, timing.LineText},
 		LineMinusSoundMS: offset, Plan: plan, Guidance: guidance,
+		IssueReport: newIssueReport(root, timing.Scene, timing.Take.Ref, timing.Take.Digest),
 	}
 }
 

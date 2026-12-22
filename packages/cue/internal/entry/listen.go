@@ -30,20 +30,21 @@ type listenRequest struct {
 
 type listenResult struct {
 	*project.Identity
-	Digest           string   `json:"digest"`
-	Stage            string   `json:"stage,omitempty"`
-	SourceSampleRate int64    `json:"source_sample_rate"`
-	StartFrame       int64    `json:"start_frame"`
-	EndFrame         int64    `json:"end_frame"`
-	DurationMS       int64    `json:"duration_ms"`
-	Label            string   `json:"label"`
-	SampleRate       int      `json:"sample_rate"`
-	Channels         int      `json:"channels"`
-	MixMethod        string   `json:"mix_method,omitempty"`
-	AudioURL         string   `json:"audio_url,omitempty"`
-	Path             string   `json:"path,omitempty"`
-	NextArgs         []string `json:"next_args,omitempty"`
-	Guidance         string   `json:"guidance"`
+	Digest           string       `json:"digest"`
+	Stage            string       `json:"stage,omitempty"`
+	SourceSampleRate int64        `json:"source_sample_rate"`
+	StartFrame       int64        `json:"start_frame"`
+	EndFrame         int64        `json:"end_frame"`
+	DurationMS       int64        `json:"duration_ms"`
+	Label            string       `json:"label"`
+	SampleRate       int          `json:"sample_rate"`
+	Channels         int          `json:"channels"`
+	MixMethod        string       `json:"mix_method,omitempty"`
+	AudioURL         string       `json:"audio_url,omitempty"`
+	Path             string       `json:"path,omitempty"`
+	NextArgs         []string     `json:"next_args,omitempty"`
+	Guidance         string       `json:"guidance"`
+	IssueReport      *issueReport `json:"issue_report,omitempty"`
 }
 
 func parseListen(args []string) (listenRequest, *commandError) {
@@ -157,6 +158,7 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 	}
 	var window media.Window
 	var identity *project.Identity
+	var report *issueReport
 	label := filepath.Base(req.file)
 	if strings.HasPrefix(req.file, project.TakePrefix) {
 		p, diagnostic := resolveProject(override)
@@ -179,6 +181,7 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 		}
 		identity, label = &id, take.Ref
 		req.projectOverride, req.projectRoot = override, p.RootPath()
+		report = newIssueReport(req.projectRoot, take.Scene, take.Ref, take.Digest)
 	} else {
 		var err error
 		window, err = media.ReadWindow(req.file, req.bounds)
@@ -204,7 +207,7 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 		Digest:   window.Digest, SourceSampleRate: window.SampleRate,
 		StartFrame: start, EndFrame: end, DurationMS: media.DurationMS(end-start, window.SampleRate),
 		Label: label, SampleRate: media.CompactRate, Channels: 1,
-		Guidance: listenGuidance,
+		Guidance: listenGuidance, IssueReport: report,
 	}
 	if req.stereo {
 		result.SampleRate, result.Channels = media.StereoRate, 2

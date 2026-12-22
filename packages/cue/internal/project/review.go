@@ -142,6 +142,7 @@ type ReviewObservation struct {
 	EndMS   int64  `json:"end_ms"`
 	Actor   string `json:"actor"`
 	Note    string `json:"note"`
+	Scene   string `json:"-"`
 }
 
 func (p *Project) ReportHeard(ref, digest, note string, startMS, endMS int64) (Identity, ReviewObservation, error) {
@@ -184,7 +185,10 @@ func (p *Project) ReportHeard(ref, digest, note string, startMS, endMS int64) (I
 			return Identity{}, ReviewObservation{}, err
 		}
 	}
-	observation := ReviewObservation{take.Ref, digest, RawReviewStage, startMS, endMS, "agent", note}
+	observation := ReviewObservation{
+		Ref: take.Ref, Digest: digest, Stage: RawReviewStage, StartMS: startMS, EndMS: endMS,
+		Actor: "agent", Note: note, Scene: take.Scene,
+	}
 	if _, err := tx.Exec(`INSERT INTO review_observations
 		(ref, digest, stage, start_ms, end_ms, start_frame, end_frame, actor, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		observation.Ref, observation.Digest, observation.Stage, startMS, endMS, start, end, observation.Actor, observation.Note); err != nil {

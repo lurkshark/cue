@@ -39,7 +39,9 @@ func review(p *project.Project, override string, args []string, handles audioHan
 		return struct {
 			projectResult
 			project.ReviewObservation
-		}{projectResult{id, scopedArgs(override, "next")}, observation}, nil
+			IssueReport *issueReport `json:"issue_report"`
+		}{projectResult{id, scopedArgs(override, "next")}, observation,
+			newIssueReport(p.RootPath(), observation.Scene, observation.Ref, observation.Digest)}, nil
 	case len(args) == 3 && args[1] == "--page":
 		var err error
 		number, err = strconv.ParseInt(args[2], 10, 64)
@@ -78,8 +80,10 @@ func reviewTranscript(p *project.Project, ref string) (any, *commandError) {
 		Matches     []project.TranscriptMatch `json:"matches"`
 		Differences []difference              `json:"differences"`
 		Guidance    string                    `json:"guidance"`
+		IssueReport *issueReport              `json:"issue_report"`
 	}{projectResult{identity, scopedArgs(p.RootPath(), "review", ref)},
-		alignment.Take, alignment.AudioSHA256, alignment.Matches, differences, guidance}, nil
+		alignment.Take, alignment.AudioSHA256, alignment.Matches, differences, guidance,
+		newIssueReport(p.RootPath(), alignment.Scene, alignment.Take, alignment.AudioSHA256)}, nil
 }
 
 func openReviewPage(p *project.Project, ref string, number int64, handles audioHandles) (any, *commandError) {
@@ -98,7 +102,7 @@ func openReviewPage(p *project.Project, ref string, number int64, handles audioH
 		DurationMS: media.DurationMS(page.EndFrame-page.StartFrame, rate),
 		Label:      fmt.Sprintf("%s raw review page %d", ref, number),
 		SampleRate: media.CompactRate, Channels: 1, MixMethod: mix,
-		Guidance: listenGuidance,
+		Guidance: listenGuidance, IssueReport: newIssueReport(p.RootPath(), page.Take.Scene, page.Take.Ref, page.Take.Digest),
 	}
 	receipt := playbackReceipt{
 		listenResult: result, Source: []byte(p.RootPath()), TakeRef: ref,

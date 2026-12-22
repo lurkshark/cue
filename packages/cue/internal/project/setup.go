@@ -23,6 +23,7 @@ type Production struct {
 	HasBrief        bool
 	Approvals       []ApprovalStatus
 	RevisionRequest string
+	OpenIssues      []Issue
 }
 
 func (p Production) FirstSource() string {
@@ -57,8 +58,11 @@ func (p *Project) Production(mode ProductionView) (Production, error) {
 	if err != nil || mode == ProductionPreview {
 		return state, err
 	}
-	if mode == ProductionResume && (tx == nil || !tx.hasDecisions) {
-		return state, nil
+	if mode == ProductionResume {
+		state.OpenIssues, err = tx.issues("", true)
+		if err != nil || tx == nil || !tx.hasDecisions {
+			return state, err
+		}
 	}
 	view, err := p.approvalView(tx)
 	if err != nil {

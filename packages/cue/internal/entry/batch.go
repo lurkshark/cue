@@ -178,6 +178,7 @@ type batchResult struct {
 	Path           string           `json:"path,omitempty"`
 	NextArgs       []string         `json:"next_args,omitempty"`
 	Guidance       string           `json:"guidance"`
+	IssueReport    *issueReport     `json:"issue_report,omitempty"`
 }
 
 func listenBatch(in io.Reader, override string, args []string) (any, *commandError) {
@@ -233,6 +234,9 @@ func listenBatch(in io.Reader, override string, args []string) (any, *commandErr
 	}
 
 	result := batchResult{Identity: identity, SampleRate: reel.Rate, Channels: reel.Channels, Guidance: listenGuidance}
+	if p != nil {
+		result.IssueReport = batchIssueReport(p.RootPath(), plan, takes)
+	}
 	if req.output != "" {
 		result.Path = req.output
 		result.ReelEndFrame = reel.Frames
@@ -276,6 +280,21 @@ func listenBatch(in io.Reader, override string, args []string) (any, *commandErr
 		start = end
 	}
 	return nil, invalidReelPage()
+}
+
+func batchIssueReport(root string, plan []batchEntry, takes map[string]project.Take) *issueReport {
+	first := takes[plan[0].ref]
+	ref, digest := first.Ref, first.Digest
+	for _, entry := range plan[1:] {
+		take := takes[entry.ref]
+		if take.Scene != first.Scene {
+			return newIssueReport(root, "", "", "")
+		}
+		if take.Ref != first.Ref {
+			ref, digest = "", ""
+		}
+	}
+	return newIssueReport(root, first.Scene, ref, digest)
 }
 
 func batchWindow(p *project.Project, takes map[string]project.Take, entry batchEntry) (media.Window, *commandError) {

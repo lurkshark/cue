@@ -49,6 +49,7 @@ type transcriptInput struct {
 type Alignment struct {
 	Ref           string                 `json:"ref"`
 	Take          string                 `json:"take"`
+	Scene         string                 `json:"-"`
 	AudioSHA256   string                 `json:"audio_sha256"`
 	Segments      []TranscriptSegment    `json:"segments"`
 	Matches       []TranscriptMatch      `json:"matches"`
@@ -97,21 +98,21 @@ func decodeTranscript(body []byte) (transcriptInput, error) {
 		return input, errors.New("use UTF-8 JSON")
 	}
 	var segments []json.RawMessage
-	if err := transcriptFields(body, map[string]any{"audio_sha256": &input.AudioSHA256, "segments": &segments}); err != nil {
+	if err := requiredJSONFields(body, map[string]any{"audio_sha256": &input.AudioSHA256, "segments": &segments}); err != nil {
 		return input, err
 	}
 	input.Segments = make([]TranscriptSegment, len(segments))
 	for i := range segments {
 		segment := &input.Segments[i]
-		if err := transcriptFields(segments[i], map[string]any{"start_ms": &segment.StartMS, "end_ms": &segment.EndMS, "text": &segment.Text}); err != nil {
+		if err := requiredJSONFields(segments[i], map[string]any{"start_ms": &segment.StartMS, "end_ms": &segment.EndMS, "text": &segment.Text}); err != nil {
 			return input, fmt.Errorf("segment %d: %w", i+1, err)
 		}
 	}
 	return input, nil
 }
 
-// Transcript fields are required and unique so a later key cannot replace a time or digest.
-func transcriptFields(body []byte, fields map[string]any) error {
+// Require each field exactly once so a later key cannot replace a time or digest.
+func requiredJSONFields(body []byte, fields map[string]any) error {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
 		return errors.New("expected a JSON object")
@@ -318,7 +319,7 @@ func buildAlignment(take Take, scene Scene, id, body string) (Alignment, error) 
 }
 
 func loadAlignment(take Take, scene Scene, id, body string) (Alignment, error) {
-	alignment := Alignment{Take: take.Ref, AudioSHA256: take.Digest, Matches: []TranscriptMatch{},
+	alignment := Alignment{Take: take.Ref, Scene: take.Scene, AudioSHA256: take.Digest, Matches: []TranscriptMatch{},
 		UnmatchedText: []string{}, Differences: []TranscriptDifference{}}
 	for _, cue := range scene.Cues {
 		if cue.Kind == "dialogue" {

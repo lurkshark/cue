@@ -161,6 +161,10 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 1
 	case "status", "history":
 		return len(args) <= 2
+	case "issue":
+		return len(args) == 3 && args[1] != "" && args[2] != ""
+	case "issues":
+		return len(args) == 1 || len(args) == 2 && args[1] != ""
 	case "decide":
 		return len(args) >= 4
 	case "impact":
@@ -219,7 +223,10 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 	switch args[0] {
 	case "next":
 		state, readErr := p.Production(project.ProductionResume)
-		result, err = nextIntake(override, state), readErr
+		if readErr != nil {
+			return nil, projectError(readErr)
+		}
+		return nextWithIssues(override, p.RootPath(), state), nil
 	case "status":
 		if len(args) == 2 {
 			identity, status, statusErr := p.SceneStatus(args[1])
@@ -271,6 +278,10 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		return checkRecordings(p, override, args[1])
 	case "review":
 		return review(p, override, args[1:], handles)
+	case "issue":
+		return fileIssue(p, args[1], args[2])
+	case "issues":
+		return showIssues(p, args[1:])
 	case "import":
 		result, err = importFile(p, override, args, next)
 		var inputErr *project.AudioInputError
@@ -478,18 +489,25 @@ func show(p *project.Project, args, next []string) (any, error) {
 }
 
 type intakeResult struct {
-	projectResult
+	project.Identity
 	project.EditorialPolicy
-	Stage         string              `json:"stage"`
-	Question      string              `json:"question,omitempty"`
-	Task          string              `json:"task"`
-	PolicyOptions string              `json:"policy_options"`
-	Uncovered     *project.ReviewSpan `json:"uncovered,omitempty"`
+	productionStep
+	PolicyOptions string          `json:"policy_options"`
+	OpenIssues    []openIssue     `json:"open_issues,omitempty"`
+	PlannedWork   *productionStep `json:"planned_work,omitempty"`
+}
+
+type productionStep struct {
+	Stage     string              `json:"stage"`
+	Question  string              `json:"question,omitempty"`
+	Task      string              `json:"task"`
+	NextArgs  []string            `json:"next_args"`
+	Uncovered *project.ReviewSpan `json:"uncovered,omitempty"`
 }
 
 func nextIntake(override string, state project.Production) intakeResult {
 	result := intakeResult{
-		projectResult:   projectResult{Identity: state.Identity},
+		Identity:        state.Identity,
 		EditorialPolicy: state.Interview.Policy(),
 		PolicyOptions:   "Delegated is the default. To switch among delegated, consultative, and autonomous, use cue answer editorial_policy <mode> --reason <rationale> with the producer's mode and rationale.",
 	}

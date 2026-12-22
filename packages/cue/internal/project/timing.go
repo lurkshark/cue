@@ -66,19 +66,19 @@ func (p *Project) ReviewTiming(ref string, selection *TimingSelection) (TimingRe
 		return TimingReview{}, err
 	}
 	result := TimingReview{Identity: identity, Scene: scene.Ref}
+	var sound, line Cue
 	if selection == nil {
 		result.Sounds = timingSounds(scene.Cues)
-		return result, nil
+	} else {
+		sound = timingCue(scene.Cues, selection.Sound)
+		if !isTimingSound(sound) {
+			return result, sceneProblem(ErrTimingCue, selection.Sound, "choose an sfx, ambience, or music cue in the scene")
+		}
+		line = timingCue(scene.Cues, selection.Line)
+		if line.Kind != "dialogue" {
+			return result, sceneProblem(ErrTimingCue, selection.Line, "choose a dialogue cue in the scene")
+		}
 	}
-	sound := timingCue(scene.Cues, selection.Sound)
-	if !isTimingSound(sound) {
-		return result, sceneProblem(ErrTimingCue, selection.Sound, "choose an sfx, ambience, or music cue in the scene")
-	}
-	line := timingCue(scene.Cues, selection.Line)
-	if line.Kind != "dialogue" {
-		return result, sceneProblem(ErrTimingCue, selection.Line, "choose a dialogue cue in the scene")
-	}
-	result.LineText = line.Text
 	selections, err := tx.rawSelections()
 	if err != nil {
 		return result, err
@@ -89,6 +89,10 @@ func (p *Project) ReviewTiming(ref string, selection *TimingSelection) (TimingRe
 			return result, err
 		}
 	}
+	if selection == nil {
+		return result, nil
+	}
+	result.LineText = line.Text
 	result.Sound, err = timingPosition(sound, selection.SoundMS, result.Take)
 	if err != nil {
 		return result, err

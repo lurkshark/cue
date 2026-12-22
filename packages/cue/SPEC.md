@@ -185,6 +185,12 @@ A shared voice change MUST include every speaking scene and exclude others. A bi
 ### CUE-059
 Glossary previews MUST include affected decisions, retained approvals, recording dependencies and listening work in addition to text changes. Report only affected scenes, distinguish unchanged recordings from unknown reuse, and leave project state untouched. Use the same dependency rules as other impact previews.
 
+### CUE-060
+Cue MUST persist a versioned issue against the exact audio and valid interval with a playable link. Require concrete evidence, expectation and observation, viable choices among edit, regenerate and accept, and a recommendation tied to an offered action. Reject missing rationale, stale audio and invalid times.
+
+### CUE-061
+An open issue MUST lead to guidance including the recommended action, comparison of quality, continuity, performance risk and cost, who can decide and which command records it. Preserve separate planned work and open issues. Replaying evidence never selects a remedy. From the first project listening or review response, offer the issue-reporting action with current scene and audio identity when known. Mark missing evidence as input for the listener.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -442,3 +448,21 @@ Glossary previews MUST include affected decisions, retained approvals, recording
 - impact-preview: A strategy change that drops a recording job reports its dependency as `changed` and preserves the selected take reference when one exists. Listening includes added or changed jobs still required by the proposal and uncovered audio on unchanged selected jobs in affected scenes. A bible change requests a scene-level review.
 
 - impact-preview: A glossary change with no spoken substitutions reports `reading` as changed and lists no affected scenes. Repeating an existing reading or removing an absent entry yields empty impact.
+
+- issue-intake: The input uses a bare issue `id` and an exact retained audio `ref`. A raw take belonging to the scene can be cited even when another take is selected.
+
+- issue-intake: `remedies` is an array of distinct objects with `action` and nonblank `rationale`. Offer at least two of edit, regenerate, and accept, name one offered action in `recommendation`, and key `tradeoffs` by each offered action with text for `quality`, `continuity`, `performance_risk`, and `cost`.
+
+- issue-intake: Filing and `issues ID` return the issue at the top level with its `scene`, opaque `issue_version`, and runnable compact `listen_args`. The issue version is independent of the project content revision, and `issues` lists records under `issues`.
+
+- issue-intake: Project listening and review expose an `issue_report` with the scene and known audio identity, an `issue_args` command with a file placeholder, and `missing_inputs` named by JSON field. The listener supplies the expectation, observation, and evidence.
+
+- issue-intake: For an open issue, `next` leads to the issue detail through `next_args` and names `cue decide issue:ID` as the remedy-recording command. It exposes the pending choices under `open_issues` and keeps the ordinary production stage and action under `planned_work`.
+
+- issue-intake: A stale digest or damaged original uses the existing `STALE_AUDIO_SOURCE` diagnostic with the cited take as its subject.
+
+- issue-intake: Refiling an identical report for the same scene returns its saved issue version. A different report requires a fresh ID.
+
+- issue-intake: Resume leads with the earliest filed issue in an active scene. Reports for retired scenes remain available through `issues`.
+
+- issue-intake: Batch listening identifies the scene and take when the whole plan points to one retained take. If the plan leaves the scene or take ambiguous, the reporting action asks the listener to supply the missing identity.
