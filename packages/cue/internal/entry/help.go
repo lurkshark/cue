@@ -50,6 +50,11 @@ var helpEntries = []helpEntry{
 		[]string{"cue analyze lift.wav 400 1700 --compare rehearsal.wav 200 1050", "cue analyze take:local-01 1200 1600"},
 	},
 	{
+		"windows", []string{windowsUsage},
+		"Plan overlapping listening windows for a caller-relative or absolute WAV or MP3, or a retained take:ID. Pass only the returned plan array on stdin to cue listen --batch -. Choose one focus mode to find likely speech endings, audible events, sustained tones, sharp attacks, or matches to a local WAV or MP3 sample. Run a candidate's listen_args to audition it in context. Sound matches are ranked by similarity and weaker matches are marked uncertain.",
+		[]string{"cue windows rehearsal.wav", "cue windows take:local-01 --endings", "cue windows rehearsal.wav --sound bell.wav"},
+	},
+	{
 		"next", []string{"cue [--project DIR] next"},
 		"Resume from the committed project. The task explains who acts and why. Run next_args as arguments to cue after replacing any indicated placeholders.",
 		[]string{"cue --project ./production next"},
@@ -229,6 +234,7 @@ func rootHelp() any {
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue review to listen through a take in overlapping pages and report heard intervals. Use cue status for coverage and cue history take:ID for evidence.",
 			"Use cue analyze to locate quiet spans, tones, and sharp attacks, then audition the relevant passage with cue listen.",
+			"Use cue windows to plan full listening coverage or find candidate excerpts for endings, effects, and sample matches.",
 			"Use cue import transcript to attach optional evidence. Use cue review take:ID --diff to find playback windows for discrepancies.",
 			"Use cue export to make working copies for editing. Use cue help TOPIC for argument shapes and examples.",
 		},

@@ -58,7 +58,7 @@ func newSignalAnalyzer(rate int64, channels int, start, end, endMS int64) signal
 	}}
 }
 
-func (a *signalAnalyzer) measure(input io.Reader, pcmChannels int) error {
+func (a *signalAnalyzer) measure(input io.Reader, pcmChannels int, measureTones bool) error {
 	r := &a.result
 	rate, start, end := r.SourceSampleRate, r.StartFrame, r.EndFrame
 	channels := len(r.ChannelPeaks)
@@ -67,7 +67,10 @@ func (a *signalAnalyzer) measure(input io.Reader, pcmChannels int) error {
 	hop := max(1, min(4096, int(rate*envelopeMS/1000)))
 	frameSize := 2 * pcmChannels
 	pcm := make([]byte, hop*frameSize)
-	tone := newToneAnalyzer(hop*4, channels, rate)
+	var tone toneAnalyzer
+	if measureTones {
+		tone = newToneAnalyzer(hop*4, channels, rate)
+	}
 	var history [3]float64
 	var monoEnergy float64
 	for first := start; first < end; {
@@ -82,7 +85,9 @@ func (a *signalAnalyzer) measure(input io.Reader, pcmChannels int) error {
 				sample := float64(int16(binary.LittleEndian.Uint16(pcm[i*frameSize+2*channel:]))) / pcmFullScale
 				r.ChannelPeaks[channel] = max(r.ChannelPeaks[channel], math.Abs(sample))
 				energy[channel] += sample * sample
-				tone.samples[channel][tone.count+i] = sample
+				if measureTones {
+					tone.samples[channel][tone.count+i] = sample
+				}
 				sum += sample
 			}
 			mono := sum / float64(channels)
@@ -93,15 +98,19 @@ func (a *signalAnalyzer) measure(input io.Reader, pcmChannels int) error {
 		level := math.Sqrt(max(energy[0], energy[1]) / float64(count))
 		a.describeEnvelope(first, last, level, max(history[0], history[1], history[2]))
 		history = [3]float64{level, history[0], history[1]}
-		tone.count += count
-		tone.energy[0] += energy[0]
-		tone.energy[1] += energy[1]
-		if tone.count == hop*4 || last == end {
-			tone.measureBlock(a, last-int64(tone.count), last)
+		if measureTones {
+			tone.count += count
+			tone.energy[0] += energy[0]
+			tone.energy[1] += energy[1]
+			if tone.count == hop*4 || last == end {
+				tone.measureBlock(a, last-int64(tone.count), last)
+			}
 		}
 		first = last
 	}
-	tone.finish(a)
+	if measureTones {
+		tone.finish(a)
+	}
 	if end > start {
 		r.RMS = math.Sqrt(monoEnergy / float64(end-start))
 	}

@@ -25,15 +25,20 @@ type toneAnalyzer struct {
 
 func newToneAnalyzer(frames, channels int, rate int64) toneAnalyzer {
 	size := 1 << bits.Len(uint(frames-1))
-	t := toneAnalyzer{rate: rate, spectrum: make([]complex128, size), roots: make([]complex128, size/2)}
+	t := toneAnalyzer{rate: rate, spectrum: make([]complex128, size), roots: fftRoots(size)}
 	for channel := range channels {
 		t.samples[channel] = make([]float64, frames)
 	}
-	for k := range t.roots {
-		sin, cos := math.Sincos(-2 * math.Pi * float64(k) / float64(size))
-		t.roots[k] = complex(cos, sin)
-	}
 	return t
+}
+
+func fftRoots(size int) []complex128 {
+	roots := make([]complex128, size/2)
+	for k := range roots {
+		sin, cos := math.Sincos(-2 * math.Pi * float64(k) / float64(size))
+		roots[k] = complex(cos, sin)
+	}
+	return roots
 }
 
 func (t *toneAnalyzer) measureBlock(a *signalAnalyzer, start, end int64) {
@@ -88,7 +93,7 @@ func (t *toneAnalyzer) dominant(samples []float64) (frequency, concentration flo
 	if energy < quietThreshold*quietThreshold*float64(len(samples)) {
 		return 0, 0
 	}
-	t.transform()
+	fft(t.spectrum, t.roots)
 
 	size := len(t.spectrum)
 	// Require two cycles in the observed block. Keep low-frequency energy in
@@ -137,8 +142,7 @@ func spectralPower(value complex128) float64 {
 }
 
 // In-place radix-2 FFT with reusable twiddle factors.
-func (t *toneAnalyzer) transform() {
-	values := t.spectrum
+func fft(values, roots []complex128) {
 	shift := bits.UintSize - bits.Len(uint(len(values)-1))
 	for i := range values {
 		j := int(bits.Reverse(uint(i)) >> shift)
@@ -151,7 +155,7 @@ func (t *toneAnalyzer) transform() {
 		for start := 0; start < len(values); start += width {
 			for k := range half {
 				left := values[start+k]
-				right := values[start+k+half] * t.roots[k*step]
+				right := values[start+k+half] * roots[k*step]
 				values[start+k], values[start+k+half] = left+right, left-right
 			}
 		}

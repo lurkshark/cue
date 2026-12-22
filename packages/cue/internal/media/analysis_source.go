@@ -82,13 +82,17 @@ func inspectMP3Frames(input *bufio.Reader) (audioInfo, error) {
 }
 
 func (s AnalysisSource) Analyze(start, end, endMS int64) (SignalAnalysis, error) {
+	return s.analyze(start, end, endMS, true)
+}
+
+func (s AnalysisSource) analyze(start, end, endMS int64, measureTones bool) (SignalAnalysis, error) {
 	analysis := newSignalAnalyzer(s.SampleRate, s.Channels, start, end, endMS)
 	if s.wavOffset != 0 {
 		frameSize := int64(2 * s.Channels)
 		// This section contains just the selected frames. RIFF inspection skipped
 		// the data payload and established EOF from chunk sizes and file length.
 		pcm := io.NewSectionReader(s.file, s.wavOffset+start*frameSize, (end-start)*frameSize)
-		if err := analysis.measure(pcm, s.Channels); err != nil {
+		if err := analysis.measure(pcm, s.Channels, measureTones); err != nil {
 			return SignalAnalysis{}, wavReadError(err)
 		}
 	} else {
@@ -101,7 +105,7 @@ func (s AnalysisSource) Analyze(start, end, endMS int64) (SignalAnalysis, error)
 			if _, err := io.CopyN(io.Discard, pcm, start*int64(2*pcmChannels)); err != nil {
 				return 0, err
 			}
-			if err := analysis.measure(pcm, pcmChannels); err != nil {
+			if err := analysis.measure(pcm, pcmChannels, measureTones); err != nil {
 				return 0, err
 			}
 			return end, nil

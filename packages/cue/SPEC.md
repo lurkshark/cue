@@ -155,6 +155,12 @@ Cue MUST return the actual measured interval, channel and mono peaks, RMS and bo
 ### CUE-049
 Cue MUST identify dominant sustained tones in time order with frequency, range and concentration, separating the 880 and 440 Hz example within 3 percent. Suppress invented tones on silence. Report sharp attack candidates with time and rise, grouping a single ringing hit. Distinguish candidates from confirmed sound identity.
 
+### CUE-050
+Return a valid batch plan covering long recordings with overlap and no uncovered tail. Focus modes MUST instead return labeled candidate ranges with surrounding audio, absolute offsets and counts. Endings include the final speech island. Silence has no invented events.
+
+### CUE-051
+A supplied sample MUST find repeated occurrences even with different levels, report ranked scores, suppress duplicate nearby peaks and identify weak results as uncertain. Reject silent samples. Do not turn a similarity match into a placement or decision.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -354,3 +360,15 @@ Cue MUST identify dominant sustained tones in time order with frequency, range a
 - signal-analysis: Quiet and attack estimates use 10 ms RMS blocks from the louder channel, with quiet below −50 dBFS. An attack candidate rises by at least 12 dB over the preceding 30 ms, reaches at least −40 dBFS, and is grouped with candidates within 60 ms of its onset.
 
 - signal-analysis: Tone estimates use the louder channel in each approximately 40 ms Hann-windowed spectrum. A tone needs at least 75 percent of the spectral energy near the dominant peak and consistent pitch over approximately 80 ms.
+
+- listening-windows: The default receipt exposes a `plan` array in the existing batch entry format, ready to pass on stdin to `cue listen --batch -`. Receipts identify the target by its byte `digest` and include `ref` and the current project identity when the target is a retained take.
+
+- listening-windows: A focus receipt reports `candidates` and their `count`. Each candidate has a distinct `label`, absolute half-open `start_ms` and `end_ms` in the target clock, and `listen_args` for a compact `cue listen` excerpt padded on both sides where the source permits.
+
+- listening-windows: Sound candidates add a finite `score` and boolean `uncertain` in descending score order, with `guidance` to audition the candidates. A silent sample returns `SILENT_AUDIO` with the sample path in `error.subject`.
+
+- listening-windows: Coverage uses windows of up to 20 seconds with 2 seconds of overlap. Focus playback requests 350 ms on each side of the candidate, clipped at the recording boundaries.
+
+- listening-windows: Event candidates use audible runs with gaps of up to 30 ms bridged. Ending candidates bridge up to 150 ms between active blocks, show up to 450 ms of the end of each sustained run, and retain the final run even if it is brief.
+
+- listening-windows: Sound search ranks absolute normalized waveform correlations in the target sample clock, using the stronger sample channel and the best correlation across target channels. It offers scores of at least 0.35, marks scores below 0.80 and constant templates uncertain, and suppresses lower-scoring peaks within half the sample length or 1 ms, whichever is longer.

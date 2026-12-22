@@ -78,6 +78,9 @@ func dispatch(args []string, in io.Reader, handles audioHandles) (any, *commandE
 	if args[0] == "analyze" {
 		return analyze(override, args[1:])
 	}
+	if args[0] == "windows" {
+		return windows(override, args[1:])
+	}
 	if args[0] == "terms" {
 		return terms(override, args[1:])
 	}
