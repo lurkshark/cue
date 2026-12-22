@@ -1,5 +1,6 @@
 ---
 audit_rounds: 1
+blocked: 'audit verification failed after 2 attempts: malformed audit submission: - CUE-036: "Coverage cannot transfer between different recordings or raw and edited stages."'
 module: cue
 phase: audit
 run: 20261222T102510-c98f008734558086a1ae0686
