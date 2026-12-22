@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T115355-d136558371ae44b38b8f72c2
 ---
 
@@ -45,7 +45,11 @@ Cue MUST identify dominant sustained tones in time order with frequency, range a
 - The 180-second sparse WAV eval checks the requested absolute frame bounds and tone timing, with an allocation allowance below the source PCM size. The allowance catches full-file buffering. A streaming scan can stay within that allowance, so the implementation review still needs to check that bounded WAV analysis avoids decoding out-of-window frames.
 
 - The retained facade already compiles without a stub. Both IDs can be implemented in disposable files under `packages/cue/internal/media/` and `packages/cue/internal/entry/`. The entry package owns dispatch and help, and `packages/cue/internal/project/recording.go` and `reel_sources.go` provide the existing take lookup and opening paths.
+## Audit
+
+No findings; checked CUE-048, CUE-049
 ## Provenance
 
 - evals 2026-12-22T11:59:41.890666Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=298 failing=19 passing=276
+- audit 2026-12-22T12:00:09.02169Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
