@@ -2,11 +2,11 @@ package entry
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -21,6 +21,8 @@ type project struct {
 	Scene    *scene            `json:"scene,omitempty"`
 	Take     *wave.Info        `json:"take,omitempty"`
 	Notes    []note            `json:"notes,omitempty"`
+	Issue    *issue            `json:"issue,omitempty"`
+	snapshot [32]byte
 	marker   string
 }
 
@@ -106,6 +108,7 @@ func resolve(root string) (*project, *diagnostic) {
 			if err != nil || !utf8.Valid(data) || json.Unmarshal(data, &p) != nil || !p.valid() {
 				return nil, invalid
 			}
+			p.snapshot = sha256.Sum256(data)
 			p.marker = marker
 			return &p, nil
 		}
@@ -133,6 +136,9 @@ func (p *project) valid() bool {
 		}
 	}
 	if p.Scene != nil && (!p.briefComplete() || !p.Scene.valid()) {
+		return false
+	}
+	if p.Issue != nil && (!p.Issue.valid(p) || p.Issue.Observation.Revision != p.Revision) {
 		return false
 	}
 	w := p.Take
@@ -168,8 +174,8 @@ func (p *project) save(updated project) *diagnostic {
 		return failed
 	}
 	current, err := os.ReadFile(p.marker)
-	var base project
-	if err != nil || json.Unmarshal(current, &base) != nil || base.ID != p.ID || base.Revision != p.Revision || !slices.Equal(base.Notes, p.Notes) {
+	// Notes and issue citations may change without a content revision.
+	if err != nil || sha256.Sum256(current) != p.snapshot {
 		return &diagnostic{"STALE_PROJECT", "Run cue next to check the current production before retrying."}
 	}
 	data, err := json.Marshal(updated)

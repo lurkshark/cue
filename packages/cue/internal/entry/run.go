@@ -26,7 +26,7 @@ func Run(args []string, _ io.Reader, out, errOut io.Writer) int {
 }
 
 func execute(args []string) (any, *diagnostic) {
-	if len(args) == 1 && (args[0] == "help" || args[0] == "--help") {
+	if (len(args) == 1 && (args[0] == "help" || args[0] == "--help")) || (len(args) == 2 && (args[0] == "scene" || args[0] == "repair") && args[1] == "--help") {
 		return map[string]string{"guidance": offlineHelp}, nil
 	}
 	if len(args) == 2 && args[0] == "probe" {
@@ -51,6 +51,10 @@ func execute(args []string) (any, *diagnostic) {
 		return nil, problem
 	}
 	switch {
+	case len(args) == 8 && args[0] == "issue" && args[2] == "--revision" && args[4] == "--expect" && args[6] == "--compare":
+		return p.cite(args[1], args[3], args[5], args[7])
+	case len(args) == 2 && args[0] == "show" && args[1] == "issue":
+		return p.showIssue()
 	case len(args) == 2 && args[0] == "show" && args[1] == "notes":
 		return p.showNotes()
 	case len(args) == 1 && args[0] == "next":
@@ -84,4 +88,8 @@ const offlineHelp = `Start with cue init PATH in a new folder, then cue --projec
 
 Import a UTF-8 story. Use cue show source:story to read it. Save choices with cue brief --approach TEXT --audience TEXT and optional --sound TEXT. Follow next to choose a strategy and adapt the scene JSON example. Inspect cue show brief and cue show scene.
 
-Check a recording with cue probe FILE. Use cue import take FILE for one mono or stereo 16-bit PCM WAV. Review with cue review take:performance START END --out PATH using source frames, zero-based with exclusive end, up to ten seconds per new WAV. Listen before reporting. Use note_args only for the range actually heard, replacing NOTE with your observation. Resume with cue next and read this revision's history with cue show notes.`
+Check a recording with cue probe FILE. Use cue import take FILE for one mono or stereo 16-bit PCM WAV. Review with cue review take:performance START END --out PATH using source frames, zero-based with exclusive end, up to ten seconds per new WAV. Listen before reporting. Use note_args only for the range actually heard, replacing NOTE with your observation. Resume with cue next and read this revision's history with cue show notes.
+
+The saved script is fixed. Note discrepancies in a listening report. If a WAV is too large for playback, request shorter frame ranges with review and continue at the exclusive end.
+
+` + issueHelp

@@ -120,6 +120,12 @@ func (p *project) reviewGuidance(result map[string]any) {
 	result["guidance"] = "Replace PATH with a new WAV filename. Listen to the raw take and compare with cue show scene. Ranges use source frames, end exclusive. Retrieval gives no listening credit."
 	result["next_args"] = p.page(0, p.Take.Frames)
 	p.resume(result)
+	if p.Issue != nil {
+		result["issue_id"] = p.Issue.ID
+		result["issue_args"] = "cue show issue"
+	} else if result["coverage"] == "complete" {
+		result["guidance"] = result["guidance"].(string) + " " + issueHelp
+	}
 }
 
 func (p *project) review(first, last, path string) (any, *diagnostic) {

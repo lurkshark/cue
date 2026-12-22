@@ -56,6 +56,7 @@ func (p *project) updateBrief(args []string) (any, *diagnostic) {
 	if maps.Equal(p.Brief, updated.Brief) {
 		return p.showBrief(), nil
 	}
+	updated.Issue = nil
 	updated.Revision = rand.Text()
 	if problem := p.save(updated); problem != nil {
 		return nil, problem
