@@ -4,8 +4,8 @@ You are the coding agent coordinating a greenfield rebuild in the Cue checkout. 
 
 ## First session
 
-1. Read [SYSTEM.md](SYSTEM.md), then [the first milestone](docs/roadmap.md#1-hear-one-scene). Skim the [design decision](docs/cue-design.md#the-decision) and [discovery rules](docs/cue-design.md#project-discovery). Save the remaining background for the decision it informs.
-2. Run the read-only checks below from the repository root. Fireweed 0.3.1 with the Go recipe and Codex worker was used for setup. The repository already has its config, hooks, templates, managed AGENTS block, module and first changes. The [applied spec](packages/cue/SPEC.md) and [archive](changes/archive) record the first offline listening path.
+1. Read [SYSTEM.md](SYSTEM.md), then [the second milestone](docs/roadmap.md#2-preserve-the-performance). Skim the [design decision](docs/cue-design.md#the-decision) and [discovery rules](docs/cue-design.md#project-discovery). Save the remaining background for the decision it informs.
+2. Run the read-only checks below from the repository root. Fireweed 0.3.1 with the Go recipe and Codex worker was used for setup. The repository already has its config, hooks, templates, managed AGENTS block, module and first changes. The [applied spec](packages/cue/SPEC.md) and [archive](changes/archive) record the applied offline listening and correction path.
 3. If status shows a held change, resume its context. Otherwise take the first eligible queued change. Read its projected behavior. Work one change at a time. Stop at the scope of the assignment if asked only to plan or write evals.
 
 ```sh
@@ -20,9 +20,13 @@ go test ./...
 
 ## Listening checkpoint
 
-The [signal exercise](README.md#try-the-signal-exercise) works through review. In a guided run, the full raw excerpt matched all 153,601 source frames. The listener heard three closely spaced strikes. After a report covering [0, 72000), a new process in a nested folder offered [72000, 153601). Fetching the tail left coverage unchanged. A second report completed coverage at the original content revision. The first observation remained available via `cue show notes`.
+PR #2 provided the original 34 specs. The [listening report](docs/listening-trial.md) records the subsequent blind Weather intake, a second director's exact choice, the ferry control and the limitations of each trial. The [runnable example](README.md#try-the-signal-exercise) now reaches a verified reversible correction. The active spec includes CUE-053. Check the live projection for later changes.
 
-The [fresh director exercise](docs/acceptance.md#fresh-director-protocol) with an actual spoken take remains open. Use a permitted external recording. Give the director built-in help and listening access without the guided command sequence. Record any intervention before planning the next change.
+Begin with `cue next` inside any production subfolder. Before selection, `cue show issue` recovers the cited observation and options. After selection, inspect `cue show ID` using `active_id`. Follow the comparison to replay another ID. `review edit` renders from the saved sources. Use its `verify_args` only after listening. Read the top-level verification and checked output range in next. Receipt status is historical. Raw coverage is revision-specific and uses the source clock. No listening report grants approval.
+
+The next small production experiment is a level comparison on the isolated knock. Compare unchanged and gently attenuated versions in context before committing to a gain control. Preserve all surrounding speech. Also test a cut with nonmatching ambience before designing fades. The script still cannot be revised in place. Keep the page-turn discrepancy visible in the notes. The design's full host, persistence, mixing and provider sections remain proposals.
+
+Editing currently uses Go Starlark and its indirect x/sys dependency. An offline builder needs these pinned modules already cached. Run `GOPROXY=off go test ./...` to confirm. The resulting executable is self-contained. Include THIRD_PARTY_LICENSES.txt with distributions.
 
 ## Local checks
 
@@ -55,4 +59,4 @@ The separate local companion is named `cue-reference.zip`. Its [map](docs/field-
 
 ## Suggested starting prompt
 
-> Coordinate the Cue rebuild in this checkout. Read AGENTS.md, SYSTEM.md and HANDOFF.md. Inspect Fireweed status and the projected module. Start with the first eligible change, use the phase playbooks and gather fail-first evidence through cue.Run. Keep the first milestone offline. Work toward a director who can resume and hear one imported scene. Keep the prototype outside the build and ask for no provider credentials. Report what was verified, what remains open and the next smallest useful change.
+> Coordinate the Cue rebuild in this checkout. Read AGENTS.md, SYSTEM.md and HANDOFF.md. Inspect Fireweed status and the projected module. Start with the first eligible change, use the phase playbooks and gather fail-first evidence through cue.Run. Keep development offline. Start from the verified correction path and use a fresh listening trial to choose the next small improvement. Keep the prototype outside the build and ask for no provider credentials. Report what was verified, what remains open and the next smallest useful change.
