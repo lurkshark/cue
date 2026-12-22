@@ -1,6 +1,7 @@
 package evals_test
 
 import (
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -30,7 +31,18 @@ func Test_CUE_068_SelectRefreshesCoverageApprovalsAndResume(t *testing.T) {
 	before := call("status", "01")
 	assertReviewCoverageFields(t, before.body, f.take, "complete", f.take.Frames)
 	document := showBookScene(t, f.current, f.take.Scene)
-	originalHistory := readReviewObservations(t, f.current, call("history", f.take.Ref))
+	observations := func() []reviewObservation {
+		t.Helper()
+		result := call("history", f.take.Ref)
+		assertLedgerSuccess(t, result, f.current)
+		var history struct{ Observations []reviewObservation }
+		requireOK(t, json.Unmarshal(result.body, &history))
+		return history.Observations
+	}
+	originalHistory := observations()
+	if len(originalHistory) != 1 {
+		t.Fatalf("expected the original take's heard report, got %+v", originalHistory)
+	}
 	decisions := readDecisions(t, f.current, call("history"))
 	const reason = "The reply is clearer.\r\nKeep the pause before « light »."
 
@@ -56,7 +68,7 @@ func Test_CUE_068_SelectRefreshesCoverageApprovalsAndResume(t *testing.T) {
 	assertRecordingReport(t, f.current, "01", call("check", "01"), currentRecording("performance", alternate))
 	assertBookDocument(t, f.current, f.take.Scene, document.sceneDocument, "--project", f.root)
 	assertLedgerAudio(t, call("listen", f.take.Ref), f.take, f.pcm)
-	if got := readReviewObservations(t, f.current, call("history", f.take.Ref)); !slices.Equal(got, originalHistory) {
+	if got := observations(); !slices.Equal(got, originalHistory) {
 		t.Errorf("switching removed earlier listening evidence: %+v", got)
 	}
 	history := call("history", f.take.Scene)
@@ -232,6 +244,67 @@ func Test_CUE_069_RestoreRequiresSavedNames(t *testing.T) {
 		assertSwitchRejection(t, call("takes", "01", "--restore", req.name, "--from", req.from), "PERFORMANCE_NOT_FOUND", missing)
 		assertEquivalentWorkflowResults(t, catalog, call("takes", "01"))
 		assertTree(t, f.root, before)
+	}
+}
+
+func Test_CUE_069_RestoreRejectsMissingDestinationScript(t *testing.T) {
+	f := newNamedPerformanceFixture(t, 660)
+	second := listedTake(t, f.catalog(t).Matching, f.second, true)
+	const secondName = "second-light"
+	const secondReason = "Keep the alternate wording."
+	f.keep(t, keptName, "current", keepReason)
+	f.keep(t, secondName, second.Ref, secondReason)
+	f.current = assertSceneWrite(t, f.current,
+		f.call(selectionArgs(namedScene, f.second.Ref, f.current.Revision, "Try the alternate in context.")...))
+	assertRecordingReport(t, f.current, namedScene, f.call("check", namedScene),
+		currentRecording("performance", f.second), currentRecording("chime", f.sound))
+
+	// Remove only the historical script body. Both names and all recordings still exist.
+	recoverScript := removeRetainedSceneScript(t, f.root, namedScene, f.firstScript)
+	catalog := f.call("takes", namedScene)
+	assertLedgerSuccess(t, catalog, f.current)
+	var listed performanceCatalog
+	requireOK(t, json.Unmarshal(catalog.body, &listed))
+	destination := listedTake(t, listed.Earlier, f.first, true)
+	current := listedTake(t, listed.Matching, f.second, true)
+	if listed.Current != current.Ref ||
+		!slices.Contains(destination.Names, performanceName{keptName, keepReason}) ||
+		!slices.Contains(current.Names, performanceName{secondName, secondReason}) {
+		t.Fatalf("fixture needs both saved names and the selected current performance, got %+v", listed)
+	}
+	status := f.call("status", namedScene)
+	before := snapshotTree(t, f.root)
+	args := []string{"takes", namedScene, "--restore", keptName, "--from", secondName}
+	assertSwitchRejection(t, f.call(args...), "", "")
+	assertEquivalentWorkflowResults(t, catalog, f.call("takes", namedScene))
+	assertEquivalentWorkflowResults(t, status, f.call("status", namedScene))
+	assertBookDocument(t, f.current, f.first.Scene, f.revisedScript, "--project", f.root)
+	assertTree(t, f.root, before)
+
+	// With the script restored, the exact same request can switch both inputs.
+	recoverScript()
+	f.current = assertSceneWrite(t, f.current, f.call(args...))
+	assertBookDocument(t, f.current, f.first.Scene, f.originalScript, "--project", f.root)
+	assertRecordingReport(t, f.current, namedScene, f.call("check", namedScene),
+		currentRecording("performance", f.first), currentRecording("chime", f.sound))
+}
+
+// Use the catalog only for fault injection, targeting a revision observed through Cue.
+func removeRetainedSceneScript(t *testing.T, root, scene, revision string) func() {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(root, ".cue", "catalog.sqlite"))
+	requireOK(t, err)
+	t.Cleanup(func() { requireOK(t, db.Close()) })
+
+	var original string
+	requireOK(t, db.QueryRow(`SELECT script FROM scene_documents WHERE scene_id = ? AND revision = ?`, scene, revision).Scan(&original))
+	const update = `UPDATE scene_documents SET script = ? WHERE scene_id = ? AND revision = ?`
+	_, err = db.Exec(update, nil, scene, revision)
+	requireOK(t, err)
+	return func() {
+		t.Helper()
+		_, err := db.Exec(update, original, scene, revision)
+		requireOK(t, err)
 	}
 }
 
