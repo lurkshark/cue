@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T033740-782e8d7dd882e36cb86f4c36
 ---
 
@@ -28,4 +28,8 @@ After take import, `cue show notes` MUST return exit 0, project, revision, ref, 
 ## Provenance
 
 - evals 2026-12-22T03:38:05.033073Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=26 failing=2 passing=24
+- audit 2026-12-22T03:38:11.520579Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-025, CUE-026
