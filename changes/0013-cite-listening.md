@@ -1,0 +1,28 @@
+---
+module: cue
+---
+
+## Motivation
+
+The Weather director had to bury a time-specific repair recommendation in raw notes. Another listen can displace it in next. Keep one explicit issue for this take revision so a later session can audition the right passage and compare remedies.
+
+## Interface
+
+Use cue.Run. An issue is evidence, separate from tasks, authority, verification and content.
+
+## Added
+
+### new:pin
+`cue issue N --revision REV --expect TEXT --compare TEXT` MUST cite the one-based Nth entry of current show notes. Return exit 0, project, unchanged revision and issue containing id, scene_id, expectation, comparison and observation (the exact raw note with digest, revision and source range). `cue show issue` recovers this after more notes and nested restart. next MUST include issue_id and point to cue show issue preserving coverage. Retire from both on brief change.
+
+### new:guard
+Issue creation MUST fail nonzero with error.code STALE_PROJECT on stale revision, INVALID_NOTE for an absent or invalid report number, INVALID_ISSUE for blank expectation or comparison, and ISSUE_EXISTS for a second issue on the revision. Preserve next, notes and any issue. With no current issue show issue MUST fail with NO_ISSUE. Help and next after completed raw listening MUST explain creating an issue from a numbered report and considering local editing, a retake and acceptance without buying audio.
+
+### new:discover
+The director tried scene --help and repair --help. Both commands MUST return exit 0 and embedded guidance like cue help, even outside projects and after scripting, without changing state. Explain that the saved script is fixed, how to note a discrepancy and how to request shorter frame ranges when a WAV exceeds the listening transport.
+
+## Modified
+
+## Removed
+
+## Decisions
