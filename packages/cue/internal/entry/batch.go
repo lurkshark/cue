@@ -72,7 +72,7 @@ type batchSelector struct {
 }
 
 type batchEntry struct {
-	label string
+	label, subject string
 	batchSelector
 }
 
@@ -163,6 +163,7 @@ func readBatchEntry(dec *json.Decoder) (batchEntry, error) {
 	if entry.start < 0 || entry.end <= entry.start {
 		return entry, fmt.Errorf("use whole milliseconds with 0 <= start_ms < end_ms")
 	}
+	entry.subject = entry.file + entry.ref
 	return entry, nil
 }
 
@@ -213,6 +214,14 @@ func listenBatch(in io.Reader, override string, args []string) (any, *commandErr
 		identity, takes = &id, resolved
 	}
 
+	query := scopedArgs(override, "listen", "--batch", req.plan)
+	if req.stereo {
+		query = append(query, "--stereo")
+	}
+	return playBatchReel(p, identity, takes, plan, req, query)
+}
+
+func playBatchReel(p *project.Project, identity *project.Identity, takes map[string]project.Take, plan []batchEntry, req batchRequest, query []string) (any, *commandError) {
 	reel := media.Reel{Rate: media.CompactRate, Channels: 1}
 	if req.stereo || req.output != "" {
 		reel.Rate, reel.Channels = media.StereoRate, 2
@@ -225,8 +234,7 @@ func listenBatch(in io.Reader, override string, args []string) (any, *commandErr
 		}
 		start, end, valid := window.WindowAtMS(entry.start, entry.end)
 		if !valid {
-			return nil, &commandError{Code: "INVALID_LISTEN_RANGE", Message: "The batch window is empty or exceeds the source duration.",
-				Hint: "Use cue probe FILE or cue show take:ID to check the duration and choose a nonempty range.", Subject: entry.file + entry.ref}
+			return nil, invalidBatchRange(entry.subject, "The batch window is empty or exceeds the source duration.")
 		}
 		reel.Append(window, end-start)
 		index = append(index, reelIndexEntry{Label: entry.label, SourceDigest: window.Digest,
@@ -246,10 +254,8 @@ func listenBatch(in io.Reader, override string, args []string) (any, *commandErr
 		}
 		return result, nil
 	}
-	query := scopedArgs(override, "listen", "--batch", req.plan)
 	partFrames := 20 * reel.Rate
 	if req.stereo {
-		query = append(query, "--stereo")
 		partFrames = 3500 * reel.Rate / 1000
 	}
 	for start, page := 0, int64(1); start < reel.Frames; page++ {
@@ -280,6 +286,11 @@ func listenBatch(in io.Reader, override string, args []string) (any, *commandErr
 		start = end
 	}
 	return nil, invalidReelPage()
+}
+
+func invalidBatchRange(subject, message string) *commandError {
+	return &commandError{Code: "INVALID_LISTEN_RANGE", Message: message, Subject: subject,
+		Hint: "Use cue probe FILE or cue show take:ID to check the duration and choose a nonempty range."}
 }
 
 func batchIssueReport(root string, plan []batchEntry, takes map[string]project.Take) *issueReport {

@@ -203,6 +203,12 @@ Cue MUST require a selected remedy, current issue version, nonempty evidence and
 ### CUE-065
 Pass MUST record result identity, exact range, actor and outcome and close the issue. Fail MUST retain evidence and reopen a choice. A new issue may explicitly supersede a resolved one. Show only current outcomes in the handoff and all events in history. No action here grants approval.
 
+### CUE-066
+List verified earlier and matching performances separately from auditions and sound jobs with stable short refs, provenance, availability and names. Keep MUST pin the recording, reason and matching script if available. Same name and content is idempotent. Reject conflicting reuse. Missing or corrupt sources MUST remain unavailable.
+
+### CUE-067
+Compare MUST accept independent times for each short ref or name, use the shared listening bridge, retain labels and support replay of a single name across processes. No implicit selection, approval or overwriting. Reject unknown or ambiguous references.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -498,3 +504,15 @@ Pass MUST record result identity, exact range, actor and outcome and close the i
 - verified-outcome: `history issue:ID` returns the issue reference and a chronological `history` array. Events use `action` values `file`, `decide`, `verify`, and `supersede` for filing, choosing, checking, and supersession, with `resolution`, `verification`, and `superseded_by` on the corresponding events.
 
 - verified-outcome: Supersession advances the predecessor's issue version and permits one direct successor. A further correction can supersede the successor after it passes verification.
+
+- named-performances: `takes SCENE` accepts a bare scene ID or `scene:ID` and exposes `earlier`, `matching`, `auditions`, and `sound_jobs` arrays with the raw selection's short ref in `current`. Associate an imported performance with the scene document in effect at its first import and use that document's revision to classify it against the current script.
+
+- named-performances: Catalog rows expose `ref` as the scene-local short selector, `take` as the retained take reference, `digest`, `origin`, `source_path`, `available`, and `scene_revision` when known. The `names` array records each saved name and its reason, and `scene_revision` works with `cue show scene:ID --at REV` to recover the script.
+
+- named-performances: `--compare NAME` replays the full saved performance. Timed selectors keep their labels in the shared batch reel response, with compact pages via `--page N` and complete stereo export via `--out FILE`.
+
+- named-performances: `current` is reserved for the raw selection. A name and a short ref that identify different performances produce `AMBIGUOUS_PERFORMANCE_REF`, an unknown selector produces `PERFORMANCE_NOT_FOUND`, and both identify the selector in `error.subject`.
+
+- named-performances: Short refs use `t1`, `t2`, and so on in scene-local recording import order, including sound jobs. Saved names are case-sensitive and scene-local. Colons delimit comparison times and a leading `--` starts an option.
+
+- named-performances: A saved name is catalog metadata and preserves the project content revision. A retry reuses the binding when the retained take identity and exact reason match.

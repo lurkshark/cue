@@ -126,6 +126,12 @@ var helpEntries = []helpEntry{
 		[]string{"cue check 01"},
 	},
 	{
+		"takes", []string{takesUsage, keepPerformanceUsage, comparePerformancesUsage, replayPerformanceUsage},
+		"List a scene's earlier and matching performances, auditions, and sound jobs. Use a bare scene ID or scene:ID. Use current to refer to the raw selection. Use --keep to save a case-sensitive name and reason with the retained performance. Quote names with spaces and use names without colons. Use cue show scene:ID --at REV with the listed scene_revision to recover its script. To compare, give each short ref or saved name its own half-open millisecond range. Give a single saved name to play the entire recording. Follow next_args for more compact pages, or use --out to export the full stereo reel to a fresh path. Approval requires a separate decision.",
+		[]string{"cue takes scene:01", `cue takes 01 --keep first-reading current --reason "Keep the quiet opening."`,
+			"cue takes 01 --compare first-reading:400:2500 t2:700:2700 --out readings.wav", "cue takes 01 --compare first-reading"},
+	},
+	{
 		"review", []string{reviewPageUsage, reviewHeardUsage, reviewDiffUsage, reviewTimingUsage},
 		"Use a raw take:ID for overlapping pages starting at 1. Follow listen_args with a fresh WAV path and next_args for the next page. After listening, report the actual half-open interval in milliseconds with the page's digest and a nonblank note. Use cue history take:ID to recover observations. With --diff, read the script and transcript differences and play their compact audio windows. Estimated times are approximate, including when several cues fall inside one segment. Use next_args for manual review. To check timing, supply a scene ID and --timing to list sounds and nearby dialogue. Add a sound ID and a dialogue ID to compare their positions in the selected raw performance. A positive line_minus_sound_ms means the sound starts first. Override either estimate with a whole-millisecond position before EOF. Pass the returned plan array on stdin to cue listen --batch -. Approval requires a separate decision.",
 		[]string{"cue review take:local-01 --page 2", "cue review take:local-01 --diff", `cue review take:local-01 --heard 0 3500 --sha "$DIGEST" --note "The opening line is clear."`,
@@ -266,6 +272,7 @@ func rootHelp() any {
 			"Use cue impact to preview how a line, voice direction, bible, or strategy change affects recordings and review.",
 			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
+			"Use cue takes to find earlier recordings, keep a performance with its script, and compare excerpts.",
 			"Use cue review to listen through a take in overlapping pages and report heard intervals. Use cue status for coverage and cue history take:ID for evidence.",
 			"Use the issue_report action from project listening or review to file a defect with evidence and remedy choices. Use cue issues to reopen it and cue decide issue:ID to record a remedy under the current policy.",
 			"Use cue verify to record an issue outcome after listening. Use cue history issue:ID to revisit its choices, checks, and supersession.",

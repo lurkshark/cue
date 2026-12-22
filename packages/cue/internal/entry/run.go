@@ -210,6 +210,8 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 2
 	case "review":
 		return len(args) >= 2
+	case "takes":
+		return len(args) >= 2 && args[1] != "" && !strings.HasPrefix(args[1], "--")
 	case "retire", "restore":
 		return len(args) == 6 && args[2] == "--base" && args[4] == "--reason"
 	case "answer":
@@ -284,6 +286,8 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		}{projectResult{identity, next}, context}, contextErr
 	case "check":
 		return checkRecordings(p, override, args[1])
+	case "takes":
+		return takes(p, args[1], args[2:])
 	case "review":
 		return review(p, override, args[1:], handles)
 	case "issue":
