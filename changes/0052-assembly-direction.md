@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T211243-62d2306992f6746e598fd059
 ---
 
@@ -43,7 +43,11 @@ Require dry pins for timed overrides. Include each active scene exactly once. Re
 - `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_(128|129|130|131)_' -count=1 -v` compiled and ran. All five CUE-128 and CUE-129 evals passed. The new evals for both assigned IDs reached the hosted command after fixture setup and failed with `SCRIPT_FAILED` because `Program.edit()` is absent.
 - `CGO_ENABLED=0 fireweed verify assembly-direction` passed the evals phase and accepted fail-first evidence for both IDs. It reported existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
 - Both IDs can be implemented in `packages/cue/internal/hosted/program.go`, `packages/cue/internal/hosted/registry.go`, and the assembly, impact, repair, and working-state files under `packages/cue/internal/project/`. CLI diagnostics can extend `packages/cue/internal/entry/`, and sample processing can reuse `packages/cue/internal/media/`. The retained facade builds without a stub.
+## Audit
+
+No findings; checked CUE-130, CUE-131
 ## Provenance
 
 - evals 2026-12-22T21:21:58.924453Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=874 failing=14 passing=860
+- audit 2026-12-22T21:22:54.304672Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
