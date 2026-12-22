@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T200147-d5862dd1fa2eb08b72d9a08f
 ---
 
@@ -37,7 +37,11 @@ A negative duck_db MUST lower only the configured layer during speech, with 20 m
 - `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(121|122)_' -count=1 -v` compiled and ran through `cue.RunWith` using synthetic stereo PCM and a transport that rejects HTTP. CUE-121 failed on valid finish and gap loops because the current draft parser rejects `until`. CUE-122's control mix with ducking omitted matched the expected WAV samples, and the zero and negative settings failed because the parser rejects `duck_db`. The invalid-loop cases already return the expected code and subject at the parser.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify beds-and-ducking` passed the evals phase. It reported existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117. `git diff --check` passed.
 - Implementation can extend the writable draft parser in `packages/cue/internal/project/mix_draft.go`, anchor resolution and reporting in `packages/cue/internal/project/layered_mix.go`, and DSP in `packages/cue/internal/media/dialogue_mix.go`, `audio_splice.go`, and `treatment.go`. The retained facade already builds.
+## Audit
+
+No findings; checked CUE-121, CUE-122
 ## Provenance
 
 - evals 2026-12-22T20:07:33.728972Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=833 failing=6 passing=827
+- audit 2026-12-22T20:08:30.008284Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
