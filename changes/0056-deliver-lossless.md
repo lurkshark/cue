@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T224014-c1d606ea76ff3c91d50f31d7
 ---
 
 ## Motivation
@@ -14,10 +16,10 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 6–9.
 
 ## Added
 
-### new:deliver-lossless-mastering
+### CUE-139
 Cue MUST apply explicit master gain and peak ceiling to the whole assembled stereo signal. Report pre/post peaks, gain, format, frame count and digest. Default leaves compliant PCM unchanged. Block overload, nonfinite samples or a ceiling violation with an actionable gain adjustment. No silent clipping or hidden normalization.
 
-### new:deliver-lossless-delivery
+### CUE-140
 Export MUST copy verified bytes to a new path without registering approval. Publish MUST register a committed current render with stable ID, media digest, settings and manifest. Refuse temporary, stale or corrupted results. Repeated publication of the same revision and settings MUST avoid duplicate facts.
 
 ## Modified
@@ -25,3 +27,20 @@ Export MUST copy verified bytes to a new path without registering approval. Publ
 ## Removed
 
 ## Decisions
+
+- The mastering profile uses `gain_db` and `peak_limit_dbfs`, both defaulting to zero. The hosted method accepts these fields in a dictionary and returns a listenable Audio value.
+- The render manifest adds `gain_db`, `peak_limit_dbfs`, `pre_peak` and `post_peak`. Peaks use linear sample amplitude. Chapter artifact exports are slices of the mastered WAV, and the chapter manifest still identifies the input scene renders.
+- Mastering diagnostics identify `program`. Invalid settings, including a nonfinite gain multiplier, use `INVALID_MASTER_PROFILE`. Full-scale overload uses `MIX_OVERLOAD`, and a lower ceiling violation uses `MASTER_PEAK_LIMIT`.
+- Publish and show return the delivery's `ref`, media `digest`, `settings` and full render `manifest`. Project `history` lists registered delivery references in order under `deliveries`. Equivalent numeric settings reuse the fact for the same revision, and distinct ceilings remain distinct even when the output bytes match.
+- Publishing a private render uses `RENDER_NOT_PUBLISHABLE`, a stale program render uses `STALE_PROGRAM_RENDER`, and altered WAV bytes reuse `RENDER_STORE_FAILED`. These diagnostics identify the supplied render reference.
+
+## Notes
+
+- The evals use synthetic stereo PCM through the retained facade and reject HTTP requests. They cover the assembled transition and tail, positive and negative master gain, an unchanged compliant WAV, hosted frame parity, unsafe profiles, fresh-path export, and delivery registration, retry and recovery.
+- The focused CGO-disabled run compiled and failed at runtime in all five new evals. CUE-139 reached missing default measurements, `USAGE` for the mastering flags, and `SCRIPT_FAILED` for the missing hosted method. CUE-140 verified fresh export and reached `USAGE` for publication, including the temporary, stale and damaged render cases.
+- `CGO_ENABLED=0 GOPROXY=off fireweed verify deliver-lossless` passed the evals phase and accepted fail-first evidence for both IDs. It reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060 and CUE-117.
+- Implementation can extend the writable `packages/cue/internal/entry/program.go`, `run.go` and `help.go` for CLI calls and `internal/hosted/program.go` and `registry.go` for hosted access. The writable `internal/project/program_artifact.go`, `program_pcm.go`, `program.go` and `mix_artifact.go` contain the assembly, retained media and verified export paths. Delivery storage can use a disposable project file and the existing catalog transactions. The retained facade compiles without a stub.
+## Provenance
+
+- evals 2026-12-22T22:47:39.854141Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=921 failing=11 passing=910
+
