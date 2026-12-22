@@ -255,6 +255,38 @@ func Test_CUE_036_StatusMergesReportsAndNextResumesAtTheFirstGap(t *testing.T) {
 	assertReviewUnapproved(t, f.run(t, "show", f.take.Ref))
 }
 
+func Test_CUE_036_HeardCoverageKeepsTheTakeAndStageIdentity(t *testing.T) {
+	f := newReviewFixture(t, reviewRate+1)
+	input := filepath.Join(t.TempDir(), "copy.wav")
+	requireOK(t, os.WriteFile(input, f.original, 0o644))
+	var alternate recordingView
+	f.current, alternate = importRecording(t, f.current, input, "01", "performance", "same-audio")
+	if alternate.Digest != f.take.Digest || alternate.Ref == f.take.Ref {
+		t.Fatalf("fixture needs distinct takes with identical source bytes, got %+v and %+v", f.take, alternate)
+	}
+
+	const note = "The full reading is clear."
+	assertProjectResult(t, f.run(t, heardReviewArgs(alternate.Ref, alternate.Digest, note, 0, alternate.DurationMS)...), f.current)
+	editRef := "edit:" + strings.TrimPrefix(f.take.Ref, "take:")
+	explicit := []string{"--project", f.root}
+	// The raw take ID and digest cannot address an unregistered edited stage.
+	assertInterviewRejection(t, f.reopen(t, append(explicit, "review", editRef)...))
+	assertInterviewRejection(t, f.reopen(t, append(explicit, heardReviewArgs(editRef, f.take.Digest, note, 0, f.take.DurationMS)...)...))
+	if got := readReviewObservations(t, f.current, f.reopen(t, append(explicit, "history", f.take.Ref)...)); len(got) != 0 {
+		t.Errorf("a report for another identity added observations to %s: %+v", f.take.Ref, got)
+	}
+	status := f.reopen(t, append(explicit, "status", "01")...)
+	assertProjectResult(t, status, f.current)
+	assertReviewCoverageFields(t, status.body, f.take, "unknown", 0)
+	var scene struct {
+		Review []struct{ Ref, Stage string }
+	}
+	requireOK(t, json.Unmarshal(status.body, &scene))
+	if len(scene.Review) != 1 || scene.Review[0].Ref != f.take.Ref || scene.Review[0].Stage != "raw" {
+		t.Errorf("status must report only the selected raw take in this scene, got %+v", scene.Review)
+	}
+}
+
 func Test_CUE_037_FirstReviewPageGuidesRemediesUnderTheLivePolicy(t *testing.T) {
 	f := newReviewFixture(t, reviewRate+1)
 	const decisionReason = "The producer changed how remedies are chosen."
