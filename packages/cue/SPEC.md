@@ -209,6 +209,12 @@ List verified earlier and matching performances separately from auditions and so
 ### CUE-067
 Compare MUST accept independent times for each short ref or name, use the shared listening bridge, retain labels and support replay of a single name across processes. No implicit selection, approval or overwriting. Reject unknown or ambiguous references.
 
+### CUE-068
+Cue MUST select a verified take for its own scene and job only, preserving every previous take and recording the reason. Reject stale base, mismatched script or job and incompatible active edits. Recompute current listening state, impacted reviews and next action on reopen.
+
+### CUE-069
+Before integrated finishing, restore MUST switch the entire saved scene and verified raw selection together between named scripts. Check the current script and selection match --from, and destination recording and attached dependencies still match. Reject missing scripts, conflicting edits or mismatched inputs without altering either name. Switching back reuses audio.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -516,3 +522,11 @@ Compare MUST accept independent times for each short ref or name, use the shared
 - named-performances: Short refs use `t1`, `t2`, and so on in scene-local recording import order, including sound jobs. Saved names are case-sensitive and scene-local. Colons delimit comparison times and a leading `--` starts an option.
 
 - named-performances: A saved name is catalog metadata and preserves the project content revision. A retry reuses the binding when the retained take identity and exact reason match.
+
+- switch-recording: `--select` accepts a retained `take:ID`. The take identifies its job, including an isolated sound job in a layered scene. A selection change advances the project content revision and its reason is readable in `cue history scene:ID`.
+
+- switch-recording: Use `STALE_SCENE_BASE` for a stale selection base, `STALE_AUDIO_SOURCE` for an unavailable retained recording, and `PERFORMANCE_NOT_FOUND` for an unknown restore name. Identify the scene, take, or name respectively in `error.subject`.
+
+- switch-recording: A named restore reactivates the original scene document revision under a new project content revision so evidence tied to that document can apply again. A switch that already matches the live document and take reuses the current project revision.
+
+- switch-recording: A layered sound take can follow its unchanged source and cue across script revisions. Restoring a named performance requires each attached sound take to match a job in the destination scene and pass original audio verification.

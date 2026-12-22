@@ -67,9 +67,10 @@ type DecisionEvent struct {
 
 type DecisionHistory struct {
 	Identity
-	Ref          string               `json:"ref,omitempty"`
-	Decisions    []DecisionEvent      `json:"decisions"`
-	Observations *[]ReviewObservation `json:"observations,omitempty"`
+	Ref               string               `json:"ref,omitempty"`
+	Decisions         []DecisionEvent      `json:"decisions"`
+	Observations      *[]ReviewObservation `json:"observations,omitempty"`
+	RecordingSwitches []RecordingSwitch    `json:"recording_switches,omitempty"`
 }
 
 func decisionTarget(ref string) (kind, id string, err error) {
@@ -172,6 +173,12 @@ func (p *Project) DecisionHistory(target string) (DecisionHistory, error) {
 			return history, err
 		}
 		history.Observations = observations
+		if strings.HasPrefix(target, ScenePrefix) {
+			history.RecordingSwitches, err = tx.recordingSwitchHistory(target)
+			if err != nil {
+				return history, err
+			}
+		}
 	}
 	if tx == nil || !tx.hasDecisions {
 		return history, nil
@@ -262,6 +269,16 @@ func (v *approvalView) firstRevisionRequest() (string, error) {
 		var target string
 		if err := rows.Scan(&target); err != nil {
 			return "", err
+		}
+		if id, isTake := strings.CutPrefix(target, TakePrefix); isTake {
+			take, err := v.tx.take(id)
+			if err != nil {
+				return "", err
+			}
+			scene := strings.TrimPrefix(take.Scene, ScenePrefix)
+			if v.selections[scene][take.Job] != id {
+				continue
+			}
 		}
 		status, err := v.status(target)
 		if err != nil {

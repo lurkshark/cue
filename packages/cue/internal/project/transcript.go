@@ -188,9 +188,8 @@ func (p *Project) ImportTranscript(path, takeID string) (Identity, string, error
 	if err != nil {
 		return Identity{}, "", err
 	}
-	var revision string
-	if err := tx.QueryRow(`SELECT revision FROM scene_documents WHERE scene_id = ? ORDER BY position DESC LIMIT 1`,
-		strings.TrimPrefix(take.Scene, ScenePrefix)).Scan(&revision); err != nil {
+	scene, err := tx.scene(strings.TrimPrefix(take.Scene, ScenePrefix))
+	if err != nil {
 		return Identity{}, "", err
 	}
 	storedID, storedBody, err := tx.currentTranscript(take)
@@ -208,7 +207,7 @@ func (p *Project) ImportTranscript(path, takeID string) (Identity, string, error
 
 	id := rand.Text()
 	if _, err := tx.Exec(`INSERT INTO transcript_alignments (id, take_id, scene_revision, body) VALUES (?, ?, ?, ?)`,
-		id, takeID, revision, string(body)); err != nil {
+		id, takeID, scene.revision, string(body)); err != nil {
 		return Identity{}, "", err
 	}
 	return identity, AlignmentPrefix + id, tx.Commit()
@@ -218,9 +217,12 @@ func (c *catalogTx) currentTranscript(take Take) (id, body string, err error) {
 	if !c.hasAlignments {
 		return "", "", nil
 	}
-	err = c.QueryRow(`SELECT id, body FROM transcript_alignments WHERE take_id = ? AND scene_revision = (
-		SELECT revision FROM scene_documents WHERE scene_id = ? ORDER BY position DESC LIMIT 1
-	) ORDER BY position DESC LIMIT 1`, strings.TrimPrefix(take.Ref, TakePrefix), strings.TrimPrefix(take.Scene, ScenePrefix)).Scan(&id, &body)
+	scene, err := c.scene(strings.TrimPrefix(take.Scene, ScenePrefix))
+	if err != nil {
+		return "", "", err
+	}
+	err = c.QueryRow(`SELECT id, body FROM transcript_alignments WHERE take_id = ? AND scene_revision = ?
+		ORDER BY position DESC LIMIT 1`, strings.TrimPrefix(take.Ref, TakePrefix), scene.revision).Scan(&id, &body)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}

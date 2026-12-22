@@ -15,6 +15,8 @@ const (
 	keepPerformanceUsage     = takesUsage + " --keep NAME REF --reason TEXT"
 	comparePerformancesUsage = takesUsage + " --compare REF:START_MS:END_MS ... [--page N|--out FILE]"
 	replayPerformanceUsage   = takesUsage + " --compare NAME [--page N|--out FILE]"
+	selectRecordingUsage     = takesUsage + " --select TAKE --base REV --reason TEXT"
+	restorePerformanceUsage  = takesUsage + " --restore NAME --from CURRENT_NAME"
 )
 
 func takes(p *project.Project, scene string, args []string) (any, *commandError) {
@@ -39,8 +41,28 @@ func takes(p *project.Project, scene string, args []string) (any, *commandError)
 		}
 	case "--compare":
 		return comparePerformances(p, scene, args[1:])
+	case "--select":
+		if len(args) == 6 && args[2] == "--base" && args[4] == "--reason" {
+			identity, event, err := p.SelectRecording(scene, args[1], args[3], args[5])
+			return recordingSwitchResult(p, identity, event, err)
+		}
+	case "--restore":
+		if len(args) == 4 && args[2] == "--from" {
+			identity, event, err := p.RestorePerformance(scene, args[1], args[3])
+			return recordingSwitchResult(p, identity, event, err)
+		}
 	}
 	return nil, takesArgumentError()
+}
+
+func recordingSwitchResult(p *project.Project, identity project.Identity, event project.RecordingSwitch, err error) (any, *commandError) {
+	if err != nil {
+		return nil, performanceError(err)
+	}
+	return struct {
+		projectResult
+		Switch project.RecordingSwitch `json:"recording_switch"`
+	}{projectResult{identity, scopedArgs(p.RootPath(), "next")}, event}, nil
 }
 
 func comparePerformances(p *project.Project, scene string, args []string) (any, *commandError) {
@@ -119,7 +141,7 @@ func performanceError(err error) *commandError {
 	switch {
 	case errors.Is(err, project.ErrPerformanceMissing):
 		diagnostic.Code = "PERFORMANCE_NOT_FOUND"
-		diagnostic.Hint = "Run cue takes SCENE for performance refs and names. Use a saved name to replay the whole take."
+		diagnostic.Hint = "Run cue takes SCENE for performance refs and names. Use saved names for restoration or whole-take replay."
 	case errors.Is(err, project.ErrPerformanceAmbiguous):
 		diagnostic.Code = "AMBIGUOUS_PERFORMANCE_REF"
 		diagnostic.Hint = "Run cue takes SCENE and choose an unambiguous name or short ref."
@@ -132,6 +154,15 @@ func performanceError(err error) *commandError {
 	case errors.Is(err, project.ErrPerformanceConflict):
 		diagnostic.Code = "PERFORMANCE_NAME_CONFLICT"
 		diagnostic.Hint = "Choose a fresh name or retry with the same take and reason."
+	case errors.Is(err, project.ErrRecordingSwitch):
+		diagnostic.Code = "RECORDING_SWITCH_CONFLICT"
+		diagnostic.Hint = "Review the current script, take, and sound jobs with cue takes SCENE and cue status SCENE. For restore, use the name of the current script and take with --from."
+	case errors.Is(err, project.ErrSelectionReason):
+		diagnostic.Code = "SELECTION_REASON_REQUIRED"
+		diagnostic.Hint = "Supply a nonblank --reason TEXT for the selection."
+	case errors.Is(err, project.ErrSceneRevision):
+		diagnostic.Code = "SCENE_REVISION_NOT_FOUND"
+		diagnostic.Hint = "Use cue takes SCENE to check the saved script revision and recover the historical document before retrying."
 	case errors.Is(err, project.ErrReviewSource):
 		return staleTakeSource(problem.Subject)
 	default:

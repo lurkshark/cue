@@ -34,14 +34,18 @@ CREATE INDEX scene_membership_latest ON scene_membership (scene_id, position DES
 CREATE TABLE pronunciations (
 	term TEXT PRIMARY KEY NOT NULL,
 	reading TEXT NOT NULL
-) STRICT;
+) STRICT;` + currentScenesView + `
+JOIN scene_documents AS d ON d.position = (SELECT position FROM scene_documents
+	WHERE scene_id = b.id ORDER BY position DESC LIMIT 1);`
+
+const currentScenesView = `
 CREATE VIEW current_scenes AS
 SELECT b.position, b.id, COALESCE('source:' || d.source_id, '') AS source, d.draft, d.script,
 	COALESCE((SELECT action = 'retire' FROM scene_membership
-		WHERE scene_id = b.id ORDER BY position DESC LIMIT 1), 0) AS retired
+		WHERE scene_id = b.id ORDER BY position DESC LIMIT 1), 0) AS retired,
+	d.revision AS document_revision
 FROM scene_book AS b
-JOIN scene_documents AS d ON d.position = (SELECT position FROM scene_documents
-	WHERE scene_id = b.id ORDER BY position DESC LIMIT 1);`
+`
 
 func (c *catalogTx) ensureSceneBook() error {
 	if c.hasSceneBook {
@@ -168,6 +172,9 @@ func (c *catalogTx) scene(id string) (storedScene, error) {
 	switch {
 	case c == nil:
 		err = sql.ErrNoRows
+	case c.hasRecordingSwitches:
+		err = c.QueryRow(`SELECT source, draft, script, retired, document_revision FROM current_scenes WHERE id = ?`, id).
+			Scan(&scene.Source, &scene.Draft, &scene.script, &scene.retired, &scene.revision)
 	case c.hasSceneBook:
 		err = c.QueryRow(`SELECT source, draft, script, retired, (
 			SELECT revision FROM scene_documents WHERE scene_id = s.id ORDER BY position DESC LIMIT 1
@@ -194,13 +201,19 @@ func (c *catalogTx) sceneAt(id, revision string) (storedScene, error) {
 	if !c.hasSceneBook {
 		return storedScene{}, sceneProblem(ErrSceneRevision, scene.Ref, "no document at "+revision)
 	}
-	err = c.QueryRow(`SELECT COALESCE('source:' || source_id, ''), draft, script
-		FROM scene_documents WHERE scene_id = ? AND revision = ?`, id, revision).
-		Scan(&scene.Source, &scene.Draft, &scene.script)
+	expression := "?"
+	args := []any{id, revision}
+	if c.hasRecordingSwitches {
+		expression = `COALESCE((SELECT scene_revision FROM recording_switches
+			WHERE revision = ? AND scene_id = ? AND action = 'restore'), ?)`
+		args = []any{id, revision, id, revision}
+	}
+	err = c.QueryRow(`SELECT COALESCE('source:' || source_id, ''), draft, script, revision
+		FROM scene_documents WHERE scene_id = ? AND revision = `+expression, args...).
+		Scan(&scene.Source, &scene.Draft, &scene.script, &scene.revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = sceneProblem(ErrSceneRevision, scene.Ref, "no document at "+revision)
 	}
-	scene.revision = revision
 	return scene, err
 }
 

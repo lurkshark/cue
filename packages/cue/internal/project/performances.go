@@ -245,14 +245,23 @@ func (c *catalogTx) sceneTakes(scene string) (storedScene, []sceneTake, error) {
 }
 
 func (c *catalogTx) recordedSceneTakes(scene string) ([]sceneTake, error) {
-	// Import already records an immutable content revision. The most recent
-	// scene document at that point also identifies takes imported by older Cue versions.
-	rows, err := c.Query(`SELECT t.id, t.job, r.take_id IS NOT NULL, COALESCE((
+	// Take provenance follows the document active at import, including a
+	// historical document reactivated by a named restoration.
+	revision := `(
 		SELECT d.revision FROM scene_documents AS d
 		JOIN content_revisions AS authored ON authored.revision = d.revision
 		WHERE d.scene_id = t.scene_id AND authored.position < imported.position
 		ORDER BY d.position DESC LIMIT 1
-	), '') FROM recording_takes AS t
+	)`
+	if c.hasRecordingSwitches {
+		revision = `(
+			SELECT scene_revision FROM scene_document_activations
+			WHERE scene_id = t.scene_id AND position < imported.position
+			ORDER BY position DESC LIMIT 1
+		)`
+	}
+	rows, err := c.Query(`SELECT t.id, t.job, r.take_id IS NOT NULL, COALESCE(`+revision+`, '')
+	FROM recording_takes AS t
 	JOIN content_revisions AS imported ON imported.revision = t.revision
 	LEFT JOIN raw_recordings AS r ON r.scene_id = t.scene_id AND r.job = 'performance' AND r.take_id = t.id
 	WHERE t.scene_id = ? ORDER BY imported.position`, scene)

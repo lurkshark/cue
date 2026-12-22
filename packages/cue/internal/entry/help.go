@@ -126,10 +126,12 @@ var helpEntries = []helpEntry{
 		[]string{"cue check 01"},
 	},
 	{
-		"takes", []string{takesUsage, keepPerformanceUsage, comparePerformancesUsage, replayPerformanceUsage},
-		"List a scene's earlier and matching performances, auditions, and sound jobs. Use a bare scene ID or scene:ID. Use current to refer to the raw selection. Use --keep to save a case-sensitive name and reason with the retained performance. Quote names with spaces and use names without colons. Use cue show scene:ID --at REV with the listed scene_revision to recover its script. To compare, give each short ref or saved name its own half-open millisecond range. Give a single saved name to play the entire recording. Follow next_args for more compact pages, or use --out to export the full stereo reel to a fresh path. Approval requires a separate decision.",
+		"takes", []string{takesUsage, keepPerformanceUsage, comparePerformancesUsage, replayPerformanceUsage, selectRecordingUsage, restorePerformanceUsage},
+		"List a scene's earlier and matching performances, auditions, and sound jobs. Use a bare scene ID or scene:ID. Use current to refer to the raw selection. Use --keep to save a case-sensitive name and reason with the retained performance. Quote names with spaces and use names without colons. Use cue show scene:ID --at REV with the listed scene_revision to recover its script. To compare, give each short ref or saved name its own half-open millisecond range. Give a single saved name to play the entire recording. Follow next_args for more compact pages, or use --out to export the full stereo reel to a fresh path. Use --select with a retained take:ID and the project revision from cue status to switch a recording for its matching job. Use --restore with two saved names to switch the entire script and its performance together. The --from name must match the live script and raw selection. Read switch history with cue history scene:ID. Approval requires a separate decision.",
 		[]string{"cue takes scene:01", `cue takes 01 --keep first-reading current --reason "Keep the quiet opening."`,
-			"cue takes 01 --compare first-reading:400:2500 t2:700:2700 --out readings.wav", "cue takes 01 --compare first-reading"},
+			"cue takes 01 --compare first-reading:400:2500 t2:700:2700 --out readings.wav", "cue takes 01 --compare first-reading",
+			`cue takes 01 --select take:alternate --base "$REVISION" --reason "The reply is clearer."`,
+			"cue takes 01 --restore first-reading --from second-reading"},
 	},
 	{
 		"review", []string{reviewPageUsage, reviewHeardUsage, reviewDiffUsage, reviewTimingUsage},
@@ -210,7 +212,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"history", []string{"cue [--project DIR] history [TARGET]", "cue [--project DIR] history brief", "cue [--project DIR] history take:ID", "cue [--project DIR] history issue:ID"},
-		"Read decision events in commit order for the project or one script:ID, voice:ID, take:ID, or scene:ID. Use a take reference to also read its listening observations. Use history brief for brief replacements and their old and new revisions. Use an issue reference to read its filing, remedy choices, checks, and supersession in order.",
+		"Read decision events in commit order for the project or one script:ID, voice:ID, take:ID, or scene:ID. Use a take reference to also read its listening observations. Use a scene reference to read recording switches and their reasons. Use history brief for brief replacements and their old and new revisions. Use an issue reference to read its filing, remedy choices, checks, and supersession in order.",
 		[]string{"cue history", "cue history script:01", "cue history brief", "cue history take:local-01", "cue history issue:bell-overlap"},
 	},
 	{
