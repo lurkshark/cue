@@ -374,6 +374,12 @@ Cue MUST repeat ambience to an explicit end anchor, using equal-power overlap an
 ### CUE-122
 A negative duck_db MUST lower only the configured layer during speech, with 20 ms detection windows, merged short breaks below 500 ms, an anticipatory ramp up to 120 ms and recovery over 400 ms. Expose active spans. Preserve levels when disabled and avoid treating an empty tail as speech.
 
+### CUE-123
+Export aligned lossless dialogue, effects, ambience, music, unscored and master artifacts with the same frame count and a manifest of input hashes, ranges, gains and peaks. Quantized stems MUST sum exactly to unscored and then with music to master on unclipped material. Reject overflow without partially visible output.
+
+### CUE-124
+Committing a layered draft MUST make it the active mix for master and assembly. Changing only an effect gain leaves unrelated stems and all selected recordings byte-identical. Review impact MUST identify the changed mix and preserve unrelated approvals. Cold replays MUST match. Require repair authorization for affected issues on layer commits even when dialogue is unchanged.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -925,3 +931,15 @@ A negative duck_db MUST lower only the configured layer during speech, with 20 m
 - beds-and-ducking: A positive `crossfade_ms` requires a standalone `until` loop. Normalize from the trimmed source and apply treatment across the looped direct span, with reflections retaining their ordinary decay after the endpoint.
 
 - beds-and-ducking: A window is active at −50 dBFS RMS or above in either dry dialogue channel after boundary fades. Ducking ramps linearly in amplitude over the treated layer, using the stronger attenuation when ramps meet, and positive `duck_db` is invalid.
+
+- aligned-stems: With `--stems`, the render receipt exposes `stems` keyed by `dialogue`, `effects`, `ambience`, `music`, `unscored`, and `master`. Each entry has the standard exportable `ref` and WAV `digest`, and the top-level render reference and digest identify the same master.
+
+- aligned-stems: The shared manifest retains the layered mix clock, source hashes and ranges, adds `gain_db` to each resolved layer, and reports each artifact's linear peak in `peaks` using the encoded PCM samples. All six artifacts cover the whole chapter clock, with silent stems for empty groups.
+
+- aligned-stems: Stem, unscored, and master sums must fit the signed PCM16 sample range. Report a failure as `MIX_OVERLOAD` with the scene as the subject.
+
+- aligned-stems: `scene.mix.set_layers(edit)` takes a dictionary with the same fields as a layered JSON draft. Layer edits are reported as `layers` in `impact.changed_fields` and use the existing scene-level listening entry, mix review stage, and repair-link diagnostics.
+
+- aligned-stems: Stem exports and committed layered mixes use the same grouped PCM encoding. Standalone layered draft previews without `--stems` retain the existing full-precision summation.
+
+- aligned-stems: A committed layered draft retains its resolved chapter clock and WAV in scene mix history. Clear existing placements and envelopes before staging a layered draft, then use the layered draft to change that mix.

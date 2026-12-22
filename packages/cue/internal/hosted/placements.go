@@ -316,6 +316,11 @@ func (e *execution) stagePlacementMixes() error {
 		return err
 	}
 	for _, id := range ids {
+		if layered, err := e.working.StageLayeredRepair(id, e.loadAudio, e.debitScratch, e.checkTime); err != nil {
+			return err
+		} else if layered {
+			continue
+		}
 		scene := &object{host: e, family: "SceneMix", id: id}
 		if _, err := placementMixAudio(scene, true); err != nil {
 			return err

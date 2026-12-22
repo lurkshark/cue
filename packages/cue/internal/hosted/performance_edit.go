@@ -82,6 +82,9 @@ func renderSceneMix(o *object) (starlark.Value, error) {
 		if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 0); err != nil {
 			return nil, err
 		}
+		if mix, layered, err := o.view().LayeredMixAudio(o.id, o.host.loadAudio, o.host.checkTime); layered || err != nil {
+			return o.host.spliceResult(mix, err)
+		}
 		hasMix, err := o.view().HasPlacementMix(o.id)
 		if err != nil {
 			return nil, err

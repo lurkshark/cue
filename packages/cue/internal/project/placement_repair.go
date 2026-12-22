@@ -8,6 +8,9 @@ import (
 )
 
 func (mix stagedPlacementMix) changedSpans() []ReviewSpan {
+	if mix.placements.current.Layered != nil {
+		return mix.changes
+	}
 	edits := mix.placements
 	spans := changedPlacementSpans(edits)
 	before, current := edits.before.Envelopes, edits.current.Envelopes
@@ -83,10 +86,13 @@ func overlapsPlacement(window ReviewSpan, changes []ReviewSpan) bool {
 }
 
 func (w *WorkingCopy) placementIssueWindow(tx *catalogTx, id string, issue Issue, changes []ReviewSpan) (ReviewSpan, error) {
+	mix := w.edits.placementMixes[id]
+	if mix.placements.current.Layered != nil && strings.HasPrefix(issue.Ref, TakePrefix) {
+		return mix.layeredTakeIssueWindow(tx, issue, changes)
+	}
 	if len(changes) == 0 {
 		return ReviewSpan{}, nil
 	}
-	mix := w.edits.placementMixes[id]
 	var windows []ReviewSpan
 	switch {
 	case mix.take.Ref != "" && issue.Ref == mix.take.Ref:

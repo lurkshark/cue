@@ -210,16 +210,20 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 	if len(proposal.performance) != 0 {
 		proposal.fields = append(proposal.fields, "edit")
 	}
-	var placementsChanged, envelopesChanged bool
+	var placementsChanged, envelopesChanged, layersChanged bool
 	for _, settings := range w.edits.placements {
 		placementsChanged = placementsChanged || settings.placementsChanged()
 		envelopesChanged = envelopesChanged || settings.envelopesChanged()
+		layersChanged = layersChanged || settings.layersChanged()
 	}
 	if placementsChanged {
 		proposal.fields = append(proposal.fields, "placements")
 	}
 	if envelopesChanged {
 		proposal.fields = append(proposal.fields, "envelopes")
+	}
+	if layersChanged {
+		proposal.fields = append(proposal.fields, "layers")
 	}
 	summary := emptyImpact()
 	if len(proposal.fields) != 0 {

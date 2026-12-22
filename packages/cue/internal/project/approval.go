@@ -308,7 +308,7 @@ func (v *approvalView) sceneInputs(id string, script bool, status *ApprovalStatu
 		}
 	}
 	if staged, changed := v.placementEdits[id]; changed {
-		dependencies = append(dependencies, "staged placements", fingerprint(staged.current))
+		dependencies = append(dependencies, "staged mix", fingerprint(staged.current))
 	} else {
 		mix, err := v.tx.placementMix("scene_id", id)
 		if err != nil {

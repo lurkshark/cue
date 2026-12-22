@@ -779,11 +779,11 @@ func projectError(err error) *commandError {
 	case errors.Is(err, project.ErrRepairScope):
 		return &commandError{Code: "AMBIGUOUS_REPAIR_SCOPE", Message: message, Hint: "Ask the listener which occurrence they heard before applying the repair."}
 	case errors.Is(err, project.ErrProposalPlacements):
-		return &commandError{Code: "RUN_MODE_CONFLICT", Message: message, Hint: "Apply the placement and envelope changes before saving the comparison."}
+		return &commandError{Code: "RUN_MODE_CONFLICT", Message: message, Hint: "Apply the scene mix settings before saving the comparison."}
 	case errors.Is(err, project.ErrInvalidMark):
 		return &commandError{Code: "INVALID_MARK", Message: message, Hint: "Use cue help mark for line spans and named points."}
 	case errors.Is(err, project.ErrPlacementMixLimit):
-		return &commandError{Code: "LIMIT_EXCEEDED", Message: message, Hint: "Shorten the mix or reduce the number of simultaneous placements."}
+		return &commandError{Code: "LIMIT_EXCEEDED", Message: message, Hint: "Shorten the mix or reduce the number of simultaneous sounds."}
 	case errors.Is(err, project.ErrUnresolvedPlacementAnchor):
 		return &commandError{Code: "UNRESOLVED_PLACEMENT_ANCHOR", Message: message, Hint: "Run cue impact to find affected placements. Restore the retained material or remove and recreate each affected placement against a confirmed mark."}
 	case errors.Is(err, project.ErrInvalidEnvelope):
@@ -918,7 +918,7 @@ func projectError(err error) *commandError {
 	case errors.Is(err, project.ErrInvalidMixJoin):
 		return &commandError{Code: "INVALID_MIX_JOIN", Message: message, Hint: "Use the name of the second or a later cut, or omit JOIN for the first available join."}
 	case errors.Is(err, project.ErrMixOverload):
-		return &commandError{Code: "MIX_OVERLOAD", Message: message, Hint: "Reduce gain or shorten or remove an overlapping crossfade. Use cue mix-check to verify headroom before mastering again."}
+		return &commandError{Code: "MIX_OVERLOAD", Message: message, Hint: "Reduce gain or overlap in the overloaded mix. Check the mix again before rendering."}
 	case errors.Is(err, project.ErrMixSelection):
 		return &commandError{Code: "RECORDING_CHECK_FAILED", Message: message, Hint: "Run cue next for the recording import command."}
 	case errors.Is(err, project.ErrMixStrategy):

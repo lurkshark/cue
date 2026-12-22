@@ -3,6 +3,7 @@ package media
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"iter"
@@ -64,4 +65,36 @@ func CoverageWindows(durationMS int64) iter.Seq[AnalysisSpan] {
 			}
 		}
 	}
+}
+
+// ComparePCM visits contiguous chapter frame ranges that differ between two
+// working WAVs. A change to the extent is audible as a different boundary.
+func (a Audio) ComparePCM(other Audio, check func() error, visit func(start, end int64) error) error {
+	common := min(a.Frames(), other.Frames())
+	start := int64(-1)
+	for frame := range common {
+		if frame%4096 == 0 {
+			if err := check(); err != nil {
+				return err
+			}
+		}
+		offset := frame * StereoFrameBytes
+		if binary.LittleEndian.Uint32(a.pcm[offset:]) != binary.LittleEndian.Uint32(other.pcm[offset:]) {
+			if start < 0 {
+				start = frame
+			}
+		} else if start >= 0 {
+			if err := visit(start, frame); err != nil {
+				return err
+			}
+			start = -1
+		}
+	}
+	if end := max(a.Frames(), other.Frames()); start >= 0 || common < end {
+		if start < 0 {
+			start = common
+		}
+		return visit(start, end)
+	}
+	return check()
 }

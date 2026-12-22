@@ -127,11 +127,12 @@ func (v *Inspection) ScenePlacementInfo(id, at string) ([]PlacementInfo, error) 
 }
 
 type stagedPlacementMix struct {
-	audio, performance media.Audio
-	take               Take
-	edit               *PerformanceEdit
-	frames             int64
-	placements         stagedPlacements
+	audio, performance, before media.Audio
+	take                       Take
+	edit                       *PerformanceEdit
+	frames                     int64
+	placements                 stagedPlacements
+	changes                    []ReviewSpan
 }
 
 func (w *WorkingCopy) StagePlacementMix(id string, audio, performance media.Audio, take Take, edit *PerformanceEdit, items []Placement, envelopes GainEnvelopes) error {
@@ -144,7 +145,7 @@ func (w *WorkingCopy) StagePlacementMix(id string, audio, performance media.Audi
 		frames = max(frames, placement.EndFrame)
 	}
 	current := placementSettings{Placements: items, Envelopes: envelopes}
-	w.edits.placementMixes[id] = stagedPlacementMix{audio, performance, take, edit, frames, stagedPlacements{before, current}}
+	w.edits.placementMixes[id] = stagedPlacementMix{audio: audio, performance: performance, take: take, edit: edit, frames: frames, placements: stagedPlacements{before, current}}
 	return nil
 }
 

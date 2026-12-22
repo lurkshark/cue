@@ -138,11 +138,16 @@ type layeredAnchor struct {
 }
 
 func readLayeredDraft(path string) (layeredDraft, error) {
-	draft := layeredDraft{layers: make(map[string]layeredSoundDraft)}
 	body, err := mixDraftBody(path)
 	if err != nil {
-		return draft, err
+		return layeredDraft{}, err
 	}
+	return parseLayeredDraft(body, path)
+}
+
+func parseLayeredDraft(body []byte, subject string) (layeredDraft, error) {
+	draft := layeredDraft{layers: make(map[string]layeredSoundDraft)}
+	var err error
 	var version int
 	var gaps []json.RawMessage
 	var layers json.RawMessage
@@ -150,27 +155,27 @@ func readLayeredDraft(path string) (layeredDraft, error) {
 		"version": &version, "dialogue_sha256": &draft.dialogueDigest,
 		"lead_in_ms": &draft.leadMS, "tail_ms": &draft.tailMS, "gaps": &gaps, "layers": &layers,
 	}); err != nil {
-		return draft, sceneProblem(ErrInvalidMixDraft, path, err.Error())
+		return draft, sceneProblem(ErrInvalidMixDraft, subject, err.Error())
 	}
 	if version != 1 || draft.dialogueDigest == "" {
-		return draft, sceneProblem(ErrInvalidMixDraft, path, "supply version 1 and dialogue_sha256 for the selected performance")
+		return draft, sceneProblem(ErrInvalidMixDraft, subject, "supply version 1 and dialogue_sha256 for the selected performance")
 	}
 	for i, raw := range gaps {
 		var label struct{ Name string }
 		_ = json.Unmarshal(raw, &label)
-		subject := label.Name
-		if strings.TrimSpace(subject) == "" {
-			subject = path
+		gapSubject := label.Name
+		if strings.TrimSpace(gapSubject) == "" {
+			gapSubject = subject
 		}
 		var gap layeredGapDraft
 		if err := decodeMixFields(raw, map[string]any{
 			"name": &gap.name, "at_ms": &gap.atMS, "duration_ms": &gap.durationMS,
 			"fade_ms": &gap.fadeMS, "effects": &gap.effects, "hold_ms": &gap.holdMS,
 		}); err != nil {
-			return draft, sceneProblem(ErrInvalidMixDraft, subject, fmt.Sprintf("gap %d: %s", i+1, err))
+			return draft, sceneProblem(ErrInvalidMixDraft, gapSubject, fmt.Sprintf("gap %d: %s", i+1, err))
 		}
 		if strings.TrimSpace(gap.name) == "" || gap.atMS == nil {
-			return draft, sceneProblem(ErrInvalidMixDraft, subject, "supply a nonblank gap name and an original at_ms")
+			return draft, sceneProblem(ErrInvalidMixDraft, gapSubject, "supply a nonblank gap name and an original at_ms")
 		}
 		draft.gaps = append(draft.gaps, gap)
 	}
@@ -187,7 +192,7 @@ func readLayeredDraft(path string) (layeredDraft, error) {
 			return nil
 		})
 		if err != nil && !errors.Is(err, ErrInvalidMixDraft) {
-			err = sceneProblem(ErrInvalidMixDraft, path, err.Error())
+			err = sceneProblem(ErrInvalidMixDraft, subject, err.Error())
 		}
 	}
 	return draft, err

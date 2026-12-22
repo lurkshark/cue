@@ -163,13 +163,13 @@ var helpEntries = []helpEntry{
 		[]string{"cue audition 01 rhythm.json", "cue audition 01 rhythm.json reply"},
 	},
 	{
-		"render", []string{"cue [--project DIR] render SCENE [DRAFT]", renderLinesUsage},
-		"Keep an exportable 48 kHz stereo WAV and mix manifest for the scene. Supply an integrated or layered draft to create a separate preview. Run cue help mix-check for the draft fields and examples. With no draft, render the active integrated audio. Use cue export with the returned ref to save a copy. Use --lines outside a project to render a finished line plan with draft set to false. Run cue check --lines PLAN to inspect it first. Line rendering writes a 24 kHz mono PCM16 WAV to a fresh path and refuses overloads.",
-		[]string{"cue render 01", "cue render 01 rhythm.json", "cue render 01 layered.json", "cue render --lines lines.json --out readings.wav"},
+		"render", []string{"cue [--project DIR] render SCENE [DRAFT]", "cue [--project DIR] render SCENE DRAFT --stems", renderLinesUsage},
+		"Keep an exportable 48 kHz stereo WAV and mix manifest for the scene. Supply an integrated or layered draft to create a separate preview. Run cue help mix-check for the draft fields and examples. With no draft, render the active mix or integrated performance. Add --stems to a layered draft to retain aligned dialogue, effects, ambience, music, unscored, and master WAVs. Export each with its ref under stems. Use cue export with the returned ref to save a copy. Use --lines outside a project to render a finished line plan with draft set to false. Run cue check --lines PLAN to inspect it first. Line rendering writes a 24 kHz mono PCM16 WAV to a fresh path and refuses overloads.",
+		[]string{"cue render 01", "cue render 01 rhythm.json", "cue render 01 layered.json --stems", "cue render --lines lines.json --out readings.wav"},
 	},
 	{
 		"master", []string{"cue [--project DIR] master SCENE"},
-		"Master the active integrated performance as a 48 kHz stereo PCM16 WAV, using the uncut selection by default. Run cue mix-check to inspect levels and correct overloads before retrying. Use cue export with the returned ref to save a copy.",
+		"Master the committed layered mix or active integrated performance as a 48 kHz stereo PCM16 WAV. Integrated scenes use the uncut selection by default. Run cue mix-check to inspect levels and correct overloads before retrying. Use cue export with the returned ref to save a copy.",
 		[]string{"cue master scene:01"},
 	},
 	{

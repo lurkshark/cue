@@ -18,6 +18,7 @@ type LayeredMixReport struct {
 	SpeechSpans       []layeredSpeechSpan         `json:"speech_spans"`
 	ActiveSpeechSpans []media.SpeechActivitySpan  `json:"active_speech_spans"`
 	Layers            map[string]layeredSoundSpan `json:"layers"`
+	Peaks             map[string]float64          `json:"peaks,omitempty"`
 }
 
 type layeredSpeechSpan struct {
@@ -27,18 +28,80 @@ type layeredSpeechSpan struct {
 }
 
 type layeredSoundSpan struct {
-	SourceDigest string `json:"source_digest"`
-	SourceStart  int64  `json:"source_start_frame"`
-	SourceEnd    int64  `json:"source_end_frame"`
-	Start        int64  `json:"start_frame"`
-	DirectEnd    int64  `json:"direct_end_frame"`
-	End          int64  `json:"end_frame"`
+	Stem         string  `json:"stem"`
+	Take         string  `json:"take"`
+	GainDB       float64 `json:"gain_db"`
+	SourceDigest string  `json:"source_digest"`
+	SourceStart  int64   `json:"source_start_frame"`
+	SourceEnd    int64   `json:"source_end_frame"`
+	Start        int64   `json:"start_frame"`
+	DirectEnd    int64   `json:"direct_end_frame"`
+	End          int64   `json:"end_frame"`
 }
 
 type layeredMix struct {
 	report LayeredMixReport
 	audio  media.Audio
 	levels media.MixLevels
+	stems  map[string]media.Audio
+}
+
+func (m layeredMix) mixReport(source MixSource) MixReport {
+	return MixReport{
+		MixSource: source, LayeredMixReport: &m.report,
+		SampleRate: media.StereoRate, Channels: 2, Frames: m.audio.Frames(),
+		MixLevels: m.levels, TimeMap: media.MixTimeMap{Spans: slices.Collect(m.audio.Contributors())},
+	}
+}
+
+func (p *Project) prepareLayeredScene(tx *catalogTx, stored storedScene, id string, selected map[string]string, path string, stems bool) (SceneMix, error) {
+	scene, err := stored.document()
+	if err != nil {
+		return SceneMix{}, err
+	}
+	identity, take, _, err := p.mixSelection(tx, id, selected[performanceJob], false, false)
+	if err != nil {
+		return SceneMix{}, err
+	}
+	mix := SceneMix{Identity: identity, MixSource: mixSource(take, stored.revision)}
+	if path == "" {
+		settings, err := tx.scenePlacementSettings(id, "")
+		if err != nil {
+			return SceneMix{}, err
+		}
+		if settings.Layered == nil {
+			return SceneMix{}, sceneProblem(ErrMixStrategy, scene.Ref, "supply a layered draft or commit one with SceneMix.set_layers")
+		}
+		report := settings.Layered.Manifest
+		if err := p.verifyLayeredInputs(tx, scene, selected, report, tx.ctx.Err); err != nil {
+			return SceneMix{}, err
+		}
+		saved, err := tx.placementMix("scene_id", id)
+		if err != nil {
+			return SceneMix{}, err
+		}
+		check := tx.ctx.Err
+		if err := placementScratch(check)(saved.frames * media.StereoFrameBytes); err != nil {
+			return SceneMix{}, err
+		}
+		audio, err := p.readLayeredMix(saved, check)
+		if err != nil {
+			return SceneMix{}, err
+		}
+		mix.layered = &layeredMix{report: *report.LayeredMixReport, audio: audio, levels: report.MixLevels}
+		mix.mixRef = saved.ref
+		return mix, nil
+	}
+	draft, err := readLayeredDraft(path)
+	if err != nil {
+		return SceneMix{}, err
+	}
+	layered, err := compileLayeredMix(tx, scene, take, selected, draft, path, p.defaultLayeredRender(tx, stems))
+	if err != nil {
+		return SceneMix{}, err
+	}
+	mix.layered = &layered
+	return mix, nil
 }
 
 type preparedLayeredSound struct {
@@ -53,24 +116,32 @@ type insertPosition struct {
 	offset int64
 }
 
-func (p *Project) prepareLayeredMix(tx *catalogTx, stored storedScene, take Take, selected map[string]string, path string) (layeredMix, error) {
-	draft, err := readLayeredDraft(path)
-	if err != nil {
-		return layeredMix{}, err
-	}
+type layeredAudioLoader func(Take, string) (media.Audio, error)
+
+type layeredRenderOptions struct {
+	stems   bool
+	reserve func(int64) error
+	check   func() error
+	load    layeredAudioLoader
+}
+
+func (p *Project) defaultLayeredRender(tx *catalogTx, stems bool) layeredRenderOptions {
+	check := tx.ctx.Err
+	reserve := placementScratch(check)
+	return layeredRenderOptions{stems: stems, reserve: reserve, check: check, load: func(take Take, subject string) (media.Audio, error) {
+		return p.readLayeredAudio(take, subject, reserve, check)
+	}}
+}
+
+func compileLayeredMix(tx *catalogTx, scene Scene, take Take, selected map[string]string, draft layeredDraft, path string, options layeredRenderOptions) (layeredMix, error) {
 	if draft.dialogueDigest != take.Digest {
 		return layeredMix{}, sceneProblem(ErrMixDraftSource, take.Ref, "dialogue_sha256 must identify the selected performance")
 	}
 	if draft.leadMS < 0 || draft.tailMS < 0 {
 		return layeredMix{}, sceneProblem(ErrInvalidMixDraft, path, "lead_in_ms and tail_ms must be nonnegative")
 	}
-	scene, err := stored.document()
-	if err != nil {
-		return layeredMix{}, err
-	}
-	check := tx.ctx.Err
-	reserve := placementScratch(check)
-	dialogue, err := p.readLayeredAudio(take, take.Ref, reserve, check)
+	reserve, check := options.reserve, options.check
+	dialogue, err := options.load(take, take.Ref)
 	if err != nil {
 		return layeredMix{}, err
 	}
@@ -78,24 +149,19 @@ func (p *Project) prepareLayeredMix(tx *catalogTx, stored storedScene, take Take
 	if err != nil {
 		return layeredMix{}, err
 	}
-	jobs, err := recordingJobs(scene, "layered-scene@1")
-	if err != nil {
-		return layeredMix{}, err
-	}
-	soundJobs := make(map[string]bool, len(jobs)-1)
-	for _, job := range jobs[1:] {
-		soundJobs[job] = true
-	}
+	soundJobs := layeredSoundStems(scene)
 	ids := slices.Sorted(maps.Keys(draft.layers))
 	layers := make(map[string]preparedLayeredSound, len(ids))
 	for _, id := range ids {
-		if !soundJobs[id] {
+		stem, ok := soundJobs[id]
+		if !ok {
 			return layeredMix{}, sceneProblem(ErrInvalidMixDraft, id, "choose a bare sound cue ID from this scene")
 		}
-		layer, err := p.prepareLayeredSound(tx, id, draft.layers[id], selected[id], len(ids), reserve)
+		layer, err := prepareLayeredSound(tx, id, draft.layers[id], selected[id], len(ids), options.load)
 		if err != nil {
 			return layeredMix{}, err
 		}
+		layer.span.Stem = stem
 		layers[id] = layer
 	}
 
@@ -130,6 +196,7 @@ func (p *Project) prepareLayeredMix(tx *catalogTx, stored storedScene, take Take
 		report.SpeechSpans[i] = span
 	}
 	placements := make([]media.PositionedTreatment, 0, len(ids))
+	groups := make(map[string][]media.PositionedTreatment)
 	lastSound := timeline.Frames()
 	for _, id := range ids {
 		layer := layers[id]
@@ -168,7 +235,12 @@ func (p *Project) prepareLayeredMix(tx *catalogTx, stored storedScene, take Take
 		placement.StartFrame = start
 		layer.span.Start, layer.span.DirectEnd, layer.span.End = start, start+placement.Frames(), start+extent
 		report.Layers[id] = layer.span
-		placements = append(placements, placement)
+		if options.stems {
+			group := soundJobs[id]
+			groups[group] = append(groups[group], placement)
+		} else {
+			placements = append(placements, placement)
+		}
 		lastSound = max(lastSound, layer.span.End)
 	}
 	if tailFrames > media.MaxStereoWAVFrames-lastSound {
@@ -178,8 +250,34 @@ func (p *Project) prepareLayeredMix(tx *catalogTx, stored storedScene, take Take
 	if err != nil {
 		return layeredMix{}, err
 	}
+	if options.stems {
+		stems, peaks, err := timeline.MixStems(groups, report.ActiveSpeechSpans, lastSound+tailFrames, reserve, check)
+		if errors.Is(err, media.ErrStemOverload) {
+			return layeredMix{}, sceneProblem(ErrMixOverload, scene.Ref, err.Error())
+		}
+		if err != nil {
+			return layeredMix{}, err
+		}
+		report.Peaks = peaks
+		return layeredMix{report: report, audio: stems[media.MasterStem], levels: media.MixLevels{Peak: peaks[media.MasterStem]}, stems: stems}, nil
+	}
 	audio, levels, err := timeline.Mix(placements, report.ActiveSpeechSpans, tailFrames, reserve, check)
 	return layeredMix{report: report, audio: audio, levels: levels}, err
+}
+
+func layeredSoundStems(scene Scene) map[string]string {
+	kinds := make(map[string]string)
+	for _, cue := range scene.Cues {
+		switch cue.Kind {
+		case "sfx":
+			kinds[cue.ID] = media.EffectsStem
+		case "ambience":
+			kinds[cue.ID] = media.AmbienceStem
+		case "music":
+			kinds[cue.ID] = media.MusicStem
+		}
+	}
+	return kinds
 }
 
 func (p *Project) readLayeredAudio(take Take, subject string, reserve func(int64) error, check func() error) (media.Audio, error) {
@@ -217,7 +315,7 @@ func confirmedMixSpeech(tx *catalogTx, scene Scene, take Take) ([]layeredSpeechS
 	return speech, nil
 }
 
-func (p *Project) prepareLayeredSound(tx *catalogTx, cue string, draft layeredSoundDraft, selected string, count int, reserve func(int64) error) (preparedLayeredSound, error) {
+func prepareLayeredSound(tx *catalogTx, cue string, draft layeredSoundDraft, selected string, count int, load layeredAudioLoader) (preparedLayeredSound, error) {
 	var layer preparedLayeredSound
 	invalid := func(reason string) (preparedLayeredSound, error) {
 		return layer, sceneProblem(ErrInvalidMixDraft, cue, reason)
@@ -247,7 +345,7 @@ func (p *Project) prepareLayeredSound(tx *catalogTx, cue string, draft layeredSo
 	if draft.digest != take.Digest {
 		return layer, sceneProblem(ErrMixDraftSource, cue, "audio_sha256 must identify the selected recording for this cue")
 	}
-	audio, err := p.readLayeredAudio(take, cue, reserve, tx.ctx.Err)
+	audio, err := load(take, cue)
 	if err != nil {
 		return layer, err
 	}
@@ -271,7 +369,7 @@ func (p *Project) prepareLayeredSound(tx *catalogTx, cue string, draft layeredSo
 	return preparedLayeredSound{
 		draft: draft, offset: draft.offsetMS * (media.StereoRate / 1000),
 		placement: media.PositionedTreatment{Audio: clip, Name: cue, Treatment: draft.treatment, InputGain: gain, DuckDB: draft.duckDB},
-		span:      layeredSoundSpan{SourceDigest: take.Digest, SourceStart: start, SourceEnd: end},
+		span:      layeredSoundSpan{Take: take.Ref, GainDB: draft.treatment.GainDB, SourceDigest: take.Digest, SourceStart: start, SourceEnd: end},
 	}, nil
 }
 

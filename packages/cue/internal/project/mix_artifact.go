@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -36,69 +38,128 @@ const (
 	MixMaster  MixStage = "master"
 )
 
+type MixArtifactRef struct {
+	Ref    string `json:"ref"`
+	Digest string `json:"digest"`
+}
+
 type MixArtifact struct {
-	Ref      string    `json:"ref"`
-	Digest   string    `json:"digest"`
+	MixArtifactRef
 	Stage    MixStage  `json:"stage"`
 	Manifest MixReport `json:"manifest"`
 }
 
-func (p *Project) SaveSceneMix(mix SceneMix, stage MixStage) (MixArtifact, error) {
-	artifact := MixArtifact{Stage: stage}
-	temp := "mix-stage-" + rand.Text()
-	digest := sha256.New()
-	err := p.stageMedia(temp, func(file *os.File) error {
-		report, err := mix.Render(io.MultiWriter(file, digest))
+type MixArtifacts struct {
+	MixArtifact
+	Stems map[string]MixArtifactRef `json:"stems,omitempty"`
+}
+
+func (p *Project) SaveSceneMix(mix SceneMix, stage MixStage) (MixArtifacts, error) {
+	var result MixArtifacts
+	result.Stage = stage
+	staged := make(map[string]string)
+	defer func() {
+		for name := range staged {
+			p.metadata.Remove(name)
+		}
+	}()
+	stageWAV := func(write func(io.Writer) error) (MixArtifactRef, error) {
+		temp := "mix-stage-" + rand.Text()
+		digest := sha256.New()
+		if err := p.stageMedia(temp, func(file *os.File) error {
+			return write(io.MultiWriter(file, digest))
+		}); err != nil {
+			if errors.Is(err, ErrMixOverload) {
+				return MixArtifactRef{}, err
+			}
+			return MixArtifactRef{}, fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+		}
+		ref := MixArtifactRef{Digest: fmt.Sprintf("%x", digest.Sum(nil))}
+		staged[temp] = ref.Digest
+		record, err := json.Marshal(MixArtifact{MixArtifactRef: ref, Stage: stage, Manifest: result.Manifest})
+		if err != nil {
+			return MixArtifactRef{}, err
+		}
+		ref.Ref = fmt.Sprintf("%s%x", MixArtifactPrefix, sha256.Sum256(record))
+		return ref, nil
+	}
+	master, err := stageWAV(func(w io.Writer) error {
+		report, err := mix.Render(w)
 		if err != nil {
 			return err
 		}
 		if stage == MixMaster && report.Overloads != 0 {
 			return sceneProblem(ErrMixOverload, mix.Scene, fmt.Sprintf("peak %.6g across %d overloaded samples", report.Peak, report.Overloads))
 		}
-		artifact.Manifest = report
+		result.Manifest = report
 		return nil
 	})
-	if errors.Is(err, ErrMixOverload) {
-		return MixArtifact{}, err
-	}
 	if err != nil {
-		return MixArtifact{}, fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+		return MixArtifacts{}, err
 	}
-	defer p.metadata.Remove(temp)
-	artifact.Digest = fmt.Sprintf("%x", digest.Sum(nil))
-	record, err := json.Marshal(artifact)
-	if err != nil {
-		return MixArtifact{}, err
+	result.MixArtifactRef = master
+	refs := []MixArtifactRef{master}
+	if mix.layered != nil && len(mix.layered.stems) != 0 {
+		result.Stems = map[string]MixArtifactRef{"master": master}
+		for _, name := range slices.Sorted(maps.Keys(mix.layered.stems)) {
+			if name == "master" {
+				continue
+			}
+			artifact, err := stageWAV(mix.layered.stems[name].WriteWAV)
+			if err != nil {
+				return MixArtifacts{}, err
+			}
+			result.Stems[name] = artifact
+			refs = append(refs, artifact)
+		}
 	}
-	id := fmt.Sprintf("%x", sha256.Sum256(record))
-	artifact.Ref = MixArtifactPrefix + id
-	manifest, err := json.Marshal(artifact.Manifest)
+	manifest, err := json.Marshal(result.Manifest)
 	if err != nil {
-		return MixArtifact{}, err
+		return MixArtifacts{}, err
 	}
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
-		return MixArtifact{}, err
+		return MixArtifacts{}, err
 	}
 	defer tx.close()
+	var published []string
+	committed := false
+	defer func() {
+		if !committed {
+			for _, name := range published {
+				p.metadata.Remove(name)
+			}
+		}
+	}()
 	if _, err := tx.Exec(mixArtifactSchema); err != nil {
-		return MixArtifact{}, err
+		return MixArtifacts{}, err
 	}
-	if _, err := tx.Exec(`INSERT INTO mix_artifacts (id, digest, stage, manifest) VALUES (?, ?, ?, ?)
-		ON CONFLICT (id) DO NOTHING`, id, artifact.Digest, artifact.Stage, string(manifest)); err != nil {
-		return MixArtifact{}, err
+	for _, ref := range refs {
+		id := strings.TrimPrefix(ref.Ref, MixArtifactPrefix)
+		if _, err := tx.Exec(`INSERT INTO mix_artifacts (id, digest, stage, manifest) VALUES (?, ?, ?, ?)
+			ON CONFLICT (id) DO NOTHING`, id, ref.Digest, stage, string(manifest)); err != nil {
+			return MixArtifacts{}, err
+		}
 	}
-	// An uncut PCM16 master can be byte-identical to its retained original.
-	// Both catalog references can then use the same immutable WAV.
-	if artifact.Digest != mix.SourceDigest || p.verifyMedia(recordingMediaName(artifact.Digest, "wav"), artifact.Digest) != nil {
-		if err := p.publishMedia(temp, mixWAVName(artifact.Digest), artifact.Digest); err != nil {
-			return MixArtifact{}, fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+	for temp, digest := range staged {
+		// An uncut PCM16 render may share its original's immutable bytes.
+		if digest == mix.SourceDigest && p.verifyMedia(recordingMediaName(digest, "wav"), digest) == nil {
+			continue
+		}
+		name := mixWAVName(digest)
+		created, err := p.linkMedia(temp, name, digest)
+		if err != nil {
+			return MixArtifacts{}, fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+		}
+		if created {
+			published = append(published, name)
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return MixArtifact{}, err
+		return MixArtifacts{}, err
 	}
-	return artifact, nil
+	committed = true
+	return result, nil
 }
 
 func mixWAVName(digest string) string { return "mix-" + digest + ".wav" }

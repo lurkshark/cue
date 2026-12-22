@@ -65,7 +65,11 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 	for _, id := range slices.Sorted(maps.Keys(w.edits.placementMixes)) {
 		mix := w.edits.placementMixes[id]
 		staged := mix.placements
-		if mix.take.Ref != "" {
+		if staged.current.Layered != nil {
+			if err := w.verifyStagedLayeredInputs(tx, id, mix); err != nil {
+				return nil, err
+			}
+		} else if mix.take.Ref != "" {
 			if err := w.project.verifyPerformanceInputs(mix.take, mix.edit); err != nil {
 				return nil, err
 			}
@@ -82,7 +86,7 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 			placementChanges[id] = changes
 		}
 	}
-	if len(w.edits.performance) != 0 || len(placementChanges) != 0 {
+	if len(w.edits.performance) != 0 || len(w.edits.placementMixes) != 0 {
 		if issues == nil {
 			var err error
 			issues, err = tx.issues("", false)

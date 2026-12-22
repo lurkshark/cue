@@ -96,6 +96,9 @@ func (w *WorkingCopy) SetEnvelopes(id, digest, dryDigest string, dryFrames int64
 	if err != nil {
 		return err
 	}
+	if staged.current.Layered != nil {
+		return InvalidEnvelope(id, "edit the layered draft with SceneMix.set_layers")
+	}
 	staged.current.Envelopes = settings
 	w.keepPlacementSettings(id, staged)
 	return nil

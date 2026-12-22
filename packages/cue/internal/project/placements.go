@@ -131,6 +131,7 @@ func placementIndex(placements []Placement, id string) int {
 type placementSettings struct {
 	Placements []Placement
 	Envelopes  GainEnvelopes
+	Layered    *layeredMixSettings `json:"layered,omitempty"`
 }
 
 func (s placementSettings) hasAutomation() bool {
@@ -155,7 +156,7 @@ func (w *WorkingCopy) editPlacementSettings(scene string) (stagedPlacements, err
 }
 
 func (w *WorkingCopy) keepPlacementSettings(scene string, staged stagedPlacements) {
-	if !staged.placementsChanged() && !staged.envelopesChanged() {
+	if !staged.placementsChanged() && !staged.envelopesChanged() && !staged.layersChanged() {
 		delete(w.edits.placements, scene)
 	} else {
 		w.edits.placements[scene] = staged
@@ -170,6 +171,9 @@ func (w *WorkingCopy) ChangePlacement(scene, id string, replacement *Placement, 
 	staged, err := w.editPlacementSettings(scene)
 	if err != nil {
 		return err
+	}
+	if staged.current.Layered != nil {
+		return InvalidPlacement(id, "edit the layered draft with SceneMix.set_layers")
 	}
 	items := staged.current.Placements
 	index := placementIndex(items, id)
@@ -199,6 +203,10 @@ func (s stagedPlacements) placementsChanged() bool {
 
 func (s stagedPlacements) envelopesChanged() bool {
 	return !s.before.Envelopes.equal(s.current.Envelopes)
+}
+
+func (s stagedPlacements) layersChanged() bool {
+	return s.before.Layered != s.current.Layered
 }
 
 func (w *WorkingCopy) HasMixSettingsChanges() bool { return len(w.edits.placements) != 0 }

@@ -19,6 +19,14 @@ func validMixArgs(args []string) bool {
 		return len(args) == 2
 	case "audition":
 		return len(args) == 3 || len(args) == 4
+	case "render":
+		if len(args) > 1 && args[1] == "--stems" {
+			return false
+		}
+		if len(args) == 4 {
+			return args[2] != "--stems" && args[3] == "--stems"
+		}
+		return len(args) == 2 || len(args) == 3 && args[2] != "--stems"
 	default:
 		return len(args) == 2 || len(args) == 3
 	}
@@ -46,7 +54,7 @@ func runMixCommand(p *project.Project, override string, args []string) (any, err
 			project.MixReport
 		}{projectResult{identity, next}, report}, nil
 	}
-	mix, err := p.PrepareSceneMix(scene, draft, command == "audition")
+	mix, err := p.PrepareSceneMix(scene, draft, command == "audition", len(args) == 4 && command == "render")
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +76,7 @@ func runMixCommand(p *project.Project, override string, args []string) (any, err
 		next := scopedArgs(override, "export", artifact.Ref, "<path>")
 		return struct {
 			projectResult
-			project.MixArtifact
+			project.MixArtifacts
 			Guidance string `json:"guidance"`
 		}{projectResult{mix.Identity, next}, artifact, "Replace <path> with a fresh WAV path to export this render."}, err
 	}

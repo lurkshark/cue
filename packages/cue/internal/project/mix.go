@@ -16,7 +16,7 @@ var (
 	ErrMixDraftSource  = errors.New("draft digest differs from the selected performance")
 	ErrMixOverload     = errors.New("the mix exceeds full scale")
 	ErrMixSelection    = errors.New("the scene has no selected performance")
-	ErrMixStrategy     = errors.New("scene finishing requires an integrated performance")
+	ErrMixStrategy     = errors.New("scene finishing settings do not match the scene strategy")
 )
 
 type MixSource struct {
@@ -50,6 +50,7 @@ type SceneMix struct {
 	mix     media.Mix
 	edit    *PerformanceEdit
 	layered *layeredMix
+	mixRef  string
 }
 
 // CheckSceneMix meters the active finishing settings without writing media.
@@ -75,12 +76,12 @@ func (p *Project) CheckSceneMix(ref, draftPath string) (Identity, MixReport, err
 		}
 	}
 
-	mix, err := p.prepareSceneMix(view.tx, ref, draftPath, false, false)
+	mix, err := p.prepareSceneMix(view.tx, ref, draftPath, false, false, false)
 	if err != nil {
 		return Identity{}, MixReport{}, err
 	}
 	report, err := mix.Render(nil)
-	if err == nil && draftPath == "" {
+	if err == nil && draftPath == "" && mix.layered == nil {
 		report.MasterSHA256, err = mix.mix.SourceWAVDigest(view.tx.ctx.Err)
 	}
 	return view.Identity, report, err
@@ -135,7 +136,7 @@ func (v *Inspection) checkPlacementMix(id string, settings placementSettings) (M
 	return report, err
 }
 
-func (p *Project) PrepareSceneMix(ref, draftPath string, audition bool) (SceneMix, error) {
+func (p *Project) PrepareSceneMix(ref, draftPath string, audition, stems bool) (SceneMix, error) {
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
 		return SceneMix{}, err
@@ -143,10 +144,10 @@ func (p *Project) PrepareSceneMix(ref, draftPath string, audition bool) (SceneMi
 	if tx != nil {
 		defer tx.close()
 	}
-	return p.prepareSceneMix(tx, ref, draftPath, draftPath == "", audition)
+	return p.prepareSceneMix(tx, ref, draftPath, draftPath == "", audition, stems)
 }
 
-func (p *Project) prepareSceneMix(tx *catalogTx, ref, draftPath string, final, audition bool) (SceneMix, error) {
+func (p *Project) prepareSceneMix(tx *catalogTx, ref, draftPath string, final, audition, stems bool) (SceneMix, error) {
 	id := strings.TrimPrefix(ref, ScenePrefix)
 	if !catalogID.MatchString(id) {
 		return SceneMix{}, invalidSceneID(ref)
@@ -159,23 +160,21 @@ func (p *Project) prepareSceneMix(tx *catalogTx, ref, draftPath string, final, a
 	if err != nil {
 		return SceneMix{}, err
 	}
-	layered := strategy == "layered-scene@1" && draftPath != "" && !audition
 	if err := checkMixSceneReadiness(scene.SceneSummary, scene.retired); err != nil {
 		return SceneMix{}, err
 	}
-	if !layered && strategy != "integrated-scene@1" {
-		return SceneMix{}, sceneProblem(ErrMixStrategy, scene.Ref, "use an integrated scene or supply a layered draft to mix-check or render")
+	if stems && strategy != "layered-scene@1" {
+		return SceneMix{}, sceneProblem(ErrMixStrategy, scene.Ref, "use --stems with a layered scene and draft")
+	}
+	if strategy == "layered-scene@1" && !audition {
+		return p.prepareLayeredScene(tx, scene, id, selections[id], draftPath, stems)
+	}
+	if strategy != "integrated-scene@1" {
+		return SceneMix{}, sceneProblem(ErrMixStrategy, scene.Ref, "use an integrated scene for cut audition")
 	}
 	identity, take, edit, err := p.mixSelection(tx, id, selections[id][performanceJob], draftPath == "", final)
 	if err != nil {
 		return SceneMix{}, err
-	}
-	if layered {
-		mix, err := p.prepareLayeredMix(tx, scene, take, selections[id], draftPath)
-		if err != nil {
-			return SceneMix{}, err
-		}
-		return SceneMix{Identity: identity, MixSource: mixSource(take, scene.revision), layered: &mix}, nil
 	}
 	var draft mixDraft
 	if draftPath != "" {
@@ -293,11 +292,9 @@ func (m SceneMix) Render(w io.Writer) (MixReport, error) {
 				return MixReport{}, err
 			}
 		}
-		return MixReport{
-			MixSource: m.MixSource, LayeredMixReport: &preview.report,
-			SampleRate: media.StereoRate, Channels: 2, Frames: preview.audio.Frames(),
-			MixLevels: preview.levels, TimeMap: media.MixTimeMap{Spans: slices.Collect(preview.audio.Contributors())},
-		}, nil
+		report := preview.mixReport(m.MixSource)
+		report.MixRef = m.mixRef
+		return report, nil
 	}
 	frames := m.mix.Frames()
 	levels, err := m.mix.Render(w, 0, frames)

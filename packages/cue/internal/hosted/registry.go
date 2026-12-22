@@ -98,7 +98,7 @@ var families = []family{
 		lookup("edit_at", "id", "SceneEdit", "Read a saved scene edit by its bare edit ID or a saved proposal by its proposal ID. Pass .audio to scene.set_edit to stage that version against the live edit.",
 			`project.scene("01").edit_at("EDIT_ID").audio`, "Commit an edit in scene 01 and replace EDIT_ID with its ID from cue takes 01, omitting the edit: prefix.", sceneEditAt),
 		withPrerequisite(property("mix", "SceneMix", "Read the scene mix.",
-			`project.scene("01").mix.render()`, "", sceneMix), "Select an integrated performance in scene 01."),
+			`project.scene("01").mix.render()`, "", sceneMix), "Select an integrated performance or commit a layered mix in scene 01."),
 		scenePlaceMember(),
 		withUnits(runMember("set_envelopes", "set_envelopes(master_sha256: string, intervals: list[dict])", "None",
 			"Stage all dry master gain intervals before placements. Supply start_ms and end_ms, exactly one of mute=True or gain_db (-96 to +24), and optional fade_in_ms and fade_out_ms. Use an empty list to clear. Audition the dry edit and recheck the intervals if its master_sha256 changes.",
@@ -258,6 +258,13 @@ report(i.verify("pass", r["ref"], r["start_ms"], r["end_ms"], version=i.issue_ve
 	}},
 	{"SceneMix", []member{
 		sceneMixRenderMember(),
+		runMember("set_layers", "set_layers(edit: dict)", "None",
+			"Stage a version 1 layered draft using the JSON fields from cue help mix-check. Render the staged mix for audition. Use cue run --apply to commit it.",
+			`s = project.scene("01")
+performance = "take:" + s.take("performance").id
+digest = [r["digest"] for r in project.status(scene="01")["review"] if r["ref"] == performance][0]
+s.mix.set_layers({"version": 1, "dialogue_sha256": digest})
+listen(s.mix.render(), label="Dialogue")`, "Select a performance in a ready layered scene 01.", setLayers),
 	}},
 	{"Placement", placementMembers()},
 	{"Candidate", []member{
@@ -290,10 +297,10 @@ const candidateExample = `s = project.scene("01")
 c = s.candidate(label="Lower the performance", edit=s.edit.audio.gain(-2))`
 
 func sceneMixRenderMember() member {
-	render := property("render", "Audio", "Render the dry performance with envelopes, then add placements to produce immutable audio.",
+	render := property("render", "Audio", "Render the scene mix as immutable audio using a layered draft or the performance with envelopes and placements.",
 		`project.scene("01").mix.render()`, "48 kHz working frames", renderSceneMix)
 	render.Signature = "render()"
-	return withPrerequisite(render, "Select an integrated performance in scene 01.")
+	return withPrerequisite(render, "Select a performance in scene 01.")
 }
 
 var listenSymbol = Symbol{
