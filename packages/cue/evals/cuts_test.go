@@ -149,3 +149,20 @@ func Test_CUE_040_Atomic(t *testing.T) {
 	equal(t, snapshot(t), before)
 	contains(t, strings.ToLower(field(t, run(t, "", "help"), "guidance")), "preview", "for ", "option(", "--room", "source frames")
 }
+
+func Test_CUE_040_LooseClip(t *testing.T) {
+	p := citedTake(t, wave(48000, 2, 31))
+	writeFile(t, "bed", string(wave(24000, 1, 8)))
+	for _, bad := range []string{"take(2,32)", "room(8,8)", "room(0,9)", "take(2,2)"} {
+		writeFile(t, "test.star", "option('first',take(0,2))\n"+bad+"\n")
+		old := snapshot(t)
+		run(t, "INVALID_RECIPE", "run", "test.star", "--room", "bed", "--out", "aud")
+		run(t, "INVALID_RECIPE", "run", "--propose", "test.star", "--room", "bed")
+		run(t, "INVALID_RECIPE", "run", "--apply", "test.star", "--room", "bed", "--revision", field(t, p, "revision"), "--key", "test", "--reason", "check clip")
+		equal(t, snapshot(t), old)
+	}
+	writeFile(t, "test.star", "option(1,take(1,2))\nroom(0,1)")
+	old := snapshot(t)
+	run(t, "INVALID_RECIPE", "run", "test.star", "--out", "aud")
+	equal(t, snapshot(t), old)
+}
