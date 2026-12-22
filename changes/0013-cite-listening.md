@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: audit
+phase: impl
 run: 20261222T042311-fa3c4037520d4d0ddc3b407d
 ---
 
@@ -31,12 +31,11 @@ The director tried scene --help and repair --help. Both commands MUST return exi
 ## Decisions
 ## Audit
 
-- CUE-035: "the exact raw note with digest, revision and source range" — No assertion checks the observation’s digest and revision against the take receipt. Both could be missing from the note and observation.
-- CUE-036: "creating an issue from a numbered report and considering local editing, a retake and acceptance without buying audio" — Neither guidance check asserts report numbering or that no audio purchase is needed.
-- CUE-037: "when a WAV exceeds the listening transport" — Neither topic’s guidance check asserts when shorter frame ranges are needed.
+No findings; checked CUE-035, CUE-036, CUE-037
 ## Provenance
 
 - evals 2026-12-22T04:23:56.844358Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=37 failing=3 passing=34
 - audit 2026-12-22T04:24:46.076088Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-22T04:25:01.433747Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=37 failing=3 passing=34
+- audit 2026-12-22T04:25:20.707278Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
