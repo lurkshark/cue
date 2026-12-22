@@ -72,7 +72,7 @@ func (p *project) next() map[string]any {
 	case p.Brief["strategy"] == "":
 		guide("strategy", "Choose integrated to preserve one performance with its sounds together, or layered to adjust dialogue, effects and ambience independently.", "brief", "--strategy", "STRATEGY")
 	default:
-		guide("scene", "Prepare a voice and script. Review choices with cue show brief or save a copy with cue export brief bible.md.")
+		p.sceneGuidance(result)
 	}
 	return result
 }

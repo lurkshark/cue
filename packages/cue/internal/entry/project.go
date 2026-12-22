@@ -14,6 +14,7 @@ type project struct {
 	Revision string            `json:"revision"`
 	Story    string            `json:"story,omitempty"`
 	Brief    map[string]string `json:"brief,omitempty"`
+	Scene    *scene            `json:"scene,omitempty"`
 	marker   string
 }
 

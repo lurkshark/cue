@@ -54,6 +54,10 @@ func execute(args []string) (any, *diagnostic) {
 		return p.importStory(args[2])
 	case len(args) == 2 && args[0] == "show" && args[1] == "source:story":
 		return p.showStory()
+	case len(args) == 2 && args[0] == "scene":
+		return p.addScene(args[1])
+	case len(args) == 2 && args[0] == "show" && args[1] == "scene":
+		return p.showScene()
 	case args[0] == "brief":
 		return p.updateBrief(args[1:])
 	case len(args) == 2 && args[0] == "show" && args[1] == "brief":

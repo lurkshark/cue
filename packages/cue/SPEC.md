@@ -53,6 +53,15 @@ A blank answer, unknown flag or strategy other than integrated or layered MUST f
 ### CUE-015
 `cue export brief PATH` MUST write readable Markdown at a new caller-relative path containing the project, revision, source:story and all saved answers, returning exit 0 without changing revision. An existing file MUST be preserved with nonzero exit and error.code OUTPUT_EXISTS.
 
+### CUE-016
+After approach, audience and strategy, `cue scene JSON` MUST save a scene with id, voice (id, name and optional character) and ordered nonempty cues (unique id, either speaker matching the voice and text with optional direction, or sound alone). Values are nonblank strings. Success returns exit 0 with project and new revision. `cue show scene` MUST reopen that version with the exact scene object under scene, preserving the original story separately.
+
+### CUE-017
+Before scripting, scene-stage next MUST give runnable next_args for scene with an example including speech and sound. After saving and before take import, next MUST return stage take, current project and revision, scene_id, ordered cue_ids and next_args ["import","take","PATH"].
+
+### CUE-018
+Malformed JSON, duplicate cue IDs, unknown speaker, ambiguous speech plus sound or empty cues MUST fail with nonzero exit and error.code INVALID_SCENE. An incomplete brief MUST yield BRIEF_REQUIRED and a second valid scene SCENE_EXISTS, both nonzero. Failures MUST preserve revision, guidance and any saved scene.
+
 ## Decisions
 
 - import-source: Retrying an import of the same bytes at the same ID returns the existing receipt without advancing the revision.
