@@ -176,6 +176,15 @@ Persist actor, attribution source, target, token, action, rationale and chronolo
 ### CUE-056
 A changed line MUST retire coverage of the affected script, dependent selection and scene without changing unaffected voice decisions or other scenes. Changing listening-only evidence may warrant review but MUST preserve matched audio. Prior versions and their decisions stay inspectable.
 
+### CUE-057
+Preview MUST identify changed fields, affected scenes, stale or reusable recordings, decisions that lose coverage and listening still needed. An unchanged input MUST produce an empty impact. Preserve the original revision, selected media, decisions and budget.
+
+### CUE-058
+A shared voice change MUST include every speaking scene and exclude others. A bible-only guidance edit MUST flag review independently of request changes. Imported audio with no provider inputs MUST report unassessed request identity. Invalid targets fail before staging.
+
+### CUE-059
+Glossary previews MUST include affected decisions, retained approvals, recording dependencies and listening work in addition to text changes. Report only affected scenes, distinguish unchanged recordings from unknown reuse, and leave project state untouched. Use the same dependency rules as other impact previews.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -423,3 +432,13 @@ A changed line MUST retire coverage of the affected script, dependent selection 
 - review-ledger: A voice decision covers its card, listening samples, and latest generation permission event. Changing listening samples can stale voice and scene approvals while preserving take approvals.
 
 - review-ledger: Decision events report commit order in `position` and the supplied clock time in Unix milliseconds in `recorded_at`. `next` opens history for the earliest current revision request in active work.
+
+- impact-preview: Commands and staged scripts return the same dependency object under `impact`. It lists `changed_fields`, `affected_scenes`, `recordings`, `stale_decisions`, `retained_approvals`, and `listening`. The field names for these edits are `text`, `direction`, `bible`, `strategy`, and `reading`.
+
+- impact-preview: Recording dependencies identify the scene, job, and selected take when one exists. Report the local dependency as `changed`, `unchanged`, or `added` as applicable, with an independent `request_identity` of `unassessed` for imports without receipts.
+
+- impact-preview: The decision lists use target references. Stale decisions include approvals and revision requests that lose coverage, and retained approvals are reported for targets in the affected scenes. Listening work identifies the scene and, when specific to a recording job, the job.
+
+- impact-preview: A strategy change that drops a recording job reports its dependency as `changed` and preserves the selected take reference when one exists. Listening includes added or changed jobs still required by the proposal and uncovered audio on unchanged selected jobs in affected scenes. A bible change requests a scene-level review.
+
+- impact-preview: A glossary change with no spoken substitutions reports `reading` as changed and lists no affected scenes. Repeating an existing reading or removing an absent entry yields empty impact.

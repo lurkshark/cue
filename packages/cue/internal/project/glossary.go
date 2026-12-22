@@ -45,6 +45,7 @@ type ReadingPreview struct {
 	Identity
 	Changes []GlossaryChange `json:"changes"`
 	Blocked []BlockedReading `json:"blocked"`
+	Impact  *ImpactSummary   `json:"impact,omitempty"`
 }
 
 func (p *Project) GlossarySuggestions() (Identity, []TermSuggestion, error) {
@@ -137,6 +138,9 @@ func (p *Project) EditReading(term string, reading *string, apply bool, base str
 	mode := catalogRead
 	if apply {
 		mode = catalogWrite
+	} else {
+		impact := emptyImpact()
+		preview.Impact = &impact
 	}
 	tx, err := p.beginCatalog(mode)
 	if err != nil {
@@ -147,6 +151,9 @@ func (p *Project) EditReading(term string, reading *string, apply bool, base str
 			return preview, staleReading(preview.Revision)
 		}
 		if !apply || reading == nil {
+			if !apply && reading != nil {
+				preview.Impact.ChangedFields = append(preview.Impact.ChangedFields, "reading")
+			}
 			return preview, nil
 		}
 		tx, err = p.beginCatalog(catalogCreate)
@@ -174,9 +181,19 @@ func (p *Project) EditReading(term string, reading *string, apply bool, base str
 	if err != nil {
 		return preview, err
 	}
-	preview.compare(scenes, compileReadings(current), compileReadings(proposed))
+	matcher := compileReadings(proposed)
+	preview.compare(scenes, compileReadings(current), matcher)
 	if !apply {
-		return preview, nil
+		var ids []string
+		for _, change := range preview.Changes {
+			id := strings.TrimPrefix(change.Scene, ScenePrefix)
+			if len(ids) == 0 || ids[len(ids)-1] != id {
+				ids = append(ids, id)
+			}
+		}
+		impact, err := p.compareImpact(tx, impactProposal{field: "reading", readings: matcher}, ids)
+		preview.Impact = &impact
+		return preview, err
 	}
 	if len(preview.Blocked) != 0 {
 		return preview, ErrReadingBlocked

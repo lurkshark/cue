@@ -163,6 +163,19 @@ func validProjectArgs(args []string) bool {
 		return len(args) <= 2
 	case "decide":
 		return len(args) >= 4
+	case "impact":
+		if len(args) < 2 {
+			return false
+		}
+		switch args[1] {
+		case "line":
+			return len(args) == 5
+		case "voice":
+			return len(args) == 4
+		case "bible", "strategy":
+			return len(args) == 3
+		}
+		return false
 	case "import":
 		if len(args) >= 2 && args[1] == "take" {
 			return len(args) == 9 && args[3] == "--scene" && args[5] == "--job" && args[7] == "--id" && args[2] != ""
@@ -227,6 +240,21 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		}{projectResult{state.Identity, next}, state.Sources, state.Scenes, state.RetiredScenes, state.Voices, state.Approvals}, readErr
 	case "decide":
 		return decide(p, override, args[1:], handles.now)
+	case "impact":
+		var edit project.ImpactEdit
+		switch args[1] {
+		case "line":
+			edit = project.ImpactEdit{Field: "text", Target: args[2], Cue: args[3], Value: args[4]}
+		case "voice":
+			edit = project.ImpactEdit{Field: "direction", Target: args[2], Value: args[3]}
+		case "bible", "strategy":
+			edit = project.ImpactEdit{Field: args[1], Value: args[2]}
+		}
+		identity, summary, impactErr := p.PreviewImpact(edit)
+		result, err = struct {
+			projectResult
+			Impact project.ImpactSummary `json:"impact"`
+		}{projectResult{identity, scopedArgs(override, "status")}, summary}, impactErr
 	case "add-scene":
 		identity, scene, sceneErr := p.AddScene(args[1], args[2])
 		result, err = sceneResult{projectResult{identity, next}, scene}, sceneErr
@@ -625,6 +653,12 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "SCENE_REVISION_NOT_FOUND", Message: message, Hint: "Use scene_revision from cue history script:ID or cue history scene:ID."}
 	case errors.Is(err, project.ErrDecisionTarget):
 		return &commandError{Code: "INVALID_DECISION_TARGET", Message: message, Hint: "Run cue status for script, voice, take, and scene targets."}
+	case errors.Is(err, project.ErrImpactCue):
+		return &commandError{Code: "INVALID_IMPACT_CUE", Message: message, Hint: "Use cue show scene:ID to find dialogue cue IDs."}
+	case errors.Is(err, project.ErrImpactText):
+		return &commandError{Code: "INVALID_IMPACT_TEXT", Message: message, Hint: "Pass the proposed text as one UTF-8 argument. Ready scenes and voice directions require nonblank text."}
+	case errors.Is(err, project.ErrImpactStrategy):
+		return &commandError{Code: "INVALID_STRATEGY", Message: message, Hint: "Use cue impact strategy integrated-scene@1 or cue impact strategy layered-scene@1."}
 	case errors.Is(err, project.ErrSceneID):
 		return &commandError{Code: "INVALID_SCENE_ID", Message: message, Hint: "Use an ID starting with an ASCII letter or digit, followed by letters, digits, underscores or hyphens. Use scene:ID with show, retire, or restore."}
 	case errors.Is(err, project.ErrSceneConflict):

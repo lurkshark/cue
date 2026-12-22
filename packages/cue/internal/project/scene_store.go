@@ -129,11 +129,17 @@ type storedScene struct {
 }
 
 func (c *catalogTx) activeSceneDocuments(includeDrafts bool) ([]Scene, error) {
-	if !c.hasSceneBook {
+	var query string
+	switch {
+	case c.hasSceneBook:
+		query = `SELECT id, source, draft, script FROM current_scenes
+			WHERE NOT retired AND (? OR NOT draft) ORDER BY position`
+	case c.legacyScenes:
+		query = `SELECT id, 'source:' || source_id, draft, NULL FROM scenes WHERE (? OR NOT draft) ORDER BY id`
+	default:
 		return nil, nil
 	}
-	rows, err := c.Query(`SELECT id, source, draft, script FROM current_scenes
-		WHERE NOT retired AND (? OR NOT draft) ORDER BY position`, includeDrafts)
+	rows, err := c.Query(query, includeDrafts)
 	if err != nil {
 		return nil, err
 	}

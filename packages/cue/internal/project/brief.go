@@ -43,7 +43,7 @@ func (p *Project) ImportBrief(path, ref, base string) (Identity, string, error) 
 		return Identity{}, "", fmt.Errorf("%w %q: %w", ErrBriefFile, path, err)
 	}
 	body := string(data)
-	if !utf8.ValidString(body) || strings.IndexByte(body, 0) >= 0 || strings.TrimSpace(body) == "" {
+	if !validBriefText(body) {
 		return Identity{}, "", fmt.Errorf("%w %q: supply nonblank UTF-8 text without NUL bytes", ErrInvalidBrief, path)
 	}
 
@@ -82,6 +82,10 @@ func (p *Project) ImportBrief(path, ref, base string) (Identity, string, error) 
 		return Identity{}, "", err
 	}
 	return identity, identity.Revision, tx.Commit()
+}
+
+func validBriefText(body string) bool {
+	return utf8.ValidString(body) && strings.IndexByte(body, 0) < 0 && strings.TrimSpace(body) != ""
 }
 
 func (p *Project) ShowBrief(at string) (Identity, Brief, error) {

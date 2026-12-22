@@ -79,6 +79,10 @@ type Answer struct {
 	Field, Value string
 }
 
+func validStrategy(value string) bool {
+	return value == "integrated-scene@1" || value == "layered-scene@1"
+}
+
 func (i Interview) validate(answers []Answer, reason string) error {
 	seen := make(map[string]bool, len(answers))
 	var problems []string
@@ -99,7 +103,7 @@ func (i Interview) validate(answers []Answer, reason string) error {
 				problems = append(problems, "editorial_policy must be delegated, consultative, or autonomous")
 			}
 		case "strategy":
-			if value != "integrated-scene@1" && value != "layered-scene@1" {
+			if !validStrategy(value) {
 				problems = append(problems, "strategy must be integrated-scene@1 or layered-scene@1")
 			}
 		default:

@@ -20,6 +20,7 @@ type approvalView struct {
 	readings   readingMatcher
 	scenes     map[string]approvalScene
 	statuses   map[string]ApprovalStatus
+	voiceEdits map[string]Voice
 }
 
 type approvalScene struct {
@@ -61,7 +62,13 @@ func (v *approvalView) scene(id string) (approvalScene, error) {
 	if err != nil {
 		return approvalScene{}, err
 	}
-	scene := approvalScene{Scene: doc, revision: stored.revision}
+	scene := v.describeScene(doc, stored.revision)
+	v.scenes[id] = scene
+	return scene, nil
+}
+
+func (v *approvalView) describeScene(doc Scene, revision string) approvalScene {
+	scene := approvalScene{Scene: doc, revision: revision}
 	for _, cue := range doc.Cues {
 		if cue.Kind != "dialogue" {
 			continue
@@ -75,13 +82,13 @@ func (v *approvalView) scene(id string) (approvalScene, error) {
 	if v.strategy == "" {
 		scene.jobBlocker = "Freeze the production brief to establish the required recording jobs."
 	} else {
+		var err error
 		scene.jobs, err = recordingJobs(doc, v.strategy)
 		if err != nil {
 			scene.jobBlocker = err.Error()
 		}
 	}
-	v.scenes[id] = scene
-	return scene, nil
+	return scene
 }
 
 func (v *approvalView) status(target string) (ApprovalStatus, error) {
@@ -112,9 +119,13 @@ func (v *approvalView) status(target string) (ApprovalStatus, error) {
 }
 
 func (v *approvalView) voiceInputs(id string, status *ApprovalStatus) error {
-	voice, err := v.tx.requireVoice(id)
-	if err != nil {
-		return err
+	voice, edited := v.voiceEdits[id]
+	if !edited {
+		var err error
+		voice, err = v.tx.requireVoice(id)
+		if err != nil {
+			return err
+		}
 	}
 	key := []string{voice.VoiceRevision, voice.Name, voice.Direction, voice.Character, voice.FishID}
 	if strings.TrimSpace(voice.Name) == "" || strings.TrimSpace(voice.Direction) == "" {
@@ -178,26 +189,31 @@ func (v *approvalView) takeInputs(target string, status *ApprovalStatus) error {
 		status.Blockers = append(status.Blockers, "Restore the intact original for "+target+" to verify its digest.")
 	}
 
+	jobScript, spoken := scene.recordingScript(take.Job, v.strategy)
+	status.inputs = fingerprint(take.Scene, take.Job, v.strategy, take.Digest, scene.Source, jobScript, spoken, status.Blockers)
+	return nil
+}
+
+func (scene approvalScene) recordingScript(job, strategy string) (SceneScript, []string) {
 	// Layered sound takes depend on their own sound cue. Performances cover the
 	// spoken lines and direction, plus the sounds when the strategy is integrated.
 	jobScript := scene.SceneScript
 	var spoken []string
-	if take.Job != performanceJob {
+	if job != performanceJob {
 		jobScript = SceneScript{}
 		for _, cue := range scene.Cues {
-			if cue.ID == take.Job && isTimingSound(cue) {
+			if cue.ID == job && isTimingSound(cue) {
 				jobScript.Cues = []Cue{cue}
 				break
 			}
 		}
 	} else {
 		spoken = scene.spoken
-		if v.strategy == "layered-scene@1" {
+		if strategy == "layered-scene@1" {
 			jobScript.Cues = slices.DeleteFunc(slices.Clone(jobScript.Cues), isTimingSound)
 		}
 	}
-	status.inputs = fingerprint(take.Scene, take.Job, v.strategy, take.Digest, scene.Source, jobScript, spoken, status.Blockers)
-	return nil
+	return jobScript, spoken
 }
 
 func (v *approvalView) sceneInputs(id string, script bool, status *ApprovalStatus) error {
