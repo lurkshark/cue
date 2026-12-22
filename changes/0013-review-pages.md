@@ -1,7 +1,7 @@
 ---
 audit_rounds: 2
 module: cue
-phase: evals
+phase: audit
 run: 20261222T102510-c98f008734558086a1ae0686
 ---
 
@@ -57,12 +57,15 @@ Before a defect is filed, the first review page MUST identify who may act under 
 - The scope is raw takes. The coverage eval checks isolation between recording identities and requires the raw stage on receipts and status. A cross-stage transfer test needs the later edited-recording interface.
 - After audit, added a CUE-036 eval that reports a byte-identical alternate take and confirms the selected take's coverage stays unknown. It also checks that an unregistered `edit:` reference with the raw take's ID and digest cannot read the take or add evidence to it. The `repair-coverage` change (0040) explicitly requires the positive case with both raw and edited audio present.
 - The CGO-disabled focused rerun compiled and failed all seven review tests across CUE-034 through CUE-037. The new eval reached the public API and failed on the missing `review --heard` and take `history` behavior. With `GOPROXY=off`, `fireweed verify review-pages` and the Go suite excluding those IDs passed.
+- After the second audit, added a conditional CUE-036 eval that commits a trim through `cue run --apply` and reopens the project through the public interface. It checks that existing raw evidence gives the registered edit no coverage and that completing the edit's review preserves the partial raw coverage and raw history.
+- The CGO-disabled focused run compiled and reproduced fail-first failures for all four assigned IDs. The new eval skipped because `cue help review` does not yet advertise `edit:` references. With `GOPROXY=off`, `fireweed verify review-pages`, the Go suite excluding CUE-034 through CUE-037, and the boundary hook passed.
 ## Provenance
 
 - evals 2026-12-22T10:32:31.764683Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=208 failing=9 passing=198
 - audit 2026-12-22T10:33:43.970606Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-22T10:35:51.161688Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=209 failing=10 passing=198
 - audit 2026-12-22T10:36:55.551459Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- evals 2026-12-22T10:40:11.699219Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=210 failing=10 passing=198
 
 ## Audit
 

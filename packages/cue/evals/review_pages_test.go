@@ -287,6 +287,84 @@ func Test_CUE_036_HeardCoverageKeepsTheTakeAndStageIdentity(t *testing.T) {
 	}
 }
 
+func Test_CUE_036_RegisteredEditAndRawTakeKeepIndependentCoverage(t *testing.T) {
+	help := runRecordingCommand(t, "help", "review")
+	if help.status != 0 && help.Error.Code != "USAGE" {
+		t.Fatalf("cue help review failed: %s", help.body)
+	}
+	if help.status != 0 || !hasGuidance(help.body, regexp.MustCompile(`\bedit:`)) {
+		t.Skip("cue review does not yet advertise edited recordings")
+	}
+
+	f := newReviewFixture(t, reviewRate+1)
+	call := func(args ...string) commandResult {
+		t.Helper()
+		return f.reopen(t, append([]string{"--project", f.root}, args...)...)
+	}
+	const rawNote = "Heard the first half of the original reading."
+	assertProjectResult(t, call(heardReviewArgs(f.take.Ref, f.take.Digest, rawNote, 0, 500)...), f.current)
+	const rawCovered = reviewRate / 2
+	statusWithRawCoverage := func() commandResult {
+		t.Helper()
+		status := call("status", "01")
+		assertProjectResult(t, status, f.current)
+		assertReviewCoverageFields(t, status.body, f.take, "partial", rawCovered)
+		return status
+	}
+	statusWithRawCoverage()
+
+	script := filepath.Join(t.TempDir(), "trim.star")
+	writeStory(t, script, `scene = project.scene("01")
+scene.set_edit(scene.edit.audio.clip(200, 800))
+`)
+	f.current = assertSceneWrite(t, f.current, call("run", "--apply", "--key", "trim-reading", "--reason", "Keep the middle of the reading.", script))
+
+	status := statusWithRawCoverage()
+	var scene struct{ Review []reviewCoverage }
+	requireOK(t, json.Unmarshal(status.body, &scene))
+	editIndex := slices.IndexFunc(scene.Review, func(entry reviewCoverage) bool {
+		return strings.HasPrefix(entry.Ref, "edit:")
+	})
+	if editIndex < 0 {
+		t.Fatalf("status must expose the committed edit alongside its raw take: %s", status.body)
+	}
+	edit := scene.Review[editIndex]
+	const editDurationMS = 600
+	const editRate = 48000
+	const editFrames = editDurationMS * editRate / 1000
+	if edit.Stage == "" || edit.Stage == "raw" || edit.Digest == "" || edit.Digest == f.take.Digest ||
+		edit.Status != "unknown" || edit.CoveredFrames == nil || *edit.CoveredFrames != 0 || edit.TotalFrames != editFrames {
+		t.Fatalf("the new edit must start with zero heard frames in its own clock: %s", status.body)
+	}
+	pageResult := call("review", edit.Ref)
+	assertProjectResult(t, pageResult, f.current)
+	var page reviewPage
+	page.StartFrame = -1
+	requireOK(t, json.Unmarshal(pageResult.body, &page))
+	if page.Ref != edit.Ref || page.Stage != edit.Stage || page.Scene != f.take.Scene ||
+		page.Digest != edit.Digest || page.SourceSampleRate != editRate ||
+		page.StartFrame != 0 || page.EndFrame <= 0 || page.EndFrame > editFrames {
+		t.Errorf("review must open the committed edit in its own clock: %s", pageResult.body)
+	}
+
+	const editNote = "Heard the entire trimmed reading."
+	assertProjectResult(t, call(heardReviewArgs(edit.Ref, edit.Digest, editNote, 0, editDurationMS)...), f.current)
+	status = statusWithRawCoverage()
+	scene.Review = nil
+	requireOK(t, json.Unmarshal(status.body, &scene))
+	if !slices.ContainsFunc(scene.Review, func(entry reviewCoverage) bool {
+		return entry.Ref == edit.Ref && entry.Stage == edit.Stage && entry.Digest == edit.Digest &&
+			entry.Status == "complete" && entry.CoveredFrames != nil && *entry.CoveredFrames == editFrames && entry.TotalFrames == editFrames
+	}) {
+		t.Errorf("an edited heard report must complete only the edited timeline: %s", status.body)
+	}
+	obs := readReviewObservations(t, f.current, call("history", f.take.Ref))
+	if len(obs) != 1 || obs[0].Ref != f.take.Ref || obs[0].Digest != f.take.Digest ||
+		obs[0].Stage != "raw" || obs[0].StartMS != 0 || obs[0].EndMS != 500 || obs[0].Note != rawNote {
+		t.Errorf("edited review must preserve the original raw observation: %+v", obs)
+	}
+}
+
 func Test_CUE_037_FirstReviewPageGuidesRemediesUnderTheLivePolicy(t *testing.T) {
 	f := newReviewFixture(t, reviewRate+1)
 	const decisionReason = "The producer changed how remedies are chosen."
@@ -519,20 +597,22 @@ type reviewFrames struct {
 	EndFrame   int `json:"end_frame"`
 }
 
+type reviewCoverage struct {
+	Ref           string `json:"ref"`
+	Stage         string `json:"stage"`
+	Digest        string `json:"digest"`
+	Status        string `json:"status"`
+	CoveredFrames *int   `json:"covered_frames"`
+	TotalFrames   int    `json:"total_frames"`
+}
+
 func assertReviewCoverageFields(t *testing.T, body []byte, take recordingView, state string, covered int) {
 	t.Helper()
 	if bytes.Contains(body, []byte("Checked the signal at the reported times.")) {
 		t.Error("status disclosed the full observation note")
 	}
 	var view struct {
-		Review []struct {
-			Ref           string `json:"ref"`
-			Stage         string `json:"stage"`
-			Digest        string `json:"digest"`
-			Status        string `json:"status"`
-			CoveredFrames *int   `json:"covered_frames"`
-			TotalFrames   int    `json:"total_frames"`
-		} `json:"review"`
+		Review []reviewCoverage `json:"review"`
 	}
 	requireOK(t, json.Unmarshal(body, &view))
 	for _, entry := range view.Review {
