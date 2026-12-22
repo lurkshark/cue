@@ -10,9 +10,10 @@ import (
 )
 
 type project struct {
-	ID       string `json:"project"`
-	Revision string `json:"revision"`
-	Story    string `json:"story,omitempty"`
+	ID       string            `json:"project"`
+	Revision string            `json:"revision"`
+	Story    string            `json:"story,omitempty"`
+	Brief    map[string]string `json:"brief,omitempty"`
 	marker   string
 }
 

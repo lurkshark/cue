@@ -40,36 +40,27 @@ func execute(args []string) (any, *diagnostic) {
 			return nil, usage
 		}
 	}
-	next := len(args) == 1 && args[0] == "next"
-	show := len(args) == 2 && args[0] == "show" && args[1] == "source:story"
-	ingest := len(args) == 5 && args[0] == "import" && args[1] == "source" && args[3] == "--id" && args[4] == "story"
-	if !next && !show && !ingest {
+	if len(args) == 0 {
 		return nil, usage
 	}
 	p, problem := resolve(root)
 	if problem != nil {
 		return nil, problem
 	}
-	if ingest {
+	switch {
+	case len(args) == 1 && args[0] == "next":
+		return p.next(), nil
+	case len(args) == 5 && args[0] == "import" && args[1] == "source" && args[3] == "--id" && args[4] == "story":
 		return p.importStory(args[2])
-	}
-	if show {
+	case len(args) == 2 && args[0] == "show" && args[1] == "source:story":
 		return p.showStory()
-	}
-	return p.next(), nil
-}
-
-func (p *project) next() any {
-	if p.Story != "" {
-		return map[string]any{
-			"project": p.ID, "revision": p.Revision,
-			"stage": "brief", "guidance": "How should we adapt this story, and who is the intended audience? Use cue show source:story to read it.",
-		}
-	}
-	return map[string]any{
-		"project": p.ID, "revision": p.Revision,
-		"stage":     "source",
-		"guidance":  "Import the story. Replace PATH with the path to your UTF-8 text file.",
-		"next_args": []string{"import", "source", "PATH", "--id", "story"},
+	case args[0] == "brief":
+		return p.updateBrief(args[1:])
+	case len(args) == 2 && args[0] == "show" && args[1] == "brief":
+		return p.showBrief(), nil
+	case len(args) == 3 && args[0] == "export" && args[1] == "brief":
+		return p.exportBrief(args[2])
+	default:
+		return nil, usage
 	}
 }
