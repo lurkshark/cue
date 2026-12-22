@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T080720-ea9264412f935758f0a6de00
 ---
 
 ## Motivation
@@ -14,13 +16,13 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 3, 5, 1
 
 ## Added
 
-### new:story-catalog-story
+### CUE-004
 Import MUST store exact nonempty UTF-8 bytes from a caller-relative or absolute file, return source ref, digest and new revision, and show MUST return that text and digest after removal of the input. Preserve Unicode and line endings. Never execute source text.
 
-### new:story-catalog-catalog
+### CUE-005
 status MUST list source summaries in import order without bodies. A byte-identical repeated import to the same ID reuses its ref and revision. Reject changed bytes at that ID, invalid IDs, missing files and invalid UTF-8 with distinct actionable diagnostics and no partial write.
 
-### new:story-catalog-intake
+### CUE-006
 next with a source and no answers MUST lead with the first creative question, naming the source, and explain how to supply adaptation intent before choosing any model. The same project scope rules as next apply to every project command.
 
 ## Modified
@@ -28,3 +30,15 @@ next with a source and no answers MUST lead with the first creative question, na
 ## Removed
 
 ## Decisions
+
+- Source digests use lowercase SHA-256 over the original bytes. Import returns `ref` and `digest`, show returns `text` and `digest`, and status exposes a `sources` array with a `ref` for each summary.
+
+## Notes
+
+- The CGO-disabled module suite compiled and ran with a writable temporary Go build cache and module downloads disabled. CUE-004 failed when both import path forms returned `USAGE`. CUE-005 failed when `status` in a newly initialized project returned `USAGE`. CUE-006 failed when `import`, `show`, and `status` returned `USAGE` in place of `NO_PROJECT` or `INVALID_PROJECT`. The creative intake eval also stopped at its required source import. All existing CUE-001 through CUE-003 evals passed.
+- `fireweed verify story-catalog` accepted the fail-first results for all three IDs.
+- Implementation can replace the command dispatch and intake guidance in `packages/cue/internal/entry/run.go` and extend project resolution, revision persistence, and source catalog storage in `packages/cue/internal/project/project.go` or new files under `packages/cue/internal/`. The retained public interface already supports the evals.
+## Provenance
+
+- evals 2026-12-22T08:12:55.535593Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=25 failing=12 passing=13
+
