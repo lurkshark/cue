@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T093150-f76395aff4b80322862dd796
 ---
 
@@ -44,7 +44,11 @@ Stereo parts MUST cover the requested range in ordered contiguous windows of at 
 - `CGO_ENABLED=0 go test -count=1 -json ./packages/cue/evals -run '^Test_CUE_02[345]_'` compiled and failed all seven new evals across the three assigned IDs. Valid listen invocations returned `USAGE`, and the listen help topic was unavailable.
 - `CGO_ENABLED=0 go test -count=1 ./... -skip '^Test_CUE_02[345]_'` and `go run .fireweed/hooks.go boundaries` passed. The default Go build cache was outside the writable sandbox, so verification used a temporary `GOCACHE`.
 - The existing dispatcher supplies the fail-first behavior. Standalone dispatch and help can land in disposable `packages/cue/internal/entry/run.go` and `packages/cue/internal/entry/help.go`. Window decoding, WAV output and compact mixing can land under `packages/cue/internal/media/`, with part selection, continuation and response sizing under `packages/cue/internal/entry/`. The retained API needs no changes.
+## Audit
+
+No findings; checked CUE-023, CUE-024, CUE-025
 ## Provenance
 
 - evals 2026-12-22T09:38:35.728509Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=152 failing=11 passing=140
+- audit 2026-12-22T09:38:54.758632Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
