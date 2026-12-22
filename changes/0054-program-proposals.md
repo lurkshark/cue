@@ -1,6 +1,7 @@
 ---
+audit_rounds: 1
 module: cue
-phase: audit
+phase: evals
 run: 20261222T220353-7ffa8df6d1ef9761609ab5fb
 ---
 
@@ -39,7 +40,11 @@ Restore exact stereo preview parts after restart without recomputation from muta
 - A focused CGO-disabled run passed the direct-apply control. It rejected an omitted closing link, permitted a same-length edit outside both disputed ranges, and reproduced the independently calculated program digest after direct apply with both links. The first full focused run compiled and reproduced fail-first behavior for CUE-135 and CUE-136 with a located `SCRIPT_FAILED` diagnostic for the absent `project.candidate` method.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify program-proposals` passed the evals phase and accepted fail-first evidence for both assigned IDs. It reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
 - The implementation-writable paths for candidate capture and registration are `packages/cue/internal/hosted/candidate.go`, `program.go`, and `registry.go`. The capture, repair mapping, proposal store, and apply paths are under `packages/cue/internal/project/` in `candidate.go`, `program_repair.go`, `proposals.go`, `proposal_apply.go`, `repair.go`, and `issue_verification.go`. The public command routing and handoff are under `packages/cue/internal/entry/` in `proposals.go` and `issues.go`. The retained command facade already enables fail-first evidence without a stub.
+## Audit
+
+- CUE-135: "Require a current link and covering window for every affected repair." - No assertion checks that `--propose` rejects a program and saves no options when both windows cover their repairs but one link cites an outdated issue version. The stale evidence check changes the audio after nomination.
 ## Provenance
 
 - evals 2026-12-22T22:11:42.292185Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=900 failing=8 passing=892
+- audit 2026-12-22T22:12:22.783593Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
