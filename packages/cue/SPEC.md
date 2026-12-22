@@ -332,6 +332,15 @@ Import MUST capture an immutable whole recording or exact selected excerpt as a 
 ### CUE-108
 List, listen, inspect and export by stable ID across sessions. Hosted creation MUST obey preview and atomic apply. Reject colliding IDs, invalid ranges or damaged media. A later source edit MUST leave a stored extraction playable.
 
+### CUE-109
+Apply fades and linear gain first, then optional highpass_hz and lowpass_hz on both channels. Verify measurable rejection of below-band and above-band tones and preservation of in-band content. Bypass MUST preserve the dry signal. Reject nonfinite, inverted and out-of-band settings before output.
+
+### CUE-110
+Scale stereo difference with width from 0 to 2, preserving the midpoint. Pan from -1 left to 1 right attenuates the opposite channel. Optional acoustics.end_pan MUST sweep linearly over the direct signal. Report invalid ranges and preserve the input.
+
+### CUE-111
+Apply up to twelve nonrecursive returns from filtered mono before direct panning, with independent pan, negative gain, optional low-pass and 1–500 ms delay. Preserve direct onset and include the final tail. A single impulse MUST produce returns at the exact frames. Hosted and file versions MUST agree.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -811,3 +820,11 @@ List, listen, inspect and export by stable ID across sessions. Hosted creation M
 - sound-library: A hosted extraction records the input Audio value's source digest and selection bounds on its source-aligned 48 kHz working clock. The saved sound's Audio starts at frame zero and uses the saved WAV digest.
 
 - sound-library: Saving a sound advances the project content revision. Hosted preview lists staged references under `impact.added_sounds`. Hosted apply follows run authority and commits library additions with its receipt. Proposal mode requires sound additions to be committed in a separate run.
+
+- room-treatment: The file settings object and the keyword settings to `audio.treat(source, **settings)` share `fade_in_ms`, `fade_out_ms`, `gain_db`, `pan`, and `acoustics`. The `acoustics` object contains `highpass_hz`, `lowpass_hz`, `width`, `end_pan`, and `reflections`, whose entries use `delay_ms`, `gain_db`, `pan`, and optional `lowpass_hz`.
+
+- room-treatment: Omitted filters bypass processing. An explicit cutoff must be strictly between zero and Nyquist, and a two-cutoff band must have a strictly lower high-pass cutoff. Pan uses linear stereo balance with unity gain on the favored channel.
+
+- room-treatment: Cutoffs use first-order filters on the 48 kHz working clock. Reflections are delayed copies of the filtered source extent, so the output ends after the source's final frame plus the longest configured delay.
+
+- room-treatment: Room treatment rounds and saturates the summed result once for PCM16. The standalone receipt reports clipping, and a one-frame direct signal uses the starting pan.

@@ -198,6 +198,10 @@ report(i.verify("pass", r["ref"], r["start_ms"], r["end_ms"], version=i.issue_ve
 	{"audio", []member{
 		audioOperation("silence", "silence(ms: int)", "Create silence with an exact working frame count.",
 			"audio.silence(20)", "milliseconds", audioSilence),
+		audioOperation("treat", "treat(source: Audio, *, fade_in_ms: int = 0, fade_out_ms: int = 0, gain_db: number = 0, pan: number = 0, acoustics: dict = {})",
+			"Return treated stereo audio. Acoustics accepts highpass_hz and lowpass_hz above 0 and below 24000, width from 0 to 2, end_pan from -1 to 1, and up to twelve reflections. Each reflection requires delay_ms from 1 to 500 and negative gain_db, with optional pan and lowpass_hz. See cue help treat for the shared settings.",
+			`audio.treat(audio.silence(20), gain_db=-3, acoustics={"lowpass_hz": 2500, "reflections": [{"delay_ms": 25, "gain_db": -9}]})`,
+			"whole milliseconds, decibels, hertz, and stereo balance from -1 to 1", audioTreat),
 		audioEdit("join", "join(parts: list[Audio] | tuple[Audio], crossfade_ms: int | list[int] | tuple[int] = 0)", "Join ordered audio parts with equal-power overlaps. Supply one duration for all joins or one per join. Use silence for an explicit gap. The result maps every contributor.",
 			"audio.join([audio.silence(20), audio.silence(40)], crossfade_ms=5)", "milliseconds", audioJoin),
 		audioEdit("join_frames", "join_frames(parts: list[Audio] | tuple[Audio], crossfade_frames: int | list[int] | tuple[int] = 0)", "Join ordered audio parts with equal-power overlaps measured in exact frames. Supply one duration for all joins or one per join.",

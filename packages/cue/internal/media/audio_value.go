@@ -157,15 +157,18 @@ func (a Audio) Gain(db float64, reserve func(int64) error, check func() error) (
 }
 
 func (a Audio) Fade(inFrames, outFrames int64, reserve func(int64) error, check func() error) (Audio, error) {
-	return a.scale(func(frame int64) float64 {
-		if frame < inFrames {
-			return float64(frame) / float64(max(1, inFrames-1))
-		}
-		if remaining := a.Frames() - 1 - frame; remaining < outFrames {
-			return float64(remaining) / float64(max(1, outFrames-1))
-		}
-		return 1
-	}, reserve, check)
+	frames := a.Frames()
+	return a.scale(func(frame int64) float64 { return fadeLevel(frame, frames, inFrames, outFrames) }, reserve, check)
+}
+
+func fadeLevel(frame, frames, inFrames, outFrames int64) float64 {
+	if frame < inFrames {
+		return float64(frame) / float64(max(1, inFrames-1))
+	}
+	if remaining := frames - 1 - frame; remaining < outFrames {
+		return float64(remaining) / float64(max(1, outFrames-1))
+	}
+	return 1
 }
 
 // scale applies a per-frame multiplier to both channels and saturates to PCM16.

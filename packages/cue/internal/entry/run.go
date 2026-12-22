@@ -77,6 +77,8 @@ func dispatch(args []string, in io.Reader, handles audioHandles) (any, *commandE
 		return scriptAPI(args[1:], handles.getenv)
 	case "eval", "run":
 		return inspectScript(override, args, in, reportPages(handles))
+	case "treat":
+		return treat(args[1:])
 	}
 	if (args[0] == "check" || args[0] == "render") && len(args) > 1 && args[1] == "--lines" {
 		return lineAssembly(args[0], args[2:])
