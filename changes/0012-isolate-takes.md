@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T040238-cc155cff584a8c4362a56943
 ---
 
 ## Motivation
@@ -12,10 +14,10 @@ Use cue.Run and test-owned files. Exercise a storage collision at .cue/<lowercas
 
 ## Added
 
-### new:media-alias
+### CUE-033
 When the destination is a symlink or a hard link to the input, import take MUST fail with nonzero exit and error.code MEDIA_CONFLICT, leaving next, the link and input unchanged. After clearing the collision, retry MUST succeed with a take playable after moving the external recording.
 
-### new:linked-playback
+### CUE-034
 If a stored take is replaced by a symlink, even to identical audio, review MUST fail with nonzero exit and error.code DAMAGED_TAKE without writing an excerpt or changing next. Restoring the original stored file MUST restore playback.
 
 ## Modified
@@ -23,3 +25,7 @@ If a stored take is replaced by a symlink, even to identical audio, review MUST 
 ## Removed
 
 ## Decisions
+## Provenance
+
+- evals 2026-12-22T04:02:59.261855Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=34 failing=2 passing=32
+
