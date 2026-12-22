@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T092216-0ca53d8984a7de6ad48fb99e
 ---
 
@@ -41,7 +41,11 @@ Missing files, unsupported formats, truncated PCM, partial final frames and unde
 - `CGO_ENABLED=0 go test -count=1 ./... -skip '^Test_CUE_02[012]_'` and the Fireweed boundary check passed. Verification used a temporary Go build cache because the default cache was outside the writable sandbox.
 - The generated MP3s were checked offline. The stereo file decodes to 1,874,304 frames per channel at 48 kHz, with signal beginning after a 36-second silent lead-in. The mono file decodes to 4,608 silent frames at 48 kHz.
 - Implementation can route the project-independent command in disposable `packages/cue/internal/entry/run.go`, register its help in `packages/cue/internal/entry/help.go`, and add the media measurement and diagnostics in new disposable files under `packages/cue/internal/`. The existing dispatcher provides the fail-first behavior, so no temporary stub is needed.
+## Audit
+
+No findings; checked CUE-020, CUE-021, CUE-022
 ## Provenance
 
 - evals 2026-12-22T09:26:28.367516Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=141 failing=14 passing=126
+- audit 2026-12-22T09:26:48.060758Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
