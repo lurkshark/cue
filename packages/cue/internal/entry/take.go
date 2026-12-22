@@ -18,6 +18,28 @@ func (p *project) mediaPath(digest string) string {
 	return filepath.Join(filepath.Dir(p.marker), digest+".wav")
 }
 
+// Caller-supplied paths may be links. Stored media must be a regular file
+// at the digest path, including when reusing an interrupted import.
+func openStored(path string) (*os.File, error) {
+	entry, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !entry.Mode().IsRegular() {
+		return nil, os.ErrInvalid
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(entry, opened) {
+		f.Close()
+		return nil, os.ErrInvalid
+	}
+	return f, nil
+}
+
 func (p *project) importTake(path string) (any, *diagnostic) {
 	if p.Scene == nil {
 		return nil, &diagnostic{"NO_SCENE", "Use cue next to save a scene before importing a take."}
@@ -52,9 +74,23 @@ func (p *project) importTake(path string) (any, *diagnostic) {
 		if !errors.Is(err, os.ErrExist) {
 			return nil, failed
 		}
-		existing, problem := probe(dest)
-		if problem != nil || existing.Digest != info.Digest {
+		conflict := &diagnostic{"MEDIA_CONFLICT", "Check the existing .cue/" + info.Digest + ".wav and move the conflicting entry aside before retrying."}
+		stored, err := openStored(dest)
+		if err != nil {
+			return nil, conflict
+		}
+		defer stored.Close()
+		source, err := input.Stat()
+		if err != nil {
 			return nil, failed
+		}
+		target, err := stored.Stat()
+		if err != nil || os.SameFile(source, target) {
+			return nil, conflict
+		}
+		existing, problem := inspect(stored)
+		if problem != nil || existing.Digest != info.Digest {
+			return nil, conflict
 		}
 	}
 	updated := *p
@@ -96,9 +132,9 @@ func (p *project) review(first, last, path string) (any, *diagnostic) {
 	if e1 != nil || e2 != nil || start < 0 || start >= end || end > w.Frames || end-start > 10*w.Rate {
 		return nil, &diagnostic{"INVALID_RANGE", "Use a nonempty range of source frames within the recording, end exclusive, up to ten seconds."}
 	}
-	corrupt := &diagnostic{"DAMAGED_TAKE", "Restore the original WAV under .cue using its SHA-256 filename."}
-	f, problem := openAudio(p.mediaPath(w.Digest))
-	if problem != nil {
+	corrupt := &diagnostic{"DAMAGED_TAKE", "Restore the original WAV as a regular file at .cue/" + w.Digest + ".wav."}
+	f, err := openStored(p.mediaPath(w.Digest))
+	if err != nil {
 		return nil, corrupt
 	}
 	defer f.Close()
