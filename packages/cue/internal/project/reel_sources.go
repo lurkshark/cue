@@ -31,16 +31,33 @@ func (p *Project) ReelTakes(refs []string) (Identity, map[string]Take, error) {
 }
 
 func (p *Project) ReadTakeExcerpt(take Take, bounds func(int64) (int64, int64)) (media.Window, error) {
-	file, err := p.OpenTakeOriginal(take)
+	return p.ReadReviewExcerpt(rawReviewSource(take), bounds)
+}
+
+func (p *Project) BatchSources(refs []string) (Identity, map[string]ReviewSource, error) {
+	identity, takes, err := p.ReelTakes(refs)
+	if err != nil {
+		return Identity{}, nil, err
+	}
+	sources := make(map[string]ReviewSource, len(takes))
+	for ref, take := range takes {
+		sources[ref] = rawReviewSource(take)
+	}
+	return identity, sources, nil
+}
+
+func (p *Project) ReadReviewExcerpt(source ReviewSource, bounds func(int64) (int64, int64)) (media.Window, error) {
+	file, err := p.OpenReviewSource(source)
 	if err != nil {
 		return media.Window{}, fmt.Errorf("%w: %w", ErrReviewSource, err)
 	}
 	defer file.Close()
-	window, err := media.ReadWindowFrom(file, take.Ref, bounds)
+	window, err := media.ReadWindowFrom(file, source.Ref, bounds)
 	if err != nil {
 		return media.Window{}, fmt.Errorf("%w: %w", ErrReviewSource, err)
 	}
-	if window.Digest != take.Digest || window.SampleRate != take.SampleRate || window.Frames != take.Frames {
+	if window.Digest != source.Digest || window.SampleRate != source.SampleRate || window.Frames != source.Frames ||
+		window.Channels != source.Channels {
 		return media.Window{}, ErrReviewSource
 	}
 	return window, nil

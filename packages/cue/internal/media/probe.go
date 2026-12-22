@@ -81,6 +81,10 @@ func Digest(source io.Reader) (string, error) {
 	return fmt.Sprintf("%x", digest.Sum(nil)), nil
 }
 
+func DigestChecked(source io.Reader, check func() error) (string, error) {
+	return Digest(checkedReader{source, check})
+}
+
 func readAudio(source io.Reader, label string, consume consumePCM) (audioInfo, string, error) {
 	digest := sha256.New()
 	input := bufio.NewReader(io.TeeReader(source, digest))

@@ -546,6 +546,16 @@ func show(p *project.Project, args, next []string) (any, error) {
 	case strings.HasPrefix(ref, project.TakePrefix):
 		identity, take, err := p.ShowTake(ref)
 		return takeResult{projectResult{identity, next}, take}, err
+	case strings.HasPrefix(ref, project.EditPrefix):
+		identity, edit, err := p.ShowPerformanceEdit(ref)
+		return struct {
+			projectResult
+			Ref     string             `json:"ref"`
+			Scene   string             `json:"scene"`
+			Digest  string             `json:"digest"`
+			Frames  int64              `json:"frames"`
+			TimeMap project.EditTiming `json:"time_map"`
+		}{projectResult{identity, scopedArgs(p.RootPath(), "listen", ref)}, edit.Ref, edit.Scene, edit.Digest, edit.Frames, edit.EditTiming}, err
 	case ref == "brief":
 		identity, brief, err := p.ShowBrief(at)
 		return struct {
@@ -733,7 +743,7 @@ func projectError(err error) *commandError {
 	case errors.Is(err, project.ErrInvalidPerformanceEdit):
 		return &commandError{Code: "INVALID_PERFORMANCE_EDIT", Message: message, Hint: "Stage audio built from the scene's selected performance and any required silence."}
 	case errors.Is(err, project.ErrEditMissing):
-		return &commandError{Code: "EDIT_NOT_FOUND", Message: message, Hint: "Use an edit reference from the project's scene status."}
+		return &commandError{Code: "EDIT_NOT_FOUND", Message: message, Hint: "Use an edit reference from cue takes SCENE in this project."}
 	case errors.Is(err, project.ErrRunKeyConflict):
 		return &commandError{Code: "RUN_KEY_CONFLICT", Message: message, Hint: "Retry with the original script and arguments, or choose a fresh key for the changed request."}
 	case errors.Is(err, project.ErrSourceID):
@@ -827,7 +837,16 @@ func projectError(err error) *commandError {
 	case errors.Is(err, project.ErrAlignmentMissing):
 		return &commandError{Code: "ALIGNMENT_NOT_FOUND", Message: message, Hint: "Use the alignment reference from cue import transcript in this project."}
 	case errors.Is(err, project.ErrReviewSource):
+		var problem *project.SceneProblem
+		if errors.As(err, &problem) && strings.HasPrefix(problem.Subject, project.EditPrefix) {
+			return staleTakeSource(problem.Subject)
+		}
+		if problem != nil && strings.HasPrefix(problem.Subject, project.ProposalPrefix) {
+			return &commandError{Code: "STALE_AUDIO_SOURCE", Message: message, Hint: "Restore the retained proposal WAV and its original recording from intact copies."}
+		}
 		return &commandError{Code: "STALE_AUDIO_SOURCE", Message: message, Hint: "Restore the original audio bytes for the take and run cue check on its scene."}
+	case errors.Is(err, project.ErrProposalAltered):
+		return &commandError{Code: "PROPOSAL_ALTERED", Message: message, Hint: "Choose an intact proposal or save a fresh preview with cue run --propose FILE."}
 	case errors.Is(err, project.ErrMixDraftSource):
 		return &commandError{Code: "STALE_AUDIO_SOURCE", Message: message, Hint: "Use the selected take's digest from cue show take:ID and recheck the draft's cut times."}
 	case errors.Is(err, project.ErrInvalidMixDraft):

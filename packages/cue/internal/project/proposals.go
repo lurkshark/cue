@@ -256,6 +256,67 @@ func (p *Project) OpenProposalAudio(proposal Proposal) (*os.File, error) {
 	return p.openStoredMedia(proposalWAVName(proposal.ID, scene))
 }
 
+func (v *Inspection) savedProposalPerformance(scene, id string) (SavedPerformance, error) {
+	record, err := v.tx.requireProposal(id)
+	if err != nil {
+		return SavedPerformance{}, err
+	}
+	if record.Source.Scene != ScenePrefix+scene || record.ProjectID != "" && record.ProjectID != v.Project {
+		return SavedPerformance{}, sceneProblem(ErrProposalMissing, id, "choose a proposal for this scene in the originating project")
+	}
+	take := record.Source
+	edit := PerformanceEdit{
+		Ref: id, Scene: take.Scene, TakeRef: take.Ref, Digest: record.PreviewDigest, Frames: record.Renderer.Frames,
+	}
+	if record.Checksum != "" && record.Checksum != record.checksum() ||
+		record.Renderer != (proposalRenderer{media.StereoRate, 2, "pcm16", edit.Frames}) {
+		return SavedPerformance{}, sceneProblem(ErrProposalAltered, id, "the saved operations or renderer differ from the capture")
+	}
+	var ops proposalOperations
+	if err := json.Unmarshal(record.Operations, &ops); err != nil {
+		return SavedPerformance{}, sceneProblem(ErrProposalAltered, id, "the saved operations cannot be read")
+	}
+	if op, changed := ops.Performance[scene]; changed {
+		if op.Digest != edit.Digest || op.Frames != edit.Frames {
+			return SavedPerformance{}, sceneProblem(ErrProposalAltered, id, "the saved edit differs from the captured preview")
+		}
+		edit.EditTiming = op.EditTiming
+	} else {
+		// A candidate can audition the prior edit or raw performance without
+		// recording a change to it in the captured operations.
+		for _, input := range record.Dependencies {
+			if input.Source.Scene != edit.Scene || input.PriorRef == "" {
+				continue
+			}
+			prior, _, err := v.tx.requirePerformanceEdit(input.PriorRef)
+			if err != nil {
+				return SavedPerformance{}, err
+			}
+			if prior.TakeRef != take.Ref || prior.Digest != input.PriorSHA || prior.Frames != edit.Frames {
+				return SavedPerformance{}, sceneProblem(ErrProposalAltered, id, "the prior edit differs from the capture")
+			}
+			edit.EditTiming = prior.EditTiming
+			break
+		}
+		if edit.Spans == nil {
+			frames := media.StereoFrames(take.Frames, take.SampleRate)
+			if edit.Frames != frames {
+				return SavedPerformance{}, sceneProblem(ErrProposalAltered, id, "the frozen raw audition has a different frame count")
+			}
+			edit.Spans = []media.AudioSpan{{SourceDigest: take.Digest, SourceEnd: frames, ResultEnd: frames}}
+		}
+	}
+	for i := range edit.Spans {
+		if edit.Spans[i].SourceDigest != "" {
+			edit.Spans[i].SourceRef = take.Ref
+		}
+	}
+	if err := edit.validateSource(take); err != nil {
+		return SavedPerformance{}, err
+	}
+	return SavedPerformance{edit, take}, nil
+}
+
 func (p *Project) Proposals(now time.Time) (Identity, []ProposalSummary, error) {
 	identity, records, err := p.readProposals("", now)
 	summaries := make([]ProposalSummary, 0, len(records))

@@ -52,7 +52,7 @@ func parseListen(args []string) (listenRequest, *commandError) {
 		return listenRequest{}, &commandError{Code: "USAGE", Message: message, Hint: "Run cue help listen for usage."}
 	}
 	if len(args) == 0 || args[0] == "" {
-		return invalid("Listen requires a file path, take reference, or audio handle.")
+		return invalid("Listen requires a file path, a take, edit, or proposal reference, or an audio handle.")
 	}
 	req := listenRequest{file: args[0], part: 1}
 	args = args[1:]
@@ -174,15 +174,10 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 		defer p.Close()
 		id, source, err := p.ShowReviewSource(req.file)
 		if err != nil {
-			return nil, projectError(err)
+			return nil, performanceError(err)
 		}
-		file, err := p.OpenReviewSource(source)
+		window, err = p.ReadReviewExcerpt(source, req.bounds)
 		if err != nil {
-			return nil, staleTakeSource(req.file)
-		}
-		defer file.Close()
-		window, err = media.ReadWindowFrom(file, req.file, req.bounds)
-		if err != nil || window.Digest != source.Digest {
 			return nil, staleTakeSource(req.file)
 		}
 		identity, label = &id, source.Ref
@@ -207,7 +202,7 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 	if req.endMS > window.DurationMS || end <= start {
 		hint := "Use cue probe to check the duration and choose a nonempty range and an available part."
 		if identity != nil {
-			hint = "Use cue show take:ID to check the duration and choose a nonempty range and an available part."
+			hint = "Use cue show " + req.file + " to check the duration and choose a nonempty range and an available part."
 		}
 		return nil, &commandError{Code: "INVALID_LISTEN_RANGE", Message: "The selected window is empty or exceeds the source duration.", Hint: hint, Subject: req.file}
 	}

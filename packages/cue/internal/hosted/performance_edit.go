@@ -13,11 +13,33 @@ func sceneEdit(o *object) (starlark.Value, error) {
 	return relatedObject(o, "SceneEdit", o.id), nil
 }
 
+func sceneEditAt(o *object, id string) (starlark.Value, error) {
+	saved, err := o.view().SavedPerformance(o.id, id)
+	if err != nil {
+		return nil, &Error{Subject: &id, Err: err}
+	}
+	value, err := o.host.loadAudio(saved.Ref, saved.Probe(), func() (media.Audio, error) {
+		if err := o.host.debitScratch(160 * int64(len(saved.Spans))); err != nil {
+			return media.Audio{}, err
+		}
+		return o.view().ReadSavedPerformance(saved, o.host.checkTime)
+	})
+	if err != nil {
+		return nil, err
+	}
+	result := relatedObject(o, "SceneEdit", saved.Ref)
+	result.data = value
+	return result, nil
+}
+
 func sceneMix(o *object) (starlark.Value, error) {
 	return relatedObject(o, "SceneMix", o.id), nil
 }
 
 func currentPerformance(o *object) (media.Audio, error) {
+	if saved, ok := o.data.(media.Audio); ok {
+		return saved, nil
+	}
 	take, edit, err := o.view().PerformanceSelection(o.id)
 	if err != nil {
 		return media.Audio{}, err
@@ -31,7 +53,7 @@ func currentPerformance(o *object) (media.Audio, error) {
 func loadPerformance(o *object, take project.Take, edit *project.PerformanceEdit) (media.Audio, error) {
 	if edit != nil {
 		return o.host.loadAudio(edit.Ref, edit.Probe(), func() (media.Audio, error) {
-			return o.view().ReadPerformanceEdit(*edit, o.host.checkTime)
+			return o.view().ReadPerformanceEdit(take, *edit, o.host.checkTime)
 		})
 	}
 	return o.host.loadAudio(take.Ref, take.ProbeResult, func() (media.Audio, error) {

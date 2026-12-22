@@ -207,35 +207,35 @@ func listenBatch(in io.Reader, override string, args []string) (any, *commandErr
 	}
 	var p *project.Project
 	var identity *project.Identity
-	var takes map[string]project.Take
+	var sources map[string]project.ReviewSource
 	if len(refs) != 0 || override != "" {
 		p, diagnostic = resolveProject(override)
 		if diagnostic != nil {
 			return nil, diagnostic
 		}
 		defer p.Close()
-		id, resolved, err := p.ReelTakes(refs)
+		id, resolved, err := p.BatchSources(refs)
 		if err != nil {
 			return nil, projectError(err)
 		}
-		identity, takes = &id, resolved
+		identity, sources = &id, resolved
 	}
 
 	query := scopedArgs(override, "listen", "--batch", req.plan)
 	if req.stereo {
 		query = append(query, "--stereo")
 	}
-	return playBatchReel(p, identity, takes, plan, req, query)
+	return playBatchReel(p, identity, sources, plan, req, query)
 }
 
-func playBatchReel(p *project.Project, identity *project.Identity, takes map[string]project.Take, plan []batchEntry, req batchRequest, query []string) (any, *commandError) {
+func playBatchReel(p *project.Project, identity *project.Identity, sources map[string]project.ReviewSource, plan []batchEntry, req batchRequest, query []string) (any, *commandError) {
 	reel := media.Reel{Rate: media.CompactRate, Channels: 1}
 	if req.stereo || req.output != "" {
 		reel.Rate, reel.Channels = media.StereoRate, 2
 	}
 	index := make([]reelIndexEntry, 0, len(plan))
 	for _, entry := range plan {
-		window, diagnostic := batchWindow(p, takes, entry)
+		window, diagnostic := batchWindow(p, sources, entry)
 		if diagnostic != nil {
 			return nil, diagnostic
 		}
@@ -250,7 +250,7 @@ func playBatchReel(p *project.Project, identity *project.Identity, takes map[str
 
 	result := batchResult{Identity: identity, SampleRate: reel.Rate, Channels: reel.Channels, Guidance: listenGuidance}
 	if p != nil {
-		result.IssueReport = batchIssueReport(p.RootPath(), plan, takes)
+		result.IssueReport = batchIssueReport(p.RootPath(), plan, sources)
 	}
 	if req.output != "" {
 		result.Path = req.output
@@ -300,27 +300,27 @@ func invalidBatchRange(subject, message string) *commandError {
 		Hint: "Use cue probe FILE or cue show take:ID to check the duration and choose a nonempty range."}
 }
 
-func batchIssueReport(root string, plan []batchEntry, takes map[string]project.Take) *issueReport {
-	first := takes[plan[0].ref]
+func batchIssueReport(root string, plan []batchEntry, sources map[string]project.ReviewSource) *issueReport {
+	first := sources[plan[0].ref]
 	ref, digest := first.Ref, first.Digest
 	for _, entry := range plan[1:] {
-		take := takes[entry.ref]
-		if take.Scene != first.Scene {
+		source := sources[entry.ref]
+		if source.Scene != first.Scene {
 			return newIssueReport(root, "", "", "")
 		}
-		if take.Ref != first.Ref {
+		if source.Ref != first.Ref {
 			ref, digest = "", ""
 		}
 	}
 	return newIssueReport(root, first.Scene, ref, digest)
 }
 
-func batchWindow(p *project.Project, takes map[string]project.Take, entry batchEntry) (media.Window, *commandError) {
+func batchWindow(p *project.Project, sources map[string]project.ReviewSource, entry batchEntry) (media.Window, *commandError) {
 	bounds := func(rate int64) (int64, int64) {
 		return media.FrameAtMS(entry.start, rate), media.FrameAtMS(entry.end, rate)
 	}
 	if entry.ref != "" {
-		window, err := p.ReadTakeExcerpt(takes[entry.ref], bounds)
+		window, err := p.ReadReviewExcerpt(sources[entry.ref], bounds)
 		if err != nil {
 			return media.Window{}, staleTakeSource(entry.ref)
 		}

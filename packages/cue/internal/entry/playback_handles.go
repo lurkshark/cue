@@ -345,6 +345,9 @@ func (r playbackReceipt) staleSource(ref string) *commandError {
 }
 
 func staleTakeSource(ref string) *commandError {
+	if strings.HasPrefix(ref, project.EditPrefix) {
+		return &commandError{Code: "STALE_AUDIO_SOURCE", Message: "The saved edit or its original recording is unavailable or damaged.", Hint: "Restore the saved edit WAV and its retained original recording from intact copies.", Subject: ref}
+	}
 	return &commandError{Code: "STALE_AUDIO_SOURCE", Message: "The retained original for this take is unavailable or damaged.", Hint: "Restore the original bytes for the take and run cue check on its scene.", Subject: ref}
 }
 

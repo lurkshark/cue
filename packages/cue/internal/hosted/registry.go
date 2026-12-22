@@ -83,6 +83,8 @@ var families = []family{
 			`[s.take("performance") for s in project.scenes]`, "", sceneTake),
 		withPrerequisite(property("edit", "SceneEdit", "Read the active integrated performance edit.",
 			`project.scene("01").edit.audio`, "", sceneEdit), "Select an integrated performance in scene 01."),
+		lookup("edit_at", "id", "SceneEdit", "Read a saved scene edit by its bare edit ID or a saved proposal by its proposal ID. Pass .audio to scene.set_edit to stage that version against the live edit.",
+			`project.scene("01").edit_at("EDIT_ID").audio`, "Commit an edit in scene 01 and replace EDIT_ID with its ID from cue takes 01, omitting the edit: prefix.", sceneEditAt),
 		withPrerequisite(property("mix", "SceneMix", "Read the integrated scene mix.",
 			`project.scene("01").mix.render()`, "", sceneMix), "Select an integrated performance in scene 01."),
 		runMember("set_edit", "set_edit(audio: Audio, issue: string = omitted)", "None",
@@ -189,9 +191,9 @@ var families = []family{
 		revision(`[t.revision for t in [s.take("performance") for s in project.scenes] if t != None]`),
 	}},
 	{"SceneEdit", []member{
-		withPrerequisite(property("audio", "Audio", "Read the current performance audio with its timing map.",
+		withPrerequisite(property("audio", "Audio", "Read this version's performance audio with its timing map.",
 			`project.scene("01").edit.audio`, "48 kHz working frames", editAudio), "Select an integrated performance in scene 01."),
-		withPrerequisite(property("duration_ms", "int", "Read the active edit duration rounded up to a whole millisecond.",
+		withPrerequisite(property("duration_ms", "int", "Read this version's duration rounded up to a whole millisecond.",
 			`project.scene("01").edit.duration_ms`, "milliseconds", editDuration), "Select an integrated performance in scene 01."),
 	}},
 	{"SceneMix", []member{

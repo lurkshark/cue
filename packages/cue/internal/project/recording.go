@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -207,13 +208,20 @@ func (p *Project) OpenTakeOriginal(take Take) (*os.File, error) {
 }
 
 func (p *Project) verifyOriginal(take Take) error {
+	return p.verifyOriginalWith(take, media.Digest)
+}
+
+func (p *Project) verifyOriginalWith(take Take, readDigest func(io.Reader) (string, error)) error {
 	file, err := p.OpenTakeOriginal(take)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrTakeStore, err)
 	}
 	defer file.Close()
-	digest, err := media.Digest(file)
-	if err != nil || digest != take.Digest {
+	digest, err := readDigest(file)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrTakeStore, err)
+	}
+	if digest != take.Digest {
 		return fmt.Errorf("%w: retained bytes for %s do not match their digest", ErrTakeStore, take.Ref)
 	}
 	return nil

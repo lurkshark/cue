@@ -112,14 +112,14 @@ func comparePerformances(p *project.Project, scene string, args []string) (any, 
 		entry.label = fmt.Sprintf("%s · %d–%d ms", ref, entry.start, entry.end)
 	}
 
-	identity, selected, err := p.ComparisonTakes(scene, refs, replay)
+	identity, selected, err := p.ComparisonSources(scene, refs, replay)
 	if err != nil {
 		return nil, performanceError(err)
 	}
-	retained := make(map[string]project.Take, len(selected))
-	for i, take := range selected {
-		plan[i].ref = take.Ref
-		retained[take.Ref] = take
+	retained := make(map[string]project.ReviewSource, len(selected))
+	for i, source := range selected {
+		plan[i].ref = source.Ref
+		retained[source.Ref] = source
 	}
 	if replay {
 		plan[0].end = selected[0].DurationMS
@@ -141,7 +141,7 @@ func performanceError(err error) *commandError {
 	switch {
 	case errors.Is(err, project.ErrPerformanceMissing):
 		diagnostic.Code = "PERFORMANCE_NOT_FOUND"
-		diagnostic.Hint = "Run cue takes SCENE for performance refs and names. Use saved names for restoration or whole-take replay."
+		diagnostic.Hint = "Run cue takes SCENE for performance refs, edit history, and names. Use a saved name for full playback."
 	case errors.Is(err, project.ErrPerformanceAmbiguous):
 		diagnostic.Code = "AMBIGUOUS_PERFORMANCE_REF"
 		diagnostic.Hint = "Run cue takes SCENE and choose an unambiguous name or short ref."
@@ -153,7 +153,7 @@ func performanceError(err error) *commandError {
 		diagnostic.Hint = "Use --reason TEXT to explain why this performance should be kept."
 	case errors.Is(err, project.ErrPerformanceConflict):
 		diagnostic.Code = "PERFORMANCE_NAME_CONFLICT"
-		diagnostic.Hint = "Choose a fresh name or retry with the same take and reason."
+		diagnostic.Hint = "Choose a fresh name or retry with the same performance and reason."
 	case errors.Is(err, project.ErrRecordingSwitch):
 		diagnostic.Code = "RECORDING_SWITCH_CONFLICT"
 		diagnostic.Hint = "Review the current script, take, and sound jobs with cue takes SCENE and cue status SCENE. For restore, use the name of the current script and take with --from."

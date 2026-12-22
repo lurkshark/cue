@@ -49,20 +49,17 @@ func rawReviewSource(take Take) ReviewSource {
 	return ReviewSource{take.Ref, take.Scene, RawReviewStage, take.ProbeResult, &take, nil}
 }
 
-func editedReviewSource(edit *PerformanceEdit) ReviewSource {
-	return ReviewSource{edit.Ref, edit.Scene, EditReviewStage, edit.Probe(), nil, edit}
+func editedReviewSource(edit *PerformanceEdit, take Take) ReviewSource {
+	return ReviewSource{edit.Ref, edit.Scene, EditReviewStage, edit.Probe(), &take, edit}
 }
 
 func (c *catalogTx) reviewSource(ref string) (ReviewSource, error) {
 	if strings.HasPrefix(ref, EditPrefix) {
-		edit, err := c.performanceEdit("ref", ref)
+		edit, take, err := c.requirePerformanceEdit(ref)
 		if err != nil {
 			return ReviewSource{}, err
 		}
-		if edit == nil {
-			return ReviewSource{}, sceneProblem(ErrEditMissing, ref, "use an edit reference from this project's scene status")
-		}
-		return editedReviewSource(edit), nil
+		return editedReviewSource(edit, take), nil
 	}
 	take, err := c.requireTake(ref)
 	return rawReviewSource(take), err
@@ -86,16 +83,22 @@ func (p *Project) ShowReviewSource(ref string) (Identity, ReviewSource, error) {
 
 func (p *Project) OpenReviewSource(source ReviewSource) (*os.File, error) {
 	if source.edit != nil {
+		if err := p.verifyOriginal(*source.take); err != nil {
+			return nil, err
+		}
 		return p.openStoredMedia(editWAVName(source.Ref))
 	}
 	return p.OpenTakeOriginal(*source.take)
 }
 
 func (p *Project) verifyReviewSource(source ReviewSource) error {
-	if source.edit != nil {
-		return p.verifyMedia(editWAVName(source.Ref), source.Digest)
+	if source.edit == nil {
+		return p.verifyOriginal(*source.take)
 	}
-	return p.verifyOriginal(*source.take)
+	if err := p.verifyPerformanceInputs(*source.take, source.edit); err != nil {
+		return sceneProblem(ErrReviewSource, source.Ref, err.Error())
+	}
+	return nil
 }
 
 func (p *Project) ReviewPage(ref string, number int64) (Identity, ReviewPage, error) {
@@ -321,7 +324,7 @@ func (c *catalogTx) appendSelectionCoverage(list []ReviewCoverage, take Take, st
 	if err != nil || edit == nil {
 		return list, err
 	}
-	coverage, err := c.reviewCoverage(editedReviewSource(edit))
+	coverage, err := c.reviewCoverage(editedReviewSource(edit, take))
 	return append(list, coverage), err
 }
 

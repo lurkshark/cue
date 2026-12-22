@@ -8,7 +8,10 @@ import (
 	"unicode/utf8"
 )
 
-const currentPerformance = "current"
+const (
+	currentPerformance = "current"
+	editedPerformance  = "edited"
+)
 
 const performanceNamesSchema = `
 CREATE TABLE performance_names (
@@ -20,6 +23,16 @@ CREATE TABLE performance_names (
 	reason TEXT NOT NULL,
 	UNIQUE (scene_id, name),
 	FOREIGN KEY (scene_id, job, take_id) REFERENCES recording_takes(scene_id, job, id)
+) STRICT`
+
+const editNamesSchema = `
+CREATE TABLE IF NOT EXISTS performance_edit_names (
+	position INTEGER PRIMARY KEY,
+	scene_id TEXT NOT NULL REFERENCES scene_book(id),
+	edit_ref TEXT NOT NULL REFERENCES performance_edits(ref),
+	name TEXT NOT NULL,
+	reason TEXT NOT NULL,
+	UNIQUE (scene_id, name)
 ) STRICT`
 
 var (
@@ -50,12 +63,18 @@ type Performance struct {
 
 type PerformanceCatalog struct {
 	Identity
-	Scene     string        `json:"scene"`
-	Current   string        `json:"current"`
-	Earlier   []Performance `json:"earlier"`
-	Matching  []Performance `json:"matching"`
-	Auditions []Performance `json:"auditions"`
-	SoundJobs []Performance `json:"sound_jobs"`
+	Scene     string                   `json:"scene"`
+	Current   string                   `json:"current"`
+	Earlier   []Performance            `json:"earlier"`
+	Matching  []Performance            `json:"matching"`
+	Auditions []Performance            `json:"auditions"`
+	SoundJobs []Performance            `json:"sound_jobs"`
+	Edits     []PerformanceEditHistory `json:"edits"`
+}
+
+type editName struct {
+	PerformanceName
+	ref string
 }
 
 type sceneTake struct {
@@ -88,6 +107,15 @@ func (p *Project) Performances(scene string) (PerformanceCatalog, error) {
 	if err != nil {
 		return PerformanceCatalog{}, err
 	}
+	id := strings.TrimPrefix(stored.Ref, ScenePrefix)
+	names, err := tx.editNames(id)
+	if err != nil {
+		return PerformanceCatalog{}, err
+	}
+	history, err := tx.performanceEditHistory(id, names)
+	if err != nil {
+		return PerformanceCatalog{}, err
+	}
 	takes := make([]Take, len(items))
 	for i, item := range items {
 		takes[i], err = tx.take(item.id)
@@ -100,7 +128,7 @@ func (p *Project) Performances(scene string) (PerformanceCatalog, error) {
 	}
 
 	result := PerformanceCatalog{Identity: identity, Scene: stored.Ref, Earlier: []Performance{},
-		Matching: []Performance{}, Auditions: []Performance{}, SoundJobs: []Performance{}}
+		Matching: []Performance{}, Auditions: []Performance{}, SoundJobs: []Performance{}, Edits: history}
 	for i, item := range items {
 		take := takes[i]
 		row := item.summary(take, p.verifyOriginal(take) == nil)
@@ -139,6 +167,15 @@ func (p *Project) KeepPerformance(scene, name, ref, reason string) (Identity, Pe
 	if err != nil {
 		return Identity{}, Performance{}, err
 	}
+	id := strings.TrimPrefix(stored.Ref, ScenePrefix)
+	names, err := tx.editNames(id)
+	if err != nil {
+		return Identity{}, Performance{}, err
+	}
+	saved := PerformanceName{Name: name, Reason: reason}
+	if ref == editedPerformance {
+		return p.keepPerformanceEdit(tx, id, items, names, saved)
+	}
 	item, err := resolvePerformance(items, ref, false)
 	if err != nil {
 		return Identity{}, Performance{}, err
@@ -154,13 +191,15 @@ func (p *Project) KeepPerformance(scene, name, ref, reason string) (Identity, Pe
 	if err != nil {
 		return Identity{}, Performance{}, err
 	}
-	saved := PerformanceName{Name: name, Reason: reason}
+	if slices.ContainsFunc(names, func(n editName) bool { return n.Name == name }) {
+		return Identity{}, Performance{}, performanceNameConflict(name)
+	}
 	for _, existing := range items {
 		if i := slices.IndexFunc(existing.names, func(n PerformanceName) bool { return n.Name == name }); i >= 0 {
 			if existing.id == item.id && existing.names[i] == saved {
 				return identity, item.summary(take, true), nil
 			}
-			return Identity{}, Performance{}, sceneProblem(ErrPerformanceConflict, name, "choose a new name for a different take or reason")
+			return Identity{}, Performance{}, performanceNameConflict(name)
 		}
 	}
 	if !tx.hasPerformanceNames {
@@ -170,15 +209,75 @@ func (p *Project) KeepPerformance(scene, name, ref, reason string) (Identity, Pe
 	}
 	// The take and its historical document already live in immutable project history.
 	if _, err := tx.Exec(`INSERT INTO performance_names (scene_id, job, take_id, name, reason) VALUES (?, ?, ?, ?, ?)`,
-		strings.TrimPrefix(stored.Ref, ScenePrefix), item.job, item.id, name, reason); err != nil {
+		id, item.job, item.id, name, reason); err != nil {
 		return Identity{}, Performance{}, err
 	}
 	item.names = append(item.names, saved)
 	return identity, item.summary(take, true), tx.Commit()
 }
 
-// ComparisonTakes resolves all selectors against the same scene and catalog revision.
-func (p *Project) ComparisonTakes(scene string, refs []string, savedOnly bool) (Identity, []Take, error) {
+func performanceNameConflict(name string) error {
+	return sceneProblem(ErrPerformanceConflict, name, "choose a new name for a different performance or reason")
+}
+
+func (p *Project) keepPerformanceEdit(tx *catalogTx, scene string, takes []sceneTake, names []editName, saved PerformanceName) (Identity, Performance, error) {
+	edit, err := tx.performanceEdit("scene_id", scene)
+	if err != nil {
+		return Identity{}, Performance{}, err
+	}
+	if edit == nil {
+		return Identity{}, Performance{}, sceneProblem(ErrPerformanceMissing, editedPerformance, "commit a scene edit before keeping it")
+	}
+	for _, take := range takes {
+		if slices.ContainsFunc(take.names, func(n PerformanceName) bool { return n.Name == saved.Name }) {
+			return Identity{}, Performance{}, performanceNameConflict(saved.Name)
+		}
+	}
+	alreadySaved := false
+	resultNames := []PerformanceName{}
+	for _, name := range names {
+		if name.Name == saved.Name {
+			if name.ref != edit.Ref || name.PerformanceName != saved {
+				return Identity{}, Performance{}, performanceNameConflict(saved.Name)
+			}
+			alreadySaved = true
+		}
+		if name.ref == edit.Ref {
+			resultNames = append(resultNames, name.PerformanceName)
+		}
+	}
+	take, err := tx.performanceEditTake(*edit)
+	if err != nil {
+		return Identity{}, Performance{}, err
+	}
+	source := editedReviewSource(edit, take)
+	if err := p.verifyReviewSource(source); err != nil {
+		return Identity{}, Performance{}, err
+	}
+	identity, err := tx.identity(p.initial)
+	if err != nil {
+		return Identity{}, Performance{}, err
+	}
+	result := Performance{Ref: edit.Ref, Take: take.Ref, Job: take.Job, Digest: edit.Digest,
+		Origin: EditReviewStage, SourcePath: take.SourcePath, Available: true, DurationMS: source.DurationMS, Names: resultNames}
+	if alreadySaved {
+		return identity, result, nil
+	}
+	if !tx.hasEditNames {
+		if _, err := tx.Exec(editNamesSchema); err != nil {
+			return Identity{}, Performance{}, err
+		}
+	}
+	if _, err := tx.Exec(`INSERT INTO performance_edit_names (scene_id, edit_ref, name, reason) VALUES (?, ?, ?, ?)`,
+		scene, edit.Ref, saved.Name, saved.Reason); err != nil {
+		return Identity{}, Performance{}, err
+	}
+	result.Names = append(result.Names, saved)
+	return identity, result, tx.Commit()
+}
+
+// ComparisonSources resolves all selectors against the same scene and catalog revision.
+func (p *Project) ComparisonSources(scene string, refs []string, savedOnly bool) (Identity, []ReviewSource, error) {
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
 		return Identity{}, nil, err
@@ -186,12 +285,35 @@ func (p *Project) ComparisonTakes(scene string, refs []string, savedOnly bool) (
 	if tx != nil {
 		defer tx.close()
 	}
-	_, items, err := tx.sceneTakes(scene)
+	stored, items, err := tx.sceneTakes(scene)
 	if err != nil {
 		return Identity{}, nil, err
 	}
-	takes := make([]Take, 0, len(refs))
+	names, err := tx.editNames(strings.TrimPrefix(stored.Ref, ScenePrefix))
+	if err != nil {
+		return Identity{}, nil, err
+	}
+	edits := make(map[string]string, len(names))
+	for _, name := range names {
+		edits[name.Name] = name.ref
+	}
+	sources := make([]ReviewSource, 0, len(refs))
 	for _, ref := range refs {
+		if editRef, ok := edits[ref]; ok {
+			_, err := resolvePerformance(items, ref, false)
+			if !errors.Is(err, ErrPerformanceMissing) {
+				return Identity{}, nil, sceneProblem(ErrPerformanceAmbiguous, ref, "the short reference and saved name identify different performances")
+			}
+			source, err := tx.reviewSource(editRef)
+			if err != nil {
+				return Identity{}, nil, err
+			}
+			if source.Scene != stored.Ref {
+				return Identity{}, nil, sceneProblem(ErrReviewSource, editRef, "the saved edit belongs to a different scene")
+			}
+			sources = append(sources, source)
+			continue
+		}
 		item, err := resolvePerformance(items, ref, savedOnly)
 		if err != nil {
 			return Identity{}, nil, err
@@ -200,10 +322,30 @@ func (p *Project) ComparisonTakes(scene string, refs []string, savedOnly bool) (
 		if err != nil {
 			return Identity{}, nil, err
 		}
-		takes = append(takes, take)
+		sources = append(sources, rawReviewSource(take))
 	}
 	identity, err := tx.identity(p.initial)
-	return identity, takes, err
+	return identity, sources, err
+}
+
+func (c *catalogTx) editNames(scene string) ([]editName, error) {
+	if !c.hasEditNames {
+		return nil, nil
+	}
+	rows, err := c.Query(`SELECT edit_ref, name, reason FROM performance_edit_names WHERE scene_id = ? ORDER BY position`, scene)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []editName
+	for rows.Next() {
+		var name editName
+		if err := rows.Scan(&name.ref, &name.Name, &name.Reason); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
 }
 
 func resolvePerformance(items []sceneTake, ref string, savedOnly bool) (sceneTake, error) {

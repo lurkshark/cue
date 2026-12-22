@@ -308,6 +308,12 @@ Reject expired, foreign, stale, altered or unauthorized choices and siblings of 
 ### CUE-100
 A repeated successful apply MUST return that specific historical receipt without reactivating it after newer work. next MUST expose pending choices or the affected verification window after selection. Reject verifying a discarded alternative as the chosen repair.
 
+### CUE-101
+Keep and replay MUST bind the exact active cuts and rendered digest independently of later edits. A named comparison MUST allow original, replacement and repaired windows in one labeled reel. Reject corrupt or unrepeatable saved edits.
+
+### CUE-102
+Cue MUST list prior edit IDs, reasons, parents and current flag. Resolve an old direct edit as well as a proposal without recreating it in new code. Allow staging a prior version as a new edit with normal validation. Preserve newer history and never relabel the old commit as current.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -753,3 +759,11 @@ A repeated successful apply MUST return that specific historical receipt without
 - apply-frozen-choice: `next` exposes applicable options in `pending_choices` and identifies the committed result and its half-open 48 kHz frame interval in `verification_window` when rechecking leads the handoff.
 
 - apply-frozen-choice: Proposals saved before this change remain available for inspection and playback and require a fresh preview before selection.
+
+- edit-recall: An edited name shares the existing scene-local name namespace and uses the existing whole-name and timed comparison selectors. Saved edit playback with damaged render bytes or a changed source returns `STALE_AUDIO_SOURCE`.
+
+- edit-recall: `cue show edit:ID` exposes `ref`, `scene`, `digest`, `frames`, and `time_map.spans` on the 48 kHz edit clock. `cue takes SCENE` exposes chronological `edits` entries with `ref`, `reason`, `parent`, and `current`, where the parent is the edit active immediately before the commit.
+
+- edit-recall: `scene.edit_at(ID).audio` exposes the full saved audio for a bare committed edit ID or saved proposal ID belonging to the scene. Pass the audio to `scene.set_edit` to stage it against the live edit.
+
+- edit-recall: Edit history entries expose any saved comparison names and their reasons under `names`.

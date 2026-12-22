@@ -39,6 +39,7 @@ type catalogTx struct {
 	hasSceneBook          bool
 	hasRecordings         bool
 	hasPerformanceNames   bool
+	hasEditNames          bool
 	hasRecordingSwitches  bool
 	hasVoiceSamples       bool
 	hasReviewObservations bool
@@ -78,6 +79,7 @@ func (p *Project) beginCatalogContext(ctx context.Context, mode catalogMode) (*c
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'scene_book'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'recording_takes'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'performance_names'),
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'performance_edit_names'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'recording_switches'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'voice_listening_samples'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'review_observations'),
@@ -91,7 +93,7 @@ func (p *Project) beginCatalogContext(ctx context.Context, mode catalogMode) (*c
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'performance_edits'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'proposals'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'proposal_receipts')`).
-		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasPerformanceNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents, &c.hasRunReceipts, &c.hasStrategyChanges, &c.hasPerformanceEdits, &c.hasProposals, &c.hasProposalReceipts)
+		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasPerformanceNames, &c.hasEditNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents, &c.hasRunReceipts, &c.hasStrategyChanges, &c.hasPerformanceEdits, &c.hasProposals, &c.hasProposalReceipts)
 	if err != nil {
 		c.close()
 		return nil, err

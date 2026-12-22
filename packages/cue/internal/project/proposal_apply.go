@@ -278,7 +278,7 @@ func (p *Project) validateProposal(tx *catalogTx, live Identity, interview Inter
 			}
 			digest, frames = r.PreviewDigest, r.Renderer.Frames
 		}
-		audio, err := p.readProposalAsset(tx, r.ID, scene, digest, frames)
+		audio, err := p.readProposalAsset(r.ID, scene, digest, frames, tx.ctx.Err)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -318,7 +318,7 @@ func (p *Project) validateProposal(tx *catalogTx, live Identity, interview Inter
 	return work, repairs, nil
 }
 
-func (p *Project) readProposalAsset(tx *catalogTx, id, scene, digest string, frames int64) (media.Audio, error) {
+func (p *Project) readProposalAsset(id, scene, digest string, frames int64, check func() error) (media.Audio, error) {
 	if !catalogID.MatchString(scene) || !validMediaDigest(digest) || frames <= 0 {
 		return media.Audio{}, fmt.Errorf("%w: invalid frozen renderer or audio identity", ErrProposalAltered)
 	}
@@ -328,7 +328,7 @@ func (p *Project) readProposalAsset(tx *catalogTx, id, scene, digest string, fra
 	}
 	defer file.Close()
 	expected := (PerformanceEdit{Digest: digest, Frames: frames}).Probe()
-	audio, err := media.ReadWorkingAudio(file, id, expected, tx.ctx.Err)
+	audio, err := media.ReadWorkingAudio(file, id, expected, check)
 	if err != nil {
 		return media.Audio{}, fmt.Errorf("%w: frozen WAV for %s differs in digest or renderer format: %v", ErrProposalAltered, scene, err)
 	}

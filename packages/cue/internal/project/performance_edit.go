@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 
@@ -58,6 +59,61 @@ type PerformanceEdit struct {
 	EditTiming
 }
 
+type PerformanceEditHistory struct {
+	Ref     string            `json:"ref"`
+	Reason  string            `json:"reason"`
+	Parent  string            `json:"parent"`
+	Current bool              `json:"current"`
+	Names   []PerformanceName `json:"names,omitempty"`
+}
+
+// SavedPerformance holds a recalled edit and its original recording identity.
+type SavedPerformance struct {
+	PerformanceEdit
+	take Take
+}
+
+func (c *catalogTx) performanceEditHistory(scene string, names []editName) ([]PerformanceEditHistory, error) {
+	history := []PerformanceEditHistory{}
+	if c == nil || !c.hasPerformanceEdits {
+		return history, nil
+	}
+	query := ` FROM performance_edits AS edit`
+	directReason, proposalReason := "NULL", "NULL"
+	if c.hasRunReceipts {
+		query += ` LEFT JOIN run_receipts AS run ON run.id = edit.run_id`
+		directReason = "run.reason"
+	}
+	if c.hasProposalReceipts {
+		query += ` LEFT JOIN proposal_receipts AS proposal ON json_extract(CAST(proposal.body AS TEXT), '$.id') = edit.run_id`
+		proposalReason = `json_extract(CAST(proposal.body AS TEXT), '$.reason')`
+	}
+	rows, err := c.Query(`SELECT edit.ref, COALESCE(`+directReason+`, `+proposalReason+`, '')`+query+
+		` WHERE edit.scene_id = ? ORDER BY edit.position`, scene)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	namesByRef := make(map[string][]PerformanceName)
+	for _, name := range names {
+		namesByRef[name.ref] = append(namesByRef[name.ref], name.PerformanceName)
+	}
+	var parent string
+	for rows.Next() {
+		var row PerformanceEditHistory
+		if err := rows.Scan(&row.Ref, &row.Reason); err != nil {
+			return nil, err
+		}
+		row.Parent, row.Names = parent, namesByRef[row.Ref]
+		history = append(history, row)
+		parent = row.Ref
+	}
+	if len(history) > 0 {
+		history[len(history)-1].Current = true
+	}
+	return history, rows.Err()
+}
+
 type stagedPerformance struct {
 	take     Take
 	previous *PerformanceEdit
@@ -83,7 +139,7 @@ func (c *catalogTx) performanceEdit(where, value string) (*PerformanceEdit, erro
 	}
 	edit.Scene = ScenePrefix + id
 	if err := json.Unmarshal([]byte(timing), &edit.EditTiming); err != nil {
-		return nil, err
+		return nil, sceneProblem(ErrReviewSource, edit.Ref, "the retained edit timing cannot be read")
 	}
 	for i := range edit.Spans {
 		if edit.Spans[i].SourceDigest != "" {
@@ -99,6 +155,100 @@ func (c *catalogTx) currentEdit(take Take) (*PerformanceEdit, error) {
 		return nil, sceneProblem(ErrInvalidPerformanceEdit, take.Scene, "the active edit belongs to "+edit.TakeRef)
 	}
 	return edit, err
+}
+
+func (c *catalogTx) requirePerformanceEdit(ref string) (*PerformanceEdit, Take, error) {
+	edit, err := c.performanceEdit("ref", ref)
+	if err != nil {
+		return nil, Take{}, err
+	}
+	if edit == nil {
+		return nil, Take{}, missingPerformanceEdit(ref)
+	}
+	take, err := c.performanceEditTake(*edit)
+	return edit, take, err
+}
+
+func (c *catalogTx) performanceEditTake(edit PerformanceEdit) (Take, error) {
+	take, err := c.requireTake(edit.TakeRef)
+	if err != nil {
+		return Take{}, sceneProblem(ErrReviewSource, edit.Ref, "the edit's original recording is missing or invalid")
+	}
+	if err := edit.validateSource(take); err != nil {
+		return Take{}, err
+	}
+	return take, nil
+}
+
+func missingPerformanceEdit(ref string) error {
+	return sceneProblem(ErrEditMissing, ref, "choose an edit ID from cue takes SCENE in this project")
+}
+
+func (edit PerformanceEdit) validateSource(take Take) error {
+	stale := func() error {
+		return sceneProblem(ErrReviewSource, edit.Ref, "the saved timing does not match the retained performance")
+	}
+	if take.Scene != edit.Scene || take.Job != performanceJob || take.SampleRate <= 0 || take.Frames <= 0 ||
+		!validMediaDigest(edit.Digest) || len(edit.Spans) == 0 {
+		return stale()
+	}
+	sourceFrames := media.StereoFrames(take.Frames, take.SampleRate)
+	for _, span := range edit.Spans {
+		if span.ResultStart < 0 || span.ResultEnd <= span.ResultStart || span.ResultEnd > edit.Frames {
+			return stale()
+		}
+		if span.SourceDigest != "" && (span.SourceDigest != take.Digest || span.SourceStart < 0 ||
+			span.SourceEnd > sourceFrames || span.SourceEnd-span.SourceStart != span.ResultEnd-span.ResultStart) {
+			return stale()
+		}
+	}
+	return nil
+}
+
+func (p *Project) ShowPerformanceEdit(ref string) (Identity, PerformanceEdit, error) {
+	if !strings.HasPrefix(ref, EditPrefix) {
+		return Identity{}, PerformanceEdit{}, missingPerformanceEdit(ref)
+	}
+	identity, source, err := p.ShowReviewSource(ref)
+	if err != nil {
+		return Identity{}, PerformanceEdit{}, err
+	}
+	if err := p.verifyReviewSource(source); err != nil {
+		return Identity{}, PerformanceEdit{}, err
+	}
+	return identity, *source.edit, nil
+}
+
+func (v *Inspection) SavedPerformance(scene, id string) (SavedPerformance, error) {
+	if strings.HasPrefix(id, ProposalPrefix) {
+		return v.savedProposalPerformance(scene, id)
+	}
+	if !catalogID.MatchString(id) {
+		return SavedPerformance{}, missingPerformanceEdit(id)
+	}
+	edit, take, err := v.tx.requirePerformanceEdit(EditPrefix + id)
+	if err != nil {
+		return SavedPerformance{}, err
+	}
+	if edit.Scene != ScenePrefix+scene {
+		return SavedPerformance{}, missingPerformanceEdit(id)
+	}
+	return SavedPerformance{*edit, take}, nil
+}
+
+func (v *Inspection) ReadSavedPerformance(saved SavedPerformance, check func() error) (media.Audio, error) {
+	if !strings.HasPrefix(saved.Ref, ProposalPrefix) {
+		return v.ReadPerformanceEdit(saved.take, saved.PerformanceEdit, check)
+	}
+	if err := v.project.verifyEditOriginal(saved.take, saved.Ref, check); err != nil {
+		return media.Audio{}, err
+	}
+	scene := strings.TrimPrefix(saved.Scene, ScenePrefix)
+	audio, err := v.project.readProposalAsset(saved.Ref, scene, saved.Digest, saved.Frames, check)
+	if err != nil {
+		return media.Audio{}, sceneProblem(ErrReviewSource, saved.Ref, err.Error())
+	}
+	return audio.WithEditMap("preview", saved.Digest, saved.Spans, saved.Warnings), nil
 }
 
 func editWAVName(ref string) string { return "edit-" + strings.TrimPrefix(ref, EditPrefix) + ".wav" }
@@ -135,8 +285,24 @@ func (v *Inspection) StagedPerformance(id string) (media.Audio, bool) {
 	return media.Audio{}, false
 }
 
-func (v *Inspection) ReadPerformanceEdit(edit PerformanceEdit, check func() error) (media.Audio, error) {
+func (v *Inspection) ReadPerformanceEdit(take Take, edit PerformanceEdit, check func() error) (media.Audio, error) {
+	if err := edit.validateSource(take); err != nil {
+		return media.Audio{}, err
+	}
+	if err := v.project.verifyEditOriginal(take, edit.Ref, check); err != nil {
+		return media.Audio{}, err
+	}
 	return v.project.readPerformanceEdit(edit, check)
+}
+
+func (p *Project) verifyEditOriginal(take Take, ref string, check func() error) error {
+	err := p.verifyOriginalWith(take, func(source io.Reader) (string, error) {
+		return media.DigestChecked(source, check)
+	})
+	if err != nil {
+		return sceneProblem(errors.Join(ErrReviewSource, err), ref, "restore the retained original recording")
+	}
+	return nil
 }
 
 func (p *Project) readPerformanceEdit(edit PerformanceEdit, check func() error) (media.Audio, error) {
