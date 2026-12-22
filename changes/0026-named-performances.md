@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T133520-38085fad84509b970935662f
 ---
 
@@ -39,7 +39,11 @@ Compare MUST accept independent times for each short ref or name, use the shared
 - `GOPROXY=off CGO_ENABLED=0 fireweed verify named-performances` passed eval-phase verification. Fireweed reported existing case-count warnings for CUE-005, CUE-013, CUE-018, and CUE-060.
 - `GOPROXY=off CGO_ENABLED=0 go test ./packages/cue/... -skip 'Test_CUE_06[67]_' -count=1` passed the existing module suite.
 - Implementation can use the disposable `packages/cue/internal/entry/run.go` and `help.go` for dispatch and help, the batch and reel code in the same package for playback, and `packages/cue/internal/project/recording.go`, `catalog.go`, and `scene_store.go` for recording identity and historical scripts. New files under either internal package are writable during implementation.
+## Audit
+
+No findings; checked CUE-066, CUE-067
 ## Provenance
 
 - evals 2026-12-22T13:41:39.116951Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=429 failing=5 passing=420
+- audit 2026-12-22T13:42:06.07845Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
