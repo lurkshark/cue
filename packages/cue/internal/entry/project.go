@@ -1,0 +1,100 @@
+package entry
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"unicode/utf8"
+)
+
+type project struct {
+	ID       string `json:"project"`
+	Revision string `json:"revision"`
+}
+
+func create(root string) (*project, *diagnostic) {
+	if err := os.Mkdir(root, 0700); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return nil, &diagnostic{"PROJECT_EXISTS", "Use cue --project PATH next to resume or choose a new folder."}
+		}
+		return nil, &diagnostic{"CREATE_FAILED", "Choose a new folder in a writable directory."}
+	}
+	// Let the OS resolve any ".." after a symlink in the caller's path.
+	dir, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, &diagnostic{"CREATE_FAILED", "Check access to the new production folder."}
+	}
+	dir = filepath.Join(dir, ".cue")
+	p := &project{ID: rand.Text(), Revision: rand.Text()}
+	data, err := json.Marshal(p)
+	if err == nil {
+		err = os.Mkdir(dir, 0700)
+	}
+	if err == nil {
+		err = publish(filepath.Join(dir, "project.json"), data)
+	}
+	if err != nil {
+		return nil, &diagnostic{"CREATE_FAILED", "Check space and permissions in the new production folder."}
+	}
+	return p, nil
+}
+
+func publish(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".pending-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err != nil {
+		return err
+	} else if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), path)
+}
+
+func resolve(root string) (*project, *diagnostic) {
+	explicit := root != ""
+	missing := &diagnostic{"NO_PROJECT", "Use cue --project PATH next with the production root."}
+	invalid := &diagnostic{"INVALID_PROJECT", "Check permissions and restore the selected .cue/project.json from a good copy."}
+	if !explicit {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return nil, invalid
+		}
+		root = cwd
+	}
+	root, err := filepath.EvalSymlinks(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, missing
+	}
+	if err != nil {
+		return nil, invalid
+	}
+	for {
+		marker := filepath.Join(root, ".cue", "project.json")
+		info, err := os.Lstat(marker)
+		if err == nil {
+			if !info.Mode().IsRegular() {
+				return nil, invalid
+			}
+			data, err := os.ReadFile(marker)
+			var p project
+			if err != nil || !utf8.Valid(data) || json.Unmarshal(data, &p) != nil || p.ID == "" || p.Revision == "" {
+				return nil, invalid
+			}
+			return &p, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, invalid
+		}
+		parent := filepath.Dir(root)
+		if explicit || parent == root {
+			return nil, missing
+		}
+		root = parent
+	}
+}
