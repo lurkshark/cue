@@ -122,8 +122,8 @@ func (input *issueInput) decode(body []byte) error {
 	if !issueText(input.Expected, input.Observed, input.Evidence) {
 		return errors.New("expected, observed, and evidence each require nonblank text")
 	}
-	if input.Stage != RawReviewStage && input.Stage != EditReviewStage {
-		return errors.New("use stage raw with a retained take:ID or edited with a committed edit reference")
+	if input.Stage != RawReviewStage && input.Stage != EditReviewStage && input.Stage != MixReviewStage {
+		return errors.New("use stage raw, edited, or mix with its retained audio reference")
 	}
 	if len(remedies) < 2 || len(remedies) > 3 {
 		return errors.New("offer two or three distinct remedies")

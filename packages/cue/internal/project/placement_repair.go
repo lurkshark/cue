@@ -1,0 +1,112 @@
+package project
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/lurkshark/cue/packages/cue/internal/media"
+)
+
+func changedPlacementSpans(edits stagedPlacements) []ReviewSpan {
+	var spans []ReviewSpan
+	before := make(map[string]Placement, len(edits.before))
+	for _, p := range edits.before {
+		before[p.ID] = p
+	}
+	for _, p := range edits.current {
+		old, exists := before[p.ID]
+		delete(before, p.ID)
+		if exists && equalPlacements(old, p) {
+			continue
+		}
+		if exists {
+			spans = appendPlacementSpans(spans, old)
+		}
+		spans = appendPlacementSpans(spans, p)
+	}
+	for _, p := range before {
+		spans = appendPlacementSpans(spans, p)
+	}
+	return spans
+}
+
+func appendPlacementSpans(spans []ReviewSpan, p Placement) []ReviewSpan {
+	spans = append(spans, ReviewSpan{p.StartFrame, p.DirectEndFrame})
+	for _, reflection := range p.Treatment.Acoustics.Reflections {
+		delay := media.FrameAtMS(reflection.DelayMS, media.StereoRate)
+		spans = append(spans, ReviewSpan{p.StartFrame + delay, p.DirectEndFrame + delay})
+	}
+	return spans
+}
+
+func overlapsPlacement(window ReviewSpan, changes []ReviewSpan) bool {
+	return slices.ContainsFunc(changes, func(change ReviewSpan) bool {
+		return window.StartFrame < window.EndFrame && window.StartFrame < change.EndFrame && change.StartFrame < window.EndFrame
+	})
+}
+
+func (w *WorkingCopy) placementIssueWindow(tx *catalogTx, id string, issue Issue, changes []ReviewSpan) (ReviewSpan, error) {
+	if len(changes) == 0 {
+		return ReviewSpan{}, nil
+	}
+	mix := w.edits.placementMixes[id]
+	var windows []ReviewSpan
+	switch {
+	case mix.take.Ref != "" && issue.Ref == mix.take.Ref:
+		start, end := sourceInterval(mix.take.ProbeResult, issue.StartMS, issue.EndMS)
+		var spans []media.AudioSpan
+		for span := range mix.performance.Contributors() {
+			if span.SourceDigest == issue.AudioSHA256 && (span.SourceRef == "" || span.SourceRef == issue.Ref) {
+				spans = append(spans, span)
+			}
+		}
+		for _, part := range projectEvidence(spans, start, end) {
+			windows = append(windows, part.window())
+		}
+		if len(windows) == 0 && mix.edit != nil {
+			windows = append(windows, replacementWindow(spans, start, end, mix.performance.Frames()))
+		}
+	case strings.HasPrefix(issue.Ref, EditPrefix) && mix.edit != nil:
+		evidence, err := tx.performanceEdit("ref", issue.Ref)
+		if err != nil || evidence == nil || evidence.TakeRef != mix.take.Ref {
+			return ReviewSpan{}, err
+		}
+		start, end := sourceInterval(evidence.Probe(), issue.StartMS, issue.EndMS)
+		windows = append(windows, ReviewSpan{start, end})
+		if edit, staged := w.edits.performance[id]; staged {
+			window, err := edit.remapEditedWindow(windows[0], issue)
+			if err != nil {
+				return ReviewSpan{}, err
+			}
+			windows = []ReviewSpan{window}
+		}
+	case strings.HasPrefix(issue.Ref, PlacementMixPrefix):
+		evidence, err := tx.reviewSource(issue.Ref)
+		if err != nil {
+			return ReviewSpan{}, err
+		}
+		start, end := sourceInterval(evidence.ProbeResult, issue.StartMS, issue.EndMS)
+		windows = append(windows, ReviewSpan{start, end})
+	}
+
+	var affected ReviewSpan
+	for _, window := range windows {
+		if overlapsPlacement(window, changes) {
+			affected = unionWindow(affected, window)
+		}
+	}
+	if affected.EndFrame == 0 {
+		return affected, nil
+	}
+	for _, window := range windows {
+		if !overlapsPlacement(window, changes) {
+			return ReviewSpan{}, sceneProblem(ErrRepairScope, IssuePrefix+issue.ID,
+				"the evidence maps to multiple passages and only some are changed by placements; clarify which passage needs repair")
+		}
+	}
+	frames := mix.audio.Frames()
+	if frames == 0 {
+		return ReviewSpan{}, sceneProblem(ErrRepairScope, IssuePrefix+issue.ID, "the new mix has no audio to recheck")
+	}
+	return ReviewSpan{min(affected.StartFrame, frames-1), min(affected.EndFrame, frames)}, nil
+}

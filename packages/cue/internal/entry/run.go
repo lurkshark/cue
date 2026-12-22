@@ -584,7 +584,8 @@ func show(p *project.Project, args, next []string) (any, error) {
 		return struct {
 			projectResult
 			project.Scene
-		}{projectResult{identity, next}, scene}, err
+			Placements []project.PlacementInfo `json:"placements"`
+		}{projectResult{identity, next}, scene, scene.Placements}, err
 	case strings.HasPrefix(ref, project.VoicePrefix):
 		identity, voice, err := p.ShowVoice(ref)
 		return struct {
@@ -761,6 +762,12 @@ func projectError(err error) *commandError {
 		return issueError(err)
 	case errors.Is(err, project.ErrRepairScope):
 		return &commandError{Code: "AMBIGUOUS_REPAIR_SCOPE", Message: message, Hint: "Ask the listener which occurrence they heard before applying the repair."}
+	case errors.Is(err, project.ErrProposalPlacements):
+		return &commandError{Code: "RUN_MODE_CONFLICT", Message: message, Hint: "Apply the placement changes before saving the comparison."}
+	case errors.Is(err, project.ErrInvalidPlacement):
+		return &commandError{Code: "INVALID_PLACEMENT", Message: message, Hint: "Use a unique placement ID, whole dry library audio and valid timeline and treatment settings. See cue api Scene.place."}
+	case errors.Is(err, project.ErrPlacementMixMissing):
+		return &commandError{Code: "MIX_NOT_FOUND", Message: message, Hint: "Use the mix reference in cue status SCENE."}
 	case errors.Is(err, project.ErrInvalidPerformanceEdit):
 		return &commandError{Code: "INVALID_PERFORMANCE_EDIT", Message: message, Hint: "Stage audio built from the scene's selected performance and any required silence."}
 	case errors.Is(err, project.ErrEditMissing):

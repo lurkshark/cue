@@ -178,7 +178,10 @@ func (c RunCommit) writeChanges(tx *catalogTx, interview Interview, repairs map[
 	if err := c.writePerformanceEdits(tx, repairs, published); err != nil {
 		return err
 	}
-	return c.work.writeSounds(tx, published)
+	if err := c.work.writeSounds(tx, published); err != nil {
+		return err
+	}
+	return c.writePlacementMixes(tx, repairs, published)
 }
 
 func (c RunCommit) writePerformanceEdits(tx *catalogTx, repairs map[string][]repairRange, published *[]string) error {
@@ -208,6 +211,9 @@ func (c RunCommit) writePerformanceEdits(tx *catalogTx, repairs map[string][]rep
 			return err
 		}
 		for _, repair := range repairs[id] {
+			if repair.window.EndFrame == 0 {
+				continue
+			}
 			if _, err := tx.Exec(`INSERT INTO performance_repair_links (edit_ref, issue_id, issue_version, start_frame, end_frame)
 				VALUES (?, ?, ?, ?, ?)`, ref, repair.issue.ID, repair.issue.IssueVersion,
 				repair.window.StartFrame, repair.window.EndFrame); err != nil {

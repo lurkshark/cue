@@ -8,8 +8,8 @@ import (
 )
 
 const (
-	maxMixFrames    = (math.MaxUint32 - (wavHeader - 8)) / StereoFrameBytes
-	mixWindowFrames = 3500 * StereoRate / 1000
+	MaxStereoWAVFrames = (math.MaxUint32 - (wavHeader - 8)) / StereoFrameBytes
+	mixWindowFrames    = 3500 * StereoRate / 1000
 )
 
 type MixCut struct {
@@ -59,7 +59,7 @@ type Mix struct {
 }
 
 func UncutMix(source Audio, name string) (Mix, error) {
-	if source.Frames() > maxMixFrames {
+	if source.Frames() > MaxStereoWAVFrames {
 		return Mix{}, &MixProblem{Reason: "the working audio exceeds the WAV size limit"}
 	}
 	mix := Mix{source: source, frames: source.Frames()}
@@ -111,7 +111,7 @@ func CompileMix(source Audio, cuts []MixCut, tailMS int64) (Mix, error) {
 			return Mix{}, err
 		}
 		outputStart := mix.frames - overlap
-		if end-start > maxMixFrames-outputStart {
+		if end-start > MaxStereoWAVFrames-outputStart {
 			return Mix{}, &MixProblem{cut.Name, "the mix exceeds the WAV size limit"}
 		}
 		if i > 0 {
@@ -155,7 +155,7 @@ func CompileMix(source Audio, cuts []MixCut, tailMS int64) (Mix, error) {
 func (part mixPart) length() int64 { return part.ResultEnd - part.ResultStart }
 
 func (m *Mix) addGap(ms int64, name string) error {
-	if ms < 0 || FrameAtMS(ms, StereoRate) > maxMixFrames-m.frames {
+	if ms < 0 || FrameAtMS(ms, StereoRate) > MaxStereoWAVFrames-m.frames {
 		return &MixProblem{name, "silence duration must be nonnegative and fit within the WAV size limit"}
 	}
 	if ms > 0 {
@@ -264,4 +264,106 @@ func (part mixPart) addSamples(dst []float64, pcm []byte, start, end int64) {
 		dst[index] += float64(pcm16(pcm[src:])) * level
 		dst[index+1] += float64(pcm16(pcm[src+2:])) * level
 	}
+}
+
+type PositionedTreatment struct {
+	Audio
+	StartFrame int64
+	Name       string
+	Treatment  Treatment
+}
+
+// MixPlacements accumulates the performance and every treatment at full
+// precision. Only the final sum is rounded and checked for PCM16 headroom.
+func MixPlacements(base Audio, placements []PositionedTreatment, reserve func(int64) error, check func() error) (Audio, error) {
+	var end int64
+	start := int64(MaxStereoWAVFrames)
+	if err := reserve(int64(len(placements)) * 8); err != nil {
+		return Audio{}, err
+	}
+	extents := make([]int64, len(placements))
+	for i, p := range placements {
+		extent, err := p.Treatment.Extent(p.Frames())
+		if err != nil {
+			return Audio{}, err
+		}
+		if p.StartFrame < 0 || p.StartFrame > MaxStereoWAVFrames-extent {
+			return Audio{}, ErrWAVTooLarge
+		}
+		extents[i] = extent
+		start, end = min(start, p.StartFrame), max(end, p.StartFrame+extent)
+	}
+	start = min(start, end)
+	frames := max(base.Frames(), end)
+	if err := reserve(frames*StereoFrameBytes + (end-start)*16); err != nil {
+		return Audio{}, err
+	}
+	out := Audio{pcm: make([]byte, frames*StereoFrameBytes)}
+	copy(out.pcm, base.pcm)
+	sum := make([][2]float64, end-start)
+	for frame := start; frame < min(end, base.Frames()); frame++ {
+		if frame%4096 == 0 {
+			if err := check(); err != nil {
+				return Audio{}, err
+			}
+		}
+		offset := frame * StereoFrameBytes
+		sum[frame-start] = [2]float64{float64(pcm16(base.pcm[offset:])), float64(pcm16(base.pcm[offset+2:]))}
+	}
+	spans := []AudioSpan{}
+	appendSpans := func(source Audio, at int64, name string) error {
+		for span := range source.Contributors() {
+			if err := reserve(160); err != nil {
+				return err
+			}
+			span.ResultStart += at
+			span.ResultEnd += at
+			if name != "" {
+				span.Name = name
+			}
+			spans = append(spans, span)
+		}
+		return nil
+	}
+	if err := appendSpans(base, 0, ""); err != nil {
+		return Audio{}, err
+	}
+	for i, p := range placements {
+		if err := p.treatedFrames(p.Treatment, extents[i], reserve, check, func(frame int64, left, right float64, _ bool) error {
+			dst := &sum[p.StartFrame-start+frame]
+			dst[0] += left
+			dst[1] += right
+			return nil
+		}); err != nil {
+			return Audio{}, err
+		}
+		if err := appendSpans(p.Audio, p.StartFrame, p.Name); err != nil {
+			return Audio{}, err
+		}
+		for _, reflection := range p.Treatment.Acoustics.Reflections {
+			if err := appendSpans(p.Audio, p.StartFrame+FrameAtMS(reflection.DelayMS, StereoRate), p.Name); err != nil {
+				return Audio{}, err
+			}
+		}
+	}
+	for frame, stereo := range sum {
+		if frame%4096 == 0 {
+			if err := check(); err != nil {
+				return Audio{}, err
+			}
+		}
+		for channel, sample := range stereo {
+			if rounded := math.Round(sample); math.IsNaN(rounded) || rounded < -32768 || rounded > 32767 {
+				if err := out.markClipped(start+int64(frame), reserve); err != nil {
+					return Audio{}, err
+				}
+				if math.IsNaN(sample) {
+					stereo[channel] = 0
+				}
+			}
+		}
+		out.encodeTreatmentFrame(start+int64(frame), stereo[0], stereo[1])
+	}
+	digest, err := out.WAVDigest(check)
+	return out.WithEditMap("mix", digest, spans, nil), err
 }

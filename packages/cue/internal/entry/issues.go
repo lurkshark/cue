@@ -34,6 +34,9 @@ func newIssueReport(root, scene, ref, digest string) *issueReport {
 	if ref == "" {
 		report.MissingInputs = append(report.MissingInputs, "ref", "audio_sha256", "stage")
 		report.Guidance += " Identify the retained take you heard and use its digest and raw stage."
+	} else if strings.HasPrefix(ref, project.PlacementMixPrefix) {
+		report.Stage = project.MixReviewStage
+		report.Guidance = "Replace <file> with a JSON report. Use milliseconds on the cited scene mix's clock. Supply what you expected, what you observed, and the listening evidence. See cue help issue for the remedy and tradeoff fields."
 	} else if strings.HasPrefix(ref, project.EditPrefix) {
 		report.Stage = project.EditReviewStage
 		report.Guidance = "Replace <file> with a JSON report. Use milliseconds on the cited committed edit's clock. Supply what you expected, what you observed, and the listening evidence. See cue help issue for the remedy and tradeoff fields."

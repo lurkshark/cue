@@ -130,14 +130,14 @@ func (p *Project) verifyRemedyResult(tx *catalogTx, issue Issue, check *IssueVer
 		check.AudioSHA256, check.Stage = issue.AudioSHA256, issue.Stage
 		return nil
 	case "edit":
-		edit, window, err := tx.currentIssueRepair(issue)
+		result, window, err := tx.currentRepairSource(issue)
 		if err != nil {
 			return err
 		}
-		if edit == nil || check.Ref != edit.Ref {
+		if result.Ref == "" || check.Ref != result.Ref {
 			detail := "editing requires a committed repair for this issue"
-			if edit != nil {
-				detail = "recheck the current committed repair " + edit.Ref
+			if result.Ref != "" {
+				detail = "recheck the current committed repair " + result.Ref
 			}
 			return sceneProblem(ErrVerificationResult, check.Ref, detail)
 		}
@@ -145,16 +145,16 @@ func (p *Project) verifyRemedyResult(tx *catalogTx, issue Issue, check *IssueVer
 			return err
 		}
 		input := issue.issueInput
-		input.Ref, input.AudioSHA256, input.Stage = edit.Ref, edit.Digest, EditReviewStage
+		input.Ref, input.AudioSHA256, input.Stage = result.Ref, result.Digest, result.Stage
 		input.StartMS, input.EndMS = check.StartMS, check.EndMS
 		if err := p.verifyIssueEvidence(tx, issue.Scene, input); err != nil {
 			return err
 		}
-		start, end := sourceInterval(edit.Probe(), check.StartMS, check.EndMS)
+		start, end := sourceInterval(result.ProbeResult, check.StartMS, check.EndMS)
 		if start > window.StartFrame || end < window.EndFrame {
 			return sceneProblem(ErrIssueRange, check.Ref, "include the repaired passage in the recheck interval")
 		}
-		check.AudioSHA256, check.Stage = edit.Digest, EditReviewStage
+		check.AudioSHA256, check.Stage = result.Digest, result.Stage
 		return nil
 	case "regenerate":
 		return sceneProblem(ErrVerificationResult, check.Ref, "regeneration requires a new recording committed as the replacement for this issue")
@@ -269,7 +269,11 @@ func (c *catalogTx) readIssueOutcomes(issue *Issue, version string) (bool, error
 		if err != nil {
 			return false, err
 		}
-		if ref == "" {
+		mix, _, err := c.placementRepair(*issue)
+		if err != nil {
+			return false, err
+		}
+		if ref == "" && mix == nil {
 			issue.Verification = last
 		}
 	}

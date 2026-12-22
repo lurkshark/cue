@@ -262,3 +262,11 @@ func (a Audio) WithEditMap(stage, digest string, spans []AudioSpan, warnings []C
 func (a Audio) WithStoredIdentity(ref, stage string, facts ProbeResult) Audio {
 	return Audio{pcm: a.pcm, source: facts.audioInfo, sourceRef: ref, stage: stage}
 }
+
+// StoredSoundRef identifies audio read directly from the sound library.
+func (a Audio) StoredSoundRef() string {
+	if a.stage == "sound" {
+		return a.sourceRef
+	}
+	return ""
+}

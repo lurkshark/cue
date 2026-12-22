@@ -81,8 +81,9 @@ type SceneEvent struct {
 type Scene struct {
 	SceneSummary
 	SceneScript
-	Retired bool         `json:"retired"`
-	History []SceneEvent `json:"history"`
+	Retired    bool            `json:"retired"`
+	History    []SceneEvent    `json:"history"`
+	Placements []PlacementInfo `json:"-"`
 }
 
 func (p *Project) AddScene(id, source string) (Identity, SceneSummary, error) {
@@ -186,6 +187,10 @@ func (p *Project) ShowScene(ref, at string) (Identity, Scene, error) {
 		return Identity{}, Scene{}, err
 	}
 	if scene.History, err = tx.sceneHistory(id); err != nil {
+		return Identity{}, Scene{}, err
+	}
+	view := Inspection{tx: tx}
+	if scene.Placements, err = view.ScenePlacementInfo(id, at); err != nil {
 		return Identity{}, Scene{}, err
 	}
 	identity, err := tx.identity(p.initial)

@@ -51,6 +51,7 @@ func emptyImpact() ImpactSummary {
 
 type impactProposal struct {
 	performance map[string]stagedPerformance
+	placements  map[string]stagedPlacements
 	fields      []string
 	scenes      map[string]InspectionScene
 	voices      map[string]Voice
@@ -199,7 +200,7 @@ func (proposal impactProposal) changesVoice(scene Scene) bool {
 
 func (proposal impactProposal) sceneIDs(tx *catalogTx) ([]string, error) {
 	allScenes := slices.Contains(proposal.fields, "bible") || proposal.strategy != ""
-	if tx == nil || !allScenes && len(proposal.scenes) == 0 && len(proposal.voices) == 0 && len(proposal.performance) == 0 {
+	if tx == nil || !allScenes && len(proposal.scenes) == 0 && len(proposal.voices) == 0 && len(proposal.performance) == 0 && len(proposal.placements) == 0 {
 		return nil, nil
 	}
 	scenes, err := tx.orderedScenes(true, len(proposal.scenes) != 0)
@@ -210,7 +211,8 @@ func (proposal impactProposal) sceneIDs(tx *catalogTx) ([]string, error) {
 	for _, stored := range scenes {
 		id := strings.TrimPrefix(stored.Ref, ScenePrefix)
 		_, audioEdited := proposal.performance[id]
-		if _, edited := proposal.scenes[id]; edited || audioEdited || !stored.retired && allScenes {
+		_, placementsEdited := proposal.placements[id]
+		if _, edited := proposal.scenes[id]; edited || audioEdited || placementsEdited || !stored.retired && allScenes {
 			ids = append(ids, id)
 		} else if !stored.retired && len(proposal.voices) != 0 {
 			scene, err := stored.document()
@@ -236,6 +238,7 @@ func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []st
 	}
 	after := before.withEdits(proposal.scenes, proposal.voices)
 	after.performanceEdits = proposal.performance
+	after.placementEdits = proposal.placements
 	if proposal.readings != nil {
 		after.readings = proposal.readings
 	}
@@ -271,11 +274,20 @@ func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []st
 				summary.Listening = append(summary.Listening, job)
 			}
 		}
+		if _, edited := proposal.placements[id]; edited {
+			job := ImpactJob{Scene: proposed.Ref}
+			if !slices.Contains(summary.Listening, job) {
+				summary.Listening = append(summary.Listening, job)
+			}
+		}
 	}
 	for _, id := range proposal.newScenes {
 		ref := ScenePrefix + id
 		summary.AddedScenes = append(summary.AddedScenes, ref)
 		summary.AffectedScenes = append(summary.AffectedScenes, ref)
+		if _, placed := proposal.placements[id]; placed {
+			summary.Listening = append(summary.Listening, ImpactJob{Scene: ref})
+		}
 	}
 	err = summary.compareDecisions(before, after, ids, targets)
 	return summary, err

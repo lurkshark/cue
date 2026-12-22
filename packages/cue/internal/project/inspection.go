@@ -203,6 +203,7 @@ func (v *Inspection) approvals() (*approvalView, error) {
 			}
 			view = view.withEdits(scenes, v.edits.voices)
 			view.performanceEdits = v.edits.performance
+			view.placementEdits = v.edits.placements
 			if v.edits.strategy != "" {
 				view.strategy = v.edits.strategy
 			}

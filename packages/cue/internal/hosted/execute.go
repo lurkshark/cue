@@ -22,16 +22,17 @@ func (e *Error) Error() string { return e.Err.Error() }
 func (e *Error) Unwrap() error { return e.Err }
 
 type execution struct {
-	view           *project.Inspection
-	editorial      EditorialContext
-	working        *project.WorkingCopy
-	reports        []Report
-	remaining      int
-	deadline       time.Time
-	audio          audioExecution
-	directApply    bool
-	candidateCount int
-	nominations    []*candidateState
+	view             *project.Inspection
+	editorial        EditorialContext
+	working          *project.WorkingCopy
+	reports          []Report
+	remaining        int
+	deadline         time.Time
+	audio            audioExecution
+	directApply      bool
+	candidateCount   int
+	nominations      []*candidateState
+	placementRenders map[string]placementRender
 }
 
 func Eval(view *project.Inspection, expression string, limits Limits, deadline time.Time, editorial EditorialContext) (Report, error) {
@@ -75,6 +76,11 @@ func Run(view *project.Inspection, working *project.WorkingCopy, filename string
 	options := &syntax.FileOptions{TopLevelControl: true, GlobalReassign: true}
 	if _, err := starlark.ExecFileOptions(options, thread, filename, source, globals); err != nil || CheckDeadline(deadline) != nil {
 		return RunOutput{}, executionError("run", err, thread, limits, deadline)
+	}
+	if directApply {
+		if err := e.stagePlacementMixes(); err != nil {
+			return RunOutput{}, err
+		}
 	}
 	output := RunOutput{Reports: e.reports, Auditions: e.audio.auditions}
 	for _, c := range e.nominations {

@@ -341,6 +341,12 @@ Scale stereo difference with width from 0 to 2, preserving the midpoint. Pan fro
 ### CUE-111
 Apply up to twelve nonrecursive returns from filtered mono before direct panning, with independent pan, negative gain, optional low-pass and 1–500 ms delay. Preserve direct onset and include the final tail. A single impulse MUST produce returns at the exact frames. Hosted and file versions MUST agree.
 
+### CUE-112
+Place one sound repeatedly, sum overlaps at exact scene frames, support trim, fades, gain, pan and acoustic settings independently per occurrence and extend duration through the final decay. Host inspection MUST expose resolved spans, location, gains and dry identity.
+
+### CUE-113
+adjust_gain adds dB, set_gain replaces it. Replace or remove one placement without altering siblings. Apply MUST change only relevant mix and review identities. Reject duplicate placement IDs, invalid settings and overload at final encoding. Keep earlier playable results. When a placement replaces or masks disputed audio, require the same affected-issue check on commit.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -828,3 +834,15 @@ Apply up to twelve nonrecursive returns from filtered mono before direct panning
 - room-treatment: Cutoffs use first-order filters on the 48 kHz working clock. Reflections are delayed copies of the filtered source extent, so the output ends after the source's final frame plus the longest configured delay.
 
 - room-treatment: Room treatment rounds and saturates the summed result once for PCM16. The standalone receipt reports clipping, and a one-frame direct signal uses the starting pan.
+
+- scene-placements: Placement settings reuse the room-treatment keywords. `trim_start_ms` and `trim_end_ms` count inward from the dry asset's ends before treatment. `placement.replace(audio)` keeps the ID and occurrence settings, and `placement.remove()` removes that occurrence.
+
+- scene-placements: Hosted placement reports and the `placements` array in `cue show scene:ID` expose the same metadata in placement order, including `anchor`, `gain_db`, and `pan`. `sound_id` and `dry_digest` identify the asset, `source_start_frame` and `source_end_frame` describe its trimmed span, and `start_frame`, `direct_end_frame`, and `end_frame` describe the half-open placement and tail on the 48 kHz scene timeline.
+
+- scene-placements: Scene status exposes the current placement mix in `review` with stage `mix`. Its stable reference works with `cue review` and `cue listen`, and superseded mix references remain playable after audition handles expire.
+
+- scene-placements: Duplicate placement IDs and invalid placement settings use `INVALID_PLACEMENT` with the bare placement ID as subject, and final mix overload uses `MIX_OVERLOAD` with the scene reference as subject. Placement repairs use the existing issue diagnostics and `project.link_repair(id, version)`.
+
+- scene-placements: Placements take the whole dry `project.sound(id).audio` value. Each occurrence applies its own trims to that value. Explicit mix rendering and apply both check overload after summing the performance and all placements.
+
+- scene-placements: A net change to the occurrence settings creates a new mix review reference even if cancellation produces identical WAV bytes. The scene approval includes the committed mix identity. Removing the final occurrence leaves a performance-only mix when the scene has a performance.

@@ -164,7 +164,7 @@ func (h audioHandles) lookup(ref, override string) (playbackReceipt, *commandErr
 			return playbackReceipt{}, diagnostic
 		}
 	} else if receipt.isReviewPage() && (receipt.TakeRef == "" || receipt.Channels != 1 || receipt.Stage == project.SoundStage) ||
-		receipt.Stage != "" && receipt.Stage != project.RawReviewStage && receipt.Stage != project.EditReviewStage && receipt.Stage != project.SoundStage {
+		receipt.Stage != "" && receipt.Stage != project.RawReviewStage && receipt.Stage != project.EditReviewStage && receipt.Stage != project.SoundStage && receipt.Stage != project.MixReviewStage {
 		return playbackReceipt{}, invalid
 	}
 	if h.now().UnixMilli() >= receipt.ExpiresAt {

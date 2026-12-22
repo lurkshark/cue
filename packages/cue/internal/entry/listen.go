@@ -53,7 +53,7 @@ func parseListen(args []string) (listenRequest, *commandError) {
 		return listenRequest{}, &commandError{Code: "USAGE", Message: message, Hint: "Run cue help listen for usage."}
 	}
 	if len(args) == 0 || args[0] == "" {
-		return invalid("Listen requires a file path, a take, edit, sound, or proposal reference, or an audio handle.")
+		return invalid("Listen requires a file path, a take, edit, sound, mix, or proposal reference, or an audio handle.")
 	}
 	req := listenRequest{file: args[0], part: 1}
 	args = args[1:]
@@ -182,7 +182,7 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 			return nil, staleTakeSource(req.file)
 		}
 		identity, label = &id, source.Ref
-		if source.Stage == project.EditReviewStage || source.Stage == project.SoundStage {
+		if source.Stage == project.EditReviewStage || source.Stage == project.SoundStage || source.Stage == project.MixReviewStage {
 			stage = source.Stage
 		}
 		req.projectOverride, req.projectRoot = override, p.RootPath()

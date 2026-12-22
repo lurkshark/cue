@@ -212,7 +212,7 @@ func (tx *catalogTx) decisionHistory(identity Identity, target string) (Decision
 }
 
 func (c *catalogTx) decisionTargetHistory(target string) (*[]ReviewObservation, error) {
-	if strings.HasPrefix(target, EditPrefix) {
+	if strings.HasPrefix(target, EditPrefix) || strings.HasPrefix(target, PlacementMixPrefix) {
 		source, err := c.reviewSource(target)
 		if err != nil {
 			return nil, err

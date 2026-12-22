@@ -97,8 +97,14 @@ var families = []family{
 			`project.scene("01").edit.audio`, "", sceneEdit), "Select an integrated performance in scene 01."),
 		lookup("edit_at", "id", "SceneEdit", "Read a saved scene edit by its bare edit ID or a saved proposal by its proposal ID. Pass .audio to scene.set_edit to stage that version against the live edit.",
 			`project.scene("01").edit_at("EDIT_ID").audio`, "Commit an edit in scene 01 and replace EDIT_ID with its ID from cue takes 01, omitting the edit: prefix.", sceneEditAt),
-		withPrerequisite(property("mix", "SceneMix", "Read the integrated scene mix.",
+		withPrerequisite(property("mix", "SceneMix", "Read the scene mix.",
 			`project.scene("01").mix.render()`, "", sceneMix), "Select an integrated performance in scene 01."),
+		withUnits(runMember("place", "place(audio: Audio, id: string, at_ms: int, anchor: string, trim_start_ms: int = 0, trim_end_ms: int = 0, fade_in_ms: int = 0, fade_out_ms: int = 0, gain_db: number = 0, pan: number = 0, acoustics: dict = omitted)", "Placement",
+			"Place a library sound on the scene timeline with independent room treatment and trims.", placementExample, placementPrerequisite, scenePlace), "milliseconds, decibels, pan from -1 to 1"),
+		lookup("placement", "id", "Placement", "Find a placement by its bare ID in this scene.",
+			`project.scene("01").placement("gate")`, placementLookupPrerequisite, scenePlacement),
+		lookup("placements", "sound_id", "list[Placement]", "Find all occurrences of a library sound in placement order.",
+			`project.scene("01").placements("bell")`, "Create scene 01.", scenePlacements),
 		runMember("set_edit", "set_edit(audio: Audio, issue: string = omitted)", "None",
 			"Stage immutable performance audio. An optional issue ID links its current version.",
 			`s = project.scene("01")`+"\n"+`s.set_edit(s.edit.audio.gain(-2))`, "Select an integrated performance in scene 01.", setSceneEdit),
@@ -245,6 +251,7 @@ report(i.verify("pass", r["ref"], r["start_ms"], r["end_ms"], version=i.issue_ve
 	{"SceneMix", []member{
 		sceneMixRenderMember(),
 	}},
+	{"Placement", placementMembers()},
 	{"Candidate", []member{
 		withUnits(runMember("listen", "listen(start: int, end: int)", "None",
 			"Audition a half-open stereo window of the captured mix and bind it to this option.",
@@ -275,7 +282,7 @@ const candidateExample = `s = project.scene("01")
 c = s.candidate(label="Lower the performance", edit=s.edit.audio.gain(-2))`
 
 func sceneMixRenderMember() member {
-	render := property("render", "Audio", "Render an immutable value of the current integrated mix.",
+	render := property("render", "Audio", "Render the performance and timeline placements as immutable audio.",
 		`project.scene("01").mix.render()`, "48 kHz working frames", renderSceneMix)
 	render.Signature = "render()"
 	return withPrerequisite(render, "Select an integrated performance in scene 01.")
@@ -394,4 +401,42 @@ func Symbols(topic string) []Symbol {
 		symbols = append(symbols, listenSymbol)
 	}
 	return symbols
+}
+
+const placementExample = `project.scene("01").place(project.sound("bell").audio, id="gate", at_ms=1500, anchor="timeline")`
+const placementPrerequisite = "Create an active scene 01 and import a sound with ID bell."
+const placementLookupPrerequisite = "Create scene 01 and commit a placement with ID gate."
+const placementLookupExample = `project.scene("01").placement("gate")`
+
+func placementMembers() []member {
+	members := []member{
+		identity(placementLookupExample + ".id"),
+		runMember("adjust_gain", "adjust_gain(db: number)", "None", "Add decibels to this placement's gain.",
+			placementLookupExample+".adjust_gain(-3)", placementLookupPrerequisite, placementGain("adjust_gain", true)),
+		runMember("set_gain", "set_gain(db: number)", "None", "Replace this placement's gain in decibels.",
+			placementLookupExample+".set_gain(-6)", placementLookupPrerequisite, placementGain("set_gain", false)),
+		runMember("replace", "replace(audio: Audio)", "None", "Replace the dry sound while keeping this placement's timing and settings.",
+			placementLookupExample+`.replace(project.sound("bell").audio)`, placementLookupPrerequisite+" Import a sound with ID bell.", placementReplace),
+		runMember("remove", "remove()", "None", "Remove this occurrence from the scene.",
+			placementLookupExample+".remove()", placementLookupPrerequisite, placementRemove),
+	}
+	for _, field := range []struct {
+		name, kind, description, units string
+		get                            func(project.PlacementInfo) starlark.Value
+	}{
+		{"sound_id", "string", "Bare ID of the dry sound.", "", func(p project.PlacementInfo) starlark.Value { return starlark.String(p.SoundID) }},
+		{"dry_digest", "string", "WAV digest of the dry sound.", "", func(p project.PlacementInfo) starlark.Value { return starlark.String(p.DryDigest) }},
+		{"anchor", "string", "Placement anchor on the scene timeline.", "", func(p project.PlacementInfo) starlark.Value { return starlark.String(p.Anchor) }},
+		{"source_start_frame", "int", "First retained frame in the dry sound.", "48 kHz dry frames", func(p project.PlacementInfo) starlark.Value { return starlark.MakeInt64(p.SourceStart) }},
+		{"source_end_frame", "int", "Exclusive end of the trimmed dry sound.", "48 kHz dry frames", func(p project.PlacementInfo) starlark.Value { return starlark.MakeInt64(p.SourceEnd) }},
+		{"start_frame", "int", "First frame of this occurrence.", "48 kHz scene frames", func(p project.PlacementInfo) starlark.Value { return starlark.MakeInt64(p.StartFrame) }},
+		{"direct_end_frame", "int", "Exclusive end of the direct sound.", "48 kHz scene frames", func(p project.PlacementInfo) starlark.Value { return starlark.MakeInt64(p.DirectEndFrame) }},
+		{"end_frame", "int", "Exclusive end including reflections.", "48 kHz scene frames", func(p project.PlacementInfo) starlark.Value { return starlark.MakeInt64(p.EndFrame) }},
+		{"gain_db", "float", "Gain applied to this occurrence.", "decibels", func(p project.PlacementInfo) starlark.Value { return starlark.Float(p.GainDB) }},
+		{"pan", "float", "Starting stereo balance.", "-1 left to 1 right", func(p project.PlacementInfo) starlark.Value { return starlark.Float(p.Pan) }},
+	} {
+		members = append(members, withPrerequisite(property(field.name, field.kind, field.description,
+			placementLookupExample+"."+field.name, field.units, placementField(field.get)), placementLookupPrerequisite))
+	}
+	return members
 }

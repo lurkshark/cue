@@ -189,14 +189,14 @@ func (p *Project) checkSelectedIssueEvidence(tx *catalogTx, issue *Issue) error 
 	if issue.Resolution != nil && issue.Verification == nil {
 		issue.EvidenceUnavailable = p.verifyIssueEvidence(tx, issue.Scene, issue.issueInput) != nil
 		if issue.Resolution.Action == "edit" {
-			edit, window, err := tx.currentIssueRepair(*issue)
+			result, window, err := tx.currentRepairSource(*issue)
 			if err != nil {
 				return err
 			}
-			if edit != nil {
-				issue.RepairRef = edit.Ref
+			if result.Ref != "" {
+				issue.RepairRef = result.Ref
 				issue.RepairWindow = window
-				issue.RepairDurationMS = edit.Probe().DurationMS
+				issue.RepairDurationMS = result.DurationMS
 			}
 		}
 	}

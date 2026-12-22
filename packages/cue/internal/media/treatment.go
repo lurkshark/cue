@@ -70,71 +70,109 @@ func validPan(pan float64) bool { return pan >= -1 && pan <= 1 }
 
 func validCutoff(hz *float64) bool { return hz == nil || *hz > 0 && *hz < StereoRate/2 }
 
-// Treat processes immutable stereo working audio. Each return reads the same
-// filtered input and writes once into a bounded delay line.
-func (a Audio) Treat(s Treatment, reserve func(int64) error, check func() error) (Audio, error) {
-	frames := a.Frames()
+// Extent validates the treatment and returns the direct signal plus its longest delay.
+func (s Treatment) Extent(frames int64) (int64, error) {
 	fadeIn, fadeOut := FrameAtMS(s.FadeInMS, StereoRate), FrameAtMS(s.FadeOutMS, StereoRate)
 	if err := s.validate(frames, fadeIn, fadeOut); err != nil {
+		return 0, err
+	}
+	var delay int64
+	for _, r := range s.Acoustics.Reflections {
+		delay = max(delay, r.DelayMS)
+	}
+	return frames + FrameAtMS(delay, StereoRate), nil
+}
+
+func (s Treatment) balances() (width, endPan float64) {
+	width, endPan = 1, s.Pan
+	if s.Acoustics.Width != nil {
+		width = *s.Acoustics.Width
+	}
+	if s.Acoustics.EndPan != nil {
+		endPan = *s.Acoustics.EndPan
+	}
+	return width, endPan
+}
+
+// Treat processes immutable stereo working audio. The standalone result is
+// encoded once, after summing the direct sound and all returns.
+func (a Audio) Treat(s Treatment, reserve func(int64) error, check func() error) (Audio, error) {
+	frames := a.Frames()
+	outFrames, err := s.Extent(frames)
+	if err != nil {
 		return Audio{}, err
 	}
 	acoustics := s.Acoustics
-	width, endPan := 1.0, s.Pan
-	if acoustics.Width != nil {
-		width = *acoustics.Width
-	}
-	if acoustics.EndPan != nil {
-		endPan = *acoustics.EndPan
-	}
-	if frames == 0 || (fadeIn == 0 && fadeOut == 0 && s.GainDB == 0 && s.Pan == 0 && endPan == 0 && width == 1 &&
+	width, endPan := s.balances()
+	if frames == 0 || (s.FadeInMS == 0 && s.FadeOutMS == 0 && s.GainDB == 0 && s.Pan == 0 && endPan == 0 && width == 1 &&
 		acoustics.HighpassHz == nil && acoustics.LowpassHz == nil && len(acoustics.Reflections) == 0) {
 		return a, nil
 	}
-
-	var filters [2]treatmentBand
-	for i := range filters {
-		filters[i] = treatmentBand{newTreatmentFilter(acoustics.HighpassHz), newTreatmentFilter(acoustics.LowpassHz)}
-	}
-	var returns [MaxReflections]treatmentReturn
-	var tail int64
-	for i, r := range acoustics.Reflections {
-		delay := FrameAtMS(r.DelayMS, StereoRate)
-		left, right := panBalance(r.Pan)
-		gain := math.Pow(10, r.GainDB/20)
-		returns[i] = treatmentReturn{delay, left * gain, right * gain, newTreatmentFilter(r.LowpassHz)}
-		tail = max(tail, delay)
-	}
-	// One extra slot lets a delay at the full tail length wrap independently
-	// of the slot being read. Each slot holds two float64s and a clipping flag.
-	var wet []treatmentFrame
-	outFrames := frames + tail
-	if outFrames > (math.MaxUint32-(wavHeader-8))/StereoFrameBytes {
+	if outFrames > MaxStereoWAVFrames {
 		return Audio{}, ErrWAVTooLarge
 	}
 	if err := reserve(outFrames * StereoFrameBytes); err != nil {
 		return Audio{}, err
 	}
-	if tail > 0 {
-		if err := reserve((tail + 1) * 24); err != nil {
+	out := a
+	out.pcm, out.stage, out.clipped = make([]byte, outFrames*StereoFrameBytes), "preview", nil
+	if outFrames > frames {
+		if err := out.mapReturns(a, acoustics.Reflections, reserve); err != nil {
 			return Audio{}, err
+		}
+	}
+	err = a.treatedFrames(s, outFrames, reserve, check, func(frame int64, left, right float64, clipped bool) error {
+		if clipped || max(math.Abs(left), math.Abs(right)) > 32768 {
+			if err := out.markClipped(frame, reserve); err != nil {
+				return err
+			}
+		}
+		out.encodeTreatmentFrame(frame, left, right)
+		return nil
+	})
+	return out, err
+}
+
+func (a Audio) encodeTreatmentFrame(frame int64, left, right float64) {
+	pcm := a.pcm[frame*StereoFrameBytes:]
+	binary.LittleEndian.PutUint16(pcm, treatmentPCM(left))
+	binary.LittleEndian.PutUint16(pcm[2:], treatmentPCM(right))
+}
+
+// Each return reads the same filtered input and writes once into a bounded
+// delay line. Callers can sum the unencoded samples on their output clock.
+func (a Audio) treatedFrames(s Treatment, outFrames int64, reserve func(int64) error, check func() error, emit func(int64, float64, float64, bool) error) error {
+	frames := a.Frames()
+	acoustics := s.Acoustics
+	width, endPan := s.balances()
+	fadeIn, fadeOut := FrameAtMS(s.FadeInMS, StereoRate), FrameAtMS(s.FadeOutMS, StereoRate)
+	var filters [2]treatmentBand
+	for i := range filters {
+		filters[i] = treatmentBand{newTreatmentFilter(acoustics.HighpassHz), newTreatmentFilter(acoustics.LowpassHz)}
+	}
+	var returns [MaxReflections]treatmentReturn
+	for i, r := range acoustics.Reflections {
+		delay := FrameAtMS(r.DelayMS, StereoRate)
+		left, right := panBalance(r.Pan)
+		gain := math.Pow(10, r.GainDB/20)
+		returns[i] = treatmentReturn{delay, left * gain, right * gain, newTreatmentFilter(r.LowpassHz)}
+	}
+	tail := outFrames - frames
+	var wet []treatmentFrame
+	if tail > 0 {
+		// An extra slot lets the longest delay wrap independently of the read slot.
+		if err := reserve((tail + 1) * 24); err != nil {
+			return err
 		}
 		wet = make([]treatmentFrame, tail+1)
 	}
-	out := a
-	out.pcm, out.stage, out.clipped = make([]byte, outFrames*StereoFrameBytes), "preview", nil
-	if tail > 0 {
-		if err := out.mapReturns(a, returns[:len(acoustics.Reflections)], reserve); err != nil {
-			return Audio{}, err
-		}
-	}
-
 	// The same gain feeds every linear stage. Carry it separately through
 	// those stages so very large gains cannot overflow filter or delay state.
 	gain := math.Pow(10, s.GainDB/20)
 	for frame := range outFrames {
 		if frame%4096 == 0 {
 			if err := check(); err != nil {
-				return Audio{}, err
+				return err
 			}
 		}
 		var mixed treatmentFrame
@@ -169,16 +207,11 @@ func (a Audio) Treat(s Treatment, reserve func(int64) error, check func() error)
 		}
 		left := treatmentGain(mixed.left, gain, s.GainDB)
 		right := treatmentGain(mixed.right, gain, s.GainDB)
-		if gain != 0 && (mixed.clipped || max(math.Abs(left), math.Abs(right)) > 32768) {
-			if err := out.markClipped(frame, reserve); err != nil {
-				return Audio{}, err
-			}
+		if err := emit(frame, left, right, gain != 0 && mixed.clipped); err != nil {
+			return err
 		}
-		pcm := out.pcm[frame*StereoFrameBytes:]
-		binary.LittleEndian.PutUint16(pcm, treatmentPCM(left))
-		binary.LittleEndian.PutUint16(pcm[2:], treatmentPCM(right))
 	}
-	return out, check()
+	return check()
 }
 
 type treatmentFrame struct {
@@ -192,7 +225,7 @@ type treatmentReturn struct {
 	lowpass             treatmentFilter
 }
 
-func (out *Audio) mapReturns(source Audio, returns []treatmentReturn, reserve func(int64) error) error {
+func (out *Audio) mapReturns(source Audio, returns []Reflection, reserve func(int64) error) error {
 	out.spans = nil
 	appendSpans := func(delay int64) error {
 		for span := range source.Contributors() {
@@ -210,7 +243,7 @@ func (out *Audio) mapReturns(source Audio, returns []treatmentReturn, reserve fu
 		return err
 	}
 	for _, r := range returns {
-		if err := appendSpans(r.delay); err != nil {
+		if err := appendSpans(FrameAtMS(r.DelayMS, StereoRate)); err != nil {
 			return err
 		}
 	}

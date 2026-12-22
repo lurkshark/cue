@@ -16,6 +16,7 @@ import (
 type repairRange struct {
 	issue            Issue
 	window           ReviewSpan
+	mixWindow        ReviewSpan
 	requiresProducer bool
 }
 
@@ -60,7 +61,26 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 		}
 	}
 
-	if len(w.edits.performance) != 0 {
+	placementChanges := make(map[string][]ReviewSpan, len(w.edits.placements))
+	for _, id := range slices.Sorted(maps.Keys(w.edits.placements)) {
+		staged := w.edits.placements[id]
+		mix := w.edits.placementMixes[id]
+		if mix.take.Ref != "" {
+			if err := w.project.verifyPerformanceInputs(mix.take, mix.edit); err != nil {
+				return nil, err
+			}
+		}
+		for _, p := range staged.current {
+			ref := SoundPrefix + p.SoundID
+			if _, pending := w.edits.sounds[ref]; !pending {
+				if err := w.project.verifyMedia((Sound{Digest: p.DryDigest}).wavName(), p.DryDigest); err != nil {
+					return nil, sceneProblem(ErrReviewSource, ref, err.Error())
+				}
+			}
+		}
+		placementChanges[id] = changedPlacementSpans(staged)
+	}
+	if len(w.edits.performance) != 0 || len(placementChanges) != 0 {
 		if issues == nil {
 			var err error
 			issues, err = tx.issues("", false)
@@ -73,15 +93,23 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 				return nil, err
 			}
 			id := strings.TrimPrefix(issue.Scene, ScenePrefix)
-			edit, staged := w.edits.performance[id]
-			if !staged || issue.Verification != nil || issue.SupersededBy != "" {
+			if issue.Verification != nil || issue.SupersededBy != "" {
 				continue
 			}
-			window, affected, err := edit.affectedIssue(tx, issue)
+			var window ReviewSpan
+			var affected bool
+			if edit, staged := w.edits.performance[id]; staged {
+				var err error
+				window, affected, err = edit.affectedIssue(tx, issue)
+				if err != nil {
+					return nil, err
+				}
+			}
+			mixWindow, err := w.placementIssueWindow(tx, id, issue, placementChanges[id])
 			if err != nil {
 				return nil, err
 			}
-			if !affected {
+			if !affected && mixWindow.EndFrame == 0 {
 				continue
 			}
 			version, linked := links[issue.ID]
@@ -100,7 +128,7 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 			if err := w.project.verifyIssueEvidence(tx, issue.Scene, issue.issueInput); err != nil {
 				return nil, err
 			}
-			repairs[id] = append(repairs[id], repairRange{issue, window, requiresProducer})
+			repairs[id] = append(repairs[id], repairRange{issue: issue, window: window, mixWindow: mixWindow, requiresProducer: requiresProducer})
 			delete(links, issue.ID)
 		}
 	}
@@ -109,8 +137,13 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 	}
 	if policy == "consultative" {
 		for _, id := range slices.Sorted(maps.Keys(w.edits.performance)) {
-			if len(repairs[id]) == 0 {
+			if !slices.ContainsFunc(repairs[id], func(r repairRange) bool { return r.window.EndFrame != 0 }) {
 				return nil, sceneProblem(ErrRunAuthority, ScenePrefix+id, "record the producer's choice for the repair")
+			}
+		}
+		for _, id := range slices.Sorted(maps.Keys(placementChanges)) {
+			if !slices.ContainsFunc(repairs[id], func(r repairRange) bool { return r.mixWindow.EndFrame != 0 }) {
+				return nil, sceneProblem(ErrRunAuthority, ScenePrefix+id, "record the producer's choice for the placement repair")
 			}
 		}
 	}
@@ -423,14 +456,25 @@ func (c *catalogTx) issueRepair(id, version string) (string, ReviewSpan, error) 
 	return ref, window, err
 }
 
-func (c *catalogTx) currentIssueRepair(issue Issue) (*PerformanceEdit, ReviewSpan, error) {
+func (c *catalogTx) currentRepairSource(issue Issue) (ReviewSource, ReviewSpan, error) {
+	mix, window, err := c.placementRepair(issue)
+	if err != nil {
+		return ReviewSource{}, window, err
+	}
+	if mix != nil {
+		return mix.reviewSource(), window, nil
+	}
 	ref, window, err := c.issueRepair(issue.ID, issue.IssueVersion)
 	if err != nil || ref == "" {
-		return nil, window, err
+		return ReviewSource{}, window, err
 	}
 	edit, err := c.performanceEdit("scene_id", strings.TrimPrefix(issue.Scene, ScenePrefix))
-	if edit == nil && err == nil {
-		err = fmt.Errorf("missing performance edit for %s", issue.Scene)
+	if err != nil {
+		return ReviewSource{}, window, err
 	}
-	return edit, window, err
+	if edit == nil {
+		return ReviewSource{}, window, fmt.Errorf("missing performance edit for %s", issue.Scene)
+	}
+	take, err := c.performanceEditTake(*edit)
+	return editedReviewSource(edit, take), window, err
 }

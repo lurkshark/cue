@@ -32,36 +32,42 @@ func (w *WorkingCopy) snapshot() *WorkingCopy {
 	edits.issueChanges = slices.Clone(edits.issueChanges)
 	edits.sounds = maps.Clone(edits.sounds)
 	edits.newSounds = slices.Clone(edits.newSounds)
+	edits.placements = maps.Clone(edits.placements)
+	edits.placementMixes = maps.Clone(edits.placementMixes)
 	view.edits, view.approval = &edits, nil
 	return &WorkingCopy{Inspection: &view, base: w.base}
 }
 
 type workingEdits struct {
-	scenes       map[string]InspectionScene
-	voices       map[string]Voice
-	membership   map[string]SceneEvent
-	newScenes    []string
-	newVoices    []string
-	bible        *string
-	strategy     string
-	performance  map[string]stagedPerformance
-	repairLinks  map[string]string
-	issues       map[string]Issue
-	issueChanges []issueChange
-	sounds       map[string]stagedSound
-	newSounds    []string
+	scenes         map[string]InspectionScene
+	voices         map[string]Voice
+	membership     map[string]SceneEvent
+	newScenes      []string
+	newVoices      []string
+	bible          *string
+	strategy       string
+	performance    map[string]stagedPerformance
+	repairLinks    map[string]string
+	issues         map[string]Issue
+	issueChanges   []issueChange
+	sounds         map[string]stagedSound
+	newSounds      []string
+	placements     map[string]stagedPlacements
+	placementMixes map[string]stagedPlacementMix
 }
 
 func (v *Inspection) WorkingCopy() *WorkingCopy {
 	view := *v
 	view.edits = &workingEdits{
-		scenes:      make(map[string]InspectionScene),
-		voices:      make(map[string]Voice),
-		membership:  make(map[string]SceneEvent),
-		performance: make(map[string]stagedPerformance),
-		repairLinks: make(map[string]string),
-		issues:      make(map[string]Issue),
-		sounds:      make(map[string]stagedSound),
+		scenes:         make(map[string]InspectionScene),
+		voices:         make(map[string]Voice),
+		membership:     make(map[string]SceneEvent),
+		performance:    make(map[string]stagedPerformance),
+		repairLinks:    make(map[string]string),
+		issues:         make(map[string]Issue),
+		sounds:         make(map[string]stagedSound),
+		placements:     make(map[string]stagedPlacements),
+		placementMixes: make(map[string]stagedPlacementMix),
 	}
 	view.approval = nil
 	return &WorkingCopy{Inspection: &view, base: v}
@@ -181,7 +187,7 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 	proposal := impactProposal{
 		scenes: scenes, voices: w.edits.voices, strategy: w.edits.strategy,
 		newScenes: w.edits.newScenes, newVoices: w.edits.newVoices,
-		performance: w.edits.performance,
+		performance: w.edits.performance, placements: w.edits.placements,
 	}
 	if w.Title != w.base.Title {
 		proposal.fields = append(proposal.fields, "title")
@@ -204,6 +210,9 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 	if len(proposal.performance) != 0 {
 		proposal.fields = append(proposal.fields, "edit")
 	}
+	if w.HasPlacementChanges() {
+		proposal.fields = append(proposal.fields, "placements")
+	}
 	if len(proposal.fields) == 0 {
 		summary := emptyImpact()
 		summary.AddedSounds = slices.Clone(w.edits.newSounds)
@@ -219,7 +228,7 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 }
 
 func (w *WorkingCopy) changed() bool {
-	return w.documentsChanged() || len(w.edits.performance) != 0 || w.HasSoundChanges()
+	return w.documentsChanged() || len(w.edits.performance) != 0 || w.HasSoundChanges() || w.HasPlacementChanges()
 }
 
 func (w *WorkingCopy) documentsChanged() bool {

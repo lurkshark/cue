@@ -150,6 +150,9 @@ func (p *Project) SaveProposals(ctx context.Context, pending []PendingProposal) 
 	}
 	for i, option := range pending {
 		candidate, record := option.candidate, &pending[i].record
+		if candidate.work.HasPlacementChanges() {
+			return ErrProposalPlacements
+		}
 		if live != candidate.work.Identity {
 			return fmt.Errorf("%w: current revision is %s", ErrStaleRunBase, live.Revision)
 		}

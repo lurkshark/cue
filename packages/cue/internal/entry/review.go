@@ -115,7 +115,7 @@ func openReviewPage(p *project.Project, ref string, number int64, handles audioH
 	var policy *project.EditorialPolicy
 	guidance := reviewExportGuidance
 	if page.TimeMap != nil {
-		guidance += " Use absolute milliseconds on this edit's timeline for heard reports."
+		guidance += " Use absolute milliseconds on the cited audio's timeline for heard reports."
 	}
 	if number == 1 {
 		policy = &page.Policy

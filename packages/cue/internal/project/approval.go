@@ -23,6 +23,7 @@ type approvalView struct {
 	voiceEdits       map[string]Voice
 	sceneEdits       map[string]InspectionScene
 	performanceEdits map[string]stagedPerformance
+	placementEdits   map[string]stagedPlacements
 }
 
 type approvalScene struct {
@@ -303,6 +304,21 @@ func (v *approvalView) sceneInputs(id string, script bool, status *ApprovalStatu
 					status.Blockers = append(status.Blockers, "Restore the intact edited audio for "+edit.Ref+".")
 					dependencies = append(dependencies, "unavailable edit")
 				}
+			}
+		}
+	}
+	if staged, changed := v.placementEdits[id]; changed {
+		dependencies = append(dependencies, "staged placements", fingerprint(staged.current))
+	} else {
+		mix, err := v.tx.placementMix("scene_id", id)
+		if err != nil {
+			return err
+		}
+		if mix != nil {
+			dependencies = append(dependencies, mix.ref, mix.digest)
+			if err := v.project.verifyMedia(placementMixWAV(mix.digest), mix.digest); err != nil {
+				status.Blockers = append(status.Blockers, "Restore the intact scene mix for "+mix.ref+".")
+				dependencies = append(dependencies, "unavailable scene mix")
 			}
 		}
 	}

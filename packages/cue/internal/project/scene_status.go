@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
@@ -62,10 +63,31 @@ func (v *Inspection) SceneStatus(id string) (SceneStatus, error) {
 
 func (v *Inspection) sceneStatus(scene Scene, view *approvalView) (SceneStatus, error) {
 	id := strings.TrimPrefix(scene.Ref, ScenePrefix)
-	return v.tx.sceneStatus(scene, view.strategy, view.selections[id], view.performanceEdits[id])
+	status, err := v.tx.sceneStatus(scene, view.strategy, view.selections[id], view.performanceEdits[id])
+	if err != nil || v.edits == nil {
+		return status, err
+	}
+	if _, changed := v.edits.placements[id]; changed || view.performanceEdits[id].audio.Frames() > 0 {
+		status.Review = slices.DeleteFunc(status.Review, func(r ReviewCoverage) bool { return r.Stage == MixReviewStage })
+	}
+	return status, nil
 }
 
 func (c *catalogTx) sceneStatus(scene Scene, strategy string, selections map[string]string, staged stagedPerformance) (SceneStatus, error) {
+	status, err := c.recordingSceneStatus(scene, strategy, selections, staged)
+	if err != nil || scene.Retired {
+		return status, err
+	}
+	mix, err := c.placementMix("scene_id", strings.TrimPrefix(scene.Ref, ScenePrefix))
+	if err != nil || mix == nil || mix.frames == 0 {
+		return status, err
+	}
+	coverage, err := c.reviewCoverage(mix.reviewSource())
+	status.Review = append(status.Review, coverage)
+	return status, err
+}
+
+func (c *catalogTx) recordingSceneStatus(scene Scene, strategy string, selections map[string]string, staged stagedPerformance) (SceneStatus, error) {
 	status := SceneStatus{SceneSummary: scene.SceneSummary, Review: []ReviewCoverage{}}
 	if scene.Retired {
 		status.Readiness = SceneRetired

@@ -44,17 +44,28 @@ type ReviewSource struct {
 	media.ProbeResult
 	take *Take
 	edit *PerformanceEdit
+	mix  *placementMix
 }
 
 func rawReviewSource(take Take) ReviewSource {
-	return ReviewSource{take.Ref, take.Scene, RawReviewStage, take.ProbeResult, &take, nil}
+	return ReviewSource{take.Ref, take.Scene, RawReviewStage, take.ProbeResult, &take, nil, nil}
 }
 
 func editedReviewSource(edit *PerformanceEdit, take Take) ReviewSource {
-	return ReviewSource{edit.Ref, edit.Scene, EditReviewStage, edit.Probe(), &take, edit}
+	return ReviewSource{edit.Ref, edit.Scene, EditReviewStage, edit.Probe(), &take, edit, nil}
 }
 
 func (c *catalogTx) reviewSource(ref string) (ReviewSource, error) {
+	if strings.HasPrefix(ref, PlacementMixPrefix) {
+		mix, err := c.placementMix("ref", ref)
+		if err != nil {
+			return ReviewSource{}, err
+		}
+		if mix == nil || mix.frames == 0 {
+			return ReviewSource{}, sceneProblem(ErrPlacementMixMissing, ref, "use a mix reference from cue status")
+		}
+		return mix.reviewSource(), nil
+	}
 	if strings.HasPrefix(ref, EditPrefix) {
 		edit, take, err := c.requirePerformanceEdit(ref)
 		if err != nil {
@@ -83,6 +94,9 @@ func (p *Project) ShowReviewSource(ref string) (Identity, ReviewSource, error) {
 }
 
 func (p *Project) OpenReviewSource(source ReviewSource) (*os.File, error) {
+	if source.mix != nil {
+		return p.openStoredMedia(placementMixWAV(source.Digest))
+	}
 	if source.Stage == SoundStage {
 		return p.openSoundWAV(Sound{Ref: source.Ref, Digest: source.Digest})
 	}
@@ -96,6 +110,9 @@ func (p *Project) OpenReviewSource(source ReviewSource) (*os.File, error) {
 }
 
 func (p *Project) verifyReviewSource(source ReviewSource) error {
+	if source.mix != nil {
+		return p.verifyMedia(placementMixWAV(source.Digest), source.Digest)
+	}
 	if source.edit == nil {
 		return p.verifyOriginal(*source.take)
 	}
@@ -128,6 +145,8 @@ func (p *Project) ReviewPage(ref string, number int64) (Identity, ReviewPage, er
 	}
 	if source.edit != nil {
 		page.TimeMap = &media.MixTimeMap{Spans: reviewContributors(source.edit.Spans, page.ReviewSpan)}
+	} else if source.mix != nil {
+		page.TimeMap = &media.MixTimeMap{Spans: reviewContributors(source.mix.spans, page.ReviewSpan)}
 	}
 	page.CueIDs, err = tx.reviewCueIDs(source, page.ReviewSpan)
 	if err != nil {
@@ -189,6 +208,16 @@ func (c *catalogTx) reviewCueIDs(source ReviewSource, span ReviewSpan) ([]string
 		return nil, err
 	}
 	ids := []string{}
+	var performanceSpans []media.AudioSpan
+	if source.edit != nil {
+		performanceSpans = source.edit.Spans
+	} else if source.mix != nil {
+		for _, part := range source.mix.spans {
+			if part.Name == "" && part.SourceDigest != "" {
+				performanceSpans = append(performanceSpans, part)
+			}
+		}
+	}
 	for _, cue := range scene.Cues {
 		if strategy == "layered-scene@1" && cue.Kind != "dialogue" && cue.Kind != "pause" {
 			continue
@@ -197,8 +226,8 @@ func (c *catalogTx) reviewCueIDs(source ReviewSource, span ReviewSpan) ([]string
 			start := media.FrameAtMS(*cue.StartMS, source.SampleRate)
 			endMS := *cue.StartMS + min(cue.DurationMS, math.MaxInt64-*cue.StartMS)
 			end := media.FrameAtMS(endMS, source.SampleRate)
-			if source.edit != nil {
-				for _, part := range projectEvidence(source.edit.Spans, start, max(start+1, end)) {
+			if source.edit != nil || len(performanceSpans) != 0 {
+				for _, part := range projectEvidence(performanceSpans, start, max(start+1, end)) {
 					window := part.window()
 					if window.StartFrame < span.EndFrame && window.EndFrame > span.StartFrame {
 						ids = append(ids, cue.ID)

@@ -46,15 +46,18 @@ func projectAddSound(o *object) (starlark.Value, error) {
 }
 
 func soundAudio(o *object) (starlark.Value, error) {
-	sound := o.data.(project.Sound)
-	if audio, ok := o.view().StagedSoundAudio(sound.Ref); ok {
-		return o.host.audioObject(audio), nil
-	}
-	audio, err := o.host.loadAudio(sound.Ref, sound.Probe(), func() (media.Audio, error) {
-		return o.view().ReadSoundAudio(sound, o.host.checkTime)
-	})
+	audio, err := readSound(o, o.data.(project.Sound))
 	if err != nil {
 		return nil, err
 	}
 	return o.host.audioObject(audio), nil
+}
+
+func readSound(o *object, sound project.Sound) (media.Audio, error) {
+	if audio, ok := o.view().StagedSoundAudio(sound.Ref); ok {
+		return audio, nil
+	}
+	return o.host.loadAudio(sound.Ref, sound.Probe(), func() (media.Audio, error) {
+		return o.view().ReadSoundAudio(sound, o.host.checkTime)
+	})
 }
