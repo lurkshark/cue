@@ -2,6 +2,7 @@ package hosted
 
 import (
 	"errors"
+
 	"go.starlark.net/starlark"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
@@ -23,6 +24,42 @@ func programEdit(o *object) (starlark.Value, error) {
 			return nil, err
 		}
 		return summaryValue(thread, plan)
+	})
+}
+
+func programHistory(o *object) (starlark.Value, error) {
+	return bind(o, "history", func(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 0); err != nil {
+			return nil, err
+		}
+		history, err := o.view().ProgramHistory()
+		if err != nil {
+			return nil, err
+		}
+		return summaryValue(thread, history)
+	})
+}
+
+func programAt(o *object) (starlark.Value, error) {
+	return bind(o, "at", func(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		var id string
+		var sceneValue starlark.Value
+		if err := starlark.UnpackArgs(b.Name(), args, kwargs, "id", &id, "scene?", &sceneValue); err != nil {
+			return nil, err
+		}
+		var chapter *string
+		if sceneValue != nil {
+			scene, ok := starlark.AsString(sceneValue)
+			if !ok {
+				return nil, project.InvalidProgramPlan("program", "pass a bare scene ID as the optional chapter selector")
+			}
+			chapter = &scene
+		}
+		edit, err := o.view().ProgramEditAt(id, chapter)
+		if err != nil {
+			return nil, err
+		}
+		return summaryValue(thread, edit)
 	})
 }
 

@@ -2,6 +2,7 @@ package project
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -15,12 +16,29 @@ import (
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 )
 
-var ErrUnresolvedProgramOverride = errors.New("a program override refers to a retired chapter")
+var (
+	ErrUnresolvedProgramOverride = errors.New("a program override refers to a retired chapter")
+	ErrProgramEditMissing        = errors.New("program edit was not found")
+)
 
-const programEditSchema = `CREATE TABLE IF NOT EXISTS program_edit (
-	id INTEGER PRIMARY KEY CHECK (id = 1),
+const programEditHistorySchema = `CREATE TABLE IF NOT EXISTS program_edit_history (
+	position INTEGER PRIMARY KEY,
+	id TEXT NOT NULL UNIQUE,
+	actor TEXT NOT NULL,
+	reason TEXT NOT NULL,
+	parent TEXT NOT NULL,
+	changed_scenes TEXT NOT NULL,
 	body TEXT NOT NULL
 ) STRICT`
+
+type ProgramEditVersion struct {
+	ID            string   `json:"id"`
+	Actor         string   `json:"actor"`
+	Reason        string   `json:"reason"`
+	Active        bool     `json:"active"`
+	Parent        string   `json:"parent"`
+	ChangedScenes []string `json:"changed_scenes"`
+}
 
 type ProgramPlan struct {
 	Order       []string            `json:"order"`
@@ -361,15 +379,25 @@ func (v *Inspection) savedProgramEdit() (ProgramPlan, error) {
 	if v.edits != nil && v.edits.program != nil {
 		return *v.edits.program, nil
 	}
-	if v.tx == nil {
-		return ProgramPlan{}, nil
-	}
-	var exists bool
-	if err := v.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'program_edit')`).Scan(&exists); err != nil || !exists {
+	exists, err := v.hasProgramEditHistory()
+	if err != nil {
 		return ProgramPlan{}, err
 	}
 	var body []byte
-	err := v.tx.QueryRow(`SELECT body FROM program_edit WHERE id = 1`).Scan(&body)
+	if exists {
+		if err := v.tx.QueryRow(`SELECT body FROM program_edit_history ORDER BY position DESC LIMIT 1`).Scan(&body); err != nil {
+			return ProgramPlan{}, err
+		}
+		return parseProgramEdit(body)
+	}
+	// A catalog created before history kept only the currently saved plan.
+	if v.tx == nil {
+		return ProgramPlan{}, nil
+	}
+	if err := v.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'program_edit')`).Scan(&exists); err != nil || !exists {
+		return ProgramPlan{}, err
+	}
+	err = v.tx.QueryRow(`SELECT body FROM program_edit WHERE id = 1`).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ProgramPlan{}, nil
 	}
@@ -435,20 +463,176 @@ func (w *WorkingCopy) SetProgramEdit(body []byte) error {
 
 func (w *WorkingCopy) HasProgramChanges() bool { return w.edits.program != nil }
 
-func (w *WorkingCopy) writeProgramEdit(tx *catalogTx) error {
+func (v *Inspection) hasProgramEditHistory() (bool, error) {
+	if v.tx == nil {
+		return false, nil
+	}
+	var exists bool
+	err := v.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'program_edit_history')`).Scan(&exists)
+	return exists, err
+}
+
+func (p *Project) ProgramHistory() (Identity, []ProgramEditVersion, error) {
+	view, err := p.Inspect(context.Background())
+	if err != nil {
+		return Identity{}, nil, err
+	}
+	defer view.Close()
+	history, err := view.ProgramHistory()
+	return view.Identity, history, err
+}
+
+func (v *Inspection) ProgramHistory() ([]ProgramEditVersion, error) {
+	history := []ProgramEditVersion{}
+	exists, err := v.hasProgramEditHistory()
+	if err != nil || !exists {
+		return history, err
+	}
+	rows, err := v.tx.Query(`SELECT id, actor, reason, parent, changed_scenes,
+		position = (SELECT max(position) FROM program_edit_history)
+		FROM program_edit_history ORDER BY position`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var version ProgramEditVersion
+		var scenes []byte
+		if err := rows.Scan(&version.ID, &version.Actor, &version.Reason, &version.Parent, &scenes, &version.Active); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(scenes, &version.ChangedScenes); err != nil {
+			return nil, err
+		}
+		history = append(history, version)
+	}
+	return history, rows.Err()
+}
+
+type programChapterOverrides struct {
+	GapBeforeMS map[string]int64    `json:"gap_before_ms"`
+	DryPins     map[string]string   `json:"dry_pins"`
+	Transitions []programTransition `json:"transitions"`
+	Placements  []programPlacement  `json:"placements"`
+}
+
+func (v *Inspection) ProgramEditAt(id string, chapter *string) (any, error) {
+	missing := sceneProblem(ErrProgramEditMissing, id, "choose a saved edit from cue history program")
+	exists, err := v.hasProgramEditHistory()
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, missing
+	}
+	var body []byte
+	err = v.tx.QueryRow(`SELECT body FROM program_edit_history WHERE id = ?`, id).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, missing
+	}
+	if err != nil {
+		return nil, err
+	}
+	plan, err := parseProgramEdit(body)
+	if err != nil || chapter == nil {
+		return plan, err
+	}
+	if !slices.Contains(plan.Order, *chapter) {
+		return nil, sceneProblem(ErrSceneMissing, *chapter, "use a bare chapter ID from the saved program's order")
+	}
+	overrides := programChapterOverrides{
+		GapBeforeMS: map[string]int64{}, DryPins: map[string]string{},
+		Transitions: []programTransition{}, Placements: []programPlacement{},
+	}
+	if gap, ok := plan.GapBeforeMS[*chapter]; ok {
+		overrides.GapBeforeMS[*chapter] = gap
+	}
+	if pin, ok := plan.DryPins[*chapter]; ok {
+		overrides.DryPins[*chapter] = pin
+	}
+	for _, t := range plan.Transitions {
+		if t.To == *chapter {
+			overrides.Transitions = append(overrides.Transitions, t)
+		}
+	}
+	for _, p := range plan.Placements {
+		if p.anchorChapter() == *chapter {
+			overrides.Placements = append(overrides.Placements, p)
+		}
+	}
+	return overrides, nil
+}
+
+func (w *WorkingCopy) writeProgramEdit(tx *catalogTx, receipt RunReceipt) error {
 	if !w.HasProgramChanges() {
 		return nil
+	}
+	live := &Inspection{tx: tx}
+	before, err := live.ProgramEdit()
+	if err != nil {
+		return err
 	}
 	body, err := json.Marshal(w.edits.program)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(programEditSchema); err != nil {
+	scenes, err := json.Marshal(w.programChangedScenes(before, *w.edits.program))
+	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`INSERT INTO program_edit (id, body) VALUES (1, ?)
-		ON CONFLICT (id) DO UPDATE SET body = excluded.body`, string(body))
+	if _, err := tx.Exec(programEditHistorySchema); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`INSERT INTO program_edit_history (id, actor, reason, parent, changed_scenes, body)
+		VALUES (?, ?, ?, coalesce((SELECT id FROM program_edit_history ORDER BY position DESC LIMIT 1), ''), ?, ?)`,
+		receipt.ID, receipt.Actor, receipt.Reason, string(scenes), string(body))
 	return err
+}
+
+func (w *WorkingCopy) programChangedScenes(before, after ProgramPlan) []string {
+	repair := w.edits.programRepair
+	oldPlacements := before.chapterPlacements()
+	newPlacements := after.chapterPlacements()
+	previousOrder := make(map[string]int, len(before.Order))
+	for i, id := range before.Order {
+		previousOrder[id] = i
+	}
+	changed := []string{}
+	for i, id := range after.Order {
+		ref := ScenePrefix + id
+		priorIndex, present := previousOrder[id]
+		delete(previousOrder, id)
+		oldGap, hadGap := before.GapBeforeMS[id]
+		newGap, hasGap := after.GapBeforeMS[id]
+		old := repair.before.chapters[ref].timing
+		next := repair.after.chapters[ref].timing
+		_, performanceChanged := w.edits.performance[id]
+		_, mixChanged := w.edits.placements[id]
+		if !present || i != priorIndex || hadGap != hasGap || oldGap != newGap ||
+			before.DryPins[id] != after.DryPins[id] || old.SceneRevision != next.SceneRevision ||
+			old.StartFrame != next.StartFrame || old.EndFrame != next.EndFrame || performanceChanged || mixChanged ||
+			!reflect.DeepEqual(oldPlacements[id], newPlacements[id]) ||
+			overlapsPlacement(ReviewSpan{old.StartFrame, old.EndFrame}, repair.changes) ||
+			overlapsPlacement(ReviewSpan{next.StartFrame, next.EndFrame}, repair.changes) {
+			changed = append(changed, ref)
+		}
+	}
+	for _, id := range before.Order {
+		if _, removed := previousOrder[id]; removed {
+			changed = append(changed, ScenePrefix+id)
+		}
+	}
+	return changed
+}
+
+func (p ProgramPlan) chapterPlacements() map[string][]programPlacement {
+	placements := make(map[string][]programPlacement)
+	for _, placement := range p.Placements {
+		if chapter := placement.anchorChapter(); chapter != "" {
+			placements[chapter] = append(placements[chapter], placement)
+		}
+	}
+	return placements
 }
 
 func (v *Inspection) programOrphans(plan ProgramPlan) ([]unresolvedProgramOverride, error) {

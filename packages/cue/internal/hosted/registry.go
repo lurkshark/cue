@@ -271,6 +271,8 @@ report(i.verify("pass", r["ref"], r["start_ms"], r["end_ms"], version=i.issue_ve
 	}},
 	{"Program", []member{
 		programEditMember(),
+		programHistoryMember(),
+		programAtMember(),
 		runMember("set_edit", "set_edit(edit: dict)", "None",
 			"Stage a copy of a complete program edit. Pin chapters used by gap overrides, transitions, or relative placements with their current dry_digest.",
 			"p = project.program\np.set_edit(p.edit())", programPrerequisite, setProgramEdit),
@@ -330,6 +332,20 @@ func programEditMember() member {
 		"project.program.edit()", "whole milliseconds", programEdit)
 	m.Signature = "edit()"
 	return m
+}
+
+func programHistoryMember() member {
+	m := property("history", "list[dict]", "List committed program edits in order with their IDs, actor, reason, active flag, parent, and changed scenes.",
+		"project.program.history()", "", programHistory)
+	m.Signature = "history()"
+	return m
+}
+
+func programAtMember() member {
+	m := property("at", "dict", "Retrieve an editable saved program by its history ID. Pass a bare scene ID to retrieve its explicit gap, dry pin, incoming transition, and chapter-relative placements.",
+		"project.program.at(project.program.history()[0][\"id\"])", "whole milliseconds", programAt)
+	m.Signature = "at(id: string, scene: string = omitted)"
+	return withPrerequisite(m, "Commit a program edit first.")
 }
 
 func sceneMixRenderMember() member {

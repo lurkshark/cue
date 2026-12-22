@@ -300,9 +300,9 @@ var helpEntries = []helpEntry{
 			`cue decide issue:bell-overlap edit --revision "$ISSUE_VERSION" --reason "Preserve the delivery and fade the bell tail"`},
 	},
 	{
-		"history", []string{"cue [--project DIR] history [TARGET]", "cue [--project DIR] history brief", "cue [--project DIR] history take:ID", "cue [--project DIR] history issue:ID", "cue [--project DIR] history PROPOSAL"},
-		"Read decision events in commit order for the project or one script:ID, voice:ID, take:ID, or scene:ID. Use a take or edit reference to read its listening observations. Use a scene reference to read recording switches and their reasons. Use history brief for brief replacements and their old and new revisions. Use an issue reference to read its filing, remedy choices, checks, and supersession in order. Use a proposal ID to read its apply receipt.",
-		[]string{"cue history", "cue history script:01", "cue history brief", "cue history take:local-01", "cue history issue:bell-overlap", `cue history "$PROPOSAL"`},
+		"history", []string{"cue [--project DIR] history [TARGET]", "cue [--project DIR] history brief", "cue [--project DIR] history program", "cue [--project DIR] history take:ID", "cue [--project DIR] history issue:ID", "cue [--project DIR] history PROPOSAL"},
+		"Read decision events in commit order for the project or one script:ID, voice:ID, take:ID, or scene:ID. Use a take or edit reference to read its listening observations. Use a scene reference to read recording switches and their reasons. Use history brief for brief replacements and their old and new revisions. Use history program for committed assembly edits and their parents. Run cue api Program.at to retrieve a saved plan or its chapter overrides. Use an issue reference to read its filing, remedy choices, checks, and supersession in order. Use a proposal ID to read its apply receipt.",
+		[]string{"cue history", "cue history script:01", "cue history brief", "cue history program", "cue history take:local-01", "cue history issue:bell-overlap", `cue history "$PROPOSAL"`},
 	},
 	{
 		"retire", []string{"cue [--project DIR] retire scene:ID --base REV --reason TEXT"},

@@ -400,6 +400,17 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			if strings.HasPrefix(args[1], project.ProposalPrefix) {
 				return proposalHistory(p, override, args[1])
 			}
+			if args[1] == "program" {
+				identity, history, err := p.ProgramHistory()
+				if err != nil {
+					return nil, projectCommandError(err)
+				}
+				return struct {
+					projectResult
+					Ref     string                       `json:"ref"`
+					History []project.ProgramEditVersion `json:"history"`
+				}{projectResult{identity, next}, "program", history}, nil
+			}
 		}
 		if len(args) == 2 && args[1] == "brief" {
 			identity, history, historyErr := p.BriefHistory(args[1])
@@ -949,6 +960,8 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "INVALID_RECORDING_JOB", Message: message, Hint: "Use cue check to inspect the recording jobs for this scene."}
 	case errors.Is(err, project.ErrUnresolvedProgramOverride):
 		return &commandError{Code: "UNRESOLVED_PROGRAM_OVERRIDE", Message: message, Hint: "Use project.program.edit() to remove or remap the retired chapter's override, then stage it with project.program.set_edit(edit)."}
+	case errors.Is(err, project.ErrProgramEditMissing):
+		return &commandError{Code: "PROGRAM_EDIT_NOT_FOUND", Message: message, Hint: "Run cue history program to find a saved edit ID in this project."}
 	case errors.Is(err, project.ErrInvalidProgramPlan):
 		return &commandError{Code: "INVALID_PROGRAM_PLAN", Message: message, Hint: "Check the chapter order, gap or transition settings, and dry pins. Run cue help program and cue api Program for usage."}
 	case errors.Is(err, project.ErrProgramEmpty):

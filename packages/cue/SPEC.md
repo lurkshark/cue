@@ -416,6 +416,12 @@ Freeze complete staged programs, placements, gaps, scene edits, named issue link
 ### CUE-136
 Restore exact stereo preview parts after restart without recomputation from mutable files. Apply exactly one complete program atomically through the existing conflict and retry rules. Compare every selected window with its final frames. Verification MUST reject a wrong chapter, unrelated window or stale render. Map each pending check to its own resulting range and issue version. Verifying one MUST leave the others pending across restarts.
 
+### CUE-137
+Cue MUST return stable IDs, actor, decision reason, active flag, parent and changed scenes in chronology. Retrieve a complete stored assembly or one chapter's overrides including explicit gaps as an independent value. Original program audio and selected previews remain addressable.
+
+### CUE-138
+A new candidate MUST allow recalling one chapter into the current edit while keeping other chapters, order, sounds and decisions. Revalidate dependencies and reject stale pins. The resulting commit MUST have the previous current edit as parent. Missing history MUST give an actionable error.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1035,3 +1041,13 @@ Restore exact stereo preview parts after restart without recomputation from muta
 - program-proposals: A program candidate uses `candidate.listen(start, end)` with half-open milliseconds on the frozen program clock. Proposal details expose the frozen assembly edit in `operations.program` and identify the 48 kHz window coordinates with `clock: "program"`.
 
 - program-proposals: A pending program repair uses the committed program playback reference and its mapped 48 kHz program range in `next.verification_window`, with `clock: "program"`. The existing verification command takes milliseconds on that same clock for the referenced result.
+
+- assembly-history: `project.program.history()` returns the same chronological rows as the `history` array in `cue history program`. Rows use `id`, `actor`, `reason`, `active`, `parent`, and `changed_scenes`, with scene references in `changed_scenes`.
+
+- assembly-history: `project.program.at(ID)` returns the stored plan in the same editable shape as `project.program.edit()`. The chapter lookup uses a bare scene ID and the plan's override fields, preserving an explicit zero in `gap_before_ms` and leaving an absent gap out of the map. Merge the returned overrides into the current plan and use the existing staging and candidate calls to preview and propose the result.
+
+- assembly-history: An unknown assembly edit ID returns `PROGRAM_EDIT_NOT_FOUND` with the ID as its subject and guidance to consult program history. A stale recalled dry pin uses the existing `INVALID_PROGRAM_PLAN` diagnostic and identifies the affected chapter.
+
+- assembly-history: Chapter lookup includes the transition into that chapter and placements anchored to it. Absolute program placements are available through the complete plan.
+
+- assembly-history: A catalog that saved only the active plan before assembly history can still use that plan. Its history starts with the first program edit committed after this change.
