@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T032420-b42a3185307d5a87283bb36c
 ---
 
 ## Motivation
@@ -12,16 +14,16 @@ Exercise cue.Run once per invocation using the caller's working directory. Read 
 
 ## Added
 
-### new:create-production
+### CUE-001
 For an absent child of an existing directory, `cue init PATH` MUST return exit 0 with nonempty string fields `project` and `revision`, create a readable JSON object at PATH/.cue/project.json and leave an immediately discoverable production. Two creations MUST yield different project identities. Repeating init on that production MUST return nonzero with `error.code` equal to `PROJECT_EXISTS` and preserve its identity and revision.
 
-### new:resume-empty
+### CUE-002
 In a production awaiting its source, `cue next` MUST return exit 0 with the same `project` and `revision` as initialization, `stage` equal to `source`, a nonempty `guidance` string and `next_args` equal to ["import","source","PATH","--id","story"]. PATH is a placeholder for a file supplied by the agent. Reopening in a new invocation MUST preserve that result without advancing the project.
 
-### new:resolve-production
+### CUE-003
 For `next`, Cue MUST choose the closest .cue/project.json from the physical working directory upward, including the current directory. An inner intake MUST win over an outer one. A leading `--project PATH` MUST instead choose exactly that root, resolving relative PATH from the caller's directory, even inside a different project.
 
-### new:stop-at-boundary
+### CUE-004
 When no marker exists, or an explicit root lacks a marker even when an ancestor has one, `next` MUST return nonzero with `error.code` equal to `NO_PROJECT` and an `error.hint` containing `--project`. When the selected marker contains malformed JSON it MUST instead return nonzero with `error.code` equal to `INVALID_PROJECT`. Neither failure may create a project, repair a marker or fall back to another production.
 
 ## Modified
@@ -29,3 +31,7 @@ When no marker exists, or an explicit root lacks a marker even when an ancestor 
 ## Removed
 
 ## Decisions
+## Provenance
+
+- evals 2026-12-22T03:25:16.21692Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=4 failing=4 passing=0
+
