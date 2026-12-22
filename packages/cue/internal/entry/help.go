@@ -70,9 +70,9 @@ var helpEntries = []helpEntry{
 		[]string{`cue eval 'project.title'`, `cue eval '[s.id for s in project.scenes if s.stale]'`},
 	},
 	{
-		"run", []string{"cue [--project DIR] run FILE.star|-"},
-		"Run a Starlark file from the caller's directory, or read stdin with -. Project selection follows the caller's directory or --project. The preview receipt contains only explicit report results and execution metadata.",
-		[]string{"cue run inspect.star", `echo 'report(project.scenes, fields=["id", "title"])' | cue run -`},
+		"run", []string{"cue [--project DIR] run FILE.star|-", "cue [--project DIR] run --apply --key KEY --reason TEXT FILE.star|-"},
+		"Run a Starlark file from the caller's directory, or read stdin with -. Project selection follows the caller's directory or --project. Preview returns explicit reports and staged impact, then discards the edits. Use --apply with a nonblank key and reason to commit permitted edits together and receive an attributed receipt.",
+		[]string{"cue run inspect.star", `echo 'report(project.scenes, fields=["id", "title"])' | cue run -`, `cue run --apply --key opening-revision --reason "Clarify the opening line" edit.star`},
 	},
 	{
 		"api", []string{"cue api [TOPIC]"},

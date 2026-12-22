@@ -2,6 +2,7 @@ package project
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -46,9 +47,9 @@ func emptyImpact() ImpactSummary {
 }
 
 type impactProposal struct {
-	field    string
-	scene    *Scene
-	voice    *Voice
+	fields   []string
+	scenes   map[string]InspectionScene
+	voices   map[string]Voice
 	strategy string
 	readings readingMatcher
 }
@@ -69,7 +70,7 @@ func (p *Project) PreviewImpact(edit ImpactEdit) (Identity, ImpactSummary, error
 	if err != nil {
 		return identity, ImpactSummary{}, err
 	}
-	if proposal.field == "" {
+	if len(proposal.fields) == 0 {
 		return identity, emptyImpact(), nil
 	}
 	ids, err := proposal.sceneIDs(tx)
@@ -81,7 +82,7 @@ func (p *Project) PreviewImpact(edit ImpactEdit) (Identity, ImpactSummary, error
 }
 
 func (c *catalogTx) proposeImpact(edit ImpactEdit) (impactProposal, error) {
-	proposal := impactProposal{field: edit.Field}
+	proposal := impactProposal{fields: []string{edit.Field}}
 	switch edit.Field {
 	case "text":
 		id := strings.TrimPrefix(edit.Target, ScenePrefix)
@@ -95,36 +96,36 @@ func (c *catalogTx) proposeImpact(edit ImpactEdit) (impactProposal, error) {
 		if stored.retired {
 			return impactProposal{}, sceneProblem(ErrSceneRetired, stored.Ref, "restore the scene before editing it")
 		}
-		scene, err := stored.document()
+		scene, err := stored.inspectionScene()
 		if err != nil {
 			return impactProposal{}, err
 		}
-		i := slices.IndexFunc(scene.Cues, func(cue Cue) bool { return cue.ID == edit.Cue })
-		if i < 0 || scene.Cues[i].Kind != "dialogue" {
-			return impactProposal{}, sceneProblem(ErrImpactCue, edit.Cue, "choose a dialogue cue in "+scene.Ref)
+		i, err := dialogueIndex(scene.Scene, edit.Cue)
+		if err != nil {
+			return impactProposal{}, err
 		}
-		if !utf8.ValidString(edit.Value) || !scene.Draft && strings.TrimSpace(edit.Value) == "" {
-			return impactProposal{}, sceneProblem(ErrImpactText, edit.Cue, "supply UTF-8 dialogue with nonblank text for a ready scene")
+		if err := validateDialogueText(scene.Scene, edit.Cue, edit.Value); err != nil {
+			return impactProposal{}, err
 		}
 		if edit.Value == scene.Cues[i].Text {
 			return impactProposal{}, nil
 		}
 		scene.Cues[i].Text = edit.Value
-		proposal.scene = &scene
+		proposal.scenes = map[string]InspectionScene{id: scene}
 	case "direction":
 		id := strings.TrimPrefix(edit.Target, VoicePrefix)
 		voice, err := c.requireVoice(id)
 		if err != nil {
 			return impactProposal{}, sceneProblem(err, edit.Target, "choose an imported voice card")
 		}
-		if !utf8.ValidString(edit.Value) || strings.TrimSpace(edit.Value) == "" {
-			return impactProposal{}, sceneProblem(ErrImpactText, voice.Ref, "supply nonblank UTF-8 direction")
+		if err := validateDirection(voice, edit.Value); err != nil {
+			return impactProposal{}, err
 		}
 		if edit.Value == voice.Direction {
 			return impactProposal{}, nil
 		}
 		voice.Direction = edit.Value
-		proposal.voice = &voice
+		proposal.voices = map[string]Voice{id: voice}
 	case "bible":
 		brief, err := c.brief("")
 		if err != nil {
@@ -161,11 +162,38 @@ func (c *catalogTx) proposeImpact(edit ImpactEdit) (impactProposal, error) {
 	return proposal, nil
 }
 
-func (proposal impactProposal) sceneIDs(tx *catalogTx) ([]string, error) {
-	if proposal.scene != nil {
-		return []string{strings.TrimPrefix(proposal.scene.Ref, ScenePrefix)}, nil
+func dialogueIndex(scene Scene, id string) (int, error) {
+	i := slices.IndexFunc(scene.Cues, func(cue Cue) bool { return cue.ID == id && cue.Kind == "dialogue" })
+	if i < 0 {
+		return -1, sceneProblem(ErrImpactCue, id, "choose a dialogue cue in "+scene.Ref)
 	}
-	if tx == nil {
+	return i, nil
+}
+
+func validateDialogueText(scene Scene, cue, text string) error {
+	if !utf8.ValidString(text) || !scene.Draft && strings.TrimSpace(text) == "" {
+		return sceneProblem(ErrImpactText, cue, "supply UTF-8 dialogue with nonblank text for a ready scene")
+	}
+	return nil
+}
+
+func validateDirection(voice Voice, direction string) error {
+	if !utf8.ValidString(direction) || strings.TrimSpace(direction) == "" {
+		return sceneProblem(ErrImpactText, voice.Ref, "supply nonblank UTF-8 direction")
+	}
+	return nil
+}
+
+func (proposal impactProposal) changesVoice(scene Scene) bool {
+	return slices.ContainsFunc(scene.Cues, func(cue Cue) bool {
+		_, changed := proposal.voices[cue.Voice]
+		return cue.Kind == "dialogue" && changed
+	})
+}
+
+func (proposal impactProposal) sceneIDs(tx *catalogTx) ([]string, error) {
+	allScenes := slices.Contains(proposal.fields, "bible") || proposal.strategy != ""
+	if tx == nil || !allScenes && len(proposal.scenes) == 0 && len(proposal.voices) == 0 {
 		return nil, nil
 	}
 	scenes, err := tx.activeSceneDocuments(true)
@@ -174,13 +202,10 @@ func (proposal impactProposal) sceneIDs(tx *catalogTx) ([]string, error) {
 	}
 	var ids []string
 	for _, scene := range scenes {
-		if proposal.voice != nil {
-			voice := strings.TrimPrefix(proposal.voice.Ref, VoicePrefix)
-			if !slices.ContainsFunc(scene.Cues, func(cue Cue) bool { return cue.Kind == "dialogue" && cue.Voice == voice }) {
-				continue
-			}
+		id := strings.TrimPrefix(scene.Ref, ScenePrefix)
+		if _, edited := proposal.scenes[id]; edited || allScenes || proposal.changesVoice(scene) {
+			ids = append(ids, id)
 		}
-		ids = append(ids, strings.TrimPrefix(scene.Ref, ScenePrefix))
 	}
 	return ids, nil
 }
@@ -189,14 +214,12 @@ func (proposal impactProposal) sceneIDs(tx *catalogTx) ([]string, error) {
 // in the proposed view, and both views use the committed selections and ledger.
 func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []string) (ImpactSummary, error) {
 	summary := emptyImpact()
-	summary.ChangedFields = append(summary.ChangedFields, proposal.field)
+	summary.ChangedFields = append(summary.ChangedFields, proposal.fields...)
 	before, err := p.approvalView(tx)
 	if err != nil {
 		return summary, err
 	}
-	after := *before
-	after.scenes = make(map[string]approvalScene)
-	after.statuses = make(map[string]ApprovalStatus)
+	after := before.withEdits(proposal.scenes, proposal.voices)
 	if proposal.readings != nil {
 		after.readings = proposal.readings
 	}
@@ -204,32 +227,30 @@ func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []st
 		after.strategy = proposal.strategy
 	}
 	var targets []string
-	if proposal.voice != nil {
-		after.voiceEdits = map[string]Voice{strings.TrimPrefix(proposal.voice.Ref, VoicePrefix): *proposal.voice}
-		targets = append(targets, proposal.voice.Ref)
+	for _, id := range slices.Sorted(maps.Keys(proposal.voices)) {
+		targets = append(targets, proposal.voices[id].Ref)
 	}
+	reviewBible := slices.Contains(proposal.fields, "bible")
 	for _, id := range ids {
 		original, err := before.scene(id)
 		if err != nil {
 			return summary, err
 		}
-		doc := original.Scene
-		if proposal.scene != nil && proposal.scene.Ref == doc.Ref {
-			doc = *proposal.scene
+		proposed, err := after.scene(id)
+		if err != nil {
+			return summary, err
 		}
-		proposed := after.describeScene(doc, original.revision)
-		after.scenes[id] = proposed
-		summary.AffectedScenes = append(summary.AffectedScenes, doc.Ref)
-		if err := summary.compareRecordings(before, &after, id, original, proposed, proposal); err != nil {
+		summary.AffectedScenes = append(summary.AffectedScenes, proposed.Ref)
+		if err := summary.compareRecordings(before, after, id, original, proposed, reviewBible, proposal.changesVoice(proposed.Scene)); err != nil {
 			return summary, err
 		}
 	}
-	err = summary.compareDecisions(before, &after, ids, targets)
+	err = summary.compareDecisions(before, after, ids, targets)
 	return summary, err
 }
 
-func (s *ImpactSummary) compareRecordings(before, after *approvalView, id string, original, proposed approvalScene, edit impactProposal) error {
-	if edit.field == "bible" {
+func (s *ImpactSummary) compareRecordings(before, after *approvalView, id string, original, proposed approvalScene, reviewBible, voiceChanged bool) error {
+	if reviewBible {
 		s.Listening = append(s.Listening, ImpactJob{Scene: original.Ref})
 	}
 	jobs := slices.Clone(original.jobs)
@@ -248,7 +269,7 @@ func (s *ImpactSummary) compareRecordings(before, after *approvalView, id string
 		switch {
 		case !slices.Contains(original.jobs, job):
 			entry.Dependency = "added"
-		case !stillNeeded || before.strategy != after.strategy || job == performanceJob && edit.voice != nil:
+		case !stillNeeded || before.strategy != after.strategy || job == performanceJob && voiceChanged:
 			entry.Dependency = "changed"
 		default:
 			oldScript, oldSpeech := original.recordingScript(job, before.strategy)
@@ -267,7 +288,7 @@ func (s *ImpactSummary) compareRecordings(before, after *approvalView, id string
 			if take.Origin == "imported" {
 				entry.RequestIdentity = "unassessed"
 			}
-			if !needsListening && edit.field != "bible" {
+			if !needsListening && !reviewBible {
 				coverage, err := before.tx.takeCoverage(take)
 				if err != nil {
 					return err

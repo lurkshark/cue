@@ -233,6 +233,15 @@ Enforce finite documented limits on program and argument bytes, interpreter step
 ### CUE-075
 Large reports MUST return bounded summaries, requested fields, total and omitted counts and a snapshot-bound continuation. show MUST page the same results without leakage after a project switch. Expired pages return a rerun action. No implicit encoded media.
 
+### CUE-076
+During a run reads MUST see prior staged changes, including affected scenes and derived stale status, while project.base stays immutable. Preview returns an impact summary and discards staged changes. A collection iteration MUST preserve membership at iteration start.
+
+### CUE-077
+Require a nonblank key and reason for --apply. Direct apply MUST validate and atomically commit all permitted changes with actor, reason, prior and resulting revisions and a receipt. A read-only or no-op execution cannot advance content. A late error, changed base or lost authority MUST leave no partial update and identify the conflict.
+
+### CUE-078
+A retry using the same key, caller, project, script, imports and arguments MUST return the original successful receipt even after later changes. Reject different inputs under an existing key. A script MUST NOT elevate its mode or make a purchase.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -576,3 +585,15 @@ Large reports MUST return bounded summaries, requested fields, total and omitted
 - host-boundaries: Argument bytes default to 64 KiB, and each run, eval, or page receipt defaults to 1 MiB. Positive integer overrides can lower those ceilings, and hosted captures are limited to 16 MiB with 128 levels of nesting.
 
 - host-boundaries: Report pages expire after one hour in the user cache and are scoped to the resolved project root and marker identity. If an individual remaining row cannot fit in a page, return `LIMIT_EXCEEDED` instead of issuing an unusable continuation.
+
+- private-working-state: `Scene.line(id)` takes a bare dialogue cue ID and exposes `text` and `set_text(text)`. `Voice.direction` is readable and assignable on the working copy. `project.brief.update(title=...)` stages the working title and `project.brief.update(bible=...)` stages long-form Markdown using the document exchange rules. Policy changes require the existing producer choice command.
+
+- private-working-state: Direct apply returns `mode: "apply"` and a `receipt` with `id`, `actor`, `reason`, `prior_revision`, `revision`, and `recorded_at` in integer Unix milliseconds. The CLI actor is `agent`. The host samples the receipt clock after staging and before acquiring the catalog write transaction. A successful run with no content changes returns a receipt with equal prior and resulting revisions.
+
+- private-working-state: A changed base returns `STALE_RUN_BASE`. A current policy that requires the producer to choose the edit returns `RUN_AUTHORITY_REQUIRED`. When both checks fail, either diagnostic can identify the conflict.
+
+- private-working-state: A changed script or reason under a successful key returns `RUN_KEY_CONFLICT`. The reason is an apply argument for retry identity. Failed runs leave the key available.
+
+- private-working-state: Working and base brief handles expose `title` and `bible` for inspection. A title-only edit reports `title` in `changed_fields` as a project metadata change.
+
+- private-working-state: Direct apply permits the supported edits under delegated and autonomous policy. Consultative policy permits receipts for runs with no net content changes.

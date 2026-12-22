@@ -8,7 +8,7 @@ import (
 )
 
 // Inspection reads committed production data from one catalog transaction.
-// Close releases the snapshot. There are no write operations on this view.
+// Close releases the snapshot. Working views share its transaction.
 type Inspection struct {
 	Identity
 	Title string
@@ -16,6 +16,7 @@ type Inspection struct {
 	tx       *catalogTx
 	project  *Project
 	approval *approvalView
+	edits    *workingEdits
 }
 
 type InspectionScene struct {
@@ -60,7 +61,7 @@ func (v *Inspection) Scenes() ([]InspectionScene, error) {
 	}
 	scenes := make([]InspectionScene, 0, len(stored))
 	for _, record := range stored {
-		scene, err := record.inspectionScene()
+		scene, err := v.inspectionScene(record)
 		if err != nil {
 			return nil, err
 		}
@@ -74,6 +75,15 @@ func (v *Inspection) Scene(id string) (InspectionScene, error) {
 	if err != nil {
 		return InspectionScene{}, err
 	}
+	return v.inspectionScene(stored)
+}
+
+func (v *Inspection) inspectionScene(stored storedScene) (InspectionScene, error) {
+	if v.edits != nil {
+		if scene, ok := v.edits.scenes[strings.TrimPrefix(stored.Ref, ScenePrefix)]; ok {
+			return scene, nil
+		}
+	}
 	return stored.inspectionScene()
 }
 
@@ -85,6 +95,11 @@ func (s storedScene) inspectionScene() (InspectionScene, error) {
 func (v *Inspection) Voice(id string) (Voice, error) {
 	if !catalogID.MatchString(id) {
 		return Voice{}, fmt.Errorf("%w: %q", ErrVoiceMissing, id)
+	}
+	if v.edits != nil {
+		if voice, ok := v.edits.voices[id]; ok {
+			return voice, nil
+		}
 	}
 	return v.tx.requireVoice(id)
 }
@@ -130,6 +145,9 @@ func (v *Inspection) approvals() (*approvalView, error) {
 		view, err := v.project.approvalView(v.tx)
 		if err != nil {
 			return nil, err
+		}
+		if v.edits != nil {
+			view = view.withEdits(v.edits.scenes, v.edits.voices)
 		}
 		v.approval = view
 	}

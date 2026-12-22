@@ -70,18 +70,24 @@ func (p *Project) ImportBrief(path, ref, base string) (Identity, string, error) 
 	if body == current.Text {
 		return identity, current.BriefRevision, nil
 	}
-	if !tx.hasBriefReplacements {
-		if _, err := tx.Exec(briefReplacementsSchema); err != nil {
-			return Identity{}, "", err
-		}
-	}
 	if err := tx.recordRevision(&identity, nil); err != nil {
 		return Identity{}, "", err
 	}
-	if _, err := tx.Exec(`INSERT INTO brief_replacements (revision, body) VALUES (?, ?)`, identity.Revision, body); err != nil {
+	if err := tx.saveBriefReplacement(identity.Revision, body); err != nil {
 		return Identity{}, "", err
 	}
 	return identity, identity.Revision, tx.Commit()
+}
+
+func (c *catalogTx) saveBriefReplacement(revision, body string) error {
+	if !c.hasBriefReplacements {
+		if _, err := c.Exec(briefReplacementsSchema); err != nil {
+			return err
+		}
+		c.hasBriefReplacements = true
+	}
+	_, err := c.Exec(`INSERT INTO brief_replacements (revision, body) VALUES (?, ?)`, revision, body)
+	return err
 }
 
 func validBriefText(body string) bool {

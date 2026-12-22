@@ -12,12 +12,13 @@ import (
 )
 
 // Object identity is scoped by family and, for cues, the owning scene.
-// All objects in an execution belong to the same project snapshot.
+// A handle uses either the working view or the immutable starting view.
 type object struct {
 	host     *execution
 	family   string
 	id       string
 	scope    string
+	base     bool
 	revision string
 	data     any
 }
@@ -63,7 +64,7 @@ func (o *object) members() []member {
 
 func (o *object) Attr(name string) (starlark.Value, error) {
 	for _, m := range o.members() {
-		if m.Name == name {
+		if m.Name == name && (!m.runOnly || o.host.working != nil) {
 			value, err := m.get(o)
 			if err != nil {
 				return nil, &Error{Operation: o.family + "." + name, Err: err}
@@ -78,67 +79,76 @@ func (o *object) AttrNames() []string {
 	members := o.members()
 	names := make([]string, 0, len(members))
 	for _, m := range members {
-		names = append(names, m.Name)
+		if !m.runOnly || o.host.working != nil {
+			names = append(names, m.Name)
+		}
 	}
 	return names
 }
 
+func (o *object) view() *project.Inspection {
+	if o.base || o.host.working == nil {
+		return o.host.view
+	}
+	return o.host.working.Inspection
+}
+
 func projectScenes(o *object) (starlark.Value, error) {
-	scenes, err := o.host.view.Scenes()
+	scenes, err := o.view().Scenes()
 	if err != nil {
 		return nil, err
 	}
 	values := make([]starlark.Value, 0, len(scenes))
 	for _, scene := range scenes {
-		values = append(values, o.host.sceneObject(scene))
+		values = append(values, o.sceneObject(scene))
 	}
 	return frozenList(values), nil
 }
 
 func projectScene(o *object, id string) (starlark.Value, error) {
-	scene, err := o.host.view.Scene(id)
+	scene, err := o.view().Scene(id)
 	if err != nil {
 		return nil, &Error{Subject: &id, Err: err}
 	}
-	return o.host.sceneObject(scene), nil
+	return o.sceneObject(scene), nil
 }
 
-func (e *execution) sceneObject(scene project.InspectionScene) *object {
+func (o *object) sceneObject(scene project.InspectionScene) *object {
 	id := strings.TrimPrefix(scene.Ref, project.ScenePrefix)
-	return &object{host: e, family: "Scene", id: id, revision: scene.Revision, data: scene}
+	return &object{host: o.host, base: o.base, family: "Scene", id: id, revision: scene.Revision, data: scene}
 }
 
 func projectVoice(o *object, id string) (starlark.Value, error) {
-	voice, err := o.host.view.Voice(id)
+	voice, err := o.view().Voice(id)
 	if err != nil {
 		return nil, &Error{Subject: &id, Err: err}
 	}
-	return &object{family: "Voice", id: id, revision: voice.VoiceRevision}, nil
+	return &object{host: o.host, base: o.base, family: "Voice", id: id, revision: voice.VoiceRevision}, nil
 }
 
 func sceneCues(o *object) (starlark.Value, error) {
 	scene := o.data.(project.InspectionScene)
 	values := make([]starlark.Value, 0, len(scene.Cues))
 	for _, cue := range scene.Cues {
-		values = append(values, &object{family: "Cue", id: cue.ID, scope: o.id, revision: o.revision, data: cue})
+		values = append(values, &object{host: o.host, base: o.base, family: "Cue", id: cue.ID, scope: o.id, revision: o.revision, data: cue})
 	}
 	return frozenList(values), nil
 }
 
 func sceneStale(o *object) (starlark.Value, error) {
-	stale, err := o.host.view.SceneStale(o.data.(project.InspectionScene))
+	stale, err := o.view().SceneStale(o.data.(project.InspectionScene))
 	return starlark.Bool(stale), err
 }
 
 func sceneTake(o *object, job string) (starlark.Value, error) {
-	take, err := o.host.view.SceneTake(o.data.(project.InspectionScene), job)
+	take, err := o.view().SceneTake(o.data.(project.InspectionScene), job)
 	if err != nil {
 		return nil, &Error{Subject: &job, Err: err}
 	}
 	if take == nil {
 		return starlark.None, nil
 	}
-	return &object{family: "Take", id: strings.TrimPrefix(take.Ref, project.TakePrefix), revision: take.Revision}, nil
+	return &object{host: o.host, base: o.base, family: "Take", id: strings.TrimPrefix(take.Ref, project.TakePrefix), revision: take.Revision}, nil
 }
 
 func cueStart(o *object) (starlark.Value, error) {

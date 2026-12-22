@@ -24,7 +24,8 @@ type Symbol struct {
 
 type member struct {
 	Symbol
-	get func(*object) (starlark.Value, error)
+	runOnly bool
+	get     func(*object) (starlark.Value, error)
 }
 
 type family struct {
@@ -35,7 +36,7 @@ type family struct {
 var families = []family{
 	{"project", []member{
 		property("title", "string", "The current title answer, or an empty string before it is supplied.", "project.title", "", func(o *object) (starlark.Value, error) {
-			return starlark.String(o.host.view.Title), nil
+			return starlark.String(o.view().Title), nil
 		}),
 		revision("project.revision"),
 		property("scenes", "list[Scene]", "Active scenes in playback order, including drafts.", "project.scenes", "", projectScenes),
@@ -43,6 +44,11 @@ var families = []family{
 			"project.scene(project.scenes[0].id) if project.scenes else None", "", projectScene),
 		lookup("voice", "id", "Voice", "Find a voice card by bare catalog ID.",
 			`project.voice("narrator")`, "Import a voice card with ID narrator.", projectVoice),
+		runMember("base", "base", "project", "The immutable starting snapshot.",
+			"report(project.base.revision)", "", projectBase),
+		property("brief", "Brief", "The working production brief.", "project.brief.title", "", projectBrief),
+		runMember("impact", "impact()", "Impact", "Inspect the cumulative effect of staged edits.",
+			"report(project.impact().summary())", "", projectImpact),
 	}},
 	{"Scene", []member{
 		identity("[s.id for s in project.scenes]"),
@@ -55,6 +61,8 @@ var families = []family{
 			"[s.id for s in project.scenes if s.stale]", "", sceneStale),
 		lookup("take", "job", "Take | None", "Read the current raw selection. Use performance, or a sound cue ID for a layered sound job.",
 			`[s.take("performance") for s in project.scenes]`, "", sceneTake),
+		lookup("line", "id", "Line", "Find a dialogue cue by bare ID.",
+			`project.scene("01").line("opening")`, "Create scene 01 with a dialogue cue named opening.", sceneLine),
 	}},
 	{"Cue", []member{
 		identity("[c.id for s in project.scenes for c in s.cues]"),
@@ -70,6 +78,32 @@ var families = []family{
 	{"Voice", []member{
 		withPrerequisite(identity(`project.voice("narrator").id`), "Import a voice card with ID narrator."),
 		withPrerequisite(revision(`project.voice("narrator").revision`), "Import a voice card with ID narrator."),
+		withPrerequisite(property("direction", "string", "Voice direction. Assign a nonblank value to stage a change in cue run.",
+			`project.voice("narrator").direction`, "", voiceDirection), "Import a voice card with ID narrator."),
+	}},
+	{"Brief", []member{
+		property("title", "string", "The current working title.", "project.brief.title", "", func(o *object) (starlark.Value, error) {
+			return starlark.String(o.view().Title), nil
+		}),
+		withPrerequisite(property("bible", "string", "The frozen or staged long-form Markdown brief.",
+			"project.brief.bible", "", func(o *object) (starlark.Value, error) {
+				bible, err := o.view().Bible()
+				return starlark.String(bible), err
+			}), "Freeze the production brief with cue setup."),
+		runMember("update", "update(*, title: string = omitted, bible: string = omitted)", "None",
+			"Stage a working title or replace the frozen Markdown brief.",
+			`project.brief.update(title="Harbor at Night")`, "", briefUpdate),
+	}},
+	{"Line", []member{
+		withPrerequisite(property("text", "string", "The canonical dialogue text.", `project.scene("01").line("opening").text`,
+			"", lineText), "Create scene 01 with a dialogue cue named opening."),
+		runMember("set_text", "set_text(text: string)", "None", "Stage a change to the line's canonical text.",
+			`project.scene("01").line("opening").set_text("The harbor light is on.")`,
+			"Create scene 01 with a dialogue cue named opening.", lineSetText),
+	}},
+	{"Impact", []member{
+		runMember("summary", "summary()", "dict", "Return affected scenes, recording dependencies, decisions, and listening work.",
+			"report(project.impact().summary())", "", impactSummary),
 	}},
 	{"Take", []member{
 		identity(`[t.id for t in [s.take("performance") for s in project.scenes] if t != None]`),
@@ -91,6 +125,13 @@ func property(name, returns, description, expression, units string, get func(*ob
 		Name: name, Signature: name, Returns: returns, Description: description, Units: units,
 		Modes: []string{"eval", "run"}, Examples: []Example{{Args: []string{"eval", expression}}},
 	}, get: get}
+}
+
+func runMember(name, signature, returns, description, script, prerequisite string, get func(*object) (starlark.Value, error)) member {
+	return member{Symbol: Symbol{
+		Name: name, Signature: signature, Returns: returns, Description: description,
+		Modes: []string{"run"}, Examples: []Example{{Args: []string{"run", "-"}, Stdin: script + "\n", Requires: prerequisite}},
+	}, runOnly: true, get: get}
 }
 
 func identity(expression string) member {

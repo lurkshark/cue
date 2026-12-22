@@ -1,0 +1,201 @@
+package project
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+var (
+	ErrStaleRunBase   = errors.New("run base does not match the current project revision")
+	ErrRunAuthority   = errors.New("current editorial policy requires the producer to choose the edit")
+	ErrRunKeyConflict = errors.New("run key is already bound to different inputs")
+)
+
+const runReceiptsSchema = `
+CREATE TABLE IF NOT EXISTS run_receipts (
+	project_id TEXT NOT NULL,
+	key TEXT NOT NULL,
+	inputs TEXT NOT NULL,
+	id TEXT NOT NULL UNIQUE,
+	actor TEXT NOT NULL,
+	reason TEXT NOT NULL,
+	prior_revision TEXT NOT NULL,
+	revision TEXT NOT NULL,
+	recorded_at INTEGER NOT NULL,
+	result BLOB NOT NULL,
+	PRIMARY KEY (project_id, key)
+) STRICT;`
+
+// RunInputs identifies one request independently of its base revision.
+type RunInputs struct {
+	Key, Actor, Reason, ScriptDigest string
+	Imports, Arguments               []string
+}
+
+type RunReceipt struct {
+	ID            string `json:"id"`
+	Actor         string `json:"actor"`
+	Reason        string `json:"reason"`
+	PriorRevision string `json:"prior_revision"`
+	Revision      string `json:"revision"`
+	RecordedAt    int64  `json:"recorded_at"`
+}
+
+func (v *Inspection) RunRetry(inputs RunInputs) ([]byte, error) {
+	return v.tx.runRetry(v.Project, inputs)
+}
+
+func (c *catalogTx) runRetry(projectID string, inputs RunInputs) ([]byte, error) {
+	if c == nil || !c.hasRunReceipts {
+		return nil, nil
+	}
+	var saved string
+	var result []byte
+	err := c.QueryRow(`SELECT inputs, result FROM run_receipts WHERE project_id = ? AND key = ?`,
+		projectID, inputs.Key).Scan(&saved, &result)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if saved != fingerprint(inputs) {
+		return nil, fmt.Errorf("%w: %q", ErrRunKeyConflict, inputs.Key)
+	}
+	return result, nil
+}
+
+// RunCommit reserves receipt and revision identities so the host can size the
+// complete result before the catalog transaction.
+type RunCommit struct {
+	work     *WorkingCopy
+	inputs   RunInputs
+	identity Identity
+	receipt  RunReceipt
+}
+
+func (w *WorkingCopy) PrepareCommit(inputs RunInputs, recordedAt int64) RunCommit {
+	next := w.Identity
+	if w.changed() {
+		next.Revision = newContentRevision()
+	}
+	return RunCommit{
+		work: w, inputs: inputs, identity: next,
+		receipt: RunReceipt{ID: "run_" + rand.Text(), Actor: inputs.Actor, Reason: inputs.Reason,
+			PriorRevision: w.Revision, Revision: next.Revision, RecordedAt: recordedAt},
+	}
+}
+
+func (c RunCommit) ResultIdentity() Identity { return c.identity }
+func (c RunCommit) Receipt() RunReceipt      { return c.receipt }
+
+// Commit atomically publishes the working copy and its bounded result. The
+// starting read transaction must be released before opening the write catalog.
+func (c RunCommit) Commit(ctx context.Context, result []byte) ([]byte, error) {
+	p := c.work.project
+	tx, err := p.beginCatalogContext(ctx, catalogWrite)
+	if err != nil {
+		return nil, err
+	}
+	if tx == nil {
+		tx, err = p.beginCatalogContext(ctx, catalogCreate)
+		if err != nil {
+			return nil, err
+		}
+	}
+	defer tx.close()
+
+	// A concurrent identical request may have won while this script ran.
+	if saved, err := tx.runRetry(c.identity.Project, c.inputs); err != nil || saved != nil {
+		return saved, err
+	}
+	live, err := tx.identity(p.initial)
+	if err != nil {
+		return nil, err
+	}
+	if live != c.work.Identity {
+		return nil, fmt.Errorf("%w: current revision is %s", ErrStaleRunBase, live.Revision)
+	}
+	if c.receipt.Revision != c.receipt.PriorRevision {
+		if err := c.writeEdits(tx); err != nil {
+			return nil, err
+		}
+	}
+	if !tx.hasRunReceipts {
+		if _, err := tx.Exec(runReceiptsSchema); err != nil {
+			return nil, err
+		}
+	}
+	r := c.receipt
+	if _, err := tx.Exec(`INSERT INTO run_receipts
+		(project_id, key, inputs, id, actor, reason, prior_revision, revision, recorded_at, result)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		live.Project, c.inputs.Key, fingerprint(c.inputs), r.ID, r.Actor, r.Reason, r.PriorRevision, r.Revision, r.RecordedAt, result); err != nil {
+		return nil, err
+	}
+	return result, tx.Commit()
+}
+
+func (c RunCommit) writeEdits(tx *catalogTx) error {
+	w := c.work
+	interview, err := tx.interview()
+	if err != nil {
+		return err
+	}
+	if interview.Policy().Policy == "consultative" {
+		return ErrRunAuthority
+	}
+
+	var interviewBody *string
+	if w.Title != w.base.Title {
+		interview.Answers["title"] = w.Title
+		body, err := json.Marshal(interview)
+		if err != nil {
+			return err
+		}
+		interviewBody = new(string(body))
+	}
+	if err := tx.ensureSchema(); err != nil {
+		return err
+	}
+	if err := tx.insertRevision(c.identity.Revision, interviewBody); err != nil {
+		return err
+	}
+	if w.edits.bible != nil {
+		if err := tx.saveBriefReplacement(c.identity.Revision, *w.edits.bible); err != nil {
+			return err
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(w.edits.voices)) {
+		voice := w.edits.voices[id]
+		if _, err := tx.Exec(`UPDATE voices SET revision = ?, direction = ? WHERE id = ?`, c.identity.Revision, voice.Direction, id); err != nil {
+			return err
+		}
+	}
+	if len(w.edits.scenes) != 0 {
+		if err := tx.ensureSceneBook(); err != nil {
+			return err
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(w.edits.scenes)) {
+		scene := w.edits.scenes[id]
+		doc := sceneInput{SceneScript: scene.SceneScript, Source: scene.Source, Draft: scene.Draft}
+		if err := doc.validate(tx, scene.Ref, true); err != nil {
+			return err
+		}
+		body, err := json.Marshal(scene.SceneScript)
+		if err != nil {
+			return err
+		}
+		if err := tx.saveSceneDocument(id, c.identity.Revision, doc.Source, doc.Draft, new(string(body))); err != nil {
+			return err
+		}
+	}
+	return nil
+}

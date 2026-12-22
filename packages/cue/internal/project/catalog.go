@@ -47,6 +47,7 @@ type catalogTx struct {
 	hasIssues             bool
 	hasIssueResolutions   bool
 	hasIssueOutcomeEvents bool
+	hasRunReceipts        bool
 }
 
 func (p *Project) beginCatalog(mode catalogMode) (*catalogTx, error) {
@@ -80,8 +81,9 @@ func (p *Project) beginCatalogContext(ctx context.Context, mode catalogMode) (*c
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'review_decisions'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'review_issues'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'issue_resolutions'),
-		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'issue_outcome_events')`).
-		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasPerformanceNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents)
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'issue_outcome_events'),
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'run_receipts')`).
+		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasPerformanceNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents, &c.hasRunReceipts)
 	if err != nil {
 		c.close()
 		return nil, err
@@ -140,7 +142,13 @@ func (c *catalogTx) identity(initial Identity) (Identity, error) {
 }
 
 func (c *catalogTx) recordRevision(id *Identity, interview *string) error {
-	id.Revision = "revision_" + rand.Text()
-	_, err := c.Exec(`INSERT INTO content_revisions (revision, interview) VALUES (?, ?)`, id.Revision, interview)
+	id.Revision = newContentRevision()
+	return c.insertRevision(id.Revision, interview)
+}
+
+func newContentRevision() string { return "revision_" + rand.Text() }
+
+func (c *catalogTx) insertRevision(revision string, interview *string) error {
+	_, err := c.Exec(`INSERT INTO content_revisions (revision, interview) VALUES (?, ?)`, revision, interview)
 	return err
 }

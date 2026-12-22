@@ -674,6 +674,12 @@ func scopedArgs(override string, args ...string) []string {
 func projectError(err error) *commandError {
 	message := err.Error()
 	switch {
+	case errors.Is(err, project.ErrStaleRunBase):
+		return &commandError{Code: "STALE_RUN_BASE", Message: message, Hint: "Run a fresh preview against the current revision before applying."}
+	case errors.Is(err, project.ErrRunAuthority):
+		return &commandError{Code: "RUN_AUTHORITY_REQUIRED", Message: message, Hint: "Preview the edit and ask the producer to choose it under the current policy."}
+	case errors.Is(err, project.ErrRunKeyConflict):
+		return &commandError{Code: "RUN_KEY_CONFLICT", Message: message, Hint: "Retry with the original script and arguments, or choose a fresh key for the changed request."}
 	case errors.Is(err, project.ErrSourceID):
 		return &commandError{Code: "INVALID_SOURCE_ID", Message: message, Hint: "Use an ID starting with an ASCII letter or digit, followed by letters, digits, underscores or hyphens. Use source:ID with cue show."}
 	case errors.Is(err, project.ErrSourceConflict):

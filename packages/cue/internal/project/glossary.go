@@ -191,7 +191,7 @@ func (p *Project) EditReading(term string, reading *string, apply bool, base str
 				ids = append(ids, id)
 			}
 		}
-		impact, err := p.compareImpact(tx, impactProposal{field: "reading", readings: matcher}, ids)
+		impact, err := p.compareImpact(tx, impactProposal{fields: []string{"reading"}, readings: matcher}, ids)
 		preview.Impact = &impact
 		return preview, err
 	}

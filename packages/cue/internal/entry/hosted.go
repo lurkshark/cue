@@ -2,11 +2,15 @@ package entry
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/lurkshark/cue/packages/cue/internal/hosted"
 	"github.com/lurkshark/cue/packages/cue/internal/project"
@@ -14,16 +18,26 @@ import (
 
 func inspectScript(override string, args []string, in io.Reader, pages reportPages) (any, *commandError) {
 	mode := args[0]
-	if len(args) != 2 || args[1] == "" {
-		return nil, &commandError{Code: "USAGE", Message: "Expected one argument for cue " + mode + ".", Hint: "Run cue help " + mode + " for usage."}
-	}
+	var request scriptRun
+	var input string
 	limits := hosted.EffectiveLimits(pages.getenv("CUE_HOST_LIMITS"))
-	input := args[1]
 	argumentBytes := len(override)
 	if mode == "run" {
-		argumentBytes += len(input)
-	} else if len(input) > limits.ProgramBytes {
-		return nil, scriptError(hosted.LimitError("program_bytes"))
+		var diagnostic *commandError
+		request, diagnostic = parseScriptRun(args[1:])
+		if diagnostic != nil {
+			return nil, diagnostic
+		}
+		input = request.path
+		argumentBytes += len(input) + len(request.key) + len(request.reason)
+	} else {
+		if len(args) != 2 || args[1] == "" {
+			return nil, &commandError{Code: "USAGE", Message: "Expected one expression for cue eval.", Hint: "Run cue help eval for usage."}
+		}
+		input = args[1]
+		if len(input) > limits.ProgramBytes {
+			return nil, scriptError(hosted.LimitError("program_bytes"))
+		}
 	}
 	if argumentBytes > limits.ArgumentBytes {
 		return nil, scriptError(hosted.LimitError("argument_bytes"))
@@ -66,18 +80,138 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		if err != nil {
 			return nil, scriptError(err)
 		}
-		return pages.receipt(p, view.Identity, mode, []hosted.Report{value}, limits, deadline)
+		result, diagnostic := pages.receipt(p, view.Identity, mode, []hosted.Report{value}, nil, nil, limits, deadline)
+		if diagnostic != nil {
+			return nil, diagnostic
+		}
+		return result, nil
+	}
+
+	inputs := project.RunInputs{Key: request.key, Actor: "agent", Reason: request.reason}
+	if request.apply {
+		inputs.ScriptDigest = fmt.Sprintf("%x", sha256.Sum256(source))
+		saved, err := view.RunRetry(inputs)
+		if err != nil {
+			return nil, hostedRunError(err, deadline)
+		}
+		if saved != nil {
+			return savedRunResult(saved, limits, deadline)
+		}
 	}
 
 	filename := input
 	if input == "-" {
 		filename = "<stdin>"
 	}
-	reports, err := hosted.Run(view, filename, source, limits, deadline)
+	working := view.WorkingCopy()
+	reports, err := hosted.Run(view, working, filename, source, limits, deadline)
 	if err != nil {
 		return nil, scriptError(err)
 	}
-	return pages.receipt(p, view.Identity, mode, reports, limits, deadline)
+	impact, err := working.Impact()
+	if err != nil {
+		return nil, hostedRunError(err, deadline)
+	}
+	view.Close()
+	if !request.apply {
+		result, diagnostic := pages.receipt(p, view.Identity, "preview", reports, &impact, nil, limits, deadline)
+		if diagnostic != nil {
+			return nil, diagnostic
+		}
+		return result, nil
+	}
+
+	if err := hosted.CheckDeadline(deadline); err != nil {
+		return nil, scriptError(err)
+	}
+	commit := working.PrepareCommit(inputs, pages.now().UnixMilli())
+	receipt := commit.Receipt()
+	encoded, diagnostic := pages.receipt(p, commit.ResultIdentity(), "apply", reports, &impact, &receipt, limits, deadline)
+	if diagnostic != nil {
+		return nil, diagnostic
+	}
+	result, err := commit.Commit(ctx, encoded)
+	if err != nil {
+		return nil, hostedRunError(err, deadline)
+	}
+	// The transaction handles the deadline before publication. After a successful
+	// commit, return its receipt even if encoding or scheduling used the last of the time budget.
+	return resultWithinLimit(result, limits)
+}
+
+type scriptRun struct {
+	path, key, reason string
+	apply             bool
+}
+
+func parseScriptRun(args []string) (scriptRun, *commandError) {
+	var run scriptRun
+	usage := func(message string) (scriptRun, *commandError) {
+		return scriptRun{}, &commandError{Code: "USAGE", Message: message, Hint: "Use cue run [--apply --key KEY --reason TEXT] FILE|-. Supply a nonblank key and reason to apply."}
+	}
+	var keySet, reasonSet bool
+	for i := 0; i < len(args); i++ {
+		switch arg := args[i]; arg {
+		case "--apply":
+			if run.apply {
+				return usage("Supply --apply once.")
+			}
+			run.apply = true
+		case "--key", "--reason":
+			if i+1 >= len(args) {
+				return usage("Supply a value for " + arg + ".")
+			}
+			i++
+			if arg == "--key" && !keySet {
+				run.key, keySet = args[i], true
+			} else if arg == "--reason" && !reasonSet {
+				run.reason, reasonSet = args[i], true
+			} else {
+				return usage("Supply " + arg + " once.")
+			}
+		default:
+			if run.path != "" || arg == "" || strings.HasPrefix(arg, "--") {
+				return usage("Expected one script path or - for stdin.")
+			}
+			run.path = arg
+		}
+	}
+	if run.path == "" {
+		return usage("Expected one script path or - for stdin.")
+	}
+	if !run.apply && (keySet || reasonSet) {
+		return usage("--key and --reason require --apply.")
+	}
+	if run.apply {
+		if strings.TrimSpace(run.key) == "" || !utf8.ValidString(run.key) {
+			return usage("--apply requires a nonblank UTF-8 --key.")
+		}
+		if strings.TrimSpace(run.reason) == "" || !utf8.ValidString(run.reason) {
+			return usage("--apply requires a nonblank UTF-8 --reason.")
+		}
+	}
+	return run, nil
+}
+
+func hostedRunError(err error, deadline time.Time) *commandError {
+	if errors.Is(err, context.DeadlineExceeded) || hosted.CheckDeadline(deadline) != nil {
+		return scriptError(hosted.TimeLimit)
+	}
+	return projectError(err)
+}
+
+func savedRunResult(result []byte, limits hosted.Limits, deadline time.Time) (any, *commandError) {
+	if err := hosted.CheckDeadline(deadline); err != nil {
+		return nil, scriptError(err)
+	}
+	return resultWithinLimit(result, limits)
+}
+
+func resultWithinLimit(result []byte, limits hosted.Limits) (any, *commandError) {
+	if len(result)+1 > limits.ResultBytes {
+		return nil, scriptError(hosted.LimitError("result_bytes"))
+	}
+	return json.RawMessage(result), nil
 }
 
 func readScript(path string, in io.Reader, maxBytes int) ([]byte, error) {
@@ -123,8 +257,16 @@ func scriptError(err error) *commandError {
 	case errors.Is(err, project.ErrVoiceMissing):
 		diagnostic = projectError(err)
 		diagnostic.Hint = "Run cue status for voice references, then pass the bare ID to project.voice."
-	case errors.Is(err, project.ErrRecordingJob):
+	case errors.Is(err, project.ErrRecordingJob),
+		errors.Is(err, project.ErrImpactCue), errors.Is(err, project.ErrImpactText),
+		errors.Is(err, project.ErrInvalidBrief), errors.Is(err, project.ErrBriefMissing),
+		errors.Is(err, project.ErrInvalidAnswers), errors.Is(err, project.ErrSceneRetired):
 		diagnostic = projectError(err)
+	}
+	var problem *project.SceneProblem
+	if errors.As(err, &problem) {
+		diagnostic.Subject = problem.Subject
+		diagnostic.includeSubject = true
 	}
 	var failure *hosted.Error
 	if errors.As(err, &failure) {

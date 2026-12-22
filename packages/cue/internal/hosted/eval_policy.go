@@ -13,7 +13,7 @@ func rejectOutput(_ *starlark.Thread, _ *starlark.Builtin, _ starlark.Tuple, _ [
 
 func mutationMethod(name string) bool {
 	switch name {
-	case "add", "append", "clear", "discard", "extend", "insert", "pop", "popitem", "remove", "setdefault", "update":
+	case "add", "append", "clear", "discard", "extend", "insert", "pop", "popitem", "remove", "setdefault", "set_text", "update":
 		return true
 	}
 	return false

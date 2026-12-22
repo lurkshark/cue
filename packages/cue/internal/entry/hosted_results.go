@@ -29,7 +29,7 @@ func collectionFromReport(report hosted.Report) (reportCollection, bool) {
 	return c, len(c.Values) > 1
 }
 
-func (h reportPages) receipt(p *project.Project, identity project.Identity, mode string, reports []hosted.Report, limits hosted.Limits, deadline time.Time) (any, *commandError) {
+func (h reportPages) receipt(p *project.Project, identity project.Identity, mode string, reports []hosted.Report, impact *project.ImpactSummary, commit *project.RunReceipt, limits hosted.Limits, deadline time.Time) (json.RawMessage, *commandError) {
 	values := make([]json.RawMessage, len(reports))
 	var result any
 	if mode == "eval" {
@@ -40,9 +40,11 @@ func (h reportPages) receipt(p *project.Project, identity project.Identity, mode
 		}
 		result = struct {
 			project.Identity
-			Mode    string            `json:"mode"`
-			Reports []json.RawMessage `json:"reports"`
-		}{identity, "preview", values}
+			Mode    string                 `json:"mode"`
+			Reports []json.RawMessage      `json:"reports"`
+			Impact  *project.ImpactSummary `json:"impact"`
+			Receipt *project.RunReceipt    `json:"receipt,omitempty"`
+		}{identity, mode, values, impact, commit}
 	}
 	raw, err := json.Marshal(result)
 	if err != nil {
@@ -57,8 +59,14 @@ func (h reportPages) receipt(p *project.Project, identity project.Identity, mode
 	}
 
 	id := rand.Text()
+	var now time.Time
+	if commit != nil {
+		now = time.UnixMilli(commit.RecordedAt)
+	} else {
+		now = h.now()
+	}
 	snapshot := reportSnapshot{Identity: identity, Root: []byte(p.RootPath()),
-		ExpiresAt: h.now().Add(reportPageLifetime).UnixMilli(), Budget: limits.ResultBytes,
+		ExpiresAt: now.Add(reportPageLifetime).UnixMilli(), Budget: limits.ResultBytes,
 		Collections: make(map[int]reportCollection)}
 	ref := func(i int) string { return reportPagePrefix + id + ":" + strconv.Itoa(i) }
 	wrap := func(page reportPage) any { return page }
@@ -93,7 +101,7 @@ func (h reportPages) receipt(p *project.Project, identity project.Identity, mode
 		if err := hosted.CheckDeadline(deadline); err != nil {
 			return nil, scriptError(err)
 		}
-		if mode == "run" && len(reports[i].JSON) <= len(values[i])+spare {
+		if mode != "eval" && len(reports[i].JSON) <= len(values[i])+spare {
 			spare -= len(reports[i].JSON) - len(values[i])
 			values[i] = reports[i].JSON
 			delete(snapshot.Collections, i)

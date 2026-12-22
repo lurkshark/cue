@@ -23,6 +23,7 @@ func (e *Error) Unwrap() error { return e.Err }
 
 type execution struct {
 	view      *project.Inspection
+	working   *project.WorkingCopy
 	reports   []Report
 	remaining int
 	deadline  time.Time
@@ -53,8 +54,8 @@ func Eval(view *project.Inspection, expression string, limits Limits, deadline t
 	return Report{}, executionError("eval", err, thread, limits, deadline)
 }
 
-func Run(view *project.Inspection, filename string, source []byte, limits Limits, deadline time.Time) ([]Report, error) {
-	e := &execution{view: view, remaining: SnapshotBytes, deadline: deadline}
+func Run(view *project.Inspection, working *project.WorkingCopy, filename string, source []byte, limits Limits, deadline time.Time) ([]Report, error) {
+	e := &execution{view: view, working: working, remaining: SnapshotBytes, deadline: deadline}
 	thread, done := scriptThread(limits, deadline)
 	defer done()
 	globals := e.globals()

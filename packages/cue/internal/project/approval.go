@@ -21,6 +21,7 @@ type approvalView struct {
 	scenes     map[string]approvalScene
 	statuses   map[string]ApprovalStatus
 	voiceEdits map[string]Voice
+	sceneEdits map[string]InspectionScene
 }
 
 type approvalScene struct {
@@ -50,19 +51,31 @@ func (p *Project) approvalView(tx *catalogTx) (*approvalView, error) {
 	return view, nil
 }
 
+func (v *approvalView) withEdits(scenes map[string]InspectionScene, voices map[string]Voice) *approvalView {
+	next := *v
+	next.scenes = make(map[string]approvalScene)
+	next.statuses = make(map[string]ApprovalStatus)
+	next.sceneEdits = scenes
+	next.voiceEdits = voices
+	return &next
+}
+
 func (v *approvalView) scene(id string) (approvalScene, error) {
 	if scene, found := v.scenes[id]; found {
 		return scene, nil
 	}
-	stored, err := v.tx.scene(id)
-	if err != nil {
-		return approvalScene{}, err
+	doc, edited := v.sceneEdits[id]
+	if !edited {
+		stored, err := v.tx.scene(id)
+		if err != nil {
+			return approvalScene{}, err
+		}
+		doc, err = stored.inspectionScene()
+		if err != nil {
+			return approvalScene{}, err
+		}
 	}
-	doc, err := stored.document()
-	if err != nil {
-		return approvalScene{}, err
-	}
-	scene := v.describeScene(doc, stored.revision)
+	scene := v.describeScene(doc.Scene, doc.Revision)
 	v.scenes[id] = scene
 	return scene, nil
 }
