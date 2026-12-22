@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T181120-dce39ad20884303ce77a0760
 ---
 
 ## Motivation
@@ -14,10 +16,10 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 6–9.
 
 ## Added
 
-### new:sound-library-asset
+### CUE-107
 Import MUST capture an immutable whole recording or exact selected excerpt as a reusable stereo asset with source hash, span, sample count, ID and output digest. Allow extraction from a superseded recording. Validate duration and non-silence. Never alter the original.
 
-### new:sound-library-library
+### CUE-108
 List, listen, inspect and export by stable ID across sessions. Hosted creation MUST obey preview and atomic apply. Reject colliding IDs, invalid ranges or damaged media. A later source edit MUST leave a stored extraction playable.
 
 ## Modified
@@ -25,3 +27,17 @@ List, listen, inspect and export by stable ID across sessions. Hosted creation M
 ## Removed
 
 ## Decisions
+
+- Sound import and inspection expose `ref` as `sound:ID`, the WAV `digest`, and `sample_rate`, `channels`, and `frames` on the stereo working clock. `cue sounds` returns summaries under `sounds` in creation order.
+- For a file or retained recording, `source_digest` identifies the original bytes. `source_sample_rate`, `source_start_frame`, and `source_end_frame` describe the half-open selection on its decoded clock, with the rounded-up EOF time resolving to the last frame boundary.
+- Reuse `SILENT_AUDIO` for a silent selection and `STALE_AUDIO_SOURCE` for damaged retained source or sound bytes. A retained-media diagnostic names the affected reference.
+
+## Notes
+
+- `CGO_ENABLED=0 GOPROXY=off go test -count=1 ./packages/cue/evals -run 'Test_CUE_(107|108)_' -v` built the evals and exercised the retained facade with synthetic PCM and offline transport. CUE-107 reached `cue sound` and returned `USAGE` after the caller-path and superseded-take fixtures initialized. CUE-108 reached the hosted runtime and returned `SCRIPT_FAILED` at `project.add_sound`, which is absent. The CLI help and API topic queries also reached their public lookup paths and reported the missing entries.
+- `CGO_ENABLED=0 GOPROXY=off fireweed verify sound-library` passed the evals phase with 693 passing cases, two skips, and 14 expected failures across CUE-107 and CUE-108, including parents of failed subtests. Existing B02 warnings remain for CUE-005, CUE-013, CUE-018, and CUE-060.
+- Implementation can add sound command routing and help in `packages/cue/internal/entry/run.go`, `listen.go`, and `help.go`, and use the media window and WAV code in `packages/cue/internal/media/`. The retained media and export helpers in `packages/cue/internal/project/media_store.go` and `export.go` can support durable bytes. The hosted boundary is in `packages/cue/internal/hosted/registry.go` and `audio.go`, with staging and transactional persistence in `packages/cue/internal/project/working_copy.go` and `run_commit.go`. These files are implementation-writable. The public facade built without a stub.
+## Provenance
+
+- evals 2026-12-22T18:16:42.786064Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=709 failing=14 passing=693
+
