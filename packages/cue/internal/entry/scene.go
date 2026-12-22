@@ -60,7 +60,7 @@ func (s *scene) valid() bool {
 }
 
 func (p *project) addScene(raw string) (any, *diagnostic) {
-	if p.Brief["approach"] == "" || p.Brief["audience"] == "" || p.Brief["strategy"] == "" {
+	if !p.briefComplete() {
 		return nil, &diagnostic{"BRIEF_REQUIRED", "Use cue next to finish the production brief."}
 	}
 	if p.Scene != nil {

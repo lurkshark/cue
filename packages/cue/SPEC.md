@@ -86,6 +86,12 @@ After take import, `cue show notes` MUST return exit 0, project, revision, ref, 
 ### CUE-026
 `cue help` and `cue --help` MUST return exit 0 with a guidance string outside projects and inside a malformed project without modifying files. Explain init and next, --project, next_args placeholders, brief and scene discovery, PCM WAV take import, review frame units and exclusive end, listening before reporting via note_args and how to retrieve notes.
 
+### CUE-027
+When discovery or an explicit root encounters a symbolic link at .cue, including a dangling link, project commands MUST fail with nonzero exit and error.code INVALID_PROJECT. Preserve the link, linked production and enclosing production. An explicit root pointing to a valid production through a symlink to its root MUST still work.
+
+### CUE-028
+A marker containing an impossible intake sequence (brief without story, scene without a complete brief or take without scene), an invalid take digest or inconsistent listening evidence (wrong take, blank text or range outside the take) MUST fail with nonzero exit and error.code INVALID_PROJECT on next and writes. Preserve the marker and never fall through to another project.
+
 ## Decisions
 
 - import-source: Retrying an import of the same bytes at the same ID returns the existing receipt without advancing the revision.

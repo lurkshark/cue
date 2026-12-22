@@ -2,11 +2,13 @@ package entry
 
 import (
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -82,7 +84,17 @@ func resolve(root string) (*project, *diagnostic) {
 		return nil, invalid
 	}
 	for {
-		marker := filepath.Join(root, ".cue", "project.json")
+		// Resolve links to the root, but never follow a redirected metadata
+		// directory or walk past a broken link into an enclosing production.
+		dir := filepath.Join(root, ".cue")
+		if info, err := os.Lstat(dir); err == nil {
+			if !info.IsDir() {
+				return nil, invalid
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, invalid
+		}
+		marker := filepath.Join(dir, "project.json")
 		info, err := os.Lstat(marker)
 		if err == nil {
 			if !info.Mode().IsRegular() {
@@ -90,13 +102,7 @@ func resolve(root string) (*project, *diagnostic) {
 			}
 			data, err := os.ReadFile(marker)
 			var p project
-			if err != nil || !utf8.Valid(data) || json.Unmarshal(data, &p) != nil || p.ID == "" || p.Revision == "" {
-				return nil, invalid
-			}
-			if p.Scene != nil && !p.Scene.valid() {
-				return nil, invalid
-			}
-			if p.Take != nil && (p.Scene == nil || p.Take.Rate <= 0 || p.Take.Frames <= 0) {
+			if err != nil || !utf8.Valid(data) || json.Unmarshal(data, &p) != nil || !p.valid() {
 				return nil, invalid
 			}
 			p.marker = marker
@@ -111,6 +117,45 @@ func resolve(root string) (*project, *diagnostic) {
 		}
 		root = parent
 	}
+}
+
+func (p *project) valid() bool {
+	if strings.TrimSpace(p.ID) == "" || strings.TrimSpace(p.Revision) == "" {
+		return false
+	}
+	if p.Story == "" && len(p.Brief) != 0 {
+		return false
+	}
+	for name, value := range p.Brief {
+		if !validAnswer(name, value) {
+			return false
+		}
+	}
+	if p.Scene != nil && (!p.briefComplete() || !p.Scene.valid()) {
+		return false
+	}
+	w := p.Take
+	if w == nil {
+		return len(p.Notes) == 0
+	}
+	if p.Scene == nil || w.Rate <= 0 || w.Rate > 1<<32-1 || w.Frames <= 0 || w.Frames > 1<<31-1 ||
+		(w.Channels != 1 && w.Channels != 2) || w.Duration != (w.Frames*1000+w.Rate-1)/w.Rate {
+		return false
+	}
+	if len(w.Digest) != 64 || w.Digest != strings.ToLower(w.Digest) {
+		return false
+	}
+	if _, err := hex.DecodeString(w.Digest); err != nil {
+		return false
+	}
+	// Notes from earlier brief revisions still refer to this immutable take.
+	for _, n := range p.Notes {
+		if n.Digest != w.Digest || n.Revision == "" || strings.TrimSpace(n.Text) == "" ||
+			n.Start < 0 || n.Start >= n.End || n.End > w.Frames {
+			return false
+		}
+	}
+	return true
 }
 
 // Serialize the revision check and atomic replacement across invocations.

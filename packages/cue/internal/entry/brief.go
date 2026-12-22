@@ -14,6 +14,21 @@ func (p *project) showBrief() map[string]any {
 	return map[string]any{"project": p.ID, "revision": p.Revision, "brief": p.Brief}
 }
 
+func (p *project) briefComplete() bool {
+	return p.Brief["approach"] != "" && p.Brief["audience"] != "" && p.Brief["strategy"] != ""
+}
+
+func validAnswer(name, value string) bool {
+	switch name {
+	case "approach", "audience", "sound":
+		return strings.TrimSpace(value) != "" && utf8.ValidString(value)
+	case "strategy":
+		return value == "integrated" || value == "layered"
+	default:
+		return false
+	}
+}
+
 func (p *project) updateBrief(args []string) (any, *diagnostic) {
 	if p.Story == "" {
 		return nil, &diagnostic{"NO_SOURCE", "Run cue import source PATH --id story first."}
@@ -26,20 +41,11 @@ func (p *project) updateBrief(args []string) (any, *diagnostic) {
 	updated.Brief = make(map[string]string)
 	maps.Copy(updated.Brief, p.Brief)
 	for len(args) > 0 {
-		flag, value := args[0], args[1]
-		if strings.TrimSpace(value) == "" || !utf8.ValidString(value) {
+		name, ok := strings.CutPrefix(args[0], "--")
+		if !ok || !validAnswer(name, args[1]) {
 			return nil, invalid
 		}
-		switch flag {
-		case "--approach", "--audience", "--sound":
-		case "--strategy":
-			if value != "integrated" && value != "layered" {
-				return nil, invalid
-			}
-		default:
-			return nil, invalid
-		}
-		updated.Brief[flag[2:]] = value
+		updated.Brief[name] = args[1]
 		args = args[2:]
 	}
 	if maps.Equal(p.Brief, updated.Brief) {
