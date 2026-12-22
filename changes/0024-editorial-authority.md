@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T131150-35fa6ccfa94af4a2c77456d1
 ---
 
@@ -45,7 +45,11 @@ Persist one selected resolution, actor, reason and new issue version. Reject una
 - The retained facade needs no stub. Implementation-writable entry points are `packages/cue/internal/entry/decide.go`, `issues.go`, `run.go`, and `help.go`. Policy and evidence binding, resolution history, and resume can use `packages/cue/internal/project/issues.go`, `interview.go`, `catalog.go`, and `setup.go`, or a new internal file beside the issue catalog.
 
 - `fireweed verify editorial-authority` passed the evals phase with CGO disabled, offline Go dependency resolution, and temporary caches. Fireweed reported existing case-count warnings for CUE-005, CUE-013, CUE-018, and CUE-060. The full module suite passed again with the new fail-first cases excluded.
+## Audit
+
+No findings; checked CUE-062, CUE-063
 ## Provenance
 
 - evals 2026-12-22T13:16:47.184841Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=405 failing=15 passing=386
+- audit 2026-12-22T13:17:18.853187Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
