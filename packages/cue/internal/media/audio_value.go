@@ -28,14 +28,18 @@ type AudioMetadata struct {
 	Channels         int          `json:"channels"`
 	Frames           int64        `json:"frames"`
 	TimeMap          AudioTimeMap `json:"time_map"`
+	Warnings         []CutWarning `json:"warnings,omitempty"`
 }
 
 // Audio owns or shares read-only interleaved stereo PCM16 on the working clock.
 type Audio struct {
-	pcm    []byte
-	source audioInfo
-	stage  string
-	origin int64
+	pcm      []byte
+	source   audioInfo
+	stage    string
+	origin   int64
+	gap      bool
+	spans    []AudioSpan // In the composed audio's original clock.
+	warnings []CutWarning
 }
 
 func (a Audio) Frames() int64 { return int64(len(a.pcm) / StereoFrameBytes) }
@@ -50,7 +54,7 @@ func (a Audio) Metadata() AudioMetadata {
 		Digest: a.source.Digest, Stage: a.stage, SourceSampleRate: a.source.SampleRate,
 		SourceChannels: a.source.Channels, SourceFrames: a.source.Frames,
 		SampleRate: StereoRate, Channels: 2, Frames: a.Frames(),
-		TimeMap: AudioTimeMap{a.origin, a.origin + a.Frames()},
+		TimeMap: AudioTimeMap{a.origin, a.origin + a.Frames()}, Warnings: a.warnings,
 	}
 }
 
@@ -116,7 +120,7 @@ func (r checkedReader) Read(p []byte) (int, error) {
 }
 
 func Silence(frames int64) Audio {
-	a := Audio{pcm: make([]byte, frames*StereoFrameBytes), stage: "silence",
+	a := Audio{pcm: make([]byte, frames*StereoFrameBytes), stage: "silence", gap: true,
 		source: audioInfo{SampleRate: StereoRate, Channels: 2, Frames: frames}}
 	header := a.wavHeader()
 	digest := sha256.New()
@@ -130,9 +134,14 @@ func (a Audio) Clip(start, end int64) (Audio, error) {
 	if start < 0 || end <= start || end > a.Frames() {
 		return Audio{}, fmt.Errorf("choose a nonempty frame range within the audio's %d frames", a.Frames())
 	}
+	return a.selection(start, end), nil
+}
+
+func (a Audio) selection(start, end int64) Audio {
 	a.pcm = a.pcm[start*StereoFrameBytes : end*StereoFrameBytes]
 	a.origin += start
-	return a, nil
+	a.warnings = nil
+	return a
 }
 
 func (a Audio) Gain(db float64, check func() error) (Audio, error) {

@@ -168,8 +168,8 @@ func (e *execution) listen(_ *starlark.Thread, b *starlark.Builtin, args starlar
 	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "audio", &value, "label", &label); err != nil {
 		return nil, err
 	}
-	o, ok := value.(*object)
-	if !ok || o.family != "Audio" {
+	audio, err := audioValue(value)
+	if err != nil {
 		return nil, errors.New("listen requires an Audio value")
 	}
 	if len(label) > e.remaining {
@@ -178,7 +178,9 @@ func (e *execution) listen(_ *starlark.Thread, b *starlark.Builtin, args starlar
 	if !utf8.ValidString(label) || strings.TrimSpace(label) == "" {
 		return nil, errors.New("listen requires a nonblank UTF-8 label")
 	}
-	audio := o.data.(media.Audio)
+	if audio.Frames() == 0 {
+		return nil, errors.New("listen requires audio with at least one frame")
+	}
 	if audio.Frames() > int64(e.audio.budget.AudioFrames) {
 		return nil, LimitError("audio_frames")
 	}

@@ -141,6 +141,10 @@ var families = []family{
 	{"audio", []member{
 		audioOperation("silence", "silence(ms: int)", "Create silence with an exact working frame count.",
 			"audio.silence(20)", "milliseconds", audioSilence),
+		audioEdit("join", "join(parts: list[Audio] | tuple[Audio], crossfade_ms: int | list[int] | tuple[int] = 0)", "Join ordered audio parts with equal-power overlaps. Supply one duration for all joins or one per join. Use silence for an explicit gap. The result maps every contributor.",
+			"audio.join([audio.silence(20), audio.silence(40)], crossfade_ms=5)", "milliseconds", audioJoin),
+		audioEdit("join_frames", "join_frames(parts: list[Audio] | tuple[Audio], crossfade_frames: int | list[int] | tuple[int] = 0)", "Join ordered audio parts with equal-power overlaps measured in exact frames. Supply one duration for all joins or one per join.",
+			"audio.join_frames([audio.silence(20), audio.silence(40)], crossfade_frames=[61])", "48 kHz working frames", audioJoin),
 	}},
 	{"Audio", []member{
 		audioOperation("clip", "clip(start: int, end: int)", "Select a half-open interval relative to this audio value.",
@@ -151,6 +155,18 @@ var families = []family{
 			"audio.silence(20).gain(-3)", "decibels", audioGain),
 		audioOperation("fade", "fade(in_ms: int, out_ms: int)", "Return audio with linear fades at its edges.",
 			"audio.silence(20).fade(3, 5)", "milliseconds", audioFade),
+		audioEdit("insert", "insert(at: int, material: Audio, crossfade_ms: int = 0)", "Insert material at a point in this audio with the requested equal-power overlap at each resulting join.",
+			"audio.silence(20).insert(10, audio.silence(8), crossfade_ms=2)", "milliseconds", audioInsert),
+		audioEdit("insert_frames", "insert_frames(at: int, material: Audio, crossfade_frames: int = 0)", "Insert material with an exact frame offset and overlap.",
+			"audio.silence(20).insert_frames(300, audio.silence(8), crossfade_frames=49)", "48 kHz working frames", audioInsert),
+		audioEdit("replace", "replace(start: int, end: int, material: Audio)", "Replace a half-open interval and close the joins. Reports include quieter boundary suggestions for abrupt cuts.",
+			"audio.silence(20).replace(2, 10, audio.silence(6))", "milliseconds", audioReplace),
+		audioEdit("replace_frames", "replace_frames(start: int, end: int, material: Audio)", "Replace a half-open interval of exact frames and close the joins.",
+			"audio.silence(20).replace_frames(60, 90, audio.silence(6))", "48 kHz working frames", audioReplace),
+		audioEdit("remove", "remove(start: int, end: int)", "Remove a half-open interval and close the gap. Reports include quieter boundary suggestions for abrupt cuts.",
+			"audio.silence(20).remove(2, 10)", "milliseconds", audioReplace),
+		audioEdit("remove_frames", "remove_frames(start: int, end: int)", "Remove a half-open interval of exact frames and close the gap.",
+			"audio.silence(20).remove_frames(60, 90)", "48 kHz working frames", audioReplace),
 	}},
 	{"Take", []member{
 		withPrerequisite(property("audio", "Audio", "Read the retained recording as immutable 48 kHz stereo audio.",
@@ -173,6 +189,10 @@ func audioOperation(name, signature, description, example, units string, call fu
 	m := property(name, "Audio", description, example, units, audioMethod(name, call))
 	m.Signature = signature
 	return m
+}
+
+func audioEdit(name, signature, description, example, units string, call func(*object, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error)) member {
+	return withUnits(runMember(name, signature, "Audio", description, "report("+example+")", "", audioMethod(name, call)), units)
 }
 
 var reportSymbol = Symbol{

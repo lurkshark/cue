@@ -39,7 +39,7 @@ func (o *object) CompareSameType(op syntax.Token, value starlark.Value, _ int) (
 	other := value.(*object)
 	equal := o.family == other.family && o.id == other.id && o.scope == other.scope
 	if equal && o.family == "Audio" {
-		equal = o.data.(media.Audio).SameSelection(other.data.(media.Audio))
+		equal = o == other || o.data.(media.Audio).SameSelection(other.data.(media.Audio))
 	}
 	switch op {
 	case syntax.EQL:
@@ -52,9 +52,6 @@ func (o *object) CompareSameType(op syntax.Token, value starlark.Value, _ int) (
 }
 
 func (o *object) MarshalJSON() ([]byte, error) {
-	if o.family == "Audio" {
-		return json.Marshal(o.data.(media.Audio).Metadata())
-	}
 	return json.Marshal(struct {
 		ID       string `json:"id"`
 		Type     string `json:"type"`

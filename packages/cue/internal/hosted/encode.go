@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"go.starlark.net/starlark"
+
+	"github.com/lurkshark/cue/packages/cue/internal/media"
 )
 
 // Report holds the JSON captured at the report call, or the value of eval.
@@ -65,6 +67,9 @@ func (e *reportEncoder) value(value starlark.Value, depth int) error {
 		raw, _ := json.Marshal(string(value))
 		return e.appendJSON(string(raw))
 	case *object:
+		if value.family == "Audio" {
+			return e.audio(value.data.(media.Audio))
+		}
 		raw, err := value.MarshalJSON()
 		if err != nil {
 			return err
@@ -113,6 +118,54 @@ func (e *reportEncoder) value(value starlark.Value, depth int) error {
 	default:
 		return fmt.Errorf("cannot encode %s as JSON", value.Type())
 	}
+}
+
+func (e *reportEncoder) audio(value media.Audio) error {
+	metadata := value.Metadata()
+	var raw []byte
+	var err error
+	if spans := value.Spans(); spans != nil {
+		// Bound the map while encoding it so a large composition cannot
+		// allocate an unbounded intermediate report.
+		mapped := reportEncoder{deadline: e.deadline, maxBytes: e.maxBytes - e.buf.Len()}
+		if err := mapped.appendJSON("["); err != nil {
+			return err
+		}
+		i := 0
+		for span := range spans {
+			if err := CheckDeadline(e.deadline); err != nil {
+				return err
+			}
+			if err := mapped.separator(i); err != nil {
+				return err
+			}
+			spanJSON, err := span.MarshalJSON()
+			if err != nil {
+				return err
+			}
+			if err := mapped.appendJSON(string(spanJSON)); err != nil {
+				return err
+			}
+			i++
+		}
+		if err := mapped.appendJSON("]"); err != nil {
+			return err
+		}
+		type timeMap struct {
+			media.AudioTimeMap
+			Spans json.RawMessage `json:"spans"`
+		}
+		raw, err = json.Marshal(struct {
+			media.AudioMetadata
+			TimeMap timeMap `json:"time_map"`
+		}{metadata, timeMap{metadata.TimeMap, mapped.buf.Bytes()}})
+	} else {
+		raw, err = json.Marshal(metadata)
+	}
+	if err != nil {
+		return err
+	}
+	return e.appendJSON(string(raw))
 }
 
 func (e *reportEncoder) separator(i int) error {

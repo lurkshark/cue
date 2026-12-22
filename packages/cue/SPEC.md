@@ -257,6 +257,12 @@ Silence MUST have exact length. Gain and fades MUST affect only the returned val
 ### CUE-083
 listen MUST return only requested labeled audio handles with range, stage, duration, identity and expiry. A new process MUST be able to hear the exact preview via the ordinary bridge. Reject wrong-project or expired handles and offer regeneration without granting a decision.
 
+### CUE-084
+Concatenate, trim, repeat and reorder immutable selections, with explicit gaps and per-join fades. Join MUST consume the overlap once with equal-power default. Return a source-to-result map including repeated spans, gaps and overlaps. Plain zero-overlap joins MUST preserve exact frames.
+
+### CUE-085
+An interior insertion MUST add material length minus twice its overlap and preserve samples outside both joins. Replacement and removal MUST close the intended range only. Reject excessive overlaps, negative durations and cuts outside the available source. Warn and suggest nearby quieter boundaries for abrupt nonquiet cuts.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -636,3 +642,13 @@ listen MUST return only requested labeled audio handles with range, stage, durat
 - immutable-clips: Synthetic silence uses the digest of its full 48 kHz stereo WAV and measures excerpt ranges from the start of that generated audio. Nonzero gain and fades use the `preview` stage and retain the input digest and time map. Fades are linear and gain saturates at the PCM16 limits.
 
 - immutable-clips: Auditions use the existing one-hour cache lifetime and scope retrieval to the physical project root and marker identity. Hosted audio uses cumulative decoded frame, scratch byte, and audition frame limits that can be lowered through `CUE_HOST_LIMITS`.
+
+- cut-and-insert: The frame variants are `audio.join_frames`, `Audio.insert_frames`, `Audio.replace_frames`, and `Audio.remove_frames`. `crossfade_ms` on `audio.join` and `crossfade_frames` on `audio.join_frames` accept either one duration for every join or a list with one duration per join in playback order. An omitted join overlap is zero, and an explicit gap is an `audio.silence` part.
+
+- cut-and-insert: A composed audio report exposes `time_map.spans`. Each span gives half-open `result_start_frame` and `result_end_frame` on the result's 48 kHz clock and a `kind` of `source` or `gap`. Source spans also give `source_digest`, `source_start_frame`, and `source_end_frame` on their source-aligned working clock. Overlap contributors share the corresponding result frames.
+
+- cut-and-insert: Audio reports expose each abrupt-cut advisory in `warnings` with `cut_frame` and `suggested_frame` relative to the immediate audio being cut. Suggestions leave the requested cut in place.
+
+- cut-and-insert: Splices are available in `cue run`. An insertion at either endpoint uses a single overlap, and removing the full range returns a reportable zero-frame value.
+
+- cut-and-insert: A one-frame overlap samples the midpoint of the equal-power curve. Abrupt cuts search within 10 ms for a lower local peak across both channels and report the original cut frame when no quieter boundary is found.
