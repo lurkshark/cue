@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: audit
+phase: impl
 run: 20261222T224014-c1d606ea76ff3c91d50f31d7
 ---
 
@@ -45,10 +45,11 @@ Export MUST copy verified bytes to a new path without registering approval. Publ
 - The focused CGO-disabled rerun compiled and failed at runtime for both IDs. The nonfinite CLI cases returned `USAGE` and the hosted case returned `SCRIPT_FAILED`, both without gain correction. Publication still returned `USAGE`. `CGO_ENABLED=0 GOPROXY=off fireweed verify deliver-lossless` passed again in evals with the same five B02 warnings.
 ## Audit
 
-- CUE-139: "Block overload, nonfinite samples or a ceiling violation with an actionable gain adjustment." - No assertion requires a gain adjustment when blocking nonfinite samples. The nonfinite gain and multiplier overflow cases accept any nonempty hint. Only overload and ceiling violations check for gain guidance.
+No findings; checked CUE-139, CUE-140
 ## Provenance
 
 - evals 2026-12-22T22:47:39.854141Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=921 failing=11 passing=910
 - audit 2026-12-22T22:48:28.692058Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-22T22:53:31.546815Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=923 failing=13 passing=910
+- audit 2026-12-22T22:53:58.557802Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
