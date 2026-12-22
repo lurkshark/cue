@@ -347,6 +347,12 @@ Place one sound repeatedly, sum overlaps at exact scene frames, support trim, fa
 ### CUE-113
 adjust_gain adds dB, set_gain replaces it. Replace or remove one placement without altering siblings. Apply MUST change only relevant mix and review identities. Reject duplicate placement IDs, invalid settings and overload at final encoding. Keep earlier playable results. When a placement replaces or masks disputed audio, require the same affected-issue check on commit.
 
+### CUE-114
+Persist manual confirmed line spans and named point markers in the original clock. Resolve an after-line placement from the confirmed end plus offset. Source-anchored placements MUST follow retained material through edits. Timeline placements MUST remain fixed. Report the resolved output clock for each.
+
+### CUE-115
+Reject conflicting anchors. Estimates alone never establish confirmation. Missing, partially cut, removed or duplicated anchors and changed takes MUST flag the affected placement, block final rendering and preserve the last good result until explicitly remapped.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -846,3 +852,15 @@ adjust_gain adds dB, set_gain replaces it. Replace or remove one placement witho
 - scene-placements: Placements take the whole dry `project.sound(id).audio` value. Each occurrence applies its own trims to that value. Explicit mix rendering and apply both check overload after summing the performance and all placements.
 
 - scene-placements: A net change to the occurrence settings creates a new mix review reference even if cancellation produces identical WAV bytes. The scene approval includes the committed mix identity. Removing the final occurrence leaves a performance-only mix when the scene has a performance.
+
+- verified-anchors: In `cue mark`, a dialogue cue ID takes a nonempty half-open span. Equal start and end with a distinct marker name records a point on that take for `take.marker(name)`. A digest mismatch returns `STALE_AUDIO_SOURCE` for the take.
+
+- verified-anchors: Apply `offset_ms` after mapping the verified source position onto the output clock. Use the existing `start_frame`, `direct_end_frame`, and `end_frame` fields for resolved placement positions on the 48 kHz scene clock.
+
+- verified-anchors: `project.impact().summary()` exposes unresolved entries in `unresolved_placements`, with `scene` as the scene ref, `placement` as the bare ID, and a `reason`. A conflicting placement call uses `INVALID_PLACEMENT`. Rendering with an unresolved anchor uses `UNRESOLVED_PLACEMENT_ANCHOR` with an affected placement ID as the subject.
+
+- verified-anchors: A point follows the first original frame at or after its time and must identify a frame before EOF. A line span can end at rounded-up EOF and includes the exact final frame.
+
+- verified-anchors: Placing a sound captures the current confirmed range and exact take identity. Updating a mark supplies new evidence for subsequent placements. Remove and recreate an existing placement to bind it to a different confirmation.
+
+- verified-anchors: Source offsets can be signed whole milliseconds as long as the resolved occurrence fits within the scene timeline. A changed mark advances the content revision and repeating the same mark reuses it.

@@ -107,6 +107,12 @@ func (v *Inspection) ScenePlacementInfo(id, at string) ([]PlacementInfo, error) 
 	if err != nil {
 		return nil, err
 	}
+	if at == "" && len(rows) != 0 {
+		rows, err = v.ResolvedPlacements(id, rows)
+		if err != nil {
+			return nil, err
+		}
+	}
 	info := make([]PlacementInfo, 0, len(rows))
 	for _, row := range rows {
 		info = append(info, row.PlacementInfo)
@@ -118,10 +124,21 @@ type stagedPlacementMix struct {
 	audio, performance media.Audio
 	take               Take
 	edit               *PerformanceEdit
+	frames             int64
+	placements         stagedPlacements
 }
 
-func (w *WorkingCopy) StagePlacementMix(id string, audio, performance media.Audio, take Take, edit *PerformanceEdit) {
-	w.edits.placementMixes[id] = stagedPlacementMix{audio, performance, take, edit}
+func (w *WorkingCopy) StagePlacementMix(id string, audio, performance media.Audio, take Take, edit *PerformanceEdit, items []Placement) error {
+	before, err := w.tx.scenePlacements(id, "")
+	if err != nil {
+		return err
+	}
+	frames := performance.Frames()
+	for _, placement := range items {
+		frames = max(frames, placement.EndFrame)
+	}
+	w.edits.placementMixes[id] = stagedPlacementMix{audio, performance, take, edit, frames, stagedPlacements{before, items}}
+	return nil
 }
 
 func (c RunCommit) writePlacementMixes(tx *catalogTx, repairs map[string][]repairRange, published *[]string) error {
@@ -136,17 +153,9 @@ func (c RunCommit) writePlacementMixes(tx *catalogTx, repairs map[string][]repai
 	}
 	for _, id := range slices.Sorted(maps.Keys(c.work.edits.placementMixes)) {
 		mix := c.work.edits.placementMixes[id]
-		staged, changed := c.work.edits.placements[id]
-		items := staged.current
-		if !changed {
-			var err error
-			items, err = tx.scenePlacements(id, "")
-			if err != nil {
-				return err
-			}
-		}
+		staged := mix.placements
 		ref, digest := PlacementMixPrefix+rand.Text(), mix.audio.Metadata().Digest
-		settings, err := json.Marshal(items)
+		settings, err := json.Marshal(staged.current)
 		if err != nil {
 			return err
 		}
@@ -245,4 +254,58 @@ func (c *catalogTx) placementRepair(issue Issue) (*placementMix, ReviewSpan, err
 	}
 	mix, err := c.placementMix("scene_id", strings.TrimPrefix(issue.Scene, ScenePrefix))
 	return mix, window, err
+}
+
+// A frozen performance option keeps the same prospective placement positions
+// in its repair checks. Only apply needs to encode the resulting scene mix.
+func (w *WorkingCopy) stageAnchoredProposalMixes(render bool) error {
+	if !w.tx.hasPlacementMixes {
+		return nil
+	}
+	remaining := int64(128 << 20)
+	reserve := func(bytes int64) error {
+		remaining -= bytes
+		if remaining < 0 {
+			return ErrPlacementMixLimit
+		}
+		return w.tx.ctx.Err()
+	}
+	load := func(id string) (media.Audio, error) {
+		sound, err := w.Sound(id)
+		if err != nil {
+			return media.Audio{}, err
+		}
+		if err := reserve(sound.Frames * media.StereoFrameBytes); err != nil {
+			return media.Audio{}, err
+		}
+		return w.ReadSoundAudio(sound, w.tx.ctx.Err)
+	}
+	for _, id := range slices.Sorted(maps.Keys(w.edits.performance)) {
+		items, err := w.Placements(id)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(items, func(p Placement) bool { return p.Source != nil }) {
+			continue
+		}
+		resolved, err := w.ResolvedPlacements(id, items)
+		if err != nil {
+			return err
+		}
+		if err := RequireResolvedPlacements(resolved); err != nil {
+			return err
+		}
+		edit := w.edits.performance[id]
+		var mix media.Audio
+		if render {
+			mix, err = RenderPlacements(id, edit.audio, resolved, load, reserve, w.tx.ctx.Err)
+			if err != nil {
+				return err
+			}
+		}
+		if err := w.StagePlacementMix(id, mix, edit.audio, edit.take, edit.previous, resolved); err != nil {
+			return err
+		}
+	}
+	return nil
 }

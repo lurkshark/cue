@@ -11,21 +11,24 @@ import (
 
 var (
 	ErrInvalidPlacement   = errors.New("invalid sound placement")
+	ErrPlacementMixLimit  = errors.New("scene mix exceeds the scratch memory limit")
 	ErrProposalPlacements = errors.New("saving a performance comparison requires committed placements")
 )
 
 type PlacementInfo struct {
-	ID             string  `json:"id"`
-	SoundID        string  `json:"sound_id"`
-	DryDigest      string  `json:"dry_digest"`
-	Anchor         string  `json:"anchor"`
-	SourceStart    int64   `json:"source_start_frame"`
-	SourceEnd      int64   `json:"source_end_frame"`
-	StartFrame     int64   `json:"start_frame"`
-	DirectEndFrame int64   `json:"direct_end_frame"`
-	EndFrame       int64   `json:"end_frame"`
-	GainDB         float64 `json:"gain_db"`
-	Pan            float64 `json:"pan"`
+	ID               string           `json:"id"`
+	SoundID          string           `json:"sound_id"`
+	DryDigest        string           `json:"dry_digest"`
+	Anchor           string           `json:"anchor"`
+	SourceStart      int64            `json:"source_start_frame"`
+	SourceEnd        int64            `json:"source_end_frame"`
+	StartFrame       int64            `json:"start_frame"`
+	DirectEndFrame   int64            `json:"direct_end_frame"`
+	EndFrame         int64            `json:"end_frame"`
+	GainDB           float64          `json:"gain_db"`
+	Pan              float64          `json:"pan"`
+	UnresolvedReason string           `json:"unresolved_reason,omitempty"`
+	Source           *PlacementSource `json:"source_anchor,omitempty"`
 }
 
 type Placement struct {
@@ -41,9 +44,6 @@ func InvalidPlacement(id, detail string) error {
 func (v *Inspection) ResolvePlacement(p Placement, soundAudio media.Audio) (Placement, error) {
 	if !catalogID.MatchString(p.ID) {
 		return Placement{}, InvalidPlacement(p.ID, "supply a valid bare placement ID")
-	}
-	if p.Anchor != "timeline" {
-		return Placement{}, InvalidPlacement(p.ID, "use the timeline anchor with at_ms")
 	}
 	soundID, ok := strings.CutPrefix(soundAudio.StoredSoundRef(), SoundPrefix)
 	if !ok {
@@ -67,7 +67,7 @@ func (v *Inspection) ResolvePlacement(p Placement, soundAudio media.Audio) (Plac
 	if err != nil {
 		return Placement{}, InvalidPlacement(p.ID, err.Error())
 	}
-	if p.StartFrame < 0 || p.StartFrame > media.MaxStereoWAVFrames-extent {
+	if p.Source == nil && (p.StartFrame < 0 || p.StartFrame > media.MaxStereoWAVFrames-extent) {
 		return Placement{}, InvalidPlacement(p.ID, "place the whole occurrence at a nonnegative position within the stereo WAV timeline")
 	}
 	p.SoundID, p.DryDigest = soundID, sound.Digest
@@ -95,6 +95,18 @@ func (v *Inspection) Placement(scene, id string) (Placement, error) {
 		return placements[i], nil
 	}
 	return Placement{}, InvalidPlacement(id, "use an existing placement ID in this scene")
+}
+
+func (v *Inspection) PlacementPosition(scene, id string) (PlacementInfo, error) {
+	p, err := v.Placement(scene, id)
+	if err != nil {
+		return PlacementInfo{}, err
+	}
+	items, err := v.ResolvedPlacements(scene, []Placement{p})
+	if err != nil {
+		return PlacementInfo{}, err
+	}
+	return items[0].PlacementInfo, nil
 }
 
 func placementIndex(placements []Placement, id string) int {
@@ -171,14 +183,18 @@ func (v *Inspection) PlacementPerformance(id string) (Take, *PerformanceEdit, er
 	if err != nil {
 		return Take{}, nil, err
 	}
+	if scene.Retired {
+		return Take{}, nil, sceneProblem(ErrSceneRetired, scene.Ref, "restore the scene before rendering its mix")
+	}
+	return v.placementPerformance(scene)
+}
+
+func (v *Inspection) placementPerformance(scene InspectionScene) (Take, *PerformanceEdit, error) {
 	view, err := v.approvals()
 	if err != nil {
 		return Take{}, nil, err
 	}
-	selected := view.selections[id][performanceJob]
-	if scene.Retired {
-		return Take{}, nil, sceneProblem(ErrSceneRetired, scene.Ref, "restore the scene before rendering its mix")
-	}
+	selected := view.selections[strings.TrimPrefix(scene.Ref, ScenePrefix)][performanceJob]
 	if scene.Draft || selected == "" {
 		return Take{}, nil, nil
 	}
@@ -201,6 +217,9 @@ func (v *Inspection) HasPlacementMix(id string) (bool, error) {
 }
 
 func RenderPlacements(scene string, base media.Audio, items []Placement, load func(string) (media.Audio, error), reserve func(int64) error, check func() error) (media.Audio, error) {
+	if err := RequireResolvedPlacements(items); err != nil {
+		return media.Audio{}, err
+	}
 	if err := reserve(int64(len(items)) * 256); err != nil {
 		return media.Audio{}, err
 	}

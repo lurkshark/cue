@@ -55,6 +55,7 @@ type catalogTx struct {
 	hasProposalReceipts   bool
 	hasSounds             bool
 	hasPlacementMixes     bool
+	hasTakeMarks          bool
 }
 
 func (p *Project) beginCatalog(mode catalogMode) (*catalogTx, error) {
@@ -96,8 +97,9 @@ func (p *Project) beginCatalogContext(ctx context.Context, mode catalogMode) (*c
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'proposals'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'proposal_receipts'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sound_assets'),
-		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'scene_placement_mixes')`).
-		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasPerformanceNames, &c.hasEditNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents, &c.hasRunReceipts, &c.hasStrategyChanges, &c.hasPerformanceEdits, &c.hasProposals, &c.hasProposalReceipts, &c.hasSounds, &c.hasPlacementMixes)
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'scene_placement_mixes'),
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'take_marks')`).
+		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasPerformanceNames, &c.hasEditNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents, &c.hasRunReceipts, &c.hasStrategyChanges, &c.hasPerformanceEdits, &c.hasProposals, &c.hasProposalReceipts, &c.hasSounds, &c.hasPlacementMixes, &c.hasTakeMarks)
 	if err != nil {
 		c.close()
 		return nil, err

@@ -104,7 +104,7 @@ func (w *WorkingCopy) placementIssueWindow(tx *catalogTx, id string, issue Issue
 				"the evidence maps to multiple passages and only some are changed by placements; clarify which passage needs repair")
 		}
 	}
-	frames := mix.audio.Frames()
+	frames := mix.frames
 	if frames == 0 {
 		return ReviewSpan{}, sceneProblem(ErrRepairScope, IssuePrefix+issue.ID, "the new mix has no audio to recheck")
 	}

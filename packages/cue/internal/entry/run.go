@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -206,9 +207,11 @@ func validProjectArgs(args []string) bool {
 			return len(args) >= 3
 		}
 		return len(args) >= 4
+	case "mark":
+		return len(args) == 7 && args[5] == "--sha"
 	case "impact":
-		if len(args) < 2 {
-			return false
+		if len(args) == 1 {
+			return true
 		}
 		switch args[1] {
 		case "line":
@@ -293,14 +296,27 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			return decideIssue(p, id, args[2:])
 		}
 		return decide(p, override, args[1:], handles.now)
+	case "mark":
+		start, startErr := strconv.ParseInt(args[3], 10, 64)
+		end, endErr := strconv.ParseInt(args[4], 10, 64)
+		if startErr != nil || endErr != nil {
+			return nil, &commandError{Code: "INVALID_MARK", Message: "Source mark bounds must be whole milliseconds.", Hint: "Run cue help mark for valid bounds.", Subject: args[2]}
+		}
+		mark := project.TakeMark{Take: project.TakePrefix + strings.TrimPrefix(args[1], project.TakePrefix), Name: args[2], Digest: args[6], StartMS: start, EndMS: end}
+		identity, markErr := p.MarkTake(mark)
+		result, err = struct {
+			projectResult
+			project.TakeMark
+		}{projectResult{identity, scopedArgs(override, "impact")}, mark}, markErr
 	case "impact":
 		var edit project.ImpactEdit
-		switch args[1] {
-		case "line":
+		switch {
+		case len(args) == 1:
+		case args[1] == "line":
 			edit = project.ImpactEdit{Field: "text", Target: args[2], Cue: args[3], Value: args[4]}
-		case "voice":
+		case args[1] == "voice":
 			edit = project.ImpactEdit{Field: "direction", Target: args[2], Value: args[3]}
-		case "bible", "strategy":
+		default:
 			edit = project.ImpactEdit{Field: args[1], Value: args[2]}
 		}
 		identity, summary, impactErr := p.PreviewImpact(edit)
@@ -764,6 +780,12 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "AMBIGUOUS_REPAIR_SCOPE", Message: message, Hint: "Ask the listener which occurrence they heard before applying the repair."}
 	case errors.Is(err, project.ErrProposalPlacements):
 		return &commandError{Code: "RUN_MODE_CONFLICT", Message: message, Hint: "Apply the placement changes before saving the comparison."}
+	case errors.Is(err, project.ErrInvalidMark):
+		return &commandError{Code: "INVALID_MARK", Message: message, Hint: "Use cue help mark for line spans and named points."}
+	case errors.Is(err, project.ErrPlacementMixLimit):
+		return &commandError{Code: "LIMIT_EXCEEDED", Message: message, Hint: "Shorten the mix or reduce the number of simultaneous placements."}
+	case errors.Is(err, project.ErrUnresolvedPlacementAnchor):
+		return &commandError{Code: "UNRESOLVED_PLACEMENT_ANCHOR", Message: message, Hint: "Run cue impact to find affected placements. Restore the retained material or remove and recreate each affected placement against a confirmed mark."}
 	case errors.Is(err, project.ErrInvalidPlacement):
 		return &commandError{Code: "INVALID_PLACEMENT", Message: message, Hint: "Use a unique placement ID, whole dry library audio and valid timeline and treatment settings. See cue api Scene.place."}
 	case errors.Is(err, project.ErrPlacementMixMissing):

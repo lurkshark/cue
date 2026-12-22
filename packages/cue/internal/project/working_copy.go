@@ -213,17 +213,19 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 	if w.HasPlacementChanges() {
 		proposal.fields = append(proposal.fields, "placements")
 	}
-	if len(proposal.fields) == 0 {
-		summary := emptyImpact()
-		summary.AddedSounds = slices.Clone(w.edits.newSounds)
-		return summary, nil
+	summary := emptyImpact()
+	if len(proposal.fields) != 0 {
+		ids, err := proposal.sceneIDs(w.tx)
+		if err != nil {
+			return ImpactSummary{}, err
+		}
+		summary, err = w.project.compareImpact(w.tx, proposal, ids)
+		if err != nil {
+			return ImpactSummary{}, err
+		}
 	}
-	ids, err := proposal.sceneIDs(w.tx)
-	if err != nil {
-		return ImpactSummary{}, err
-	}
-	summary, err := w.project.compareImpact(w.tx, proposal, ids)
 	summary.AddedSounds = slices.Clone(w.edits.newSounds)
+	summary.UnresolvedPlacements, err = w.UnresolvedPlacements()
 	return summary, err
 }
 

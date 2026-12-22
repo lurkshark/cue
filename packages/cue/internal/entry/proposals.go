@@ -45,6 +45,8 @@ func proposalApplyError(id string, err error) *commandError {
 	}
 	diagnostic.Hint = "Review the current source, issue decisions, and policy, then save a fresh preview with cue run --propose FILE."
 	switch {
+	case errors.Is(err, project.ErrUnresolvedPlacementAnchor):
+		diagnostic.Hint = "Run cue impact and remap the affected placement before saving another option."
 	case errors.Is(err, project.ErrProposalReason):
 		diagnostic.Code = "PROPOSAL_REASON_REQUIRED"
 		diagnostic.Hint = applyUsage

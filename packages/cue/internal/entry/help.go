@@ -243,14 +243,20 @@ var helpEntries = []helpEntry{
 		[]string{"cue context 01"},
 	},
 	{
+		"mark", []string{"cue [--project DIR] mark TAKE CUE START_MS END_MS --sha HASH"},
+		"After listening, confirm a dialogue cue with a nonempty half-open span on the original take clock. Use a distinct name and equal bounds to mark a point before the end of the take. Supply the digest from cue show take:ID. Use Scene.place with after for a confirmed line or at for a named marker. Remove and recreate a placement to use a new confirmation.",
+		[]string{`cue mark take:local-01 greeting 300 400 --sha "$DIGEST"`, `cue mark take:local-01 door-opens 650 650 --sha "$DIGEST"`},
+	},
+	{
 		"impact", []string{
+			"cue [--project DIR] impact",
 			"cue [--project DIR] impact line SCENE CUE TEXT",
 			"cue [--project DIR] impact voice ID DIRECTION",
 			"cue [--project DIR] impact bible TEXT",
 			"cue [--project DIR] impact strategy ID",
 		},
-		"Preview a line rewrite, voice direction, production bible, or strategy change. See affected scenes, recording dependencies, decisions that lose coverage, retained approvals, and listening work. An imported take without a provider receipt has unassessed request identity.",
-		[]string{`cue impact line 01 first "The light is still on."`, `cue impact voice narrator "Leave room for a breath."`,
+		"Run without arguments to find unresolved placement anchors. Preview a line rewrite, voice direction, production bible, or strategy change with the corresponding subcommand. See affected scenes, recording dependencies, decisions that lose coverage, retained approvals, and listening work. An imported take without a provider receipt has unassessed request identity.",
+		[]string{"cue impact", `cue impact line 01 first "The light is still on."`, `cue impact voice narrator "Leave room for a breath."`,
 			`cue impact bible "$(cat revised-bible.md)"`, "cue impact strategy layered-scene@1"},
 	},
 	{
@@ -335,7 +341,7 @@ func rootHelp() any {
 			"Use cue status to see scene readiness and cue context to adapt and cast a scene from its brief and source. Use cue help import scene and cue help import voice for the JSON formats.",
 			"Use cue eval for a read-only production query, cue run for scripted reports, and cue api to find script operations and examples.",
 			"Use cue terms to find pronunciations to check and preview reading changes across active scenes.",
-			"Use cue impact to preview how a line, voice direction, bible, or strategy change affects recordings and review.",
+			"Use cue mark to confirm a line span or a named point on a take. Use cue impact to find unresolved anchors or preview how a line, voice direction, bible, or strategy change affects recordings and review.",
 			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue takes to find earlier recordings, keep a performance with its script, and compare excerpts.",

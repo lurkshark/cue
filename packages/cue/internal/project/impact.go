@@ -19,15 +19,16 @@ type ImpactEdit struct {
 }
 
 type ImpactSummary struct {
-	ChangedFields     []string          `json:"changed_fields"`
-	AffectedScenes    []string          `json:"affected_scenes"`
-	AddedScenes       []string          `json:"added_scenes,omitempty"`
-	AddedVoices       []string          `json:"added_voices,omitempty"`
-	AddedSounds       []string          `json:"added_sounds,omitempty"`
-	Recordings        []ImpactRecording `json:"recordings"`
-	StaleDecisions    []string          `json:"stale_decisions"`
-	RetainedApprovals []string          `json:"retained_approvals"`
-	Listening         []ImpactJob       `json:"listening"`
+	ChangedFields        []string              `json:"changed_fields"`
+	AffectedScenes       []string              `json:"affected_scenes"`
+	AddedScenes          []string              `json:"added_scenes,omitempty"`
+	AddedVoices          []string              `json:"added_voices,omitempty"`
+	AddedSounds          []string              `json:"added_sounds,omitempty"`
+	Recordings           []ImpactRecording     `json:"recordings"`
+	StaleDecisions       []string              `json:"stale_decisions"`
+	RetainedApprovals    []string              `json:"retained_approvals"`
+	Listening            []ImpactJob           `json:"listening"`
+	UnresolvedPlacements []UnresolvedPlacement `json:"unresolved_placements,omitempty"`
 }
 
 type ImpactJob struct {
@@ -77,20 +78,30 @@ func (p *Project) PreviewImpact(edit ImpactEdit) (Identity, ImpactSummary, error
 	if err != nil {
 		return identity, ImpactSummary{}, err
 	}
-	if len(proposal.fields) == 0 {
-		return identity, emptyImpact(), nil
+	summary := emptyImpact()
+	if len(proposal.fields) != 0 {
+		ids, err := proposal.sceneIDs(tx)
+		if err != nil {
+			return identity, ImpactSummary{}, err
+		}
+		summary, err = p.compareImpact(tx, proposal, ids)
+		if err != nil {
+			return identity, ImpactSummary{}, err
+		}
 	}
-	ids, err := proposal.sceneIDs(tx)
-	if err != nil {
-		return identity, ImpactSummary{}, err
+	view := Inspection{Identity: identity, tx: tx, project: p}
+	if len(proposal.scenes) != 0 || proposal.strategy != "" {
+		view.edits = &workingEdits{scenes: proposal.scenes, strategy: proposal.strategy}
 	}
-	summary, err := p.compareImpact(tx, proposal, ids)
+	summary.UnresolvedPlacements, err = view.UnresolvedPlacements()
 	return identity, summary, err
 }
 
 func (c *catalogTx) proposeImpact(edit ImpactEdit) (impactProposal, error) {
 	proposal := impactProposal{fields: []string{edit.Field}}
 	switch edit.Field {
+	case "":
+		return impactProposal{}, nil
 	case "text":
 		id := strings.TrimPrefix(edit.Target, ScenePrefix)
 		if !catalogID.MatchString(id) {

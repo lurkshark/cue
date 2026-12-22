@@ -156,7 +156,12 @@ func (p *Project) SaveProposals(ctx context.Context, pending []PendingProposal) 
 		if live != candidate.work.Identity {
 			return fmt.Errorf("%w: current revision is %s", ErrStaleRunBase, live.Revision)
 		}
-		repairs, err := candidate.work.validateRunAuthority(tx, policy.Policy, nil)
+		work := candidate.work.snapshot()
+		work.tx = tx
+		if err := work.stageAnchoredProposalMixes(false); err != nil {
+			return err
+		}
+		repairs, err := work.validateRunAuthority(tx, policy.Policy, nil)
 		if err != nil {
 			return err
 		}
@@ -390,7 +395,7 @@ func (v *Inspection) proposalsAt(id string, now time.Time) ([]proposalRecord, er
 			!p.proposalInputsAvailable(r.Dependencies, verified) || !p.proposalAssetsAvailable(*r):
 			r.Applicability = "stale"
 		case r.hasNewIssue(issues):
-			if _, _, err := p.validateProposal(tx, identity, interview, *r, issues); err != nil {
+			if _, _, err := p.validateProposal(tx, identity, interview, *r, issues, false); err != nil {
 				r.Applicability = "stale"
 			}
 		}

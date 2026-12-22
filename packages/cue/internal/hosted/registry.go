@@ -99,8 +99,7 @@ var families = []family{
 			`project.scene("01").edit_at("EDIT_ID").audio`, "Commit an edit in scene 01 and replace EDIT_ID with its ID from cue takes 01, omitting the edit: prefix.", sceneEditAt),
 		withPrerequisite(property("mix", "SceneMix", "Read the scene mix.",
 			`project.scene("01").mix.render()`, "", sceneMix), "Select an integrated performance in scene 01."),
-		withUnits(runMember("place", "place(audio: Audio, id: string, at_ms: int, anchor: string, trim_start_ms: int = 0, trim_end_ms: int = 0, fade_in_ms: int = 0, fade_out_ms: int = 0, gain_db: number = 0, pan: number = 0, acoustics: dict = omitted)", "Placement",
-			"Place a library sound on the scene timeline with independent room treatment and trims.", placementExample, placementPrerequisite, scenePlace), "milliseconds, decibels, pan from -1 to 1"),
+		scenePlaceMember(),
 		lookup("placement", "id", "Placement", "Find a placement by its bare ID in this scene.",
 			`project.scene("01").placement("gate")`, placementLookupPrerequisite, scenePlacement),
 		lookup("placements", "sound_id", "list[Placement]", "Find all occurrences of a library sound in placement order.",
@@ -236,11 +235,16 @@ report(i.verify("pass", r["ref"], r["start_ms"], r["end_ms"], version=i.issue_ve
 			"audio.silence(20).remove_frames(60, 90)", "48 kHz working frames", audioReplace),
 	}},
 	{"Take", []member{
+		lookup("marker", "name", "Marker", "Reference a named point on this take for Scene.place. Use cue mark to confirm the point.",
+			`project.scene("01").take("performance").marker("door-opens")`, "Select a performance take in scene 01 and confirm door-opens with cue mark.", takeMarker),
 		withPrerequisite(property("audio", "Audio", "Read the retained recording as immutable 48 kHz stereo audio.",
 			`project.scene("01").take("performance").audio`, "48 kHz working frames", takeAudio),
 			"Select a performance take in scene 01."),
 		identity(`[t.id for t in [s.take("performance") for s in project.scenes] if t != None]`),
 		revision(`[t.revision for t in [s.take("performance") for s in project.scenes] if t != None]`),
+	}},
+	{"Marker", []member{
+		identity(`project.scene("01").take("performance").marker("door-opens").id`),
 	}},
 	{"SceneEdit", []member{
 		withPrerequisite(property("audio", "Audio", "Read this version's performance audio with its timing map.",
@@ -408,6 +412,26 @@ const placementPrerequisite = "Create an active scene 01 and import a sound with
 const placementLookupPrerequisite = "Create scene 01 and commit a placement with ID gate."
 const placementLookupExample = `project.scene("01").placement("gate")`
 
+func scenePlaceMember() member {
+	m := withUnits(runMember("place", "place(audio: Audio, id: string, at_ms: int = omitted, anchor: string = omitted, trim_start_ms: int = 0, trim_end_ms: int = 0, fade_in_ms: int = 0, fade_out_ms: int = 0, gain_db: number = 0, pan: number = 0, acoustics: dict = omitted, after: Line = omitted, at: Marker = omitted, offset_ms: int = 0)", "Placement",
+		"Place a sound at a fixed timeline position, after a confirmed line, or at a named take marker. Apply a source anchor offset in the output clock.", placementExample, placementPrerequisite, scenePlace), "milliseconds, decibels, pan from -1 to 1")
+	m.Examples = append(m.Examples,
+		Example{
+			Args: []string{"run", "-"},
+			Stdin: "scene = project.scene(\"01\")\n" +
+				`scene.place(project.sound("bell").audio, id="reply-bell", after=scene.line("greeting"), offset_ms=35)` + "\n",
+			Requires: placementPrerequisite + " Confirm greeting on its selected performance with cue mark.",
+		},
+		Example{
+			Args: []string{"run", "-"},
+			Stdin: "scene = project.scene(\"01\")\n" +
+				`scene.place(project.sound("bell").audio, id="door-bell", at=scene.take("performance").marker("door-opens"))` + "\n",
+			Requires: placementPrerequisite + " Confirm door-opens on its selected performance with cue mark.",
+		},
+	)
+	return m
+}
+
 func placementMembers() []member {
 	members := []member{
 		identity(placementLookupExample + ".id"),
@@ -426,7 +450,7 @@ func placementMembers() []member {
 	}{
 		{"sound_id", "string", "Bare ID of the dry sound.", "", func(p project.PlacementInfo) starlark.Value { return starlark.String(p.SoundID) }},
 		{"dry_digest", "string", "WAV digest of the dry sound.", "", func(p project.PlacementInfo) starlark.Value { return starlark.String(p.DryDigest) }},
-		{"anchor", "string", "Placement anchor on the scene timeline.", "", func(p project.PlacementInfo) starlark.Value { return starlark.String(p.Anchor) }},
+		{"anchor", "string", "Placement anchor on the scene timeline, after a line, or at a marker.", "", func(p project.PlacementInfo) starlark.Value { return starlark.String(p.Anchor) }},
 		{"source_start_frame", "int", "First retained frame in the dry sound.", "48 kHz dry frames", func(p project.PlacementInfo) starlark.Value { return starlark.MakeInt64(p.SourceStart) }},
 		{"source_end_frame", "int", "Exclusive end of the trimmed dry sound.", "48 kHz dry frames", func(p project.PlacementInfo) starlark.Value { return starlark.MakeInt64(p.SourceEnd) }},
 		{"start_frame", "int", "First frame of this occurrence.", "48 kHz scene frames", func(p project.PlacementInfo) starlark.Value { return starlark.MakeInt64(p.StartFrame) }},

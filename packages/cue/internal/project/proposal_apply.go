@@ -152,7 +152,7 @@ func (p *Project) ApplyProposal(id, reason string, now func() time.Time) (Identi
 	if err := record.checkIssueChoices(indexIssues(issues)); err != nil {
 		return Identity{}, nil, err
 	}
-	work, repairs, err := p.validateProposal(tx, live, interview, record, nil)
+	work, repairs, err := p.validateProposal(tx, live, interview, record, nil, true)
 	if err != nil {
 		return Identity{}, nil, err
 	}
@@ -240,7 +240,7 @@ func (r proposalRecord) checkIssueChoices(byID map[string]Issue) error {
 	return nil
 }
 
-func (p *Project) validateProposal(tx *catalogTx, live Identity, interview Interview, r proposalRecord, issues []Issue) (*WorkingCopy, map[string][]repairRange, error) {
+func (p *Project) validateProposal(tx *catalogTx, live Identity, interview Interview, r proposalRecord, issues []Issue, renderMixes bool) (*WorkingCopy, map[string][]repairRange, error) {
 	var ops proposalOperations
 	if err := json.Unmarshal(r.Operations, &ops); err != nil {
 		return nil, nil, fmt.Errorf("%w: %v", ErrProposalAltered, err)
@@ -313,6 +313,9 @@ func (p *Project) validateProposal(tx *catalogTx, live Identity, interview Inter
 	}
 	if len(work.edits.performance) != len(ops.Performance) {
 		return nil, nil, fmt.Errorf("%w: a saved edit is missing its audio inputs", ErrProposalAltered)
+	}
+	if err := work.stageAnchoredProposalMixes(renderMixes); err != nil {
+		return nil, nil, err
 	}
 	repairs, err := work.validateRunAuthority(tx, interview.Policy().Policy, issues)
 	if err != nil {

@@ -30,7 +30,7 @@ func runMixCommand(p *project.Project, override string, args []string) (any, err
 	if len(args) > 2 {
 		draft = args[2]
 	}
-	mix, err := p.PrepareSceneMix(scene, draft)
+	mix, err := p.PrepareSceneMix(scene, draft, draft == "" && command != "mix-check")
 	if err != nil {
 		return nil, err
 	}

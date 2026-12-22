@@ -1,6 +1,8 @@
 package hosted
 
 import (
+	"slices"
+
 	"go.starlark.net/starlark"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
@@ -10,19 +12,17 @@ import (
 func scenePlace(o *object) (starlark.Value, error) {
 	return bindMutation(o, "place", func(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 		var p project.Placement
-		var atMS int64
-		var value, acoustics starlark.Value
+		var value, acoustics, atMS, anchor, after, at, offset starlark.Value
 		settings := &p.Treatment
-		err := starlark.UnpackArgs(b.Name(), args, kwargs, "audio", &value, "id", &p.ID, "at_ms", &atMS, "anchor", &p.Anchor,
+		err := starlark.UnpackArgs(b.Name(), args, kwargs, "audio", &value, "id", &p.ID, "at_ms?", &atMS, "anchor?", &anchor,
 			"trim_start_ms?", &p.TrimStartMS, "trim_end_ms?", &p.TrimEndMS, "fade_in_ms?", &settings.FadeInMS, "fade_out_ms?", &settings.FadeOutMS,
-			"gain_db?", treatmentNumber(&settings.GainDB), "pan?", treatmentNumber(&settings.Pan), "acoustics?", &acoustics)
+			"gain_db?", treatmentNumber(&settings.GainDB), "pan?", treatmentNumber(&settings.Pan), "acoustics?", &acoustics, "after?", &after, "at?", &at, "offset_ms?", &offset)
 		if err != nil {
 			return nil, project.InvalidPlacement(placementArgumentID(p.ID, args, kwargs), err.Error())
 		}
-		if atMS < 0 {
-			return nil, project.InvalidPlacement(p.ID, "at_ms must be nonnegative")
+		if err := configurePlacementAnchor(o, &p, atMS, anchor, after, at, offset); err != nil {
+			return nil, err
 		}
-		p.StartFrame = media.FrameAtMS(atMS, media.StereoRate)
 		if acoustics != nil {
 			settings.Acoustics, err = unpackAcoustics(acoustics)
 			if err != nil {
@@ -41,6 +41,59 @@ func scenePlace(o *object) (starlark.Value, error) {
 		}
 		return placementObject(o, p.ID), nil
 	})
+}
+
+func configurePlacementAnchor(o *object, p *project.Placement, atMS, anchor, after, at, offset starlark.Value) error {
+	invalid := func(detail string) error { return project.InvalidPlacement(p.ID, detail) }
+	anchorName, _ := starlark.AsString(anchor)
+	switch {
+	case atMS != nil && after == nil && at == nil && offset == nil && anchorName == "timeline":
+		p.Anchor = "timeline"
+		var ms int64
+		if err := starlark.AsInt(atMS, &ms); err != nil || ms < 0 {
+			return invalid("at_ms must be a nonnegative whole millisecond")
+		}
+		p.StartFrame = media.FrameAtMS(ms, media.StereoRate)
+		return nil
+	case atMS != nil || (after == nil) == (at == nil) || anchor != nil:
+		return invalid("choose one anchor: at_ms with anchor=timeline, after a line, or at a take marker")
+	}
+
+	var offsetMS int64
+	const maxMS = media.MaxStereoWAVFrames / (media.StereoRate / 1000)
+	if offset != nil {
+		if err := starlark.AsInt(offset, &offsetMS); err != nil || offsetMS < -maxMS || offsetMS > maxMS {
+			return invalid("offset_ms must be a whole millisecond within the stereo WAV timeline")
+		}
+	}
+	var name string
+	var take *project.Take
+	if after != nil {
+		line, ok := after.(*object)
+		if !ok || line.family != "Line" || line.scope != o.id {
+			return invalid("after requires a dialogue line from this scene")
+		}
+		name, p.Anchor = line.id, "after"
+	} else {
+		point, ok := at.(*object)
+		if !ok || point.family != "Marker" {
+			return invalid("at requires a named take marker")
+		}
+		recording := point.data.(project.Take)
+		if recording.Scene != project.ScenePrefix+o.id || recording.Job != "performance" {
+			return invalid("at requires a marker from this scene's performance")
+		}
+		name, p.Anchor, take = point.id, "marker", &recording
+	}
+	var err error
+	p.Source, err = o.view().PlacementSource(o.id, name, take, offsetMS)
+	return err
+}
+
+func takeMarker(o *object, name string) (starlark.Value, error) {
+	point := relatedObject(o, "Marker", name)
+	point.scope, point.data = o.id, o.data
+	return point, nil
 }
 
 func placementArgumentID(id string, args starlark.Tuple, kwargs []starlark.Tuple) string {
@@ -96,11 +149,11 @@ func scenePlacements(o *object, soundID string) (starlark.Value, error) {
 
 func placementField(get func(project.PlacementInfo) starlark.Value) func(*object) (starlark.Value, error) {
 	return func(o *object) (starlark.Value, error) {
-		p, err := o.view().Placement(o.scope, o.id)
+		p, err := o.view().PlacementPosition(o.scope, o.id)
 		if err != nil {
 			return nil, err
 		}
-		return get(p.PlacementInfo), nil
+		return get(p), nil
 	}
 }
 
@@ -168,18 +221,26 @@ func loadPlacementSound(o *object, id string) (media.Audio, error) {
 }
 
 type placementRender struct {
-	items            []project.Placement
+	items, resolved  []project.Placement
 	performance, mix media.Audio
 }
 
-func (r placementRender) matches(items []project.Placement, base media.Audio) bool {
+func (r placementRender) matches(items, resolved []project.Placement, base media.Audio) bool {
 	return len(r.items) == len(items) && (len(items) == 0 || &r.items[0] == &items[0]) &&
-		(r.performance.SameSelection(base) || r.performance.Frames() == 0 && base.Frames() == 0)
+		(r.performance.SameSelection(base) || r.performance.Frames() == 0 && base.Frames() == 0) &&
+		slices.EqualFunc(r.resolved, resolved, func(a, b project.Placement) bool { return a.StartFrame == b.StartFrame })
 }
 
 func placementMixAudio(o *object, stage bool) (media.Audio, error) {
 	items, err := o.view().Placements(o.id)
 	if err != nil {
+		return media.Audio{}, err
+	}
+	resolved, err := o.view().ResolvedPlacements(o.id, items)
+	if err != nil {
+		return media.Audio{}, err
+	}
+	if err := project.RequireResolvedPlacements(resolved); err != nil {
 		return media.Audio{}, err
 	}
 	take, edit, err := o.view().PlacementPerformance(o.id)
@@ -194,14 +255,14 @@ func placementMixAudio(o *object, stage bool) (media.Audio, error) {
 		}
 	}
 	cached, ok := o.host.placementRenders[o.id]
-	if !ok || !cached.matches(items, performance) {
-		mix, err := project.RenderPlacements(o.id, performance, items, func(id string) (media.Audio, error) {
+	if !ok || !cached.matches(items, resolved, performance) {
+		mix, err := project.RenderPlacements(o.id, performance, resolved, func(id string) (media.Audio, error) {
 			return loadPlacementSound(o, id)
 		}, o.host.debitScratch, o.host.checkTime)
 		if err != nil {
 			return media.Audio{}, err
 		}
-		cached = placementRender{items, performance, mix}
+		cached = placementRender{items, resolved, performance, mix}
 		if o.host.placementRenders == nil {
 			o.host.placementRenders = make(map[string]placementRender)
 		}
@@ -209,7 +270,9 @@ func placementMixAudio(o *object, stage bool) (media.Audio, error) {
 	}
 	mix := cached.mix
 	if stage {
-		o.host.working.StagePlacementMix(o.id, mix, performance, take, edit)
+		if err := o.host.working.StagePlacementMix(o.id, mix, performance, take, edit, resolved); err != nil {
+			return media.Audio{}, err
+		}
 	}
 	return mix, nil
 }

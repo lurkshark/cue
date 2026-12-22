@@ -189,7 +189,7 @@ func (p *Project) ShowScene(ref, at string) (Identity, Scene, error) {
 	if scene.History, err = tx.sceneHistory(id); err != nil {
 		return Identity{}, Scene{}, err
 	}
-	view := Inspection{tx: tx}
+	view := Inspection{tx: tx, project: p}
 	if scene.Placements, err = view.ScenePlacementInfo(id, at); err != nil {
 		return Identity{}, Scene{}, err
 	}

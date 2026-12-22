@@ -61,10 +61,10 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 		}
 	}
 
-	placementChanges := make(map[string][]ReviewSpan, len(w.edits.placements))
-	for _, id := range slices.Sorted(maps.Keys(w.edits.placements)) {
-		staged := w.edits.placements[id]
+	placementChanges := make(map[string][]ReviewSpan, len(w.edits.placementMixes))
+	for _, id := range slices.Sorted(maps.Keys(w.edits.placementMixes)) {
 		mix := w.edits.placementMixes[id]
+		staged := mix.placements
 		if mix.take.Ref != "" {
 			if err := w.project.verifyPerformanceInputs(mix.take, mix.edit); err != nil {
 				return nil, err
@@ -78,7 +78,9 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 				}
 			}
 		}
-		placementChanges[id] = changedPlacementSpans(staged)
+		if changes := changedPlacementSpans(staged); len(changes) != 0 {
+			placementChanges[id] = changes
+		}
 	}
 	if len(w.edits.performance) != 0 || len(placementChanges) != 0 {
 		if issues == nil {

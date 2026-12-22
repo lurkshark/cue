@@ -45,8 +45,8 @@ type SceneMix struct {
 	edit *PerformanceEdit
 }
 
-func (p *Project) PrepareSceneMix(ref, draftPath string) (SceneMix, error) {
-	identity, sceneRevision, take, edit, err := p.mixSelection(ref, draftPath == "")
+func (p *Project) PrepareSceneMix(ref, draftPath string, final bool) (SceneMix, error) {
+	identity, sceneRevision, take, edit, err := p.mixSelection(ref, draftPath == "", final)
 	if err != nil {
 		return SceneMix{}, err
 	}
@@ -98,7 +98,7 @@ func (p *Project) PrepareSceneMix(ref, draftPath string) (SceneMix, error) {
 	}, nil
 }
 
-func (p *Project) mixSelection(ref string, activeEdit bool) (Identity, string, Take, *PerformanceEdit, error) {
+func (p *Project) mixSelection(ref string, activeEdit, final bool) (Identity, string, Take, *PerformanceEdit, error) {
 	id := strings.TrimPrefix(ref, ScenePrefix)
 	if !catalogID.MatchString(id) {
 		return Identity{}, "", Take{}, nil, invalidSceneID(ref)
@@ -120,6 +120,20 @@ func (p *Project) mixSelection(ref string, activeEdit bool) (Identity, string, T
 	}
 	if err := checkMixScene(scene.SceneSummary, scene.retired, strategy); err != nil {
 		return Identity{}, "", Take{}, nil, err
+	}
+	if final {
+		view := Inspection{tx: tx, project: p}
+		items, err := view.Placements(id)
+		if err != nil {
+			return Identity{}, "", Take{}, nil, err
+		}
+		resolved, err := view.ResolvedPlacements(id, items)
+		if err != nil {
+			return Identity{}, "", Take{}, nil, err
+		}
+		if err := RequireResolvedPlacements(resolved); err != nil {
+			return Identity{}, "", Take{}, nil, err
+		}
 	}
 	takeID := selections[id][performanceJob]
 	if takeID == "" {

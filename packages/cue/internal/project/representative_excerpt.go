@@ -5,6 +5,8 @@ import (
 	"strings"
 )
 
+const timingConfirmed = "confirmed"
+
 func (s *comparisonSources) selectRepresentatives(tx *catalogTx, voice string, selections map[string]map[string]string) error {
 	scenes, err := tx.activeSceneDocuments(false)
 	if err != nil {
@@ -44,7 +46,8 @@ func (s *comparisonSources) selectRepresentatives(tx *catalogTx, voice string, s
 			}
 			shared := max(match.sharedMS, min(match.speechMS, authoredSpeechOverlap(cue, scene.Cues)))
 			score := match.speechMS - 2*shared
-			if score > bestScore {
+			if best.Cue == "" || (match.Timing == timingConfirmed && best.timing != timingConfirmed) ||
+				(match.Timing == best.timing && score > bestScore) {
 				bestScore = score
 				best.Cue, best.timing = cue.ID, match.Timing
 				best.StartMS, best.EndMS = match.StartMS, match.EndMS
@@ -63,16 +66,37 @@ func (s *comparisonSources) selectRepresentatives(tx *catalogTx, voice string, s
 
 func (c *catalogTx) comparisonMatches(take Take, scene Scene) (map[string]TranscriptMatch, error) {
 	id, body, err := c.currentTranscript(take)
-	if err != nil || id == "" {
-		return nil, err
-	}
-	alignment, err := buildAlignment(take, scene, id, body)
 	if err != nil {
 		return nil, err
 	}
-	matches := make(map[string]TranscriptMatch, len(alignment.Matches))
-	for _, match := range alignment.Matches {
-		matches[match.Cue] = match
+	matches := make(map[string]TranscriptMatch)
+	if id != "" {
+		alignment, err := buildAlignment(take, scene, id, body)
+		if err != nil {
+			return nil, err
+		}
+		for _, match := range alignment.Matches {
+			matches[match.Cue] = match
+		}
+	}
+	if !c.hasTakeMarks {
+		return matches, nil
+	}
+	for _, cue := range scene.Cues {
+		if cue.Kind != "dialogue" {
+			continue
+		}
+		mark, err := c.takeMark(take, cue.ID)
+		if err != nil {
+			return nil, err
+		}
+		if mark != nil && mark.Digest == take.Digest && mark.StartMS < mark.EndMS {
+			matches[cue.ID] = TranscriptMatch{
+				Cue: cue.ID, Voice: cue.Voice, ScriptText: cue.Text, Timing: timingConfirmed,
+				TranscriptRange: &TranscriptRange{StartMS: mark.StartMS, EndMS: mark.EndMS},
+				speechMS:        mark.EndMS - mark.StartMS,
+			}
+		}
 	}
 	return matches, nil
 }

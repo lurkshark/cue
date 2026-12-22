@@ -53,11 +53,11 @@ func (o *object) CompareSameType(op syntax.Token, value starlark.Value, _ int) (
 
 func (o *object) MarshalJSON() ([]byte, error) {
 	if o.family == "Placement" {
-		p, err := o.view().Placement(o.scope, o.id)
+		p, err := o.view().PlacementPosition(o.scope, o.id)
 		if err != nil {
 			return nil, err
 		}
-		return json.Marshal(p.PlacementInfo)
+		return json.Marshal(p)
 	}
 	return json.Marshal(struct {
 		ID       string `json:"id"`
