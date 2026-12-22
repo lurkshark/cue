@@ -126,11 +126,11 @@ func withPrerequisite(m member, prerequisite string) member {
 }
 
 func FamilyNames() []string {
-	names := make([]string, 0, len(families)+1)
+	names := make([]string, 0, len(families)+2)
 	for _, f := range families {
 		names = append(names, f.name)
 	}
-	return append(names, reportSymbol.Name)
+	return append(names, reportSymbol.Name, "limits")
 }
 
 // Symbols returns the whole registry for an empty topic.

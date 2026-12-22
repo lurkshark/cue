@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lurkshark/cue/packages/cue/internal/hosted"
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
@@ -73,9 +74,9 @@ func dispatch(args []string, in io.Reader, handles audioHandles) (any, *commandE
 	}
 	switch args[0] {
 	case "api":
-		return scriptAPI(args[1:])
+		return scriptAPI(args[1:], handles.getenv)
 	case "eval", "run":
-		return inspectScript(override, args, in)
+		return inspectScript(override, args, in, reportPages(handles))
 	}
 
 	if args[0] == "init" {
@@ -358,6 +359,9 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			NextArgs []string `json:"next_args"`
 		}{history, next}, historyErr
 	case "show":
+		if strings.HasPrefix(args[1], reportPagePrefix) {
+			return reportPages(handles).show(p, args[1], hosted.EffectiveLimits(handles.getenv("CUE_HOST_LIMITS")))
+		}
 		result, err = show(p, args, next)
 	case "answer":
 		answers, reason := parseAnswers(args[1:])

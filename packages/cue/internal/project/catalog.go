@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS brief (
 type catalogTx struct {
 	*sql.Tx
 	db                    *sql.DB
+	ctx                   context.Context
 	hasSources            bool
 	hasVoices             bool
 	versioned             bool
@@ -49,16 +50,20 @@ type catalogTx struct {
 }
 
 func (p *Project) beginCatalog(mode catalogMode) (*catalogTx, error) {
-	db, err := p.openCatalog(mode)
+	return p.beginCatalogContext(context.Background(), mode)
+}
+
+func (p *Project) beginCatalogContext(ctx context.Context, mode catalogMode) (*catalogTx, error) {
+	db, err := p.openCatalog(ctx, mode)
 	if db == nil || err != nil {
 		return nil, err
 	}
-	tx, err := db.BeginTx(context.Background(), nil)
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	c := &catalogTx{Tx: tx, db: db}
+	c := &catalogTx{Tx: tx, db: db, ctx: ctx}
 	err = c.QueryRow(`SELECT
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sources'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'voices'),
@@ -82,6 +87,14 @@ func (p *Project) beginCatalog(mode catalogMode) (*catalogTx, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+func (c *catalogTx) Query(query string, args ...any) (*sql.Rows, error) {
+	return c.Tx.QueryContext(c.ctx, query, args...)
+}
+
+func (c *catalogTx) QueryRow(query string, args ...any) *sql.Row {
+	return c.Tx.QueryRowContext(c.ctx, query, args...)
 }
 
 func (c *catalogTx) close() {

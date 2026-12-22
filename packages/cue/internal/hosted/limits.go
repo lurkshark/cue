@@ -1,0 +1,62 @@
+package hosted
+
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+)
+
+type Limits struct {
+	ProgramBytes  int `json:"program_bytes"`
+	ArgumentBytes int `json:"argument_bytes"`
+	Steps         int `json:"steps"`
+	ResultBytes   int `json:"result_bytes"`
+	TimeMS        int `json:"time_ms"`
+}
+
+// SnapshotBytes limits the total JSON captured for an invocation, including
+// the rows that will be served through continuations.
+const SnapshotBytes = 16 << 20
+
+const ResultNesting = 128
+
+func EffectiveLimits(config string) Limits {
+	limits := Limits{
+		ProgramBytes:  1 << 20,
+		ArgumentBytes: 64 << 10,
+		Steps:         1_000_000,
+		ResultBytes:   1 << 20,
+		TimeMS:        5_000,
+	}
+	var overrides map[string]json.RawMessage
+	if json.Unmarshal([]byte(config), &overrides) != nil {
+		return limits
+	}
+	lower := func(name string, limit *int) {
+		var value int
+		if json.Unmarshal(overrides[name], &value) == nil && value > 0 && value < *limit {
+			*limit = value
+		}
+	}
+	lower("program_bytes", &limits.ProgramBytes)
+	lower("argument_bytes", &limits.ArgumentBytes)
+	lower("steps", &limits.Steps)
+	lower("result_bytes", &limits.ResultBytes)
+	lower("time_ms", &limits.TimeMS)
+	return limits
+}
+
+type LimitError string
+
+func (e LimitError) Error() string {
+	return fmt.Sprintf("The hosted %s limit was exceeded.", string(e))
+}
+
+const TimeLimit LimitError = "time_ms"
+
+func CheckDeadline(deadline time.Time) error {
+	if !time.Now().Before(deadline) {
+		return TimeLimit
+	}
+	return nil
+}

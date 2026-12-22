@@ -66,7 +66,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"eval", []string{"cue [--project DIR] eval EXPR"},
-		"Evaluate a read-only Starlark expression against the current production and return one JSON value. Use cue api to browse the available objects.",
+		"Evaluate a read-only Starlark expression against the current production and return one JSON value. Use cue api to browse the available objects and cue api limits for the host ceilings.",
 		[]string{`cue eval 'project.title'`, `cue eval '[s.id for s in project.scenes if s.stale]'`},
 	},
 	{
@@ -76,8 +76,8 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"api", []string{"cue api [TOPIC]"},
-		"Browse Starlark families, signatures, return types, units, modes, and runnable examples from any directory.",
-		[]string{"cue api", "cue api project", "cue api Scene.take", "cue api report"},
+		"Browse Starlark families, signatures, return types, units, modes, and runnable examples from any directory. Use cue api limits to see the effective run and eval ceilings.",
+		[]string{"cue api", "cue api limits", "cue api project", "cue api Scene.take", "cue api report"},
 	},
 	{
 		"import", []string{importSourceUsage, importVoiceUsage, importSceneUsage, importDocumentUsage, importTakeUsage, importTranscriptUsage},
@@ -170,8 +170,8 @@ var helpEntries = []helpEntry{
 		[]string{`cue verify bell-overlap "$ISSUE_VERSION" pass take:local-01 1000 4500 --evidence "The reply is clear under the chime."`},
 	},
 	{
-		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|alignment:ID}", "cue [--project DIR] show brief --at REV", "cue [--project DIR] show scene:ID --at REV", "cue show HANDLE"},
-		"Read the committed source, voice card, brief, scene, or take metadata. Pass the alignment reference from cue import transcript to see the original segments, cue matches, and unmatched words. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief for brief revisions. Use the scene_revision from a script or scene decision in cue history for a historical scene document. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry.",
+		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|alignment:ID}", "cue [--project DIR] show brief --at REV", "cue [--project DIR] show scene:ID --at REV", "cue show HANDLE", "cue [--project DIR] show PAGE"},
+		"Read the committed source, voice card, brief, scene, or take metadata. Pass the alignment reference from cue import transcript to see the original segments, cue matches, and unmatched words. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief for brief revisions. Use the scene_revision from a script or scene decision in cue history for a historical scene document. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry. Pass a returned page: continuation in the originating project to read the next part of a hosted report.",
 		[]string{"cue show scene:01", `cue show scene:01 --at "$SCENE_REVISION"`, "cue show voice:narrator", "cue show take:local-01", "cue show brief --at r42", `cue show "$ALIGNMENT"`, `cue show "$HANDLE"`},
 	},
 	{

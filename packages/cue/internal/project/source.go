@@ -2,6 +2,7 @@ package project
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
@@ -147,7 +149,7 @@ func (c *catalogTx) sources() ([]SourceSummary, error) {
 	return sources, rows.Err()
 }
 
-func (p *Project) openCatalog(access catalogMode) (*sql.DB, error) {
+func (p *Project) openCatalog(ctx context.Context, access catalogMode) (*sql.DB, error) {
 	exists := false
 	for _, name := range []string{catalogName, catalogName + "-journal", catalogName + "-wal", catalogName + "-shm"} {
 		info, err := p.metadata.Lstat(name)
@@ -172,7 +174,15 @@ func (p *Project) openCatalog(access catalogMode) (*sql.DB, error) {
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
-	query := "mode=" + mode + "&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
+	busyTimeout := int64(5000)
+	if deadline, ok := ctx.Deadline(); ok {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return nil, context.DeadlineExceeded
+		}
+		busyTimeout = min(busyTimeout, (remaining + time.Millisecond - 1).Milliseconds())
+	}
+	query := fmt.Sprintf("mode=%s&_pragma=busy_timeout(%d)&_pragma=foreign_keys(1)", mode, busyTimeout)
 	if access != catalogRead {
 		query += "&_txlock=immediate"
 	}

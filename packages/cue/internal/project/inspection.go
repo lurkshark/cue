@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -27,8 +28,8 @@ type InspectionTake struct {
 	Revision string
 }
 
-func (p *Project) Inspect() (*Inspection, error) {
-	tx, err := p.beginCatalog(catalogRead)
+func (p *Project) Inspect(ctx context.Context) (*Inspection, error) {
+	tx, err := p.beginCatalogContext(ctx, catalogRead)
 	if err != nil {
 		return nil, err
 	}

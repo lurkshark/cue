@@ -1,20 +1,15 @@
 package hosted
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
-	starlarkjson "go.starlark.net/lib/json"
 	"go.starlark.net/resolve"
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
-
-const MaxSourceBytes = 1 << 20
 
 type Error struct {
 	Operation string
@@ -27,36 +22,63 @@ func (e *Error) Error() string { return e.Err.Error() }
 func (e *Error) Unwrap() error { return e.Err }
 
 type execution struct {
-	view    *project.Inspection
-	reports []json.RawMessage
+	view      *project.Inspection
+	reports   []Report
+	remaining int
+	deadline  time.Time
 }
 
-func Eval(view *project.Inspection, expression string) (json.RawMessage, error) {
-	e := &execution{view: view}
-	thread, done := scriptThread()
+func Eval(view *project.Inspection, expression string, limits Limits, deadline time.Time) (Report, error) {
+	e := &execution{view: view, remaining: SnapshotBytes, deadline: deadline}
+	thread, done := scriptThread(limits, deadline)
 	defer done()
-	value, err := starlark.EvalOptions(&syntax.FileOptions{}, thread, "<expr>", expression, e.globals())
+	globals := e.globals()
+	globals["print"] = starlark.NewBuiltin("print", rejectOutput)
+	globals["getattr"] = starlark.NewBuiltin("getattr", evalGetattr)
+	expr, err := syntax.ParseExpr("<expr>", expression, 0)
 	if err == nil {
-		var result json.RawMessage
-		result, err = encode(thread, value)
+		err = checkEvalExpression(expr)
+	}
+	if err == nil {
+		var value starlark.Value
+		value, err = starlark.EvalExprOptions(&syntax.FileOptions{}, thread, expr, globals)
 		if err == nil {
-			return result, nil
+			var result Report
+			result, err = e.capture(value, starlark.None)
+			if err == nil && CheckDeadline(deadline) == nil {
+				return result, nil
+			}
 		}
 	}
-	return nil, locate("eval", err)
+	return Report{}, executionError("eval", err, thread, limits, deadline)
 }
 
-func Run(view *project.Inspection, filename string, source []byte) ([]json.RawMessage, error) {
-	e := &execution{view: view, reports: []json.RawMessage{}}
-	thread, done := scriptThread()
+func Run(view *project.Inspection, filename string, source []byte, limits Limits, deadline time.Time) ([]Report, error) {
+	e := &execution{view: view, remaining: SnapshotBytes, deadline: deadline}
+	thread, done := scriptThread(limits, deadline)
 	defer done()
 	globals := e.globals()
 	globals[reportSymbol.Name] = starlark.NewBuiltin(reportSymbol.Name, e.report)
 	options := &syntax.FileOptions{TopLevelControl: true, GlobalReassign: true}
-	if _, err := starlark.ExecFileOptions(options, thread, filename, source, globals); err != nil {
-		return nil, locate("run", err)
+	if _, err := starlark.ExecFileOptions(options, thread, filename, source, globals); err != nil || CheckDeadline(deadline) != nil {
+		return nil, executionError("run", err, thread, limits, deadline)
 	}
 	return e.reports, nil
+}
+
+func executionError(mode string, err error, thread *starlark.Thread, limits Limits, deadline time.Time) *Error {
+	cause := err
+	if err := CheckDeadline(deadline); err != nil {
+		cause = err
+	} else if thread.ExecutionSteps() >= uint64(limits.Steps) {
+		cause = LimitError("steps")
+	}
+	if err == nil {
+		err = cause
+	}
+	failure := locate(mode, err)
+	failure.Err = cause
+	return failure
 }
 
 func (e *execution) globals() starlark.StringDict {
@@ -65,15 +87,15 @@ func (e *execution) globals() starlark.StringDict {
 	}
 }
 
-func scriptThread() (*starlark.Thread, func()) {
+func scriptThread(limits Limits, deadline time.Time) (*starlark.Thread, func()) {
 	thread := &starlark.Thread{
 		Print: func(*starlark.Thread, string) {},
 		Load: func(_ *starlark.Thread, module string) (starlark.StringDict, error) {
 			return nil, &Error{Operation: "load", Subject: &module, Err: errors.New("module loading is unavailable")}
 		},
 	}
-	thread.SetMaxExecutionSteps(1_000_000)
-	timer := time.AfterFunc(5*time.Second, func() { thread.Cancel("execution time limit exceeded") })
+	thread.SetMaxExecutionSteps(uint64(limits.Steps))
+	timer := time.AfterFunc(time.Until(deadline), func() { thread.Cancel("execution time limit exceeded") })
 	return thread, func() { timer.Stop() }
 }
 
@@ -102,6 +124,9 @@ func locate(operation string, err error) *Error {
 	var hostError *Error
 	if errors.As(err, &hostError) {
 		result.Subject = hostError.Subject
+		if hostError.Line > 0 {
+			result.Line = hostError.Line
+		}
 		if hostError.Operation != "" {
 			result.Operation = hostError.Operation
 		}
@@ -109,99 +134,32 @@ func locate(operation string, err error) *Error {
 	return result
 }
 
-func encode(thread *starlark.Thread, value starlark.Value) (json.RawMessage, error) {
-	encoder := starlarkjson.Module.Members["encode"].(*starlark.Builtin)
-	encoded, err := encoder.CallInternal(thread, starlark.Tuple{value}, nil)
-	if err != nil {
-		return nil, err
+func (e *execution) capture(value, fields starlark.Value) (Report, error) {
+	encoder := reportEncoder{deadline: e.deadline, maxBytes: e.remaining}
+	projected := fields != starlark.None
+	var err error
+	if projected {
+		err = encoder.project(value, fields)
+	} else {
+		err = encoder.value(value, 0)
 	}
-	return json.RawMessage(string(encoded.(starlark.String))), nil
+	if err != nil {
+		return Report{}, err
+	}
+	e.remaining -= encoder.buf.Len() + 1 // Include a separator between captures.
+	return Report{JSON: encoder.buf.Bytes(), Projected: projected}, nil
 }
 
-func (e *execution) report(thread *starlark.Thread, builtin *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+func (e *execution) report(_ *starlark.Thread, builtin *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var value starlark.Value
 	var fields starlark.Value = starlark.None
 	if err := starlark.UnpackArgs(builtin.Name(), args, kwargs, "value", &value, "fields?", &fields); err != nil {
 		return nil, err
 	}
-	if fields != starlark.None {
-		var err error
-		value, err = projectFields(value, fields)
-		if err != nil {
-			return nil, err
-		}
-	}
-	result, err := encode(thread, value)
+	result, err := e.capture(value, fields)
 	if err != nil {
 		return nil, err
 	}
-	// Encode at the call so subsequent mutations of script-local values do
-	// not change already reported results.
 	e.reports = append(e.reports, result)
 	return starlark.None, nil
-}
-
-func projectFields(value, fields starlark.Value) (starlark.Value, error) {
-	var columns starlark.Indexable
-	switch fields := fields.(type) {
-	case *starlark.List:
-		columns = fields
-	case starlark.Tuple:
-		columns = fields
-	default:
-		return nil, errors.New("report fields must be a list or tuple of strings")
-	}
-	names := make(starlark.Tuple, columns.Len())
-	for i := range names {
-		name, ok := columns.Index(i).(starlark.String)
-		if !ok || name == "" {
-			return nil, errors.New("report fields must be nonempty strings")
-		}
-		names[i] = name
-	}
-
-	records, ok := value.(starlark.Iterable)
-	if !ok {
-		return nil, errors.New("report with fields requires a collection of objects or dictionaries")
-	}
-	iter := records.Iterate()
-	defer iter.Done()
-	rows := starlark.NewList(nil)
-	var record starlark.Value
-	for iter.Next(&record) {
-		row := make(starlark.Tuple, len(names))
-		for i, name := range names {
-			item, err := reportField(record, name.(starlark.String))
-			if err != nil {
-				return nil, err
-			}
-			row[i] = item
-		}
-		if err := rows.Append(row); err != nil {
-			return nil, err
-		}
-	}
-	table := starlark.NewDict(2)
-	if err := table.SetKey(starlark.String("fields"), names); err != nil {
-		return nil, err
-	}
-	if err := table.SetKey(starlark.String("rows"), rows); err != nil {
-		return nil, err
-	}
-	return table, nil
-}
-
-func reportField(record starlark.Value, name starlark.String) (starlark.Value, error) {
-	var item starlark.Value
-	var err error
-	switch record := record.(type) {
-	case starlark.Mapping:
-		item, _, err = record.Get(name)
-	case starlark.HasAttrs:
-		item, err = record.Attr(string(name))
-	}
-	if err == nil && item == nil {
-		err = fmt.Errorf("report: %s has no field %s", record.Type(), name)
-	}
-	return item, err
 }

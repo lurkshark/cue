@@ -21,7 +21,7 @@ const (
 	audioHandleLifetime = time.Hour
 )
 
-var audioHandleID = regexp.MustCompile(`^[A-Z2-7]{26,64}$`)
+var cacheTokenID = regexp.MustCompile(`^[A-Z2-7]{26,64}$`)
 
 type audioHandles struct {
 	getenv func(string) string
@@ -101,12 +101,16 @@ func (h audioHandles) store(handle string, receipt playbackReceipt) *commandErro
 }
 
 func (h audioHandles) cacheDir() string {
-	base := h.getenv("XDG_CACHE_HOME")
+	return cueCacheDir(h.getenv, "playback-handles-v1")
+}
+
+func cueCacheDir(getenv func(string) string, kind string) string {
+	base := getenv("XDG_CACHE_HOME")
 	if !filepath.IsAbs(base) {
-		home := h.getenv("HOME")
+		home := getenv("HOME")
 		switch runtime.GOOS {
 		case "windows":
-			base = h.getenv("LOCALAPPDATA")
+			base = getenv("LOCALAPPDATA")
 		case "darwin":
 			if filepath.IsAbs(home) {
 				base = filepath.Join(home, "Library", "Caches")
@@ -120,13 +124,13 @@ func (h audioHandles) cacheDir() string {
 	if !filepath.IsAbs(base) {
 		return ""
 	}
-	return filepath.Join(base, "cue", "playback-handles-v1")
+	return filepath.Join(base, "cue", kind)
 }
 
 func (h audioHandles) lookup(ref string) (playbackReceipt, *commandError) {
 	invalid := &commandError{Code: "INVALID_AUDIO_HANDLE", Message: "The audio handle is invalid or unknown.", Hint: "Use the complete handle from cue listen or cue review, or reopen the original audio for a fresh handle.", Subject: ref}
 	id := strings.TrimPrefix(ref, audioHandlePrefix)
-	if !audioHandleID.MatchString(id) {
+	if !cacheTokenID.MatchString(id) {
 		return playbackReceipt{}, invalid
 	}
 	cache := h.cacheDir()

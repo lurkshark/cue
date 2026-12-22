@@ -43,6 +43,9 @@ func (p *Project) Close() {
 	p.metadata.Close()
 }
 
+// ID is the stable project identifier from the validated marker.
+func (p *Project) ID() string { return p.initial.Project }
+
 func Init(path string) (Identity, error) {
 	info, err := os.Stat(path)
 	switch {

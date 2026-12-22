@@ -224,6 +224,15 @@ Run stdin and caller-relative files with functions, loops and comprehensions. Re
 ### CUE-072
 api MUST list available object families, accepted arguments, return types, units, modes and runnable examples for implemented symbols. Topic lookup outside a project MUST work without evaluating files. Unknown symbols suggest valid names. Extend the registry with later operations.
 
+### CUE-073
+The runtime MUST expose no ambient filesystem, process, environment, credentials, network, database, arbitrary load or implicit module execution. Reject capability misuse with a structured failure. Evaluate script strings as data except the explicit program input. eval MUST reject mutation and output effects.
+
+### CUE-074
+Enforce finite documented limits on program and argument bytes, interpreter steps, result size and execution time. Host work MUST debit decoded frames, scratch, graph and audio budgets as corresponding functions land. On exhaustion return LIMIT_EXCEEDED and leave no committed work. Supply a deterministic way to exercise small limits.
+
+### CUE-075
+Large reports MUST return bounded summaries, requested fields, total and omitted counts and a snapshot-bound continuation. show MUST page the same results without leakage after a project switch. Expired pages return a rerun action. No implicit encoded media.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -559,3 +568,11 @@ api MUST list available object families, accepted arguments, return types, units
 - hosted-inspection: Each report captures its value at the call. Generic Starlark failures use `SCRIPT_FAILED`, and parse and name resolution errors identify their phase as the operation.
 
 - hosted-inspection: Hosted source is capped at 1 MiB. The interpreter uses a one-million-step budget and requests cancellation after five seconds.
+
+- host-boundaries: `cue api limits` reports effective integer ceilings in `limits` as `program_bytes`, `argument_bytes`, `steps`, `result_bytes`, and `time_ms`. The host can lower individual ceilings with a JSON object in `CUE_HOST_LIMITS` via the supplied environment lookup. Program bytes count the explicit source, argument bytes count separate hosted command operands such as a script path, and result bytes cover the whole successful JSON receipt.
+
+- host-boundaries: A paged collection uses `items` for ordinary summaries or `fields` and `rows` for an explicit projection. Each page has `total` and the remaining `omitted` count. A continuation carries `next` and `expires_at` in Unix milliseconds. `show PAGE` returns the page fields with the originating project and revision. At expiry, return `REPORT_PAGE_EXPIRED` with guidance to rerun the original query.
+
+- host-boundaries: Argument bytes default to 64 KiB, and each run, eval, or page receipt defaults to 1 MiB. Positive integer overrides can lower those ceilings, and hosted captures are limited to 16 MiB with 128 levels of nesting.
+
+- host-boundaries: Report pages expire after one hour in the user cache and are scoped to the resolved project root and marker identity. If an individual remaining row cannot fit in a page, return `LIMIT_EXCEEDED` instead of issuing an unusable continuation.
