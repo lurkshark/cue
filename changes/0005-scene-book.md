@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T084031-6e93e0b6372ed60d278ee3b6
 ---
 
 ## Motivation
@@ -20,16 +22,16 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 3, 5, 1
 
 ## Added
 
-### new:scene-book-sequence
+### CUE-012
 add-scene MUST append a unique draft citing an existing source. Import of the documented JSON shape MUST fill a draft or append a new scene, maintain playback order on replacement and require the current base for replacement of authored material. Show the exact ordered document and stable cue IDs on reopen.
 
-### new:scene-book-dialogue
+### CUE-013
 A ready scene MUST have a title, source, beat, at least one dialogue cue with voice and canonical text, and one turn with delivery per spoken cue. Reject unresolved voices, duplicated IDs, extra turns and missing deliveries with the offending subject. Drafts may be incomplete and MUST be marked as such.
 
-### new:scene-book-sound-intent
+### CUE-014
 Accept pause, sfx, ambience and music cues with description text and positive duration_ms, optional nonnegative start_ms, without assigning speech. context MUST combine the brief, cited text, beat, notes, pronunciation entries when present, only used voices, timed cues and strategy guidance. Leave other scenes untouched on edits.
 
-### new:scene-book-membership
+### CUE-015
 A director MUST be able to retire and restore a scene at the current revision with a recorded reason. Preserve its ID, script, history and place in the source order. Show retired scenes separately. Exclude them from active work and next. Reject stale bases, duplicate transitions and reuse of a retired ID. Restoring a draft brings back its blockers.
 
 ## Modified
@@ -37,3 +39,20 @@ A director MUST be able to retire and restore a scene at the current revision wi
 ## Removed
 
 ## Decisions
+
+- `show scene:ID` exposes the scene document fields alongside `ref`. `status.scenes` lists active scene summaries in playback order and `status.retired_scenes` lists retired scene summaries.
+- Scene base checks use the current project content revision. A stale base returns `STALE_SCENE_BASE` for imports and membership changes.
+- Unresolved voice diagnostics name the voice identifier in `error.subject`. Duplicate cues, extra turns, and missing deliveries name the affected cue there.
+- Scene context includes ordered timed cues in `cues` and used voice cards in `voices`. It identifies the selected strategy by its versioned name.
+- Scene reads expose chronological membership events in `history`. Each event records the `action` (`retire` or `restore`), resulting `revision`, and supplied `reason`.
+
+## Notes
+
+- The CGO-disabled evals compiled and produced fail-first results for CUE-012 through CUE-015. The current implementation returned `USAGE` for a valid `add-scene`, the prerequisite `import scene` calls, and retirement of the opening draft created by `setup`.
+- `fireweed verify scene-book` accepted the fail-first results with the existing CUE-005 case-count warning. The CUE-001 through CUE-011 evals passed separately. Both checks used a writable temporary Go build cache and `GOPROXY=off`.
+- The context evals exercise both strategies using state created through public commands. The later reading-glossary change supplies the public command for recording pronunciation entries, so no fixture inserts pronunciation data in this phase.
+- The writable `packages/cue/internal/entry/run.go` can route the new commands and expose their results. The writable `packages/cue/internal/project/setup.go` and `catalog.go` contain the scene lookups, production state, and transaction support. Scene validation, context, and membership logic can live in writable files under `packages/cue/internal/project/`. The retained API already supports these evals.
+## Provenance
+
+- evals 2026-12-22T08:47:34.448088Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=65 failing=8 passing=57
+
