@@ -85,12 +85,19 @@ func Test_CUE_135_InvalidProgramNomineeCannotSaveAnEarlierValidSibling(t *testin
 	before := f.check(t)
 	good := f.links() + first.stage() + first.capture("first") + first.nominate("first")
 	bothWindows := second.capture("invalid") + second.nominate("invalid")
+	// The closing remedy superseded this version without changing its audio or range.
+	staleClosing := f.issues[1]
+	staleClosing.IssueVersion = staleClosing.Resolution.BasedOn
 	for _, test := range []struct {
 		name, prefix, invalid, code, subject, guidance string
 	}{
 		{
 			name: "missing link", prefix: repairLink(f.issues[0]),
 			invalid: second.stage() + bothWindows, code: "INVALID_REPAIR_LINK", subject: f.issues[1].ID,
+		},
+		{
+			name: "stale closing link with both windows", prefix: repairLink(f.issues[0]) + repairLink(staleClosing),
+			invalid: second.stage() + bothWindows, code: "STALE_ISSUE_VERSION", subject: staleClosing.ID,
 		},
 		{
 			name: "missing own window", prefix: good,
