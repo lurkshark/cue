@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T151033-90cf11466c012669235bad73
 ---
 
@@ -41,7 +41,11 @@ listen MUST return only requested labeled audio handles with range, stage, durat
 - The public facade already builds. The implementation can add hosted bindings and capture in `packages/cue/internal/hosted/registry.go`, `execute.go`, and `encode.go`, and audio value operations alongside `packages/cue/internal/media/listen.go`. Take resolution and original validation can reuse `packages/cue/internal/project/recording.go`, `recording_check.go`, and `media_store.go`. Run receipts and scoped preview playback can extend `packages/cue/internal/entry/hosted.go`, `hosted_results.go`, `listen.go`, and `playback_handles.go`. These paths are implementation-writable and no stub is needed.
 - `CGO_ENABLED=0 GOPROXY=off go test -json ./packages/cue/evals -run '^Test_CUE_08[123]_'` compiled and exercised the public facade. CUE-081 reached `SCRIPT_FAILED` for the missing `take.audio` and `listen` bindings. CUE-082 reached `SCRIPT_FAILED` for the undefined `audio` namespace and the same missing bindings. CUE-083 reached `SCRIPT_FAILED` resolving `listen`. All six new top-level evals failed on the current implementation.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify immutable-clips` passed in the evals phase and accepted the fail-first evidence. It reported existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, and CUE-060.
+## Audit
+
+No findings; checked CUE-081, CUE-082, CUE-083
 ## Provenance
 
 - evals 2026-12-22T15:18:05.322516Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=568 failing=27 passing=537
+- audit 2026-12-22T15:18:33.566196Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
