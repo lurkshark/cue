@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T174317-85db3ef133de6ad8318aca6e
 ---
 
@@ -38,7 +38,11 @@ Permit recording an issue, an authorized agent remedy and verification via stage
 - The focused Go evals built and ran through `cue.RunWith` using synthetic audio and an offline transport. CUE-105 reached the host and failed on missing `project.status`, `project.issues`, `project.proposals`, and the `review` namespace. CUE-106 reached the host and failed on missing `project.issue`. The command-side coverage, proposal and audio measurement fixtures ran successfully.
 - The implementation can add hosted adapters in `packages/cue/internal/hosted/` and `packages/cue/internal/entry/hosted.go`, reuse the project and media query operations, and extend `packages/cue/internal/project/working_copy.go`, `issues.go`, `issue_resolution.go`, `issue_verification.go`, `repair.go`, and `run_commit.go` for staged issue validation and persistence. The retained facade produced fail-first evidence without a stub.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify host-editorial` passed the evals phase. The report contains 666 passing cases, 2 skipped cases, and 27 expected failures across the assigned IDs, including parent cases with failing subtests. Existing B02 case-count warnings remain for CUE-005, CUE-013, CUE-018, and CUE-060.
+## Audit
+
+No findings; checked CUE-105, CUE-106
 ## Provenance
 
 - evals 2026-12-22T17:52:30.343554Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=695 failing=27 passing=666
+- audit 2026-12-22T17:53:25.725588Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
