@@ -13,6 +13,7 @@ import (
 const (
 	reviewPageUsage      = "cue [--project DIR] review REF [--page N]"
 	reviewHeardUsage     = "cue [--project DIR] review REF --heard START_MS END_MS --sha HASH --note TEXT"
+	reviewDiffUsage      = "cue [--project DIR] review take:ID --diff"
 	reviewExportGuidance = "Replace <path> in listen_args with a fresh WAV path. After listening, use cue review REF --heard START_MS END_MS --sha HASH --note TEXT to report the interval you heard. Use the page's digest for HASH."
 	firstReviewGuidance  = "For a possible defect, record the scene, time range, evidence, expectation, and what you observed. Compare a reversible edit, regeneration with revised direction, and acceptance where appropriate. Weigh quality, cost, continuity, and the risk of losing a good performance. Record the choice under the current editorial policy before acting. Approval requires a separate decision."
 )
@@ -21,6 +22,8 @@ func review(p *project.Project, override string, args []string, handles audioHan
 	ref := args[0]
 	number := int64(1)
 	switch {
+	case len(args) == 2 && args[1] == "--diff":
+		return reviewTranscript(p, ref)
 	case len(args) == 8 && args[1] == "--heard" && args[4] == "--sha" && args[6] == "--note":
 		start, startErr := strconv.ParseInt(args[2], 10, 64)
 		end, endErr := strconv.ParseInt(args[3], 10, 64)
@@ -42,9 +45,39 @@ func review(p *project.Project, override string, args []string, handles audioHan
 			return nil, reviewError(ref, project.ErrReviewPage)
 		}
 	case len(args) != 1:
-		return nil, &commandError{Code: "USAGE", Message: "Invalid review arguments.", Hint: "Run cue help review for the page and heard report forms."}
+		return nil, &commandError{Code: "USAGE", Message: "Invalid review arguments.", Hint: "Run cue help review for the available forms."}
 	}
 	return openReviewPage(p, ref, number, handles)
+}
+
+func reviewTranscript(p *project.Project, ref string) (any, *commandError) {
+	identity, alignment, err := p.ReviewTranscript(ref)
+	if err != nil {
+		return nil, reviewError(ref, err)
+	}
+	type difference struct {
+		project.TranscriptDifference
+		ListenArgs []string `json:"listen_args"`
+	}
+	differences := make([]difference, 0, len(alignment.Differences))
+	for _, item := range alignment.Differences {
+		args := scopedArgs(p.RootPath(), "listen", ref,
+			strconv.FormatInt(item.Window.StartMS, 10), strconv.FormatInt(item.Window.EndMS, 10), "--compact")
+		differences = append(differences, difference{item, args})
+	}
+	guidance := "Transcript differences suggest where to listen. Play the compact windows and judge the reading by ear."
+	if alignment.Ref == "" {
+		guidance = "There is no transcript alignment for the current script and take. Follow next_args to listen through the take manually."
+	}
+	return struct {
+		projectResult
+		Take        string                    `json:"take"`
+		AudioSHA256 string                    `json:"audio_sha256"`
+		Matches     []project.TranscriptMatch `json:"matches"`
+		Differences []difference              `json:"differences"`
+		Guidance    string                    `json:"guidance"`
+	}{projectResult{identity, scopedArgs(p.RootPath(), "review", ref)},
+		alignment.Take, alignment.AudioSHA256, alignment.Matches, differences, guidance}, nil
 }
 
 func openReviewPage(p *project.Project, ref string, number int64, handles audioHandles) (any, *commandError) {

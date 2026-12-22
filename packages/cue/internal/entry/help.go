@@ -6,11 +6,12 @@ import (
 )
 
 const (
-	importSourceUsage   = "cue [--project DIR] import source PATH --id ID"
-	importVoiceUsage    = "cue [--project DIR] import voice FILE --id ID [--base REV]"
-	importSceneUsage    = "cue [--project DIR] import scene FILE --id ID [--base REV]"
-	importDocumentUsage = "cue [--project DIR] import document PATH --id brief --base REV"
-	importTakeUsage     = "cue [--project DIR] import take FILE --scene ID --job JOB --id TAKE"
+	importSourceUsage     = "cue [--project DIR] import source PATH --id ID"
+	importVoiceUsage      = "cue [--project DIR] import voice FILE --id ID [--base REV]"
+	importSceneUsage      = "cue [--project DIR] import scene FILE --id ID [--base REV]"
+	importDocumentUsage   = "cue [--project DIR] import document PATH --id brief --base REV"
+	importTakeUsage       = "cue [--project DIR] import take FILE --scene ID --job JOB --id TAKE"
+	importTranscriptUsage = "cue [--project DIR] import transcript FILE --take ID"
 )
 
 type helpEntry struct {
@@ -54,8 +55,8 @@ var helpEntries = []helpEntry{
 		[]string{"cue status", "cue status 01"},
 	},
 	{
-		"import", []string{importSourceUsage, importVoiceUsage, importSceneUsage, importDocumentUsage, importTakeUsage},
-		"Commit a source, voice card, scene, revised brief, or recorded take from a file. Paths are relative to the caller's working directory unless absolute. Use cue help import KIND for the file requirements.",
+		"import", []string{importSourceUsage, importVoiceUsage, importSceneUsage, importDocumentUsage, importTakeUsage, importTranscriptUsage},
+		"Commit a source, voice card, scene, revised brief, recorded take, or transcript from a file. Paths are relative to the caller's working directory unless absolute. Use cue help import KIND for the file requirements.",
 		[]string{"cue import source story.txt --id story"},
 	},
 	{
@@ -87,6 +88,12 @@ var helpEntries = []helpEntry{
 		[]string{"cue import take recordings/opening.wav --scene 01 --job performance --id local-01"},
 	},
 	{
+		"import transcript", []string{importTranscriptUsage},
+		"Attach optional transcript evidence to a performance take. Supply the bare take ID and use the digest from cue show take:ID as audio_sha256. Give each ordered segment start_ms, end_ms, and text. Ranges use whole milliseconds in the original take and may touch at their boundaries. Follow the returned alignment reference or run cue review take:ID --diff to hear discrepancies. Import again after a scene document edit to align the transcript to the current script.",
+		[]string{"cue import transcript opening-transcript.json --take local-01",
+			`opening-transcript.json contains {"audio_sha256":"DIGEST_FROM_SHOW_TAKE","segments":[{"start_ms":710,"end_ms":2600,"text":"A light came on."}]}`},
+	},
+	{
 		"reference", []string{
 			"cue [--project DIR] reference FILE --voice ID --purpose listening|generation [--permit-generation]",
 			"cue [--project DIR] reference --voice ID --withdraw-generation --base REV --reason TEXT",
@@ -100,7 +107,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"compare", []string{compareUsage},
-		"Use a voice ID or voice:ID. Hear local listening samples in attachment order, followed by excerpts from the selected scene performances. A voice without listening samples can preview its current authorized generation reference locally. Give an explicit half-open millisecond range for a cue or use a confirmed span for its selected take when available. Unresolved cues appear separately. Follow next_args or reopen a page with the same query and --page N. Use --level-match to match preview sample peaks and report gain and headroom. Upload permission requires its own explicit grant.",
+		"Use a voice ID or voice:ID. Hear local listening samples in attachment order, followed by a representative excerpt from each active speaking scene with usable timing. A voice without listening samples can preview its current authorized generation reference locally. Transcript estimates favor sustained speech with little overlap. Pass scene and cue selectors to replace the automatic selection. Add explicit half-open millisecond bounds to use a manual range. Skipped scenes and unresolved cues appear separately. Follow next_args or reopen a page with the same query and --page N. Use --level-match to match preview sample peaks and report gain and headroom. Upload permission requires its own explicit grant.",
 		[]string{"cue compare narrator", "cue compare narrator 01:first:700:2550 02:reply --level-match"},
 	},
 	{
@@ -109,14 +116,14 @@ var helpEntries = []helpEntry{
 		[]string{"cue check 01"},
 	},
 	{
-		"review", []string{reviewPageUsage, reviewHeardUsage},
-		"Use a raw take:ID. Pages overlap and start at 1. Follow listen_args with a fresh WAV path and next_args for the next page. After listening, report the actual half-open interval in milliseconds with the page's digest and a nonblank note. Use cue history take:ID to recover observations. Approval requires a separate decision.",
-		[]string{"cue review take:local-01 --page 2", `cue review take:local-01 --heard 0 3500 --sha "$DIGEST" --note "The opening line is clear."`},
+		"review", []string{reviewPageUsage, reviewHeardUsage, reviewDiffUsage},
+		"Use a raw take:ID. Pages overlap and start at 1. Follow listen_args with a fresh WAV path and next_args for the next page. After listening, report the actual half-open interval in milliseconds with the page's digest and a nonblank note. Use cue history take:ID to recover observations. With --diff, read the script and transcript differences and play their compact audio windows. Estimated times are approximate, including when several cues fall inside one segment. Use next_args for manual review. Approval requires a separate decision.",
+		[]string{"cue review take:local-01 --page 2", "cue review take:local-01 --diff", `cue review take:local-01 --heard 0 3500 --sha "$DIGEST" --note "The opening line is clear."`},
 	},
 	{
-		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID}", "cue [--project DIR] show brief --at REV", "cue show HANDLE"},
-		"Read the committed source, voice card, brief, scene, or take metadata. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief to find a brief revision to substitute for r42. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry.",
-		[]string{"cue show scene:01", "cue show voice:narrator", "cue show take:local-01", "cue show brief --at r42", `cue show "$HANDLE"`},
+		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|alignment:ID}", "cue [--project DIR] show brief --at REV", "cue show HANDLE"},
+		"Read the committed source, voice card, brief, scene, or take metadata. Pass the alignment reference from cue import transcript to see the original segments, cue matches, and unmatched words. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief to find a brief revision to substitute for r42. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry.",
+		[]string{"cue show scene:01", "cue show voice:narrator", "cue show take:local-01", "cue show brief --at r42", `cue show "$ALIGNMENT"`, `cue show "$HANDLE"`},
 	},
 	{
 		"answer", []string{"cue [--project DIR] answer KEY VALUE ... [--reason TEXT]"},
@@ -206,6 +213,7 @@ func rootHelp() any {
 			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue review to listen through a take in overlapping pages and report heard intervals. Use cue status for coverage and cue history take:ID for evidence.",
+			"Use cue import transcript to attach optional evidence. Use cue review take:ID --diff to find playback windows for discrepancies.",
 			"Use cue export to make working copies for editing. Use cue help TOPIC for argument shapes and examples.",
 		},
 		Examples: []string{"cue init ./production", "cue --project ./production import source story.txt --id story", "cue --project ./production next"},

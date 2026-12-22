@@ -128,6 +128,15 @@ Large inline comparisons MUST page within transport limits with actual offsets a
 ### CUE-040
 Voice comparison MUST include listening references followed by selected performance excerpts for that voice, using explicit ranges first, then confirmed spans. Without listening references, include the current authorized generation sample locally when available. Never infer upload permission from a comparison. Return unresolved lines separately. Offer level matching with per-clip gain and headroom. Leave original audio unchanged.
 
+### CUE-041
+Bind a transcript to the exact take. Map normalized words back to ordered dialogue cues, retaining segment times, unmatched text and estimated status. Reject wrong digests, contradictory ranges and out-of-bounds times. Repeated phrases MUST keep distinct positions.
+
+### CUE-042
+Show substitutions, omissions and additions with surrounding script, speaker and playable windows. Multiple cues inside one segment MUST be identified as approximate. Neither text equality nor discrepancies may record verification or failure. With no transcript return explicit untimed matches and working manual review.
+
+### CUE-043
+With just a voice ID, comparison MUST offer a representative excerpt per active speaking scene. Prefer explicit selections, then confirmed lines, then aligned estimates favoring sustained speech with little overlap. Label approximate ranges, report skipped scenes and allow manual replacement. Never upgrade transcript evidence to confirmed timing.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -279,3 +288,17 @@ Voice comparison MUST include listening references followed by selected performa
 - batch-reels: Batch inline pages use up to 20 seconds in compact mono or 3500 ms in stereo. Voice pages use up to 10 seconds on the compact reel clock. Without selectors, compare lists the voice's lines in active, ready scenes in scene and cue order.
 
 - batch-reels: Level matching targets a compact excerpt sample peak of −6 dBFS and uses one gain across all pages of that excerpt. A silent preview reports zero gain and null headroom.
+
+- transcript-evidence: Transcript import takes the bare take ID and returns a showable alignment in `ref`. Alignment reads return the take ref in `take`, the original audio digest in `audio_sha256`, the ordered input `segments` and any unmatched transcript passages in `unmatched_text`.
+
+- transcript-evidence: Alignment and diff receipts expose ordered `matches` with `cue`, the bare `voice` ID, canonical `script_text` and `timing`. Estimated matches include `start_ms` and `end_ms` in the original take clock. Untimed matches omit those bounds or return null.
+
+- transcript-evidence: Diff receipts use `take` and `audio_sha256` for source identity. Each entry in `differences` includes the `kind` (substitution, omission or addition), cue and voice, the respective words in `script_text` and `transcript_text`, and runnable `listen_args` for compact playback. With no transcript, `next_args` opens ordinary take review.
+
+- transcript-evidence: Compare exposes timing on performance clips as `estimated`, `confirmed` or `explicit`. The `skipped` array identifies each skipped scene and its reason. Explicit cue selectors retain their existing scope and replace the automatic selection for the query.
+
+- transcript-evidence: Transcript inputs bind to a performance take and the scene document current at import. Identical retries reuse the current alignment, and older references remain readable after scene edits or later imports. Import and review evidence use the current content revision.
+
+- transcript-evidence: Segment ranges may meet at a boundary. Estimate cue timing by the positions of aligned words within each segment, and center omission playback on the surrounding transcript words.
+
+- transcript-evidence: Rank estimated excerpts by mapped speech duration with a penalty for segments shared by different speakers and for authored overlap. Break score ties in cue order.

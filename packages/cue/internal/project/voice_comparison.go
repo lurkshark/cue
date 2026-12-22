@@ -26,6 +26,12 @@ type ComparisonExcerpt struct {
 	Label, Digest, Ref   string
 	Window               media.Window
 	StartFrame, EndFrame int64
+	Timing               string
+}
+
+type ComparisonSkip struct {
+	Scene  string `json:"scene"`
+	Reason string `json:"reason"`
 }
 
 type VoiceComparison struct {
@@ -33,11 +39,14 @@ type VoiceComparison struct {
 	Voice      Voice
 	Excerpts   []ComparisonExcerpt
 	Unresolved []ComparisonLine
+	Skipped    []ComparisonSkip
 }
 
 type performanceExcerpt struct {
 	ComparisonSelector
-	take Take
+	take   Take
+	timing string
+	skip   string
 }
 
 type comparisonSources struct {
@@ -70,19 +79,32 @@ func (p *Project) CompareVoice(id string, selectors []ComparisonSelector) (Voice
 		}
 		sources.addReference(window, "Generation reference · "+filepath.Base(ref.SourcePath), ref.SourceDigest)
 	}
+	sources.Skipped = []ComparisonSkip{}
 	for _, item := range sources.selected {
+		if item.skip != "" {
+			sources.Skipped = append(sources.Skipped, ComparisonSkip{item.Scene, item.skip})
+			continue
+		}
 		window, err := p.ReadTakeExcerpt(item.take, func(rate int64) (int64, int64) {
 			return media.FrameAtMS(item.StartMS, rate), media.FrameAtMS(item.EndMS, rate)
 		})
 		if err != nil {
+			if len(selectors) == 0 {
+				sources.Skipped = append(sources.Skipped, ComparisonSkip{item.Scene, "The selected performance audio is unavailable or damaged."})
+				continue
+			}
 			return VoiceComparison{}, &SceneProblem{Subject: item.take.Ref, err: err, detail: "restore the retained original"}
 		}
 		start, end, valid := window.WindowAtMS(item.StartMS, item.EndMS)
 		if !valid {
 			return VoiceComparison{}, sceneProblem(ErrComparisonRange, item.Scene+":"+item.Cue, "check the duration of "+item.take.Ref)
 		}
+		label := item.Scene + " · " + item.Cue
+		if item.timing == TimingEstimated {
+			label += " (approximate)"
+		}
 		sources.Excerpts = append(sources.Excerpts, ComparisonExcerpt{
-			ComparisonLine: item.ComparisonLine, Ref: item.take.Ref, Label: item.Scene + " · " + item.Cue,
+			ComparisonLine: item.ComparisonLine, Ref: item.take.Ref, Label: label, Timing: item.timing,
 			Digest: window.Digest, Window: window, StartFrame: start, EndFrame: end,
 		})
 	}
@@ -122,21 +144,17 @@ func (p *Project) comparisonSources(id string, selectors []ComparisonSelector) (
 		}
 	}
 
-	if len(selectors) == 0 {
-		selectors, err = tx.voiceLines(id)
-		if err != nil {
-			return items, err
-		}
-	}
-	if len(selectors) == 0 {
-		return items, nil
-	}
 	selections, err := tx.rawSelections()
 	if err != nil {
 		return items, err
 	}
+	if len(selectors) == 0 {
+		err := items.selectRepresentatives(tx, id, selections)
+		return items, err
+	}
 	scenes := make(map[string]Scene)
 	takes := make(map[string]Take)
+	matches := make(map[string]map[string]TranscriptMatch)
 	for _, selector := range selectors {
 		sceneID := strings.TrimPrefix(selector.Scene, ScenePrefix)
 		if !catalogID.MatchString(sceneID) || !catalogID.MatchString(selector.Cue) {
@@ -167,13 +185,24 @@ func (p *Project) comparisonSources(id string, selectors []ComparisonSelector) (
 			}
 			takes[takeID] = take
 		}
-		// Cue-level confirmation is supplied by verified anchors. Authored timing
-		// and general heard reports carry no mapping to a line in this take.
+		timing := TimingExplicit
 		if selector.EndMS == 0 {
-			items.Unresolved = append(items.Unresolved, selector.ComparisonLine)
-			continue
+			byCue, found := matches[take.Ref]
+			if !found {
+				byCue, err = tx.comparisonMatches(take, scene)
+				if err != nil {
+					return items, err
+				}
+				matches[take.Ref] = byCue
+			}
+			match := byCue[selector.Cue]
+			if match.TranscriptRange == nil {
+				items.Unresolved = append(items.Unresolved, selector.ComparisonLine)
+				continue
+			}
+			selector.StartMS, selector.EndMS, timing = match.StartMS, match.EndMS, match.Timing
 		}
-		items.selected = append(items.selected, performanceExcerpt{selector, take})
+		items.selected = append(items.selected, performanceExcerpt{ComparisonSelector: selector, take: take, timing: timing})
 	}
 	return items, nil
 }
@@ -187,7 +216,7 @@ func (s Scene) hasVoiceLine(voice, line string) bool {
 	return false
 }
 
-func (c *catalogTx) voiceLines(voice string) ([]ComparisonSelector, error) {
+func (c *catalogTx) activeReadyScenes() ([]Scene, error) {
 	if !c.hasSceneBook {
 		return nil, nil
 	}
@@ -196,22 +225,19 @@ func (c *catalogTx) voiceLines(voice string) ([]ComparisonSelector, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var lines []ComparisonSelector
+	var scenes []Scene
 	for rows.Next() {
 		var id string
 		var stored storedScene
 		if err := rows.Scan(&id, &stored.script); err != nil {
 			return nil, err
 		}
+		stored.Ref = ScenePrefix + id
 		scene, err := stored.document()
 		if err != nil {
 			return nil, err
 		}
-		for _, cue := range scene.Cues {
-			if cue.Kind == "dialogue" && cue.Voice == voice {
-				lines = append(lines, ComparisonSelector{ComparisonLine: ComparisonLine{ScenePrefix + id, cue.ID}})
-			}
-		}
+		scenes = append(scenes, scene)
 	}
-	return lines, rows.Err()
+	return scenes, rows.Err()
 }

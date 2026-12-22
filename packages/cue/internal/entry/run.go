@@ -153,6 +153,9 @@ func validProjectArgs(args []string) bool {
 		if len(args) >= 2 && args[1] == "take" {
 			return len(args) == 9 && args[3] == "--scene" && args[5] == "--job" && args[7] == "--id" && args[2] != ""
 		}
+		if len(args) >= 2 && args[1] == "transcript" {
+			return len(args) == 5 && args[3] == "--take" && args[2] != "" && args[4] != ""
+		}
 		if len(args) < 5 || args[3] != "--id" {
 			return false
 		}
@@ -224,7 +227,7 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 	case "review":
 		return review(p, override, args[1:], handles)
 	case "import":
-		result, err = importFile(p, args, next)
+		result, err = importFile(p, override, args, next)
 		var inputErr *project.AudioInputError
 		if errors.As(err, &inputErr) {
 			return nil, audioError(args[2], inputErr.Err)
@@ -328,12 +331,18 @@ func checkRecordings(p *project.Project, override, scene string) (any, *commandE
 	}{projectResult{identity, next}, report, diagnostic}, diagnostic
 }
 
-func importFile(p *project.Project, args, next []string) (any, error) {
+func importFile(p *project.Project, override string, args, next []string) (any, error) {
 	var base string
 	if len(args) == 7 {
 		base = args[6]
 	}
 	switch args[1] {
+	case "transcript":
+		identity, ref, err := p.ImportTranscript(args[2], args[4])
+		return struct {
+			projectResult
+			Ref string `json:"ref"`
+		}{projectResult{identity, scopedArgs(override, "show", ref)}, ref}, err
 	case "take":
 		identity, take, err := p.ImportTake(args[2], args[4], args[6], args[8])
 		return takeResult{projectResult{identity, next}, take}, err
@@ -377,6 +386,12 @@ func parseAnswers(args []string) ([]project.Answer, string) {
 func show(p *project.Project, args, next []string) (any, error) {
 	ref := args[1]
 	switch {
+	case strings.HasPrefix(ref, project.AlignmentPrefix):
+		identity, alignment, err := p.ShowAlignment(ref)
+		return struct {
+			projectResult
+			project.Alignment
+		}{projectResult{identity, next}, alignment}, err
 	case strings.HasPrefix(ref, project.TakePrefix):
 		identity, take, err := p.ShowTake(ref)
 		return takeResult{projectResult{identity, next}, take}, err
@@ -609,6 +624,18 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "SILENT_AUDIO", Message: media.ErrSilentAudio.Error(), Hint: "Choose a WAV or MP3 containing a signal. Use cue probe to check its peak."}
 	case errors.Is(err, project.ErrTakeStore):
 		return &commandError{Code: "RECORDING_STORE_FAILED", Message: message, Hint: "Check project storage permissions and restore any damaged original from an intact copy before retrying."}
+	case errors.Is(err, project.ErrTranscriptFile):
+		return &commandError{Code: "TRANSCRIPT_READ_FAILED", Message: message, Hint: "Supply a readable transcript JSON file using a caller-relative or absolute path."}
+	case errors.Is(err, project.ErrInvalidTranscript):
+		return &commandError{Code: "INVALID_TRANSCRIPT", Message: message, Hint: "Run cue help import transcript for the JSON fields and types."}
+	case errors.Is(err, project.ErrTranscriptDigest):
+		return &commandError{Code: "TRANSCRIPT_DIGEST_MISMATCH", Message: message, Hint: "Check cue show take:ID and import a transcript made from that exact audio."}
+	case errors.Is(err, project.ErrTranscriptRange):
+		return &commandError{Code: "INVALID_TRANSCRIPT_RANGE", Message: message, Hint: "Supply ordered, nonoverlapping ranges in whole milliseconds within the duration from cue show take:ID."}
+	case errors.Is(err, project.ErrAlignmentMissing):
+		return &commandError{Code: "ALIGNMENT_NOT_FOUND", Message: message, Hint: "Use the alignment reference from cue import transcript in this project."}
+	case errors.Is(err, project.ErrReviewSource):
+		return &commandError{Code: "STALE_AUDIO_SOURCE", Message: message, Hint: "Restore the original audio bytes for the take and run cue check on its scene."}
 	case errors.Is(err, project.ErrVoiceID):
 		return &commandError{Code: "INVALID_VOICE_ID", Message: message, Hint: "Use an ID starting with an ASCII letter or digit, followed by letters, digits, underscores or hyphens. Use voice:ID with cue show."}
 	case errors.Is(err, project.ErrVoiceMissing):

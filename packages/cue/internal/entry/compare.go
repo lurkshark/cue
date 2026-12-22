@@ -79,6 +79,7 @@ type comparisonClip struct {
 	Ref      string `json:"ref,omitempty"`
 	Scene    string `json:"scene,omitempty"`
 	Cue      string `json:"cue,omitempty"`
+	Timing   string `json:"timing,omitempty"`
 	AudioURL string `json:"audio_url"`
 	*media.PreviewLevels
 }
@@ -93,6 +94,7 @@ type compareResult struct {
 	Channels   int                      `json:"channels"`
 	Clips      []comparisonClip         `json:"clips"`
 	Unresolved []project.ComparisonLine `json:"unresolved"`
+	Skipped    []project.ComparisonSkip `json:"skipped"`
 	NextArgs   []string                 `json:"next_args,omitempty"`
 }
 
@@ -107,7 +109,7 @@ func compareVoice(p *project.Project, override string, req compareRequest) (any,
 		reel.Append(excerpt.Window, excerpt.EndFrame-excerpt.StartFrame)
 		clip := comparisonClip{
 			reelIndexEntry: reelIndexEntry{Label: excerpt.Label, SourceDigest: excerpt.Digest},
-			Ref:            excerpt.Ref, Scene: excerpt.Scene, Cue: excerpt.Cue, AudioURL: wavDataURL,
+			Ref:            excerpt.Ref, Scene: excerpt.Scene, Cue: excerpt.Cue, Timing: excerpt.Timing, AudioURL: wavDataURL,
 		}
 		if excerpt.Ref != "" {
 			clip.reelCoordinates = &reelCoordinates{excerpt.Window.SampleRate, excerpt.StartFrame, excerpt.EndFrame}
@@ -116,20 +118,20 @@ func compareVoice(p *project.Project, override string, req compareRequest) (any,
 	}
 	result := compareResult{Identity: comparison.Identity, Ref: comparison.Voice.Ref, Character: comparison.Voice.Character,
 		FishID: comparison.Voice.FishID, SampleRate: reel.Rate, Channels: reel.Channels}
-	return comparisonPage(result, reel, clips, comparison.Unresolved, scopedArgs(override, req.query...), req)
+	return comparisonPage(result, reel, clips, comparison, scopedArgs(override, req.query...), req)
 }
 
-func comparisonPage(result compareResult, reel media.Reel, clips []comparisonClip, unresolved []project.ComparisonLine, query []string, req compareRequest) (any, *commandError) {
+func comparisonPage(result compareResult, reel media.Reel, clips []comparisonClip, comparison project.VoiceComparison, query []string, req compareRequest) (any, *commandError) {
 	const pageFrames = 10 * media.CompactRate
-	// Keep the two arrays present even on an empty comparison.
+	unresolved, skipped := comparison.Unresolved, comparison.Skipped
 	if unresolved == nil {
 		unresolved = []project.ComparisonLine{}
 	}
-	start, line := 0, 0
-	for page := int64(1); page == 1 || start < reel.Frames || line < len(unresolved); page++ {
+	start, line, skip := 0, 0, 0
+	for page := int64(1); page == 1 || start < reel.Frames || line < len(unresolved) || skip < len(skipped); page++ {
 		start = reel.NextClipFrame(start)
 		result.Page = page
-		fits := func(end, lineEnd int) bool {
+		fits := func(end, lineEnd, skipEnd int) bool {
 			payload := 0
 			spans := reel.Slices(start, end)
 			result.Clips = make([]comparisonClip, 0, len(spans))
@@ -143,23 +145,28 @@ func comparisonPage(result compareResult, reel media.Reel, clips []comparisonCli
 				}
 			}
 			result.Unresolved = unresolved[line:lineEnd]
+			result.Skipped = skipped[skip:skipEnd]
 			result.NextArgs = nil
-			if end < reel.Frames || lineEnd < len(unresolved) {
+			if end < reel.Frames || lineEnd < len(unresolved) || skipEnd < len(skipped) {
 				result.NextArgs = reelPageArgs(query, page+1)
 			}
 			return fitsListenBudget(reelInlineLimit, result, payload)
 		}
 
 		end := reelPageEnd(start, min(start+pageFrames, reel.Frames), func(end int) bool {
-			return fits(end, line)
+			return fits(end, line, skip)
 		})
 		if end == start && start < reel.Frames {
 			return nil, reelSizeError("Choose fewer comparison selectors or shorter IDs.")
 		}
 		lineEnd := reelPageEnd(line, len(unresolved), func(lineEnd int) bool {
-			return fits(end, lineEnd)
+			return fits(end, lineEnd, skip)
 		})
-		if !fits(end, lineEnd) || (end == start && lineEnd == line && line < len(unresolved)) {
+		skipEnd := reelPageEnd(skip, len(skipped), func(skipEnd int) bool {
+			return fits(end, lineEnd, skipEnd)
+		})
+		if !fits(end, lineEnd, skipEnd) || (end == start && lineEnd == line && skipEnd == skip &&
+			(line < len(unresolved) || skip < len(skipped))) {
 			return nil, reelSizeError("Choose fewer comparison selectors or shorter IDs.")
 		}
 		if page == req.page {
@@ -172,7 +179,7 @@ func comparisonPage(result compareResult, reel media.Reel, clips []comparisonCli
 			}
 			return result, nil
 		}
-		start, line = end, lineEnd
+		start, line, skip = end, lineEnd, skipEnd
 	}
 	return nil, invalidReelPage()
 }
