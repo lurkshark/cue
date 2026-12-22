@@ -32,6 +32,15 @@ With only the story imported, `cue next` MUST return exit 0 with the current pro
 ### CUE-008
 An import of a missing, empty or invalid UTF-8 file into an empty production MUST fail with nonzero exit and `error.code` equal to `INVALID_SOURCE`. Attempting to replace an imported story with different valid bytes at the same ID MUST fail with nonzero exit and `error.code` equal to `SOURCE_EXISTS`. These failures MUST preserve the previous revision, next step and any stored story.
 
+### CUE-009
+For a supported WAV, `cue probe FILE` MUST succeed with exit 0, numeric fields `sample_rate_hz`, `channels`, `frames` (per channel), `duration_ms` (rounded upward to the next integer when fractional) and `sha256` containing the lowercase SHA-256 hex digest of the entire file. Skip ancillary RIFF chunks using their declared lengths and odd-length padding. The result MUST omit sample arrays and encoded audio.
+
+### CUE-010
+Probe MUST resolve relative FILE from the caller, work outside a project and inside one with malformed project metadata, and leave the input bytes and directory contents unchanged.
+
+### CUE-011
+For a truncated data chunk, a partial final frame or non-WAVE bytes, probe MUST return nonzero with `error.code` equal to `INVALID_AUDIO` and no frame count. A missing file MUST instead return nonzero with `error.code` equal to `AUDIO_NOT_FOUND`.
+
 ## Decisions
 
 - import-source: Retrying an import of the same bytes at the same ID returns the existing receipt without advancing the revision.

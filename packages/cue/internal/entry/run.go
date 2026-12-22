@@ -26,6 +26,9 @@ func Run(args []string, _ io.Reader, out, errOut io.Writer) int {
 }
 
 func execute(args []string) (any, *diagnostic) {
+	if len(args) == 2 && args[0] == "probe" {
+		return probe(args[1])
+	}
 	if len(args) == 2 && args[0] == "init" {
 		return create(args[1])
 	}
