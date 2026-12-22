@@ -18,6 +18,12 @@ fireweed show cue --projected
 go test ./...
 ```
 
+## First setup branch
+
+The first commit with Fireweed configuration is `68c25a9`. While the base still predates Fireweed, use `fireweed ci 68c25a9..HEAD` for deterministic checks. The default range starts at the original README and license commit, where Fireweed cannot read fireweed.yaml and reports C01. Once the setup is on the base, use plain `fireweed ci`. If the repository was rebased, use the corresponding first configured commit as the lower bound.
+
+On the initial local branch, manual start can warn P04 because the pending change is absent on main. It still assigns IDs and enters evals. Running start or done in this checkout advances real work. Use a disposable clone for rehearsal.
+
 ## Start one change
 
 A local setup commit and a clean worktree allow `fireweed doctor --no-agent`. This runs setup and scratch canaries. It does not test access to a coding model. The initial queue is [resume-intake](changes/0001-resume-intake.md), [import-source](changes/0002-import-source.md) and [probe-wave](changes/0003-probe-wave.md). Fireweed moves completed files into the archive. Use `fireweed list` for live paths.
@@ -33,7 +39,7 @@ Read the returned playbook and assigned IDs. During evals, write failing black-b
 
 For a separately authorized automated run use `fireweed next` from an approved base. It launches configured coding agents and commits work. An unmerged setup branch may report waiting for base approval. If the owner explicitly wants to run that local queue before merge, `fireweed next --allow-unmerged` operates on one change. Choose one controller path per worktree. No automatic runner is needed to read or validate this handoff.
 
-After each completed change run `fireweed check`, `fireweed coverage cue`, `go test ./...` and the relevant user-level check in [acceptance](docs/acceptance.md). Use `fireweed ci` for history, hooks and canaries. Run `fireweed playbook author-change` before extending the queue. Use `fireweed new-change cue SLUG`, one externally observable result per change, local new handles, and `fireweed stamp SLUG` for modifications or removals. Verify the projected spec. Keep new dependencies and changes to protected setup in appropriate owner work outside worker phases.
+After each completed change run `fireweed check`, `fireweed coverage cue`, `go test ./...` and the relevant user-level check in [acceptance](docs/acceptance.md). Use the CI range above for history, hooks and canaries. Run `fireweed playbook author-change` before extending the queue. Use `fireweed new-change cue SLUG`, one externally observable result per change, local new handles, and `fireweed stamp SLUG` for modifications or removals. Verify the projected spec. Keep new dependencies and changes to protected setup in appropriate owner work outside worker phases.
 
 ## What to report back
 
