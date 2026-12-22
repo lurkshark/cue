@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T142331-d2858678d1f6649a899a8a6c
 ---
 
@@ -40,7 +40,11 @@ Large reports MUST return bounded summaries, requested fields, total and omitted
 - `GOPROXY=off CGO_ENABLED=0 go test ./packages/cue/... -skip 'Test_CUE_07[345]_' -count=1` passed the preceding suite. `GOPROXY=off CGO_ENABLED=0 fireweed verify host-boundaries` passed the evals phase with existing case-count warnings for CUE-005, CUE-013, CUE-018, and CUE-060.
 - The elapsed-time eval holds the injected wall clock fixed and runs the same bounded lookup workload successfully with the default ceiling. Frame, scratch, graph, and audio accounting will have public evals when hosted operations that consume those budgets land.
 - Implementation can enforce capability and execution limits in `packages/cue/internal/hosted/execute.go` and route the API topic, input budgets, and result envelopes in `packages/cue/internal/entry/hosted.go`. `packages/cue/internal/entry/run.go` can route project-scoped `show` using its existing resolver and supplied clock. Page encoding and storage can live in new disposable files under the relevant internal packages. The retained facade already builds, so the evals need no stub.
+## Audit
+
+No findings; checked CUE-073, CUE-074, CUE-075
 ## Provenance
 
 - evals 2026-12-22T14:30:10.44926Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=504 failing=15 passing=484
+- audit 2026-12-22T14:30:35.988613Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
