@@ -12,13 +12,14 @@ import (
 )
 
 const (
-	initUsage   = "cue init PATH"
-	nextUsage   = "cue [--project DIR] next"
-	importUsage = "cue [--project DIR] import source PATH --id ID"
-	showUsage   = "cue [--project DIR] show {source:ID|brief|scene:ID}"
-	statusUsage = "cue [--project DIR] status"
-	answerUsage = "cue [--project DIR] answer KEY VALUE ... [--reason TEXT]"
-	setupUsage  = "cue [--project DIR] setup [--preview]"
+	initUsage         = "cue init PATH"
+	nextUsage         = "cue [--project DIR] next"
+	importSourceUsage = "cue [--project DIR] import source PATH --id ID"
+	importVoiceUsage  = "cue [--project DIR] import voice FILE --id ID [--base REV]"
+	showUsage         = "cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID}"
+	statusUsage       = "cue [--project DIR] status"
+	answerUsage       = "cue [--project DIR] answer KEY VALUE ... [--reason TEXT]"
+	setupUsage        = "cue [--project DIR] setup [--preview]"
 )
 
 type commandError struct {
@@ -56,8 +57,8 @@ func dispatch(args []string) (any, *commandError) {
 	if len(args) == 2 && isHelp(args[1]) {
 		return help(args[:1])
 	}
-	if len(args) == 3 && args[0] == "import" && args[1] == "source" && isHelp(args[2]) {
-		return help(args[:1])
+	if len(args) == 3 && args[0] == "import" && isHelp(args[2]) {
+		return help(args[:2])
 	}
 
 	if args[0] == "init" {
@@ -101,7 +102,16 @@ func validProjectArgs(args []string) bool {
 	case "next", "status":
 		return len(args) == 1
 	case "import":
-		return len(args) == 5 && args[1] == "source" && args[3] == "--id"
+		if len(args) < 5 || args[3] != "--id" {
+			return false
+		}
+		switch args[1] {
+		case "source":
+			return len(args) == 5
+		case "voice":
+			return len(args) == 5 || len(args) == 7 && args[5] == "--base" && args[6] != ""
+		}
+		return false
 	case "show":
 		return len(args) == 2
 	case "answer":
@@ -127,13 +137,10 @@ func runProjectCommand(p *project.Project, override string, args []string) (any,
 			projectResult
 			Sources []project.SourceSummary `json:"sources"`
 			Scenes  []project.Scene         `json:"scenes"`
-		}{projectResult{state.Identity, next}, state.Sources, state.Scenes}, readErr
+			Voices  []project.VoiceSummary  `json:"voices"`
+		}{projectResult{state.Identity, next}, state.Sources, state.Scenes, state.Voices}, readErr
 	case "import":
-		identity, source, importErr := p.ImportSource(args[2], args[4])
-		result, err = struct {
-			projectResult
-			project.SourceSummary
-		}{projectResult{identity, next}, source}, importErr
+		result, err = importFile(p, args, next)
 	case "show":
 		result, err = show(p, args[1], next)
 	case "answer":
@@ -163,6 +170,25 @@ func runProjectCommand(p *project.Project, override string, args []string) (any,
 	return result, nil
 }
 
+func importFile(p *project.Project, args, next []string) (any, error) {
+	if args[1] == "voice" {
+		var base string
+		if len(args) == 7 {
+			base = args[6]
+		}
+		identity, voice, err := p.ImportVoice(args[2], args[4], base)
+		return struct {
+			projectResult
+			project.VoiceSummary
+		}{projectResult{identity, next}, voice}, err
+	}
+	identity, source, err := p.ImportSource(args[2], args[4])
+	return struct {
+		projectResult
+		project.SourceSummary
+	}{projectResult{identity, next}, source}, err
+}
+
 func parseAnswers(args []string) ([]project.Answer, string) {
 	var reason string
 	if len(args) > 2 && args[len(args)-2] == "--reason" {
@@ -190,6 +216,12 @@ func show(p *project.Project, ref string, next []string) (any, error) {
 			projectResult
 			project.Scene
 		}{projectResult{identity, next}, scene}, err
+	case strings.HasPrefix(ref, project.VoicePrefix):
+		identity, voice, err := p.ShowVoice(ref)
+		return struct {
+			projectResult
+			project.Voice
+		}{projectResult{identity, next}, voice}, err
 	default:
 		identity, source, err := p.ShowSource(ref)
 		return struct {
@@ -275,6 +307,18 @@ func projectError(err error) *commandError {
 		return &commandError{"BRIEF_NOT_FOUND", message, "Run cue setup --preview to review the interview, then run cue setup once intake is complete."}
 	case errors.Is(err, project.ErrSceneMissing):
 		return &commandError{"SCENE_NOT_FOUND", message, "Run cue status to find scene references or cue setup to create the opening draft."}
+	case errors.Is(err, project.ErrVoiceID):
+		return &commandError{"INVALID_VOICE_ID", message, "Use an ID starting with an ASCII letter or digit, followed by letters, digits, underscores or hyphens. Use voice:ID with cue show."}
+	case errors.Is(err, project.ErrVoiceMissing):
+		return &commandError{"VOICE_NOT_FOUND", message, "Run cue status to find imported voice references."}
+	case errors.Is(err, project.ErrVoiceFile):
+		return &commandError{"VOICE_READ_FAILED", message, "Supply a readable voice card file using a caller-relative or absolute path."}
+	case errors.Is(err, project.ErrInvalidVoice):
+		return &commandError{"INVALID_VOICE_CARD", message, "Use one UTF-8 JSON object with nonblank name and direction strings and optional character and fish_id strings."}
+	case errors.Is(err, project.ErrVoiceBase):
+		return &commandError{"VOICE_BASE_REQUIRED", message, "Run cue show voice:ID and pass its project revision with --base REV."}
+	case errors.Is(err, project.ErrStaleVoice):
+		return &commandError{"STALE_VOICE_BASE", message, "Run cue status for the current revision and review the existing card before retrying with --base REV."}
 	default:
 		return &commandError{"SOURCE_CATALOG_FAILED", message, "Check access to the project metadata and retry. If the catalog is damaged, restore it from a backup."}
 	}
@@ -288,7 +332,7 @@ func help(args []string) (any, *commandError) {
 	if len(args) > 0 && args[0] == "help" {
 		args = args[1:]
 	}
-	usage := []string{initUsage, nextUsage, importUsage, showUsage, statusUsage, answerUsage, setupUsage}
+	usage := []string{initUsage, nextUsage, importSourceUsage, importVoiceUsage, showUsage, statusUsage, answerUsage, setupUsage}
 	switch {
 	case len(args) == 0:
 	case len(args) == 1 && isHelp(args[0]):
@@ -297,7 +341,11 @@ func help(args []string) (any, *commandError) {
 	case len(args) == 1 && args[0] == "next":
 		usage = []string{nextUsage}
 	case len(args) == 1 && args[0] == "import":
-		usage = []string{importUsage}
+		usage = []string{importSourceUsage, importVoiceUsage}
+	case len(args) == 2 && args[0] == "import" && args[1] == "source":
+		usage = []string{importSourceUsage}
+	case len(args) == 2 && args[0] == "import" && args[1] == "voice":
+		usage = []string{importVoiceUsage}
 	case len(args) == 1 && args[0] == "show":
 		usage = []string{showUsage}
 	case len(args) == 1 && args[0] == "status":

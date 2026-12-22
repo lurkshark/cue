@@ -37,7 +37,7 @@ var (
 	ErrSourceFileAbsent = errors.New("source file was not found")
 	ErrSourceEncoding   = errors.New("source file is not UTF-8")
 	ErrSourceEmpty      = errors.New("source file is empty")
-	sourceID            = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+	catalogID           = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 )
 
 type SourceSummary struct {
@@ -51,7 +51,7 @@ type Source struct {
 }
 
 func (p *Project) ImportSource(path, id string) (Identity, SourceSummary, error) {
-	if !sourceID.MatchString(id) {
+	if !catalogID.MatchString(id) {
 		return Identity{}, SourceSummary{}, fmt.Errorf("%w %q", ErrSourceID, id)
 	}
 	body, err := readSourceFile(path)
@@ -98,7 +98,7 @@ func (p *Project) ImportSource(path, id string) (Identity, SourceSummary, error)
 
 func (p *Project) ShowSource(ref string) (Identity, Source, error) {
 	id, ok := strings.CutPrefix(ref, sourcePrefix)
-	if !ok || !sourceID.MatchString(id) {
+	if !ok || !catalogID.MatchString(id) {
 		return Identity{}, Source{}, fmt.Errorf("%w in reference %q", ErrSourceID, ref)
 	}
 	tx, err := p.beginCatalog(catalogRead)
@@ -180,15 +180,19 @@ func (p *Project) openCatalog(access catalogMode) (*sql.DB, error) {
 	return sql.Open("sqlite", dsn.String())
 }
 
-func readSourceFile(path string) ([]byte, error) {
+func readRegularFile(path string) ([]byte, error) {
 	info, err := os.Stat(path)
-	if err == nil && !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%w %q: expected a regular file", ErrSourceFile, path)
+	if err != nil {
+		return nil, err
 	}
-	var body []byte
-	if err == nil {
-		body, err = os.ReadFile(path)
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("expected a regular file")
 	}
+	return os.ReadFile(path)
+}
+
+func readSourceFile(path string) ([]byte, error) {
+	body, err := readRegularFile(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, fmt.Errorf("%w at %q", ErrSourceFileAbsent, path)

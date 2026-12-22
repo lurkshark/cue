@@ -35,6 +35,12 @@ A missing editorial_policy MUST resolve to delegated. Offer consultative and aut
 ### CUE-009
 Preview MUST expose a readable Markdown bible and missing answers without persisting it. With all fields except optional policy answered, setup MUST freeze the preview as a versioned brief and create exactly one addressable opening draft 01 tied to the first source. Refuse incomplete setup, preserve authored content on repeat, and direct next to adaptation.
 
+### CUE-010
+Creating a voice MUST accept a narrator with just name and direction and retain optional character notes and provider voice ID independently. Expose stable ID and card revision and list summaries separately from dialogue.
+
+### CUE-011
+Updating a card MUST require the current content revision, retain its stable identity and unrelated cards, and change revision only on semantic differences. Reject missing or stale bases, empty direction and unknown fields without changing stored data.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -54,3 +60,11 @@ Preview MUST expose a readable Markdown bible and missing answers without persis
 - producer-interview: Answers may be recorded before the first source import. Repeating the same answers reuses the current content revision.
 
 - producer-interview: Subsequent creative answers appear in previews. The original frozen Markdown remains available through `show brief` and `next` reports the live policy.
+
+- voice-cards: Voice imports and `show voice:ID` return the stable `ref` and the card's `voice_revision` alongside the project's `revision`. The show response exposes the card fields at the top level.
+
+- voice-cards: `status.voices` lists summaries in import order with `ref` and `voice_revision`. Full direction is available through `show voice:ID`.
+
+- voice-cards: A new card may include `--base`. When supplied, it must match the current project revision. A card's `voice_revision` is the project revision that last changed that card.
+
+- voice-cards: Card fields use exact JSON keys and string values. Duplicate keys are invalid. Omitted and empty optional strings represent the same card content.

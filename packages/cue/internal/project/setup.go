@@ -22,6 +22,7 @@ type Production struct {
 	Identity
 	Sources   []SourceSummary
 	Scenes    []Scene
+	Voices    []VoiceSummary
 	Interview Interview
 }
 
@@ -49,7 +50,7 @@ func (p *Project) Production() (Production, error) {
 		return Production{}, err
 	}
 	if tx == nil {
-		return Production{Identity: p.initial, Sources: []SourceSummary{}, Scenes: []Scene{}}, nil
+		return Production{Identity: p.initial, Sources: []SourceSummary{}, Scenes: []Scene{}, Voices: []VoiceSummary{}}, nil
 	}
 	defer tx.close()
 	return tx.production(p.initial)
@@ -67,7 +68,10 @@ func (c *catalogTx) production(initial Identity) (Production, error) {
 	if state.Interview, err = c.interview(); err != nil {
 		return Production{}, err
 	}
-	state.Scenes, err = c.scenes()
+	if state.Scenes, err = c.scenes(); err != nil {
+		return Production{}, err
+	}
+	state.Voices, err = c.voices()
 	return state, err
 }
 

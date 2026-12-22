@@ -36,6 +36,7 @@ type catalogTx struct {
 	*sql.Tx
 	db         *sql.DB
 	hasSources bool
+	hasVoices  bool
 	versioned  bool
 }
 
@@ -52,8 +53,9 @@ func (p *Project) beginCatalog(mode catalogMode) (*catalogTx, error) {
 	c := &catalogTx{Tx: tx, db: db}
 	err = c.QueryRow(`SELECT
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sources'),
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'voices'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'content_revisions')`).
-		Scan(&c.hasSources, &c.versioned)
+		Scan(&c.hasSources, &c.hasVoices, &c.versioned)
 	if err != nil {
 		c.close()
 		return nil, err
