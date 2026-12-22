@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T110846-149c8f8aa12d0f84a6a6ccdd
 ---
 
 ## Motivation
@@ -16,13 +18,13 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 5, 7.
 
 ## Added
 
-### new:transcript-evidence-alignment
+### CUE-041
 Bind a transcript to the exact take. Map normalized words back to ordered dialogue cues, retaining segment times, unmatched text and estimated status. Reject wrong digests, contradictory ranges and out-of-bounds times. Repeated phrases MUST keep distinct positions.
 
-### new:transcript-evidence-differences
+### CUE-042
 Show substitutions, omissions and additions with surrounding script, speaker and playable windows. Multiple cues inside one segment MUST be identified as approximate. Neither text equality nor discrepancies may record verification or failure. With no transcript return explicit untimed matches and working manual review.
 
-### new:transcript-evidence-continuity
+### CUE-043
 With just a voice ID, comparison MUST offer a representative excerpt per active speaking scene. Prefer explicit selections, then confirmed lines, then aligned estimates favoring sustained speech with little overlap. Label approximate ranges, report skipped scenes and allow manual replacement. Never upgrade transcript evidence to confirmed timing.
 
 ## Modified
@@ -30,3 +32,25 @@ With just a voice ID, comparison MUST offer a representative excerpt per active 
 ## Removed
 
 ## Decisions
+
+- Transcript import takes the bare take ID and returns a showable alignment in `ref`. Alignment reads return the take ref in `take`, the original audio digest in `audio_sha256`, the ordered input `segments` and any unmatched transcript passages in `unmatched_text`.
+
+- Alignment and diff receipts expose ordered `matches` with `cue`, the bare `voice` ID, canonical `script_text` and `timing`. Estimated matches include `start_ms` and `end_ms` in the original take clock. Untimed matches omit those bounds or return null.
+
+- Diff receipts use `take` and `audio_sha256` for source identity. Each entry in `differences` includes the `kind` (substitution, omission or addition), cue and voice, the respective words in `script_text` and `transcript_text`, and runnable `listen_args` for compact playback. With no transcript, `next_args` opens ordinary take review.
+
+- Compare exposes timing on performance clips as `estimated`, `confirmed` or `explicit`. The `skipped` array identifies each skipped scene and its reason. Explicit cue selectors retain their existing scope and replace the automatic selection for the query.
+
+## Notes
+
+- The focused CGO-disabled run compiled and failed all seven new evals across CUE-041 through CUE-043. Transcript import and diff review returned `USAGE`. Independently of transcript import, voice comparison returned no skipped-scene reason for the untimed scene, while the existing explicit range played successfully.
+
+- The existing module evals passed with CUE-041 through CUE-043 excluded. `fireweed verify transcript-evidence` passed in the evals phase with CGO disabled and `GOPROXY=off`. Fireweed reported existing case-count warnings for CUE-005, CUE-013 and CUE-018.
+
+- The confirmed-span priority case uses `cue mark` when that command becomes available. The current-phase comparison exercises estimated ranges, skip reasons and manual overrides through the public command boundary.
+
+- Implementation-writable dispatch, help and review paths are `packages/cue/internal/entry/run.go`, `help.go` and `review.go`. Transcript persistence and matching can live in disposable files under `packages/cue/internal/project/` alongside `catalog.go` and `recording.go`, with representative selection in `voice_comparison.go` and receipts in `internal/entry/compare.go`. The retained interface needs no stub.
+## Provenance
+
+- evals 2026-12-22T11:15:45.93458Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=253 failing=16 passing=234
+
