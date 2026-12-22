@@ -80,6 +80,12 @@ For reported ranges next MUST return heard_frames counting the union once, cover
 ### CUE-024
 A stale revision MUST return STALE_PROJECT. Negative, nonnumeric, reversed, empty or out-of-bounds intervals return INVALID_RANGE. Whitespace-only text returns INVALID_NOTE. All three diagnostics MUST be in error.code with nonzero exit and preserve next.
 
+### CUE-025
+After take import, `cue show notes` MUST return exit 0, project, revision, ref, sha256 and notes in report order for only the current revision and take, empty when none. Include start_frame, end_frame and text per note. With reports, next MUST point to cue show notes without embedding the entire history. Reading MUST preserve next.
+
+### CUE-026
+`cue help` and `cue --help` MUST return exit 0 with a guidance string outside projects and inside a malformed project without modifying files. Explain init and next, --project, next_args placeholders, brief and scene discovery, PCM WAV take import, review frame units and exclusive end, listening before reporting via note_args and how to retrieve notes.
+
 ## Decisions
 
 - import-source: Retrying an import of the same bytes at the same ID returns the existing receipt without advancing the revision.

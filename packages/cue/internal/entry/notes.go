@@ -39,16 +39,32 @@ func (p *project) recordNote(first, last, text, revision string) (any, *diagnost
 	return map[string]any{"project": p.ID, "revision": p.Revision, "ref": takeRef, "sha256": p.Take.Digest}, nil
 }
 
-func (p *project) resume(result map[string]any) {
-	var reports []note
+func (p *project) reports() []note {
+	reports := []note{}
 	for _, n := range p.Notes {
 		if n.Revision == p.Revision && n.Digest == p.Take.Digest {
 			reports = append(reports, n)
 		}
 	}
+	return reports
+}
+
+func (p *project) showNotes() (any, *diagnostic) {
+	if p.Take == nil {
+		return nil, &diagnostic{"NO_TAKE", "Use cue next to import a take."}
+	}
+	return map[string]any{
+		"project": p.ID, "revision": p.Revision, "ref": takeRef,
+		"sha256": p.Take.Digest, "notes": p.reports(),
+	}, nil
+}
+
+func (p *project) resume(result map[string]any) {
+	reports := p.reports()
 	if len(reports) == 0 {
 		return
 	}
+	result["history"] = "cue show notes"
 	result["last_note"] = reports[len(reports)-1]
 	slices.SortFunc(reports, func(a, b note) int { return cmp.Compare(a.Start, b.Start) })
 

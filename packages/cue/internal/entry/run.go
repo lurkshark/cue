@@ -26,6 +26,9 @@ func Run(args []string, _ io.Reader, out, errOut io.Writer) int {
 }
 
 func execute(args []string) (any, *diagnostic) {
+	if len(args) == 1 && (args[0] == "help" || args[0] == "--help") {
+		return map[string]string{"guidance": offlineHelp}, nil
+	}
 	if len(args) == 2 && args[0] == "probe" {
 		return probe(args[1])
 	}
@@ -48,6 +51,8 @@ func execute(args []string) (any, *diagnostic) {
 		return nil, problem
 	}
 	switch {
+	case len(args) == 2 && args[0] == "show" && args[1] == "notes":
+		return p.showNotes()
 	case len(args) == 1 && args[0] == "next":
 		return p.next(), nil
 	case len(args) == 5 && args[0] == "import" && args[1] == "source" && args[3] == "--id" && args[4] == "story":
@@ -74,3 +79,9 @@ func execute(args []string) (any, *diagnostic) {
 		return nil, usage
 	}
 }
+
+const offlineHelp = `Start with cue init PATH in a new folder, then cue --project PATH next. Inside the production or any subfolder use cue next. Pass each item of next_args as a separate argument to cue. Replace placeholders and example content with your own material.
+
+Import a UTF-8 story. Use cue show source:story to read it. Save choices with cue brief --approach TEXT --audience TEXT and optional --sound TEXT. Follow next to choose a strategy and adapt the scene JSON example. Inspect cue show brief and cue show scene.
+
+Check a recording with cue probe FILE. Use cue import take FILE for one mono or stereo 16-bit PCM WAV. Review with cue review take:performance START END --out PATH using source frames, zero-based with exclusive end, up to ten seconds per new WAV. Listen before reporting. Use note_args only for the range actually heard, replacing NOTE with your observation. Resume with cue next and read this revision's history with cue show notes.`
