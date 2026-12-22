@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20261222T110846-149c8f8aa12d0f84a6a6ccdd
 ---
 
@@ -51,10 +51,13 @@ With just a voice ID, comparison MUST offer a representative excerpt per active 
 - The confirmed-span priority case uses `cue mark` when that command becomes available. The current-phase comparison exercises estimated ranges, skip reasons and manual overrides through the public command boundary.
 
 - Implementation-writable dispatch, help and review paths are `packages/cue/internal/entry/run.go`, `help.go` and `review.go`. Transcript persistence and matching can live in disposable files under `packages/cue/internal/project/` alongside `catalog.go` and `recording.go`, with representative selection in `voice_comparison.go` and receipts in `internal/entry/compare.go`. The retained interface needs no stub.
+
+- The CUE-042 audit follow-up compares take metadata, take history, and scene status from before any transcript evidence with the same public reads after import and diff review, for identical and differing text. The comparison allows the project revision and navigation to change. The focused evals still fail on the missing transcript commands and skipped-scene reporting, and the prior evals pass offline.
 ## Provenance
 
 - evals 2026-12-22T11:15:45.93458Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=253 failing=16 passing=234
 - audit 2026-12-22T11:17:13.255237Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- evals 2026-12-22T11:19:53.391496Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=253 failing=16 passing=234
 
 ## Audit
 

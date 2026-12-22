@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -151,9 +152,11 @@ func Test_CUE_042_DifferencesLeadToPlayableApproximateEvidence(t *testing.T) {
 	}
 	segment := transcriptSegment{6200, 7420,
 		before + " Report the eastern lantern now please and close the gate before dawn. " + after}
-	current = importTranscript(t, current, take, segment)
 	offline := playbackFixture{cache: t.TempDir(), now: time.UnixMilli(1900000000000)}
 	call := func(args ...string) commandResult { return offline.run(t, offline.now, args...) }
+	baseline := assertTranscriptReviewState(t, current, take, call)
+	current = importTranscript(t, current, take, segment)
+	assertTranscriptVerdictUnchanged(t, baseline, assertTranscriptReviewState(t, current, take, call))
 	diff := readTranscriptReview(t, current, call("review", take.Ref, "--diff"))
 	if diff.Take != take.Ref || diff.AudioSHA256 != take.Digest {
 		t.Errorf("diff must identify the exact take and original digest: %+v", diff)
@@ -197,8 +200,7 @@ func Test_CUE_042_DifferencesLeadToPlayableApproximateEvidence(t *testing.T) {
 		}
 	}
 
-	// Equal lines and differences both leave the take available for ordinary review.
-	assertTranscriptReviewState(t, current, take, call)
+	assertTranscriptVerdictUnchanged(t, baseline, assertTranscriptReviewState(t, current, take, call))
 	assertManualTranscriptReview(t, current, copyTake, pcm, call, "before", "report", "after")
 	assertBookDocument(t, current, "scene:01", document)
 	assertRecordingCheck(t, current, "01", currentRecording("performance", take))
@@ -207,16 +209,18 @@ func Test_CUE_042_DifferencesLeadToPlayableApproximateEvidence(t *testing.T) {
 func Test_CUE_042_UntimedMatchesKeepManualReviewAvailable(t *testing.T) {
 	f := newReviewFixture(t, reviewRate+1)
 	call := func(args ...string) commandResult { return f.run(t, args...) }
+	baseline := assertTranscriptReviewState(t, f.current, f.take, call)
 	assertManualTranscriptReview(t, f.current, f.take, f.pcm, call, "answer")
-	assertTranscriptReviewState(t, f.current, f.take, call)
+	assertTranscriptVerdictUnchanged(t, baseline, assertTranscriptReviewState(t, f.current, f.take, call))
 
 	f.current = importTranscript(t, f.current, f.take, transcriptSegment{100, 800, "Can you see the harbor light?"})
+	assertTranscriptVerdictUnchanged(t, baseline, assertTranscriptReviewState(t, f.current, f.take, call))
 	equal := readTranscriptReview(t, f.current, call("review", f.take.Ref, "--diff"))
 	assertCueMatches(t, equal.Matches, "estimated", "answer")
 	if len(equal.Differences) != 0 {
 		t.Errorf("identical text was reported as a discrepancy: %+v", equal.Differences)
 	}
-	assertTranscriptReviewState(t, f.current, f.take, call)
+	assertTranscriptVerdictUnchanged(t, baseline, assertTranscriptReviewState(t, f.current, f.take, call))
 	assertRecordingCheck(t, f.current, "01", currentRecording("performance", f.take))
 }
 
@@ -290,9 +294,10 @@ func readTranscriptReview(t *testing.T, current projectIdentity, result commandR
 	return view
 }
 
-func assertTranscriptReviewState(t *testing.T, current projectIdentity, take recordingView, call func(...string) commandResult) {
+func assertTranscriptReviewState(t *testing.T, current projectIdentity, take recordingView, call func(...string) commandResult) map[string]map[string]any {
 	t.Helper()
-	if observations := readReviewObservations(t, current, call("history", take.Ref)); len(observations) != 0 {
+	history := call("history", take.Ref)
+	if observations := readReviewObservations(t, current, history); len(observations) != 0 {
 		t.Errorf("transcript evidence or playback recorded an observation: %+v", observations)
 	}
 	status := call("status", strings.TrimPrefix(take.Scene, "scene:"))
@@ -301,6 +306,27 @@ func assertTranscriptReviewState(t *testing.T, current projectIdentity, take rec
 	shown := call("show", take.Ref)
 	assertProjectResult(t, shown, current)
 	assertReviewUnapproved(t, shown)
+
+	// Compare public recording state even if a verdict appears outside the heard
+	// observations or coverage fields. Transcript imports may advance the revision.
+	state := make(map[string]map[string]any)
+	for command, result := range map[string]commandResult{"history take": history, "status scene": status, "show take": shown} {
+		var fields map[string]any
+		requireOK(t, json.Unmarshal(result.body, &fields))
+		delete(fields, "revision")
+		delete(fields, "next_args")
+		state[command] = fields
+	}
+	return state
+}
+
+func assertTranscriptVerdictUnchanged(t *testing.T, before, after map[string]map[string]any) {
+	t.Helper()
+	for command, want := range before {
+		if got := after[command]; !reflect.DeepEqual(got, want) {
+			t.Errorf("transcript evidence must leave %s without a recorded verification or failure: before %+v, after %+v", command, want, got)
+		}
+	}
 }
 
 func writeTranscript(t *testing.T, path, digest string, segments ...transcriptSegment) {
