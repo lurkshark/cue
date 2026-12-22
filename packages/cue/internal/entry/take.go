@@ -82,6 +82,7 @@ func (p *project) reviewGuidance(result map[string]any) {
 	result["sample_rate_hz"], result["frames"] = p.Take.Rate, p.Take.Frames
 	result["guidance"] = "Replace PATH with a new WAV filename. Listen to the raw take and compare with cue show scene. Ranges use source frames, end exclusive. Retrieval gives no listening credit."
 	result["next_args"] = p.Take.page(0, p.Take.Frames)
+	p.resume(result)
 }
 
 func (p *project) review(first, last, path string) (any, *diagnostic) {
@@ -112,6 +113,8 @@ func (p *project) review(first, last, path string) (any, *diagnostic) {
 	}
 	result := map[string]any{"project": p.ID, "revision": p.Revision, "stage": "raw", "ref": takeRef, "sha256": w.Digest,
 		"label": fmt.Sprintf("%s • raw performance [%d, %d)", p.Scene.ID, start, end), "start_frame": start, "end_frame": end, "sample_rate_hz": w.Rate, "path": path}
+	result["note_args"] = []string{"review", takeRef, "--heard", first, last, "--note", "NOTE", "--revision", p.Revision}
+	result["guidance"] = "Listen to the WAV first. Only then replace NOTE with what you heard over those frames. Use cue next to find uncovered audio."
 	if end < w.Frames {
 		result["next_args"] = w.page(end, w.Frames)
 	}

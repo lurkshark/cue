@@ -71,6 +71,15 @@ Malformed JSON, duplicate cue IDs, unknown speaker, ambiguous speech plus sound 
 ### CUE-021
 Missing and malformed imports MUST use probe errors. Empty recordings return INVALID_AUDIO and replacing a saved take returns TAKE_EXISTS. Empty, reversed, nonnumeric, negative, past-end or over-ten-second ranges MUST return INVALID_RANGE without creating output. Existing output returns OUTPUT_EXISTS without overwrite. All failures return nonzero with error.code and preserve next and any stored take.
 
+### CUE-022
+`cue review take:performance --heard START END --note TEXT --revision REV` from review note_args MUST record the listener's nonblank observation at the current revision without changing it. Return exit 0 with project, revision and source sha256. Reopened next MUST include that identity and last_note with start_frame, end_frame and text for the latest report on this revision. Earlier revisions give no coverage.
+
+### CUE-023
+For reported ranges next MUST return heard_frames counting the union once, coverage partial and review next_args starting at the earliest uncovered frame, ending at the next covered frame, ten seconds or EOF, whichever comes first. With full coverage return coverage complete, no next_args and guidance distinguishing coverage from approval. Retrieval MUST leave reported progress unchanged.
+
+### CUE-024
+A stale revision MUST return STALE_PROJECT. Negative, nonnumeric, reversed, empty or out-of-bounds intervals return INVALID_RANGE. Whitespace-only text returns INVALID_NOTE. All three diagnostics MUST be in error.code with nonzero exit and preserve next.
+
 ## Decisions
 
 - import-source: Retrying an import of the same bytes at the same ID returns the existing receipt without advancing the revision.

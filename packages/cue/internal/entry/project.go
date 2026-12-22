@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"unicode/utf8"
 )
 
@@ -16,6 +17,7 @@ type project struct {
 	Brief    map[string]string `json:"brief,omitempty"`
 	Scene    *scene            `json:"scene,omitempty"`
 	Take     *waveInfo         `json:"take,omitempty"`
+	Notes    []note            `json:"notes,omitempty"`
 	marker   string
 }
 
@@ -128,7 +130,7 @@ func (p *project) save(updated project) *diagnostic {
 	}
 	current, err := os.ReadFile(p.marker)
 	var base project
-	if err != nil || json.Unmarshal(current, &base) != nil || base.ID != p.ID || base.Revision != p.Revision {
+	if err != nil || json.Unmarshal(current, &base) != nil || base.ID != p.ID || base.Revision != p.Revision || !slices.Equal(base.Notes, p.Notes) {
 		return &diagnostic{"STALE_PROJECT", "Run cue next to check the current production before retrying."}
 	}
 	data, err := json.Marshal(updated)

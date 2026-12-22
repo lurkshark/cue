@@ -60,6 +60,8 @@ func execute(args []string) (any, *diagnostic) {
 		return p.showScene()
 	case len(args) == 3 && args[0] == "import" && args[1] == "take":
 		return p.importTake(args[2])
+	case len(args) == 9 && args[0] == "review" && args[1] == takeRef && args[2] == "--heard" && args[5] == "--note" && args[7] == "--revision":
+		return p.recordNote(args[3], args[4], args[6], args[8])
 	case len(args) == 6 && args[0] == "review" && args[1] == takeRef && args[4] == "--out":
 		return p.review(args[2], args[3], args[5])
 	case args[0] == "brief":
