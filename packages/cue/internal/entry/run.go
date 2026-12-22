@@ -945,8 +945,10 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "RECORDING_CHECK_FAILED", Message: message, Hint: "Run cue next for the recording import command."}
 	case errors.Is(err, project.ErrMixStrategy):
 		return &commandError{Code: "INVALID_RECORDING_JOB", Message: message, Hint: "Use cue check to inspect the recording jobs for this scene."}
+	case errors.Is(err, project.ErrUnresolvedProgramOverride):
+		return &commandError{Code: "UNRESOLVED_PROGRAM_OVERRIDE", Message: message, Hint: "Use project.program.edit() to remove or remap the retired chapter's override, then stage it with project.program.set_edit(edit)."}
 	case errors.Is(err, project.ErrInvalidProgramPlan):
-		return &commandError{Code: "INVALID_PROGRAM_PLAN", Message: message, Hint: "Use nonnegative whole milliseconds for gap_ms and each gap_before_ms entry. Run cue help program for usage."}
+		return &commandError{Code: "INVALID_PROGRAM_PLAN", Message: message, Hint: "Check the chapter order, gap or transition settings, and dry pins. Run cue help program and cue api Program for usage."}
 	case errors.Is(err, project.ErrProgramEmpty):
 		return &commandError{Code: "PROGRAM_EMPTY", Message: message, Hint: "Add or restore a scene before assembling the program."}
 	case errors.Is(err, project.ErrProgramTooLarge):

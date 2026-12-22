@@ -275,3 +275,19 @@ func (a Audio) StoredSoundRef() string {
 	}
 	return ""
 }
+
+// ReadStereoPCM reads a bounded region from a working stereo PCM spool.
+func ReadStereoPCM(r io.Reader, frames int64, reserve func(int64) error, check func() error) (Audio, error) {
+	if frames < 0 || frames > MaxStereoWAVFrames {
+		return Audio{}, ErrWAVTooLarge
+	}
+	size := frames * StereoFrameBytes
+	if err := reserve(size); err != nil {
+		return Audio{}, err
+	}
+	pcm := make([]byte, size)
+	if _, err := io.ReadFull(checkedReader{r, check}, pcm); err != nil {
+		return Audio{}, err
+	}
+	return Audio{pcm: pcm, stage: "preview", source: audioInfo{SampleRate: StereoRate, Channels: 2, Frames: frames}}, nil
+}

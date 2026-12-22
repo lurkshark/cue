@@ -24,15 +24,21 @@ type ProgramRender struct {
 	MixArtifactRef
 	Manifest         ProgramManifest           `json:"manifest"`
 	ChapterArtifacts map[string]MixArtifactRef `json:"chapter_artifacts"`
+	Stale            *bool                     `json:"stale,omitempty"`
 }
 
-// The spool contains chapter PCM in playback order with gaps omitted. It
-// bounds retained memory to one scene and lets both export paths copy the same
-// samples. The gaps are generated in fixed-size buffers when writing the master.
+type savedProgramRender struct {
+	ProgramRender
+	ExplicitPlan *ProgramPlan `json:"explicit_plan,omitempty"`
+	Inputs       string       `json:"inputs,omitempty"`
+}
+
+// Every saved chapter is a section of the same finished PCM spool.
 type programSpool struct {
 	identity Identity
 	manifest ProgramManifest
 	pcm      *os.File
+	inputs   string
 }
 
 func (s *programSpool) close() {
@@ -40,12 +46,16 @@ func (s *programSpool) close() {
 	os.Remove(s.pcm.Name())
 }
 
-func (p *Project) prepareProgram(plan ProgramPlan) (*programSpool, error) {
+func (p *Project) prepareProgram(explicit *ProgramPlan) (*programSpool, error) {
 	view, err := p.Inspect(context.Background())
 	if err != nil {
 		return nil, err
 	}
 	defer view.Close()
+	plan, err := view.activeProgramPlan(explicit)
+	if err != nil {
+		return nil, err
+	}
 	pcm, err := os.CreateTemp("", "cue-program-*.pcm")
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
@@ -53,57 +63,62 @@ func (p *Project) prepareProgram(plan ProgramPlan) (*programSpool, error) {
 	spool := &programSpool{identity: view.Identity, pcm: pcm, manifest: ProgramManifest{
 		InputRevision: view.Revision, Format: "wav", SampleRate: media.StereoRate, Channels: 2,
 	}}
-	options := programAudioOptions{check: context.Background().Err, measureDry: true}
-	frames, err := view.walkProgram(plan, options, func(_ programScene, chapter ProgramChapter, audio media.Audio) error {
-		facts, err := audio.Probe(options.check)
-		if err != nil {
-			return err
-		}
-		if err := audio.WritePCM(pcm); err != nil {
-			return fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
-		}
-		chapter.RenderedDigest, chapter.Peak = facts.Digest, facts.Peak
-		spool.manifest.Chapters = append(spool.manifest.Chapters, chapter)
-		spool.manifest.Peak = max(spool.manifest.Peak, chapter.Peak)
-		return nil
-	})
-	if err != nil {
+	if err := spool.prepare(view, plan); err != nil {
 		spool.close()
 		return nil, err
 	}
-	spool.manifest.Frames = frames
-	spool.manifest.DurationMS = media.DurationMS(frames, media.StereoRate)
 	return spool, nil
 }
 
-func (s *programSpool) writeMaster(w io.Writer) error {
-	var parts []io.Reader
-	var offset, position int64
-	for _, chapter := range s.manifest.Chapters {
-		if gap := chapter.StartFrame - position; gap > 0 {
-			parts = append(parts, io.LimitReader(programSilence{}, gap*media.StereoFrameBytes))
-		}
-		size := (chapter.EndFrame - chapter.StartFrame) * media.StereoFrameBytes
-		parts = append(parts, io.NewSectionReader(s.pcm, offset, size))
-		offset += size
-		position = chapter.EndFrame
+func (s *programSpool) prepare(view *Inspection, plan ProgramPlan) error {
+	options := programAudioOptions{check: context.Background().Err, measureDry: true}
+	timeline, err := view.spoolProgramPCM(plan, s.pcm, options)
+	if err != nil {
+		return err
 	}
-	return media.WriteStereoWAV(w, s.manifest.Frames, io.MultiReader(parts...))
+	s.manifest.Chapters = timeline.chapters
+	s.manifest.Transitions = append([]ProgramOverlap{}, timeline.transitions...)
+	s.manifest.Placements = make([]PlacementInfo, 0, len(timeline.placements))
+	for _, placement := range timeline.placements {
+		s.manifest.Placements = append(s.manifest.Placements, placement.PlacementInfo)
+	}
+	s.manifest.Frames = timeline.frames
+	s.manifest.DurationMS = media.DurationMS(timeline.frames, media.StereoRate)
+	s.inputs = timeline.inputFingerprint(plan)
+	return nil
 }
 
-type programSilence struct{}
-
-func (programSilence) Read(p []byte) (int, error) {
-	clear(p)
-	return len(p), nil
+func (s *programSpool) measure() error {
+	if len(s.manifest.Transitions) == 0 && len(s.manifest.Placements) == 0 {
+		for _, chapter := range s.manifest.Chapters {
+			s.manifest.Peak = max(s.manifest.Peak, chapter.Peak)
+		}
+		return nil
+	}
+	// Measure the assembled PCM after all processing, including cancellation.
+	reader := io.NewSectionReader(s.pcm, 0, s.manifest.Frames*media.StereoFrameBytes)
+	peak, err := media.StereoPCMPeak(reader)
+	s.manifest.Peak = peak
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+	}
+	return nil
 }
 
-func (p *Project) CheckProgram(plan ProgramPlan) (Identity, ProgramManifest, error) {
+func (s *programSpool) writeMaster(w io.Writer) error {
+	return media.WriteStereoWAV(w, s.manifest.Frames,
+		io.NewSectionReader(s.pcm, 0, s.manifest.Frames*media.StereoFrameBytes))
+}
+
+func (p *Project) CheckProgram(plan *ProgramPlan) (Identity, ProgramManifest, error) {
 	spool, err := p.prepareProgram(plan)
 	if err != nil {
 		return Identity{}, ProgramManifest{}, err
 	}
 	defer spool.close()
+	if err := spool.measure(); err != nil {
+		return Identity{}, ProgramManifest{}, err
+	}
 
 	digest := sha256.New()
 	if err := spool.writeMaster(digest); err != nil {
@@ -113,12 +128,15 @@ func (p *Project) CheckProgram(plan ProgramPlan) (Identity, ProgramManifest, err
 	return spool.identity, spool.manifest, nil
 }
 
-func (p *Project) RenderProgram(plan ProgramPlan) (Identity, ProgramRender, error) {
+func (p *Project) RenderProgram(plan *ProgramPlan) (Identity, ProgramRender, error) {
 	spool, err := p.prepareProgram(plan)
 	if err != nil {
 		return Identity{}, ProgramRender{}, err
 	}
 	defer spool.close()
+	if err := spool.measure(); err != nil {
+		return Identity{}, ProgramRender{}, err
+	}
 	result := ProgramRender{Manifest: spool.manifest, ChapterArtifacts: make(map[string]MixArtifactRef)}
 	staged := make(map[string]string)
 	defer func() {
@@ -158,26 +176,22 @@ func (p *Project) RenderProgram(plan ProgramPlan) (Identity, ProgramRender, erro
 	}
 	result.MixArtifactRef = artifact("", digest)
 	refs := []MixArtifactRef{result.MixArtifactRef}
-	var offset int64
 	for _, chapter := range result.Manifest.Chapters {
 		frames := chapter.EndFrame - chapter.StartFrame
 		size := frames * media.StereoFrameBytes
+		at := chapter.StartFrame * media.StereoFrameBytes
 		digest, err := stage(func(w io.Writer) error {
-			return media.WriteStereoWAV(w, frames, io.NewSectionReader(spool.pcm, offset, size))
+			return media.WriteStereoWAV(w, frames, io.NewSectionReader(spool.pcm, at, size))
 		})
 		if err != nil {
 			return Identity{}, ProgramRender{}, err
 		}
-		if digest != chapter.RenderedDigest {
-			return Identity{}, ProgramRender{}, fmt.Errorf("%w: chapter %s no longer matches its digest", ErrMixArtifactStore, chapter.Scene)
-		}
-		offset += size
 		id := strings.TrimPrefix(chapter.Scene, ScenePrefix)
 		ref := artifact(id, digest)
 		refs = append(refs, ref)
 		result.ChapterArtifacts[id] = ref
 	}
-	receipt, err := json.Marshal(result)
+	receipt, err := json.Marshal(savedProgramRender{ProgramRender: result, ExplicitPlan: plan, Inputs: spool.inputs})
 	if err != nil {
 		return Identity{}, ProgramRender{}, err
 	}
@@ -224,7 +238,50 @@ func (p *Project) ShowProgram() (Identity, ProgramRender, error) {
 	if err != nil {
 		return Identity{}, ProgramRender{}, err
 	}
-	var result ProgramRender
-	err = json.Unmarshal([]byte(receipt), &result)
-	return view.Identity, result, err
+	var saved savedProgramRender
+	if err := json.Unmarshal([]byte(receipt), &saved); err != nil {
+		return Identity{}, ProgramRender{}, err
+	}
+	saved.Stale = new(view.programRenderStale(saved))
+	return view.Identity, saved.ProgramRender, nil
+}
+
+func (v *Inspection) programRenderStale(saved savedProgramRender) bool {
+	plan, err := v.activeProgramPlan(saved.ExplicitPlan)
+	if err != nil {
+		return true
+	}
+	timeline, err := v.inspectProgramTimeline(plan, programAudioOptions{check: v.tx.ctx.Err, measureDry: true}, nil)
+	if err != nil {
+		return true
+	}
+	for _, placement := range timeline.placements {
+		if err := v.project.verifyMedia((Sound{Digest: placement.DryDigest}).wavName(), placement.DryDigest); err != nil {
+			return true
+		}
+	}
+	if saved.Inputs == "" {
+		// Older receipts do not store the source plan. Check the surviving
+		// chapter identities, allowing those renders to retain explicit gaps.
+		edit, err := v.savedProgramEdit()
+		if err != nil {
+			return true
+		}
+		old := saved.Manifest.Chapters
+		if len(old) != len(timeline.chapters) {
+			return true
+		}
+		for i, chapter := range timeline.chapters {
+			prior := old[i]
+			if prior.Scene != chapter.Scene || prior.SceneRevision != chapter.SceneRevision ||
+				prior.DryDigest != chapter.DryDigest || prior.RenderedDigest != chapter.RenderedDigest {
+				return true
+			}
+			if edit.Order != nil && (prior.StartFrame != chapter.StartFrame || prior.EndFrame != chapter.EndFrame) {
+				return true
+			}
+		}
+		return len(plan.Transitions) != 0 || len(plan.Placements) != 0
+	}
+	return saved.Inputs != timeline.inputFingerprint(plan)
 }

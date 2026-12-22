@@ -112,6 +112,11 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		return nil, scriptError(err)
 	}
 	if request.propose {
+		if working.HasProgramChanges() {
+			return nil, &commandError{Code: "RUN_MODE_CONFLICT",
+				Message: "A performance comparison cannot include staged program edits.",
+				Hint:    "Save the program edit in a separate apply run."}
+		}
 		if working.HasSoundChanges() {
 			return nil, &commandError{Code: "RUN_MODE_CONFLICT",
 				Message: "A comparison cannot save staged sound-library additions.",
@@ -328,7 +333,7 @@ func scriptError(err error) *commandError {
 		errors.Is(err, project.ErrMixOverload), errors.Is(err, project.ErrRepairScope),
 		errors.Is(err, project.ErrRepairLink), errors.Is(err, project.ErrUnresolvedPlacementAnchor), errors.Is(err, project.ErrInvalidPlacement), errors.Is(err, project.ErrInvalidPerformanceEdit), errors.Is(err, project.ErrIssueMissing), errors.Is(err, project.ErrIssueID),
 		errors.Is(err, project.ErrMixSelection), errors.Is(err, project.ErrMixStrategy),
-		errors.Is(err, project.ErrInvalidProgramPlan), errors.Is(err, project.ErrProgramEmpty),
+		errors.Is(err, project.ErrUnresolvedProgramOverride), errors.Is(err, project.ErrInvalidProgramPlan), errors.Is(err, project.ErrProgramEmpty),
 		errors.Is(err, project.ErrProgramTooLarge), errors.Is(err, project.ErrSceneDraft), errors.Is(err, project.ErrMixDraftSource),
 		errors.Is(err, project.ErrInvalidMixDraft),
 		errors.Is(err, project.ErrInvalidEnvelope), errors.Is(err, project.ErrStaleDryTiming),

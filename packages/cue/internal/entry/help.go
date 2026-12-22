@@ -169,7 +169,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"program", []string{"cue [--project DIR] program [--check] [PLAN]"},
-		"Assemble verified active scene mixes in playback order. Use --check to return the WAV digest, peak, duration, and half-open chapter frame ranges without saving a render. An optional caller-relative or absolute JSON plan sets gap_ms between chapters and gap_before_ms overrides keyed by bare scene ID. Gaps use nonnegative whole milliseconds. The default is zero, and only an explicit override inserts silence before the first chapter. Render to keep exportable 48 kHz stereo WAVs for the program and each chapter. Use cue show program to recall the latest render and its saved input revision.",
+		"Assemble verified active scene mixes using the saved program edit. Use cue api Program to learn how to reorder chapters, pin timed overrides, overlap transitions, and place program sounds. Use --check to return the WAV digest, peak, duration, and half-open chapter frame ranges without saving a render. An optional caller-relative or absolute JSON plan sets gap_ms between chapters and gap_before_ms overrides keyed by bare scene ID. Gaps use nonnegative whole milliseconds. A gap-only plan defaults to zero, and only a chapter override inserts silence before the first chapter. Render to keep exportable 48 kHz stereo WAVs for the program and each chapter. Use cue show program to recall the latest render, its saved input revision, and whether its assembly inputs have changed.",
 		[]string{"cue program --check", "cue program transitions.json", `Plan JSON {"gap_ms": 160, "gap_before_ms": {"01": 50, "02": 0}}`},
 	},
 	{

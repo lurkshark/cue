@@ -59,6 +59,10 @@ func (v *Inspection) ResolvePlacement(p Placement, soundAudio media.Audio) (Plac
 	if sound.Digest != meta.Digest || meta.TimeMap.StartFrame != 0 || sound.Frames != meta.Frames {
 		return Placement{}, InvalidPlacement(p.ID, "supply the whole dry audio from project.sound(id).audio")
 	}
+	return resolvePlacementSound(p, sound, soundID)
+}
+
+func resolvePlacementSound(p Placement, sound Sound, soundID string) (Placement, error) {
 	trimStart := media.FrameAtMS(p.TrimStartMS, media.StereoRate)
 	trimEnd := media.FrameAtMS(p.TrimEndMS, media.StereoRate)
 	if p.TrimStartMS < 0 || p.TrimEndMS < 0 || trimStart >= sound.Frames || trimEnd >= sound.Frames-trimStart {

@@ -81,6 +81,9 @@ func Run(view *project.Inspection, working *project.WorkingCopy, filename string
 		if err := e.stagePlacementMixes(); err != nil {
 			return RunOutput{}, err
 		}
+		if err := working.StageProgramRepair(e.loadAudio, e.debitScratch, e.checkTime); err != nil {
+			return RunOutput{}, err
+		}
 	}
 	output := RunOutput{Reports: e.reports, Auditions: e.audio.auditions}
 	for _, c := range e.nominations {

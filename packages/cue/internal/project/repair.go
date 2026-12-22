@@ -24,6 +24,9 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 	if policy == "consultative" && (w.documentsChanged() || w.HasSoundChanges()) {
 		return nil, ErrRunAuthority
 	}
+	if err := w.recheckProgramMedia(tx); err != nil {
+		return nil, err
+	}
 	links := maps.Clone(w.edits.repairLinks)
 	repairs := make(map[string][]repairRange)
 	for _, id := range slices.Sorted(maps.Keys(w.edits.performance)) {
@@ -86,7 +89,8 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 			placementChanges[id] = changes
 		}
 	}
-	if len(w.edits.performance) != 0 || len(w.edits.placementMixes) != 0 {
+	var authorizedProgramRepair bool
+	if len(w.edits.performance) != 0 || len(w.edits.placementMixes) != 0 || w.HasProgramChanges() {
 		if issues == nil {
 			var err error
 			issues, err = tx.issues("", false)
@@ -115,7 +119,11 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 			if err != nil {
 				return nil, err
 			}
-			if !affected && mixWindow.EndFrame == 0 {
+			programAffected, err := w.programAffectsIssue(tx, issue)
+			if err != nil {
+				return nil, err
+			}
+			if !affected && mixWindow.EndFrame == 0 && !programAffected {
 				continue
 			}
 			version, linked := links[issue.ID]
@@ -135,6 +143,7 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 				return nil, err
 			}
 			repairs[id] = append(repairs[id], repairRange{issue: issue, window: window, mixWindow: mixWindow, requiresProducer: requiresProducer})
+			authorizedProgramRepair = authorizedProgramRepair || programAffected
 			delete(links, issue.ID)
 		}
 	}
@@ -142,6 +151,9 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 		return nil, sceneProblem(ErrRepairLink, IssuePrefix+id, "the staged edit does not affect this unresolved issue")
 	}
 	if policy == "consultative" {
+		if w.HasProgramChanges() && !authorizedProgramRepair {
+			return nil, sceneProblem(ErrRunAuthority, "program", "record the producer's choice for the program repair")
+		}
 		for _, id := range slices.Sorted(maps.Keys(w.edits.performance)) {
 			if !slices.ContainsFunc(repairs[id], func(r repairRange) bool { return r.window.EndFrame != 0 }) {
 				return nil, sceneProblem(ErrRunAuthority, ScenePrefix+id, "record the producer's choice for the repair")

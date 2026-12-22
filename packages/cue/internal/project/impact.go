@@ -19,16 +19,17 @@ type ImpactEdit struct {
 }
 
 type ImpactSummary struct {
-	ChangedFields        []string              `json:"changed_fields"`
-	AffectedScenes       []string              `json:"affected_scenes"`
-	AddedScenes          []string              `json:"added_scenes,omitempty"`
-	AddedVoices          []string              `json:"added_voices,omitempty"`
-	AddedSounds          []string              `json:"added_sounds,omitempty"`
-	Recordings           []ImpactRecording     `json:"recordings"`
-	StaleDecisions       []string              `json:"stale_decisions"`
-	RetainedApprovals    []string              `json:"retained_approvals"`
-	Listening            []ImpactJob           `json:"listening"`
-	UnresolvedPlacements []UnresolvedPlacement `json:"unresolved_placements,omitempty"`
+	UnresolvedProgramOverrides []unresolvedProgramOverride `json:"unresolved_program_overrides,omitempty"`
+	ChangedFields              []string                    `json:"changed_fields"`
+	AffectedScenes             []string                    `json:"affected_scenes"`
+	AddedScenes                []string                    `json:"added_scenes,omitempty"`
+	AddedVoices                []string                    `json:"added_voices,omitempty"`
+	AddedSounds                []string                    `json:"added_sounds,omitempty"`
+	Recordings                 []ImpactRecording           `json:"recordings"`
+	StaleDecisions             []string                    `json:"stale_decisions"`
+	RetainedApprovals          []string                    `json:"retained_approvals"`
+	Listening                  []ImpactJob                 `json:"listening"`
+	UnresolvedPlacements       []UnresolvedPlacement       `json:"unresolved_placements,omitempty"`
 }
 
 type ImpactJob struct {

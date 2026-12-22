@@ -22,13 +22,13 @@ func programCommand(p *project.Project, override string, args []string) (any, er
 	if check {
 		args = args[1:]
 	}
-	var plan project.ProgramPlan
+	var plan *project.ProgramPlan
 	if len(args) == 1 {
-		var err error
-		plan, err = project.ReadProgramPlan(args[0])
+		explicit, err := project.ReadProgramPlan(args[0])
 		if err != nil {
 			return nil, err
 		}
+		plan = &explicit
 	}
 	if check {
 		identity, manifest, err := p.CheckProgram(plan)

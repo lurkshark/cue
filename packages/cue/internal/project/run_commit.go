@@ -181,7 +181,10 @@ func (c RunCommit) writeChanges(tx *catalogTx, interview Interview, repairs map[
 	if err := c.work.writeSounds(tx, published); err != nil {
 		return err
 	}
-	return c.writePlacementMixes(tx, repairs, published)
+	if err := c.writePlacementMixes(tx, repairs, published); err != nil {
+		return err
+	}
+	return c.work.writeProgramEdit(tx)
 }
 
 func (c RunCommit) writePerformanceEdits(tx *catalogTx, repairs map[string][]repairRange, published *[]string) error {

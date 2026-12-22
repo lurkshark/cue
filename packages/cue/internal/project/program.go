@@ -1,14 +1,8 @@
 package project
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"maps"
-	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 )
@@ -20,46 +14,6 @@ var (
 	ErrProgramMissing     = errors.New("no saved program render")
 )
 
-type ProgramPlan struct {
-	GapMS       int64
-	GapBeforeMS map[string]int64
-}
-
-func ReadProgramPlan(path string) (ProgramPlan, error) {
-	body, err := readRegularFile(path)
-	if err != nil {
-		return ProgramPlan{}, InvalidProgramPlan(path, err.Error())
-	}
-	if !utf8.Valid(body) {
-		return ProgramPlan{}, InvalidProgramPlan(path, "use a UTF-8 JSON plan")
-	}
-	var plan ProgramPlan
-	var overrides json.RawMessage
-	if err := decodeMixFields(body, map[string]any{"gap_ms": &plan.GapMS, "gap_before_ms": &overrides}); err != nil {
-		return ProgramPlan{}, InvalidProgramPlan(path, err.Error())
-	}
-	if overrides != nil {
-		plan.GapBeforeMS = make(map[string]int64)
-		err := visitMixFields(overrides, func(id string, raw json.RawMessage) error {
-			var gap int64
-			_, repeated := plan.GapBeforeMS[id]
-			if repeated || bytes.Equal(raw, []byte("null")) || json.Unmarshal(raw, &gap) != nil {
-				return fmt.Errorf("supply one whole millisecond gap for scene %q", id)
-			}
-			plan.GapBeforeMS[id] = gap
-			return nil
-		})
-		if err != nil {
-			return ProgramPlan{}, InvalidProgramPlan(path, err.Error())
-		}
-	}
-	return plan, nil
-}
-
-func InvalidProgramPlan(subject, detail string) error {
-	return sceneProblem(ErrInvalidProgramPlan, subject, detail)
-}
-
 type ProgramManifest struct {
 	Digest        string           `json:"digest"`
 	InputRevision string           `json:"input_revision"`
@@ -70,6 +24,15 @@ type ProgramManifest struct {
 	DurationMS    int64            `json:"duration_ms"`
 	Peak          float64          `json:"peak"`
 	Chapters      []ProgramChapter `json:"chapters"`
+	Transitions   []ProgramOverlap `json:"transitions"`
+	Placements    []PlacementInfo  `json:"placements"`
+}
+
+type ProgramOverlap struct {
+	From       string `json:"from"`
+	To         string `json:"to"`
+	StartFrame int64  `json:"start_frame"`
+	EndFrame   int64  `json:"end_frame"`
 }
 
 type ProgramChapter struct {
@@ -80,12 +43,13 @@ type ProgramChapter struct {
 	StartFrame     int64   `json:"start_frame"`
 	EndFrame       int64   `json:"end_frame"`
 	Peak           float64 `json:"peak"`
+	inputs         string
 }
 
 type programScene struct {
-	scene InspectionScene
-	id    string
-	gap   int64
+	scene        InspectionScene
+	id           string
+	gap, overlap int64
 }
 
 type programAudioOptions struct {
@@ -93,49 +57,9 @@ type programAudioOptions struct {
 	reserve    func(int64) error
 	check      func() error
 	measureDry bool
-}
-
-func (v *Inspection) programScenes(plan ProgramPlan) ([]programScene, error) {
-	if plan.GapMS < 0 {
-		return nil, InvalidProgramPlan("program", "gap_ms must be nonnegative")
-	}
-	for _, id := range slices.Sorted(maps.Keys(plan.GapBeforeMS)) {
-		if !catalogID.MatchString(id) {
-			return nil, sceneProblem(ErrSceneMissing, id, "use a bare scene ID from this project")
-		}
-		if _, err := v.Scene(id); err != nil {
-			if errors.Is(err, ErrSceneMissing) {
-				return nil, sceneProblem(ErrSceneMissing, id, "use a bare scene ID from this project")
-			}
-			return nil, err
-		}
-		if plan.GapBeforeMS[id] < 0 {
-			return nil, InvalidProgramPlan(id, "the gap override must be nonnegative")
-		}
-	}
-	scenes, err := v.Scenes()
-	if err != nil {
-		return nil, err
-	}
-	if len(scenes) == 0 {
-		return nil, sceneProblem(ErrProgramEmpty, "program", "add or restore a scene before assembling the program")
-	}
-	chapters := make([]programScene, 0, len(scenes))
-	var gapFrames int64
-	for i, scene := range scenes {
-		id := strings.TrimPrefix(scene.Ref, ScenePrefix)
-		ms, overridden := plan.GapBeforeMS[id]
-		if !overridden && i != 0 {
-			ms = plan.GapMS
-		}
-		gap := media.FrameAtMS(ms, media.StereoRate)
-		gapFrames, err = advanceProgram(gapFrames, gap)
-		if err != nil {
-			return nil, err
-		}
-		chapters = append(chapters, programScene{scene, id, gap})
-	}
-	return chapters, nil
+	priorClock bool
+	capture    func(programScene, ProgramChapter, media.Audio) error
+	track      func(programMediaInput)
 }
 
 func advanceProgram(position, frames int64) (int64, error) {
@@ -153,20 +77,36 @@ func (v *Inspection) walkProgram(plan ProgramPlan, options programAudioOptions,
 	if err != nil {
 		return 0, err
 	}
+	if len(scenes) == 0 {
+		return 0, sceneProblem(ErrProgramEmpty, "program", "add or restore a scene before assembling the program")
+	}
 	view, err := v.approvals()
 	if err != nil {
 		return 0, err
 	}
-	var position int64
+	var position, available int64
 	for _, chapter := range scenes {
 		if err := options.check(); err != nil {
 			return 0, err
 		}
-		start, err := advanceProgram(position, chapter.gap)
+		if chapter.overlap > available {
+			if !options.priorClock {
+				return 0, InvalidProgramPlan(chapter.id, "the overlap exceeds the available outgoing chapter frames")
+			}
+			chapter.overlap = 0
+		}
+		start, err := advanceProgram(position-chapter.overlap, chapter.gap)
 		if err != nil {
 			return 0, err
 		}
 		sceneOptions := options
+		var inputs [][2]string
+		if options.measureDry {
+			sceneOptions.track = func(input programMediaInput) {
+				inputs = append(inputs, [2]string{input.ref, input.digest})
+				options.trackInput(input)
+			}
+		}
 		if sceneOptions.reserve == nil {
 			sceneOptions.reserve = placementScratch(options.check)
 		}
@@ -190,12 +130,30 @@ func (v *Inspection) walkProgram(plan ProgramPlan, options programAudioOptions,
 			}
 			return 0, err
 		}
+		if chapter.overlap > audio.Frames() {
+			if !options.priorClock {
+				return 0, InvalidProgramPlan(chapter.id, "the overlap exceeds the incoming chapter length")
+			}
+			start, chapter.overlap = position, 0
+		}
+		if pin, pinned := plan.DryPins[chapter.id]; pinned && !options.priorClock && pin != dryDigest {
+			return 0, InvalidProgramPlan(chapter.id, "recheck the current chapter and update its dry_digest pin")
+		}
+		available = audio.Frames() - chapter.overlap
 		position, err = advanceProgram(start, audio.Frames())
 		if err != nil {
 			return 0, err
 		}
 		report := ProgramChapter{Scene: chapter.scene.Ref, SceneRevision: chapter.scene.Revision,
 			DryDigest: dryDigest, StartFrame: start, EndFrame: position}
+		if options.measureDry {
+			report.inputs = fingerprint(view.strategy, inputs)
+		}
+		if options.capture != nil {
+			if err := options.capture(chapter, report, audio); err != nil {
+				return 0, err
+			}
+		}
 		if err := visit(chapter, report, audio); err != nil {
 			return 0, err
 		}
@@ -203,22 +161,155 @@ func (v *Inspection) walkProgram(plan ProgramPlan, options programAudioOptions,
 	return position, nil
 }
 
-// ProgramAudio uses the same scene and gap resolution as the CLI. The hosted
-// execution budgets the returned PCM without debiting the audition allowance.
-func (v *Inspection) ProgramAudio(plan ProgramPlan, load MixAudioLoader, reserve func(int64) error, check func() error) (media.Audio, error) {
-	var parts []media.JoinPart
-	options := programAudioOptions{load: load, reserve: reserve, check: check}
-	_, err := v.walkProgram(plan, options, func(chapter programScene, _ ProgramChapter, audio media.Audio) error {
-		if err := reserve(256); err != nil {
+type programTimeline struct {
+	chapters    []ProgramChapter
+	transitions []ProgramOverlap
+	placements  []Placement
+	frames      int64
+}
+
+func (t *programTimeline) addChapter(chapter ProgramChapter, overlap int64) {
+	if overlap > 0 {
+		t.transitions = append(t.transitions, ProgramOverlap{
+			From: t.chapters[len(t.chapters)-1].Scene, To: chapter.Scene,
+			StartFrame: chapter.StartFrame, EndFrame: chapter.StartFrame + overlap,
+		})
+	}
+	t.chapters = append(t.chapters, chapter)
+}
+
+func (v *Inspection) resolveProgramPlacements(plan ProgramPlan, timeline *programTimeline, priorClock bool) error {
+	starts := make(map[string]int64, len(timeline.chapters))
+	for _, chapter := range timeline.chapters {
+		starts[strings.TrimPrefix(chapter.Scene, ScenePrefix)] = chapter.StartFrame
+	}
+	for _, p := range plan.Placements {
+		var start int64
+		if p.AtMS != nil {
+			start = media.FrameAtMS(*p.AtMS, media.StereoRate)
+		} else {
+			start = starts[*p.Chapter]
+			if p.OffsetMS != nil {
+				const maxMS = media.MaxStereoWAVFrames / (media.StereoRate / 1000)
+				if *p.OffsetMS > maxMS || *p.OffsetMS < -maxMS {
+					return InvalidPlacement(p.ID, "resolve the offset within the program WAV clock")
+				}
+				start += *p.OffsetMS * (media.StereoRate / 1000)
+			}
+		}
+		item, err := p.resolve(v, start)
+		if err != nil {
+			if priorClock && errors.Is(err, ErrInvalidPlacement) {
+				// A changed chapter clock can leave an old placement outside
+				// the program. Its invalid position contributes no PCM.
+				continue
+			}
 			return err
 		}
-		parts = append(parts, media.JoinPart{Audio: audio, Gap: chapter.gap})
+		timeline.placements = append(timeline.placements, item)
+		timeline.frames = max(timeline.frames, item.EndFrame)
+	}
+	return nil
+}
+
+func (t programTimeline) inputFingerprint(plan ProgramPlan) string {
+	inputs := make([]string, 0, len(t.chapters))
+	for _, chapter := range t.chapters {
+		inputs = append(inputs, chapter.inputs)
+	}
+	return fingerprint(plan, inputs, t.chapters, t.transitions, t.placements)
+}
+
+func (v *Inspection) inspectProgramTimeline(plan ProgramPlan, options programAudioOptions, visit func(programScene, ProgramChapter, media.Audio) error) (programTimeline, error) {
+	var timeline programTimeline
+	frames, err := v.walkProgram(plan, options, func(chapter programScene, report ProgramChapter, audio media.Audio) error {
+		if options.measureDry {
+			facts, err := audio.Probe(options.check)
+			if err != nil {
+				return err
+			}
+			report.RenderedDigest, report.Peak = facts.Digest, facts.Peak
+		}
+		timeline.addChapter(report, chapter.overlap)
+		if visit != nil {
+			return visit(chapter, report, audio)
+		}
 		return nil
 	})
 	if err != nil {
+		return timeline, err
+	}
+	timeline.frames = frames
+	err = v.resolveProgramPlacements(plan, &timeline, options.priorClock)
+	return timeline, err
+}
+
+// ProgramAudio renders a working timeline without debiting the audition allowance.
+func (v *Inspection) ProgramAudio(explicit *ProgramPlan, load MixAudioLoader, reserve func(int64) error, check func() error) (media.Audio, error) {
+	plan, err := v.activeProgramPlan(explicit)
+	if err != nil {
 		return media.Audio{}, err
 	}
-	return media.JoinAudio(parts, reserve, check)
+	audio, _, err := v.composeProgram(plan, programAudioOptions{load: load, reserve: reserve, check: check})
+	return audio, err
+}
+
+func (v *Inspection) composeProgram(plan ProgramPlan, options programAudioOptions) (media.Audio, programTimeline, error) {
+	var parts []media.JoinPart
+	var timeline programTimeline
+	options.measureDry = options.measureDry || len(plan.DryPins) > 0
+	frames, err := v.walkProgram(plan, options, func(chapter programScene, report ProgramChapter, audio media.Audio) error {
+		if err := options.reserve(256); err != nil {
+			return err
+		}
+		if options.measureDry {
+			facts, err := audio.Probe(options.check)
+			if err != nil {
+				return err
+			}
+			report.RenderedDigest, report.Peak = facts.Digest, facts.Peak
+		}
+		timeline.addChapter(report, chapter.overlap)
+		parts = append(parts, media.JoinPart{Audio: audio, Gap: chapter.gap, Overlap: chapter.overlap})
+		return nil
+	})
+	if err != nil {
+		return media.Audio{}, timeline, err
+	}
+	timeline.frames = frames
+	if err := v.resolveProgramPlacements(plan, &timeline, options.priorClock); err != nil {
+		return media.Audio{}, timeline, err
+	}
+	audio, err := media.JoinAudio(parts, options.reserve, options.check)
+	if err != nil {
+		return media.Audio{}, timeline, err
+	}
+	if audio.HasClipping() {
+		return media.Audio{}, timeline, programOverload()
+	}
+	audio, err = v.mixProgramPlacements(audio, timeline.placements, options)
+	return audio, timeline, err
+}
+
+func (v *Inspection) mixProgramPlacements(base media.Audio, items []Placement, options programAudioOptions) (media.Audio, error) {
+	if len(items) == 0 {
+		return base, nil
+	}
+	audio, _, err := renderPlacementAudio("program", base, items, GainEnvelopes{}, func(id string) (media.Audio, error) {
+		sound, err := v.Sound(id)
+		if err != nil {
+			return media.Audio{}, err
+		}
+		return v.programSoundAudio(sound, options)
+	}, options.reserve, options.check)
+	if err == nil && audio.HasClipping() {
+		err = programOverload()
+	}
+	return audio, err
+}
+
+func programOverload() error {
+	return sceneProblem(ErrMixOverload, "program", "reduce transition or program placement levels before rendering")
 }
 
 func (v *Inspection) programSceneAudio(chapter programScene, strategy string, start int64, options programAudioOptions) (media.Audio, string, error) {
@@ -238,6 +329,10 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy string, st
 	if take.Ref == "" {
 		return media.Audio{}, "", missingMixSelection(scene.Ref)
 	}
+	options.trackInput(programMediaInput{take.Ref, take.originalName(), take.Digest})
+	if edit != nil {
+		options.trackInput(programMediaInput{edit.Ref, editWAVName(edit.Ref), edit.Digest})
+	}
 
 	switch strategy {
 	case "layered-scene@1":
@@ -251,8 +346,16 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy string, st
 			return media.Audio{}, "", err
 		}
 		mix, _, err := v.LayeredMixAudio(id, load, check)
-		if err != nil || !options.measureDry {
+		if err != nil {
 			return mix, "", err
+		}
+		if options.track != nil {
+			if err := v.trackLayeredProgramInputs(id, settings.Layered, options); err != nil {
+				return media.Audio{}, "", err
+			}
+		}
+		if !options.measureDry {
+			return mix, "", nil
 		}
 		digest, err := v.programLayeredDryDigest(chapter, settings.Layered, take, options)
 		return mix, digest, err
@@ -261,6 +364,9 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy string, st
 		return media.Audio{}, "", sceneProblem(ErrMixStrategy, scene.Ref, "choose an integrated or layered scene")
 	}
 
+	if options.track != nil && (len(settings.Placements) != 0 || settings.hasAutomation()) {
+		options.trackInput(programMediaInput{ref: scene.Ref, digest: fingerprint(settings)})
+	}
 	resolved, err := v.ResolvedPlacements(id, settings.Placements)
 	if err != nil {
 		return media.Audio{}, "", err
@@ -314,12 +420,7 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy string, st
 		if err != nil {
 			return media.Audio{}, err
 		}
-		if staged, ok := v.StagedSoundAudio(sound.Ref); ok {
-			return staged, nil
-		}
-		return load(sound.Ref, sound.Probe(), func() (media.Audio, error) {
-			return v.ReadSoundAudio(sound, check)
-		})
+		return v.programSoundAudio(sound, options)
 	}, reserve, check, true)
 	return audio, digest, err
 }

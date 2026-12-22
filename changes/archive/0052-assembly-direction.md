@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261222T211243-62d2306992f6746e598fd059
 ---
 
@@ -37,12 +37,18 @@ Require dry pins for timed overrides. Include each active scene exactly once. Re
 - Retirement leaves saved timed overrides visible for explicit removal or remapping. `project.impact().summary()` reports them in `unresolved_program_overrides` with the retired `scene` and `reason` plus either the `placement` ID or transition `from` and `to` scene references. Rendering with orphaned overrides returns `UNRESOLVED_PROGRAM_OVERRIDE` with corrective guidance.
 - `cue show program` adds a `stale` flag to the saved render based on its assembly inputs. A render stays exportable after its inputs change. Direct assembly changes use the existing `project.link_repair(id, version)` diagnostics and validate moved issue intervals against the old and new chapter clocks.
 
+- The active order preserves the saved relative order of surviving chapters. A restored chapter resumes its saved position when the edit still includes that position, and newly active chapters without a saved position follow in source order.
+
 ## Notes
 
 - CUE-130 and CUE-131 are exercised through the retained `cue.RunWith` boundary. The fixtures use generated stereo PCM and a transport that rejects HTTP requests.
 - `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_(128|129|130|131)_' -count=1 -v` compiled and ran. All five CUE-128 and CUE-129 evals passed. The new evals for both assigned IDs reached the hosted command after fixture setup and failed with `SCRIPT_FAILED` because `Program.edit()` is absent.
 - `CGO_ENABLED=0 fireweed verify assembly-direction` passed the evals phase and accepted fail-first evidence for both IDs. It reported existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
 - Both IDs can be implemented in `packages/cue/internal/hosted/program.go`, `packages/cue/internal/hosted/registry.go`, and the assembly, impact, repair, and working-state files under `packages/cue/internal/project/`. CLI diagnostics can extend `packages/cue/internal/entry/`, and sample processing can reuse `packages/cue/internal/media/`. The retained facade builds without a stub.
+- Implementation verification passed with `CGO_ENABLED=0 fireweed verify assembly-direction`. Fireweed reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
+- The focused CUE-128 through CUE-131 evals passed through `cue.RunWith` with generated stereo PCM and offline fixtures. They exercised preview and CLI sample agreement, exact chapter exports, reflection tails, pin and roster rejection, retirement and remapping, component review preservation, and repair authorization across moved chapters.
+- An offline temporary Go test overlay exercised a layered program with 180 seconds of leading silence, a stereo transition, and a chapter-relative placement extending the master. Check and render agreed on the WAV digest and extent.
+
 ## Audit
 
 No findings; checked CUE-130, CUE-131
@@ -50,4 +56,5 @@ No findings; checked CUE-130, CUE-131
 
 - evals 2026-12-22T21:21:58.924453Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=874 failing=14 passing=860
 - audit 2026-12-22T21:22:54.304672Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-22T21:37:18.011914Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=874 failing=0 passing=874
 

@@ -39,6 +39,8 @@ func (w *WorkingCopy) snapshot() *WorkingCopy {
 }
 
 type workingEdits struct {
+	program        *ProgramPlan
+	programRepair  *programRepair
 	scenes         map[string]InspectionScene
 	voices         map[string]Voice
 	membership     map[string]SceneEvent
@@ -238,11 +240,18 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 	}
 	summary.AddedSounds = slices.Clone(w.edits.newSounds)
 	summary.UnresolvedPlacements, err = w.UnresolvedPlacements()
+	if err != nil {
+		return summary, err
+	}
+	summary.UnresolvedProgramOverrides, err = w.unresolvedProgramOverrides()
+	if w.HasProgramChanges() {
+		summary.ChangedFields = append(summary.ChangedFields, "program")
+	}
 	return summary, err
 }
 
 func (w *WorkingCopy) changed() bool {
-	return w.documentsChanged() || len(w.edits.performance) != 0 || w.HasSoundChanges() || w.HasMixSettingsChanges()
+	return w.documentsChanged() || len(w.edits.performance) != 0 || w.HasSoundChanges() || w.HasMixSettingsChanges() || w.HasProgramChanges()
 }
 
 func (w *WorkingCopy) documentsChanged() bool {

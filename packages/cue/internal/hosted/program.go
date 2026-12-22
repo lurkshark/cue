@@ -1,6 +1,7 @@
 package hosted
 
 import (
+	"errors"
 	"go.starlark.net/starlark"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
@@ -12,7 +13,44 @@ func projectProgram(o *object) (starlark.Value, error) {
 	return relatedObject(o, "Program", "program"), nil
 }
 
+func programEdit(o *object) (starlark.Value, error) {
+	return bind(o, "edit", func(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 0); err != nil {
+			return nil, err
+		}
+		plan, err := o.view().ProgramEdit()
+		if err != nil {
+			return nil, err
+		}
+		return summaryValue(thread, plan)
+	})
+}
+
+func setProgramEdit(o *object) (starlark.Value, error) {
+	return bindMutation(o, "set_edit", func(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		var edit *starlark.Dict
+		if err := starlark.UnpackArgs(b.Name(), args, kwargs, "edit", &edit); err != nil {
+			return nil, project.InvalidProgramPlan("program", err.Error())
+		}
+		encoder := reportEncoder{deadline: o.host.deadline, maxBytes: o.host.audio.budget.ScratchBytes}
+		if err := encoder.value(edit, 0); err != nil {
+			var limit LimitError
+			if errors.As(err, &limit) {
+				return nil, err
+			}
+			return nil, project.InvalidProgramPlan("program", err.Error())
+		}
+		if err := o.host.debitScratch(int64(encoder.buf.Len())); err != nil {
+			return nil, err
+		}
+		return starlark.None, o.host.working.SetProgramEdit(encoder.buf.Bytes())
+	})
+}
+
 func renderProgram(o *object, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	if len(args) == 0 && len(kwargs) == 0 {
+		return o.host.spliceResult(o.view().ProgramAudio(nil, o.host.loadAudio, o.host.debitScratch, o.host.checkTime))
+	}
 	var plan project.ProgramPlan
 	var overrides *starlark.Dict
 	if len(args) != 0 {
@@ -38,5 +76,5 @@ func renderProgram(o *object, b *starlark.Builtin, args starlark.Tuple, kwargs [
 			plan.GapBeforeMS[id] = gap
 		}
 	}
-	return o.host.spliceResult(o.view().ProgramAudio(plan, o.host.loadAudio, o.host.debitScratch, o.host.checkTime))
+	return o.host.spliceResult(o.view().ProgramAudio(&plan, o.host.loadAudio, o.host.debitScratch, o.host.checkTime))
 }

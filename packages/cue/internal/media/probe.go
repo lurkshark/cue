@@ -59,6 +59,12 @@ func Inspect(source io.Reader, label string) (ProbeResult, error) {
 	return result, nil
 }
 
+// StereoPCMPeak measures the encoded samples in a working PCM stream.
+func StereoPCMPeak(source io.Reader) (float64, error) {
+	measurement, err := measurePCM(source, 2)
+	return measurement.Peak, err
+}
+
 // The MP3 decoder emits stereo PCM even when the source has one channel.
 type consumePCM func(input io.Reader, rate int64, channels, pcmChannels int) (frames int64, err error)
 

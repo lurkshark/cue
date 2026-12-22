@@ -395,6 +395,12 @@ Assemble integrated and layered editions from verified active scene renders in p
 ### CUE-129
 Check MUST return deterministic complete-program digest, duration, chapter IDs, dry and rendered digests, input revisions, frame ranges and peaks without registering a delivery. Rendering MUST provide a lossless stereo master and individual chapters. Corresponding PCM ranges MUST match. Reject gaps referencing unknown scenes and oversize RIFF before publishing output.
 
+### CUE-130
+Expose an independent editable value of the active program. Reorder chapters once each, override gaps, apply bounded stereo overlaps and place a sound at an absolute program time or relative to a chapter. Preserve chapter-local placements. A gap and overlap at one join MUST conflict. Include overlap and tail extents in the manifest.
+
+### CUE-131
+Require dry pins for timed overrides. Include each active scene exactly once. Reject retired, duplicate or omitted chapters, stale bindings and impossible transitions. Flag overrides orphaned by retirement and offer remapping. Committed changes MUST invalidate only dependent assembly reviews. Unrelated recording and scene selections MUST survive. Resolve program anchors after gap changes. Direct assembly changes MUST check all affected repairs, including timing moves across chapters, before committing.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -980,3 +986,17 @@ Check MUST return deterministic complete-program digest, duration, chapter IDs, 
 - program-timeline: Use `SCENE_NOT_FOUND` with the supplied scene ID for an unknown override, `PROGRAM_EMPTY` with subject `program` for an empty roster, and `PROGRAM_TOO_LARGE` with subject `program` for a RIFF size overflow. Reuse the existing source verification diagnostics for stale scene inputs.
 
 - program-timeline: An override for a known retired scene has no effect while that scene is retired. Invalid gap values and malformed plans use `INVALID_PROGRAM_PLAN`. Showing a program before its first saved render uses `RENDER_NOT_FOUND`.
+
+- assembly-direction: `Program.edit()` returns an independently mutable dictionary with `order`, `gap_ms`, `gap_before_ms`, `dry_pins`, `transitions`, and `placements`. With no saved edit, start from the active roster with zero default gap and empty overrides. `set_edit(edit)` snapshots the value, and hosted render and CLI program commands without an explicit plan use the staged or committed edit.
+
+- assembly-direction: A transition gives bare scene IDs in `from` and `to` and a positive `overlap_ms` on their shared boundary. It takes the place of the default gap, conflicts with a positive explicit gap before the incoming chapter, and uses the existing equal-power stereo overlap.
+
+- assembly-direction: A placement gives `id`, `sound_id`, and either `at_ms` on the program clock or `chapter` with `offset_ms` measured from the resolved chapter start. It reuses scene placement treatment settings. In the manifest, transitions use scene references and half-open `start_frame` and `end_frame`. Program placements use `start_frame`, `direct_end_frame`, and `end_frame` on the 48 kHz program clock. Chapter `rendered_digest` still identifies the scene mix, while exported chapter WAVs contain the corresponding program-master frames.
+
+- assembly-direction: `dry_pins` maps bare scene IDs to the current chapter `dry_digest`. Pin a per-chapter gap's incoming scene, both transition endpoints, and the chapter of a relative placement. Invalid roster entries, missing or stale pins, and invalid joins use `INVALID_PROGRAM_PLAN` with the affected chapter as subject.
+
+- assembly-direction: Retirement leaves saved timed overrides visible for explicit removal or remapping. `project.impact().summary()` reports them in `unresolved_program_overrides` with the retired `scene` and `reason` plus either the `placement` ID or transition `from` and `to` scene references. Rendering with orphaned overrides returns `UNRESOLVED_PROGRAM_OVERRIDE` with corrective guidance.
+
+- assembly-direction: `cue show program` adds a `stale` flag to the saved render based on its assembly inputs. A render stays exportable after its inputs change. Direct assembly changes use the existing `project.link_repair(id, version)` diagnostics and validate moved issue intervals against the old and new chapter clocks.
+
+- assembly-direction: The active order preserves the saved relative order of surviving chapters. A restored chapter resumes its saved position when the edit still includes that position, and newly active chapters without a saved position follow in source order.
