@@ -7,6 +7,8 @@ agent:
     default: worker
 audit:
     enabled: true
+authoring:
+    max_unapproved: 32
 base: main
 fireweed: '>=0.3, <0.4'
 hooks:
