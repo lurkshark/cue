@@ -150,36 +150,43 @@ func (p *Project) BriefHistory(ref string) (Identity, []BriefReplacement, error)
 		return Identity{}, nil, ErrBriefMissing
 	}
 	defer tx.close()
-	if !tx.versioned {
-		return Identity{}, nil, ErrBriefMissing
-	}
 	identity, err := tx.identity(p.initial)
 	if err != nil {
 		return Identity{}, nil, err
+	}
+	view := Inspection{tx: tx}
+	history, err := view.BriefHistory()
+	return identity, history, err
+}
+
+func (v *Inspection) BriefHistory() ([]BriefReplacement, error) {
+	tx := v.tx
+	if tx == nil || !tx.versioned {
+		return nil, ErrBriefMissing
 	}
 	var previous string
 	if err := tx.QueryRow(`SELECT revision FROM brief WHERE id = 1`).Scan(&previous); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			err = ErrBriefMissing
 		}
-		return Identity{}, nil, err
+		return nil, err
 	}
 	history := []BriefReplacement{}
 	if !tx.hasBriefReplacements {
-		return identity, history, nil
+		return history, nil
 	}
 	rows, err := tx.Query(`SELECT revision FROM brief_replacements ORDER BY position`)
 	if err != nil {
-		return Identity{}, nil, err
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		change := BriefReplacement{OldRevision: previous}
 		if err := rows.Scan(&change.NewRevision); err != nil {
-			return Identity{}, nil, err
+			return nil, err
 		}
 		history = append(history, change)
 		previous = change.NewRevision
 	}
-	return identity, history, rows.Err()
+	return history, rows.Err()
 }

@@ -28,20 +28,24 @@ func (w *WorkingCopy) snapshot() *WorkingCopy {
 	edits.newVoices = slices.Clone(edits.newVoices)
 	edits.performance = maps.Clone(edits.performance)
 	edits.repairLinks = maps.Clone(edits.repairLinks)
+	edits.issues = maps.Clone(edits.issues)
+	edits.issueChanges = slices.Clone(edits.issueChanges)
 	view.edits, view.approval = &edits, nil
 	return &WorkingCopy{Inspection: &view, base: w.base}
 }
 
 type workingEdits struct {
-	scenes      map[string]InspectionScene
-	voices      map[string]Voice
-	membership  map[string]SceneEvent
-	newScenes   []string
-	newVoices   []string
-	bible       *string
-	strategy    string
-	performance map[string]stagedPerformance
-	repairLinks map[string]string
+	scenes       map[string]InspectionScene
+	voices       map[string]Voice
+	membership   map[string]SceneEvent
+	newScenes    []string
+	newVoices    []string
+	bible        *string
+	strategy     string
+	performance  map[string]stagedPerformance
+	repairLinks  map[string]string
+	issues       map[string]Issue
+	issueChanges []issueChange
 }
 
 func (v *Inspection) WorkingCopy() *WorkingCopy {
@@ -52,6 +56,7 @@ func (v *Inspection) WorkingCopy() *WorkingCopy {
 		membership:  make(map[string]SceneEvent),
 		performance: make(map[string]stagedPerformance),
 		repairLinks: make(map[string]string),
+		issues:      make(map[string]Issue),
 	}
 	view.approval = nil
 	return &WorkingCopy{Inspection: &view, base: v}
@@ -209,6 +214,10 @@ func (w *WorkingCopy) changed() bool {
 }
 
 func (w *WorkingCopy) documentsChanged() bool {
-	return w.Title != w.base.Title || len(w.edits.scenes) != 0 || len(w.edits.voices) != 0 ||
-		len(w.edits.membership) != 0 || w.edits.bible != nil || w.edits.strategy != ""
+	return w.Title != w.base.Title || w.edits.documentsChanged()
+}
+
+func (edits *workingEdits) documentsChanged() bool {
+	return len(edits.scenes) != 0 || len(edits.voices) != 0 || len(edits.membership) != 0 ||
+		edits.bible != nil || edits.strategy != ""
 }

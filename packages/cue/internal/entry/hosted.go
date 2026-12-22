@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lurkshark/cue/packages/cue/internal/hosted"
+	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
@@ -76,8 +77,9 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	}
 	defer view.Close()
 
+	editorial := hosted.EditorialContext{Root: p.RootPath(), Override: override, Now: pages.now}
 	if mode == "eval" {
-		value, err := hosted.Eval(view, input, limits, deadline)
+		value, err := hosted.Eval(view, input, limits, deadline, editorial)
 		if err != nil {
 			return nil, scriptError(err)
 		}
@@ -105,11 +107,16 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		filename = "<stdin>"
 	}
 	working := view.WorkingCopy()
-	output, err := hosted.Run(view, working, filename, source, request.apply, limits, deadline)
+	output, err := hosted.Run(view, working, filename, source, request.apply, limits, deadline, editorial)
 	if err != nil {
 		return nil, scriptError(err)
 	}
 	if request.propose {
+		if working.HasIssueChanges() {
+			return nil, &commandError{Code: "RUN_MODE_CONFLICT",
+				Message: "Saving a comparison requires committed issue reports and remedy choices.",
+				Hint:    "Apply the issue changes in a separate run before saving the comparison."}
+		}
 		view.Close()
 		return saveProposals(ctx, p, view.Identity, output, source, pages, limits, deadline)
 	}
@@ -296,7 +303,19 @@ func scriptError(err error) *commandError {
 	case errors.Is(err, project.ErrVoiceMissing):
 		diagnostic = projectError(err)
 		diagnostic.Hint = "Run cue status for voice references, then pass the bare ID to project.voice."
-	case errors.Is(err, project.ErrRecordingJob), errors.Is(err, project.ErrReviewSource),
+	case errors.Is(err, media.ErrAnalysisRange):
+		diagnostic = invalidAnalysisRange("Audio", err.Error())
+	case errors.Is(err, project.ErrInvalidTerm):
+		diagnostic = readingError("", err)
+	case errors.Is(err, project.ErrDecisionReason):
+		diagnostic = decisionError("", err)
+	case errors.Is(err, project.ErrInvalidIssue), errors.Is(err, project.ErrIssueConflict), errors.Is(err, project.ErrIssueRange),
+		errors.Is(err, project.ErrIssueVersion), errors.Is(err, project.ErrIssueResolved), errors.Is(err, project.ErrIssueClosed),
+		errors.Is(err, project.ErrIssueSupersession), errors.Is(err, project.ErrIssueRemedy), errors.Is(err, project.ErrIssueAuthority),
+		errors.Is(err, project.ErrVerificationRemedy), errors.Is(err, project.ErrVerificationEvidence),
+		errors.Is(err, project.ErrVerificationOutcome), errors.Is(err, project.ErrVerificationResult):
+		diagnostic = issueError(err)
+	case errors.Is(err, project.ErrDecisionTarget), errors.Is(err, project.ErrRecordingJob), errors.Is(err, project.ErrReviewSource),
 		errors.Is(err, project.ErrEditMissing), errors.Is(err, project.ErrProposalMissing), errors.Is(err, project.ErrProposalAltered),
 		errors.Is(err, project.ErrRepairLink), errors.Is(err, project.ErrInvalidPerformanceEdit), errors.Is(err, project.ErrIssueMissing), errors.Is(err, project.ErrIssueID),
 		errors.Is(err, project.ErrMixSelection), errors.Is(err, project.ErrMixStrategy),

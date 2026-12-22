@@ -163,10 +163,15 @@ func (p *Project) DecisionHistory(target string) (DecisionHistory, error) {
 	if tx != nil {
 		defer tx.close()
 	}
-	history := DecisionHistory{Ref: target, Decisions: []DecisionEvent{}}
-	if history.Identity, err = tx.identity(p.initial); err != nil {
-		return history, err
+	identity, err := tx.identity(p.initial)
+	if err != nil {
+		return DecisionHistory{}, err
 	}
+	return tx.decisionHistory(identity, target)
+}
+
+func (tx *catalogTx) decisionHistory(identity Identity, target string) (DecisionHistory, error) {
+	history := DecisionHistory{Identity: identity, Ref: target, Decisions: []DecisionEvent{}}
 	if target != "" {
 		observations, err := tx.decisionTargetHistory(target)
 		if err != nil {

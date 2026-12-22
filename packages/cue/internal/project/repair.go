@@ -19,7 +19,7 @@ type repairRange struct {
 	requiresProducer bool
 }
 
-func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string) (map[string][]repairRange, error) {
+func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues []Issue) (map[string][]repairRange, error) {
 	if policy == "consultative" && w.documentsChanged() {
 		return nil, ErrRunAuthority
 	}
@@ -61,9 +61,12 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string) (map[st
 	}
 
 	if len(w.edits.performance) != 0 {
-		issues, err := tx.issues("", false)
-		if err != nil {
-			return nil, err
+		if issues == nil {
+			var err error
+			issues, err = tx.issues("", false)
+			if err != nil {
+				return nil, err
+			}
 		}
 		for _, issue := range issues {
 			if err := tx.ctx.Err(); err != nil {

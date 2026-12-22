@@ -320,6 +320,12 @@ Expose independent raw and edited progress, map result frames to source spans in
 ### CUE-104
 Bind a heard interval to the exact edited audio identity. If the edit changes, earlier progress MUST remain attributable without covering different output. Restore the earliest outstanding check and identify the verified edit after a later pass. Reject raw clock offsets offered for edited evidence.
 
+### CUE-105
+Expose the same ordered statuses, coverage, review tokens, impacts, pending approvals, comparison and verification evidence as the commands, filterable by scene and target. Querying MUST never mutate state. Probing, analysis, windows and term matches MUST work on staged media with their actual time coordinates.
+
+### CUE-106
+Permit recording an issue, an authorized agent remedy and verification via staged calls with the same validation as commands. No script may impersonate a producer, self-approve, relax policy or authorize a purchase. A failure anywhere in a multi-issue batch MUST leave all issue versions intact. A combined repair MUST validate all affected issues including staged ones, even if a script omits their links. A failed batch cannot commit audio.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -777,3 +783,15 @@ Bind a heard interval to the exact edited audio identity. If the edit changes, e
 - repair-coverage: An edited review page returns `time_map.spans` clipped to the page. Result frames stay absolute on the 48 kHz edit clock, source contributors use the existing source-aligned frame map, and generated silence uses `kind: "gap"`.
 
 - repair-coverage: A later edit that moves or changes a previously verified passage makes the check outstanding again. Its earlier pass remains in issue history with the original edit identity.
+
+- host-editorial: Hosted status, history and issue queries accept optional `scene=` and `target=` filters and expose the command fields as Starlark dictionaries. A scene status follows `cue status SCENE`, and filtering it by target narrows its approvals. An issue query retains the ordered `issues` list even when it selects one target.
+
+- host-editorial: `project.proposals(scene=...)` returns ordered summaries, and `project.proposals(target=ID)` returns the selected comparison detail. `project.impact().summary()` keeps the existing impact shape.
+
+- host-editorial: Review measurements accept an `Audio` value, and `review.analyze(audio, start_ms, end_ms)` measures a half-open window on that value's clock. `review.term_matches(term, scene=..., audio=...)` uses the selected raw performance when audio is omitted and maps available timing onto the supplied audio when present.
+
+- host-editorial: `project.issue(scene, report)` accepts the command report as a dictionary and returns an issue handle with the current `issue_version`. `issue.resolve(action, version=..., reason=...)` and `issue.verify(outcome, ref, start_ms, end_ms, version=..., evidence=...)` use explicit versions and the caller's agent identity. An identical report reopens the handle at the latest staged or saved version.
+
+- host-editorial: When supplied audio splits, truncates, or repeats a term's source interval, the match retains its canonical occurrence and lists the surviving contributions in `result_windows` on the supplied audio's 48 kHz clock. A single complete contribution also supplies the estimated millisecond bounds.
+
+- host-editorial: A run that stages issue changes cannot save a comparison with `--propose`. Saving a comparison requires committed issue reports and remedy choices.

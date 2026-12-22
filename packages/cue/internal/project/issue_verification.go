@@ -1,7 +1,6 @@
 package project
 
 import (
-	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -56,14 +55,9 @@ func (issue Issue) checkVersion(version string) error {
 }
 
 func (p *Project) VerifyIssue(id, version string, check IssueVerification) (Identity, string, IssueVerification, error) {
-	target := IssuePrefix + id
-	if check.Outcome != "pass" && check.Outcome != "fail" {
-		return Identity{}, "", IssueVerification{}, sceneProblem(ErrVerificationOutcome, target, "choose pass or fail")
+	if err := validateIssueVerification(id, check); err != nil {
+		return Identity{}, "", IssueVerification{}, err
 	}
-	if !issueText(check.Evidence) || !utf8.ValidString(check.Evidence) {
-		return Identity{}, "", IssueVerification{}, sceneProblem(ErrVerificationEvidence, target, "describe what you heard")
-	}
-
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
 		return Identity{}, "", IssueVerification{}, err
@@ -75,31 +69,51 @@ func (p *Project) VerifyIssue(id, version string, check IssueVerification) (Iden
 	if err != nil {
 		return Identity{}, "", IssueVerification{}, err
 	}
-	if err := issue.checkVersion(version); err != nil {
-		return Identity{}, "", IssueVerification{}, err
-	}
-	if issue.retired {
-		return Identity{}, "", IssueVerification{}, sceneProblem(ErrSceneRetired, issue.Scene, "restore the scene before verifying a remedy")
-	}
-	if issue.Verification != nil {
-		return Identity{}, "", IssueVerification{}, sceneProblem(ErrIssueClosed, target, "use a new report to supersede this outcome")
-	}
-	if issue.Resolution == nil {
-		return Identity{}, "", IssueVerification{}, sceneProblem(ErrVerificationRemedy, target, "record a remedy before checking its result")
-	}
-	if err := p.verifyRemedyResult(tx, issue, &check); err != nil {
+	check, err = p.prepareIssueVerification(tx, issue, version, check)
+	if err != nil {
 		return Identity{}, "", IssueVerification{}, err
 	}
 	identity, err := tx.identity(p.initial)
 	if err != nil {
 		return Identity{}, "", IssueVerification{}, err
 	}
-	check.Actor = "agent"
-	newVersion, err := tx.saveIssueOutcome(issue, &check, "")
-	if err != nil {
+	newVersion := newIssueVersion()
+	if err := tx.saveIssueOutcome(issue, newVersion, &check, ""); err != nil {
 		return Identity{}, "", IssueVerification{}, err
 	}
 	return identity, newVersion, check, tx.Commit()
+}
+
+func validateIssueVerification(id string, check IssueVerification) error {
+	target := IssuePrefix + id
+	if check.Outcome != "pass" && check.Outcome != "fail" {
+		return sceneProblem(ErrVerificationOutcome, target, "choose pass or fail")
+	}
+	if !issueText(check.Evidence) || !utf8.ValidString(check.Evidence) {
+		return sceneProblem(ErrVerificationEvidence, target, "describe what you heard")
+	}
+	return nil
+}
+
+func (p *Project) prepareIssueVerification(tx *catalogTx, issue Issue, version string, check IssueVerification) (IssueVerification, error) {
+	target := IssuePrefix + issue.ID
+	if err := issue.checkVersion(version); err != nil {
+		return IssueVerification{}, err
+	}
+	if issue.retired {
+		return IssueVerification{}, sceneProblem(ErrSceneRetired, issue.Scene, "restore the scene before verifying a remedy")
+	}
+	if issue.Verification != nil {
+		return IssueVerification{}, sceneProblem(ErrIssueClosed, target, "use a new report to supersede this outcome")
+	}
+	if issue.Resolution == nil {
+		return IssueVerification{}, sceneProblem(ErrVerificationRemedy, target, "record a remedy before checking its result")
+	}
+	if err := p.verifyRemedyResult(tx, issue, &check); err != nil {
+		return IssueVerification{}, err
+	}
+	check.Actor = "agent"
+	return check, nil
 }
 
 func (p *Project) verifyRemedyResult(tx *catalogTx, issue Issue, check *IssueVerification) error {
@@ -149,10 +163,10 @@ func (p *Project) verifyRemedyResult(tx *catalogTx, issue Issue, check *IssueVer
 	}
 }
 
-func (c *catalogTx) saveIssueOutcome(issue Issue, check *IssueVerification, successor string) (string, error) {
+func (c *catalogTx) saveIssueOutcome(issue Issue, version string, check *IssueVerification, successor string) error {
 	if !c.hasIssueOutcomeEvents {
 		if _, err := c.Exec(issueOutcomeSchema); err != nil {
-			return "", err
+			return err
 		}
 		c.hasIssueOutcomeEvents = true
 	}
@@ -160,17 +174,16 @@ func (c *catalogTx) saveIssueOutcome(issue Issue, check *IssueVerification, succ
 	if check != nil {
 		body, err := json.Marshal(check)
 		if err != nil {
-			return "", err
+			return err
 		}
 		verification = string(body)
 	}
-	version := "issue_" + rand.Text()
 	if _, err := c.Exec(`INSERT INTO issue_outcome_events (version, based_on, verification, superseded_by)
 		VALUES (?, ?, ?, NULLIF(?, ''))`, version, issue.IssueVersion, verification, successor); err != nil {
-		return "", err
+		return err
 	}
 	_, err := c.Exec(`UPDATE review_issues SET version = ? WHERE id = ?`, version, issue.ID)
-	return version, err
+	return err
 }
 
 func (p *Project) IssueHistory(id string) (Identity, []IssueEvent, error) {

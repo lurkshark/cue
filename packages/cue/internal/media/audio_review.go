@@ -1,0 +1,67 @@
+package media
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"iter"
+)
+
+var ErrAnalysisRange = errors.New("choose a nonempty range within the audio duration")
+
+func (a Audio) WAVDigest(check func() error) (string, error) {
+	hash := sha256.New()
+	header := a.wavHeader()
+	hash.Write(header[:])
+	const blockBytes = 32 << 10
+	for offset := 0; offset < len(a.pcm); offset += blockBytes {
+		if err := check(); err != nil {
+			return "", err
+		}
+		hash.Write(a.pcm[offset:min(offset+blockBytes, len(a.pcm))])
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+}
+
+func (a Audio) Probe(check func() error) (ProbeResult, error) {
+	measurement, err := measurePCM(checkedReader{bytes.NewReader(a.pcm), check}, 2)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	digest, err := a.WAVDigest(check)
+	return ProbeResult{
+		audioInfo: audioInfo{SampleRate: StereoRate, Channels: 2, Frames: measurement.Frames,
+			DurationMS: DurationMS(measurement.Frames, StereoRate), Digest: digest},
+		Format: "wav", Peak: measurement.Peak, DownmixedPeak: measurement.DownmixedPeak,
+	}, err
+}
+
+func (a Audio) Analyze(startMS, endMS int64, check func() error) (SignalAnalysis, error) {
+	clock := audioInfo{SampleRate: StereoRate, Frames: a.Frames(), DurationMS: DurationMS(a.Frames(), StereoRate)}
+	if startMS < 0 || endMS <= startMS || endMS > clock.DurationMS {
+		return SignalAnalysis{}, ErrAnalysisRange
+	}
+	start, end, valid := clock.WindowAtMS(startMS, endMS)
+	if !valid {
+		return SignalAnalysis{}, ErrAnalysisRange
+	}
+	analysis := newSignalAnalyzer(StereoRate, 2, start, end, endMS)
+	pcm := bytes.NewReader(a.pcm[start*StereoFrameBytes : end*StereoFrameBytes])
+	err := analysis.measure(checkedReader{pcm, check}, 2, true)
+	return analysis.result, err
+}
+
+// CoverageWindows yields overlapping half-open windows through the exact EOF
+// represented by the supplied duration rounded up to milliseconds.
+func CoverageWindows(durationMS int64) iter.Seq[AnalysisSpan] {
+	return func(yield func(AnalysisSpan) bool) {
+		const widthMS, strideMS = 20000, 18000
+		for start := int64(0); start < durationMS; start += strideMS {
+			end := min(start+widthMS, durationMS)
+			if !yield(AnalysisSpan{StartMS: start, EndMS: end}) || end == durationMS {
+				return
+			}
+		}
+	}
+}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"strings"
 	"unicode/utf8"
 )
@@ -77,16 +76,20 @@ type Issue struct {
 }
 
 func readIssue(path string) (issueInput, error) {
-	var input issueInput
 	body, err := readRegularFile(path)
 	if err != nil {
-		return input, sceneProblem(ErrIssueFile, path, err.Error())
+		return issueInput{}, sceneProblem(ErrIssueFile, path, err.Error())
 	}
+	return parseIssue(body, path)
+}
+
+func parseIssue(body []byte, subject string) (issueInput, error) {
+	var input issueInput
 	if !utf8.Valid(body) {
-		return input, sceneProblem(ErrInvalidIssue, path, "use UTF-8 JSON")
+		return input, sceneProblem(ErrInvalidIssue, subject, "use UTF-8 JSON")
 	}
 	if err := input.decode(body); err != nil {
-		return input, sceneProblem(ErrInvalidIssue, path, err.Error())
+		return input, sceneProblem(ErrInvalidIssue, subject, err.Error())
 	}
 	if !catalogID.MatchString(input.ID) {
 		return input, sceneProblem(ErrIssueID, input.ID, "supply a bare issue ID")
@@ -221,9 +224,6 @@ func (p *Project) FileIssue(scene, path string) (Identity, Issue, EditorialPolic
 	if err != nil {
 		return Identity{}, Issue{}, EditorialPolicy{}, err
 	}
-	if err := p.verifyIssueEvidence(tx, storedScene.Ref, input); err != nil {
-		return Identity{}, Issue{}, EditorialPolicy{}, err
-	}
 	identity, err := tx.identity(p.initial)
 	if err != nil {
 		return Identity{}, Issue{}, EditorialPolicy{}, err
@@ -232,8 +232,24 @@ func (p *Project) FileIssue(scene, path string) (Identity, Issue, EditorialPolic
 	if err != nil {
 		return Identity{}, Issue{}, EditorialPolicy{}, err
 	}
-	issue, err := tx.saveIssue(sceneID, input)
-	return identity, issue, interview.Policy(), err
+	view := Inspection{tx: tx, project: p}
+	issue, predecessor, err := view.prepareIssue(storedScene.Ref, input)
+	if err != nil {
+		return Identity{}, Issue{}, EditorialPolicy{}, err
+	}
+	if issue.IssueVersion != "" {
+		return identity, issue, interview.Policy(), nil
+	}
+	issue.IssueVersion = newIssueVersion()
+	if err := tx.insertIssue(issue); err != nil {
+		return Identity{}, Issue{}, EditorialPolicy{}, err
+	}
+	if predecessor.ID != "" {
+		if err := tx.saveIssueOutcome(predecessor, newIssueVersion(), nil, issue.ID); err != nil {
+			return Identity{}, Issue{}, EditorialPolicy{}, err
+		}
+	}
+	return identity, issue, interview.Policy(), tx.Commit()
 }
 
 func (p *Project) verifyIssueEvidence(tx *catalogTx, scene string, input issueInput) error {
@@ -259,49 +275,22 @@ func (p *Project) verifyIssueEvidence(tx *catalogTx, scene string, input issueIn
 	return nil
 }
 
-func (c *catalogTx) saveIssue(sceneID string, input issueInput) (Issue, error) {
-	issue := Issue{issueInput: input, Scene: ScenePrefix + sceneID}
-	existing, err := c.issues(input.ID, false)
+func newIssueVersion() string { return "issue_" + rand.Text() }
+
+func (c *catalogTx) insertIssue(issue Issue) error {
+	body, err := json.Marshal(issue.issueInput)
 	if err != nil {
-		return Issue{}, err
-	}
-	if len(existing) != 0 {
-		saved := existing[0]
-		if saved.Scene != issue.Scene || !reflect.DeepEqual(saved.issueInput, input) {
-			return Issue{}, sceneProblem(ErrIssueConflict, input.ID, "choose a new ID for the new report")
-		}
-		return saved, nil
-	}
-	var predecessor Issue
-	if input.Supersedes != "" {
-		predecessor, err = c.requireIssue(input.Supersedes)
-		if errors.Is(err, ErrIssueMissing) || err == nil && (predecessor.Verification == nil || predecessor.SupersededBy != "") {
-			return Issue{}, sceneProblem(ErrIssueSupersession, IssuePrefix+input.Supersedes, "choose a resolved issue with no successor")
-		}
-		if err != nil {
-			return Issue{}, err
-		}
-	}
-	body, err := json.Marshal(input)
-	if err != nil {
-		return Issue{}, err
+		return err
 	}
 	if !c.hasIssues {
 		if _, err := c.Exec(issueSchema); err != nil {
-			return Issue{}, err
+			return err
 		}
+		c.hasIssues = true
 	}
-	issue.IssueVersion = "issue_" + rand.Text()
-	if _, err := c.Exec(`INSERT INTO review_issues (id, scene_id, version, body) VALUES (?, ?, ?, ?)`,
-		input.ID, sceneID, issue.IssueVersion, string(body)); err != nil {
-		return Issue{}, err
-	}
-	if input.Supersedes != "" {
-		if _, err := c.saveIssueOutcome(predecessor, nil, input.ID); err != nil {
-			return Issue{}, err
-		}
-	}
-	return issue, c.Commit()
+	_, err = c.Exec(`INSERT INTO review_issues (id, scene_id, version, body) VALUES (?, ?, ?, ?)`,
+		issue.ID, strings.TrimPrefix(issue.Scene, ScenePrefix), issue.IssueVersion, string(body))
+	return err
 }
 
 func (p *Project) Issues(id string) (Identity, []Issue, EditorialPolicy, error) {

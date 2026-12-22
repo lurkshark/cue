@@ -63,6 +63,13 @@ var families = []family{
 			`project.restore_scene("01", "Resume rehearsal.")`, "Retire scene 01.", projectRestoreScene),
 		runMember("base", "base", "project", "The immutable starting snapshot.",
 			"report(project.base.revision)", "", projectBase),
+		queryMember("status", "Return ordered readiness, coverage, and approval tokens.", statusQuery),
+		queryMember("history", "Return chronological decisions or the evidence history for a target.", historyQuery),
+		queryMember("issues", "Return ordered issue reports and verification evidence.", issuesQuery),
+		queryMember("proposals", "Return saved comparison summaries or detail for a proposal ID.", proposalsQuery),
+		runMember("issue", "issue(scene: string, report: dict)", "Issue",
+			"Stage a command-format issue report or reopen the identical current issue.",
+			issueExample+"\nreport(i.issue_version)", issuePrerequisite, projectIssue),
 		property("brief", "Brief", "The working production brief.", "project.brief.title", "", projectBrief),
 		runMember("impact", "impact()", "Impact", "Inspect the cumulative effect of staged edits.",
 			"report(project.impact().summary())", "", projectImpact),
@@ -153,6 +160,31 @@ var families = []family{
 		runMember("summary", "summary()", "dict", "Return affected scenes, recording dependencies, decisions, and listening work.",
 			"report(project.impact().summary())", "", impactSummary),
 	}},
+	{"Issue", []member{
+		runMember("issue_version", "issue_version", "string", "Read the current staged issue version.",
+			issueExample+"\nreport(i.issue_version)", issuePrerequisite, issueVersion),
+		runMember("resolve", "resolve(action: string, *, version: string, reason: string)", "string",
+			"Stage a remedy under the caller's agent authority and return the new version.",
+			issueExample+`
+report(i.resolve("accept", version=i.issue_version, reason="The line is clear."))`,
+			issuePrerequisite+" Offer acceptance and leave the issue open under delegated policy.", issueResolve),
+		withUnits(runMember("verify", "verify(outcome: string, ref: string, start_ms: int, end_ms: int, *, version: string, evidence: string)", "string",
+			"Stage a recheck of the applicable committed audio and return the new version.",
+			issueExample+`
+report(i.verify("pass", r["ref"], r["start_ms"], r["end_ms"], version=i.issue_version, evidence="Rechecked the line."))`,
+			issuePrerequisite+" Record an acceptance choice first.", issueVerify), "milliseconds in the cited audio clock"),
+	}},
+	{"review", []member{
+		reviewMember("probe", "probe(audio: Audio)", "Measure the exact 48 kHz stereo WAV represented by an Audio value.",
+			"review.probe(audio.silence(20))", "48 kHz frames and milliseconds", reviewMeasurement("probe", probeAudio)),
+		reviewMember("windows", "windows(audio: Audio)", "Plan overlapping listening windows through the Audio value's final frame.",
+			"review.windows(audio.silence(20))", "48 kHz frames and milliseconds", reviewMeasurement("windows", audioWindows)),
+		reviewMember("analyze", "analyze(audio: Audio, start_ms: int, end_ms: int)", "Measure a half-open interval on the supplied Audio value's clock.",
+			"review.analyze(audio.silence(20), 2, 15)", "milliseconds relative to the Audio value", reviewMeasurement("analyze", analyzeAudio)),
+		reviewMember("term_matches", "term_matches(term: string, scene: string = omitted, audio: Audio | None = None)",
+			"Find canonical occurrences and map available raw timing onto the supplied Audio value.",
+			`review.term_matches("lantern")`, "milliseconds and 48 kHz result frames", termMatches),
+	}},
 	{"audio", []member{
 		audioOperation("silence", "silence(ms: int)", "Create silence with an exact working frame count.",
 			"audio.silence(20)", "milliseconds", audioSilence),
@@ -207,6 +239,22 @@ var families = []family{
 			"Nominate this auditioned candidate. Use cue run --propose to save the comparison.",
 			candidateExample+"\nc.listen(0, 1)\nc.propose()", "Select an integrated performance in scene 01.", candidatePropose),
 	}},
+}
+
+const issuePrerequisite = "File issue interruption in scene 01 with no predecessor."
+const issueExample = `r = project.issues(target="issue:interruption")["issues"][0]
+fields = ["id", "ref", "audio_sha256", "stage", "start_ms", "end_ms", "expected", "observed", "evidence", "remedies", "recommendation", "tradeoffs"]
+i = project.issue("01", {k: r[k] for k in fields})`
+
+func queryMember(name, description string, read func(*object, string, string) (any, error)) member {
+	return reviewMember(name, name+"(scene: string = omitted, target: string = omitted)",
+		description, "project."+name+"()", "", editorialQuery(name, read))
+}
+
+func reviewMember(name, signature, description, example, units string, get func(*object) (starlark.Value, error)) member {
+	m := property(name, "dict", description, example, units, get)
+	m.Signature = signature
+	return m
 }
 
 const candidateExample = `s = project.scene("01")

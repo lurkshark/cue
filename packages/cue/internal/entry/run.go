@@ -736,7 +736,11 @@ func projectError(err error) *commandError {
 	case errors.Is(err, project.ErrRepairLink):
 		return &commandError{Code: "INVALID_REPAIR_LINK", Message: message, Hint: "Inspect the affected issues and link each current issue version in the script."}
 	case errors.Is(err, project.ErrRepairDecision), errors.Is(err, project.ErrIssueAuthority), errors.Is(err, project.ErrIssueVersion),
-		errors.Is(err, project.ErrIssueID), errors.Is(err, project.ErrIssueMissing):
+		errors.Is(err, project.ErrIssueID), errors.Is(err, project.ErrIssueMissing), errors.Is(err, project.ErrInvalidIssue),
+		errors.Is(err, project.ErrIssueConflict), errors.Is(err, project.ErrIssueRange), errors.Is(err, project.ErrIssueResolved),
+		errors.Is(err, project.ErrIssueClosed), errors.Is(err, project.ErrIssueSupersession), errors.Is(err, project.ErrIssueRemedy),
+		errors.Is(err, project.ErrVerificationRemedy), errors.Is(err, project.ErrVerificationEvidence),
+		errors.Is(err, project.ErrVerificationOutcome), errors.Is(err, project.ErrVerificationResult):
 		return issueError(err)
 	case errors.Is(err, project.ErrRepairScope):
 		return &commandError{Code: "AMBIGUOUS_REPAIR_SCOPE", Message: message, Hint: "Ask the listener which occurrence they heard before applying the repair."}

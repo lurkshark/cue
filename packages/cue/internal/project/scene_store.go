@@ -118,7 +118,11 @@ func (c *catalogTx) scenes() (active, retired []SceneStatus, err error) {
 			return nil, nil, err
 		}
 		scene.Ref = ScenePrefix + id
-		status, err := c.sceneStatus(scene, strategy, selections[id])
+		doc, err := scene.document()
+		if err != nil {
+			return nil, nil, err
+		}
+		status, err := c.sceneStatus(doc, strategy, selections[id], stagedPerformance{})
 		if err != nil {
 			return nil, nil, err
 		}

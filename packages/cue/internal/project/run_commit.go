@@ -132,12 +132,16 @@ func (c RunCommit) Commit(ctx context.Context, result []byte) ([]byte, error) {
 			}
 		}
 	}()
-	if c.work.changed() || len(c.work.edits.repairLinks) > 0 {
+	if c.work.changed() || c.work.HasIssueChanges() || len(c.work.edits.repairLinks) > 0 {
 		interview, err := tx.interview()
 		if err != nil {
 			return nil, err
 		}
-		repairs, err := c.work.validateRunAuthority(tx, interview.Policy().Policy)
+		policy := interview.Policy().Policy
+		if err := c.work.writeIssueChanges(tx, policy); err != nil {
+			return nil, err
+		}
+		repairs, err := c.work.validateRunAuthority(tx, policy, nil)
 		if err != nil {
 			return nil, err
 		}

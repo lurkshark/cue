@@ -346,7 +346,7 @@ func (w *WorkingCopy) stagePerformanceEdit(take Take, previous *PerformanceEdit,
 		timing.Spans = append(timing.Spans, span)
 	}
 	if issueID != "" {
-		issue, err := w.tx.requireIssue(issueID)
+		issue, err := w.requireIssue(issueID)
 		if err != nil {
 			return stagedPerformance{}, err
 		}

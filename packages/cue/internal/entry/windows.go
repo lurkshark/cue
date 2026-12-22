@@ -161,19 +161,14 @@ func windows(override string, args []string) (any, *commandError) {
 }
 
 func windowsPlan(result windowsResult, source, scope string, duration int64) any {
-	const widthMS, strideMS = 20000, 18000
 	var plan []windowsPlanEntry
-	for start := int64(0); start < duration; start += strideMS {
-		end := min(start+widthMS, duration)
-		entry := windowsPlanEntry{AnalysisSpan: media.AnalysisSpan{StartMS: start, EndMS: end},
+	for span := range media.CoverageWindows(duration) {
+		entry := windowsPlanEntry{AnalysisSpan: span,
 			Label: fmt.Sprintf("Coverage window %d", len(plan)+1), Ref: result.Ref}
 		if entry.Ref == "" {
 			entry.File = source
 		}
 		plan = append(plan, entry)
-		if end == duration {
-			break
-		}
 	}
 	result.Guidance = "Supply the plan array on stdin to cue listen --batch -. Resupply the same array for each page."
 	return struct {

@@ -1,10 +1,13 @@
 package project
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/lurkshark/cue/packages/cue/internal/media"
 )
 
 var ErrTermSelector = errors.New("invalid term comparison selector")
@@ -17,7 +20,8 @@ type TermMatch struct {
 	Stage        string `json:"stage,omitempty"`
 	Timing       string `json:"timing"`
 	*TranscriptRange
-	Take Take `json:"-"`
+	Take          Take         `json:"-"`
+	ResultWindows []ReviewSpan `json:"result_windows,omitempty"`
 }
 
 func (p *Project) CompareTerm(term string, selectors []ComparisonSelector) (Identity, []TermMatch, error) {
@@ -55,7 +59,7 @@ func (p *Project) CompareTerm(term string, selectors []ComparisonSelector) (Iden
 		}
 		for _, scene := range scenes {
 			takeID := selections[strings.TrimPrefix(scene.Ref, ScenePrefix)][performanceJob]
-			matches, err = tx.appendTermMatches(matches, scene, term, takeID, manual)
+			matches, err = tx.appendTermMatches(matches, scene, term, takeID, manual, true)
 			if err != nil {
 				return identity, nil, err
 			}
@@ -69,7 +73,34 @@ func (p *Project) CompareTerm(term string, selectors []ComparisonSelector) (Iden
 	return identity, matches, nil
 }
 
-func (c *catalogTx) appendTermMatches(matches []TermMatch, scene Scene, term, takeID string, manual map[ComparisonLine]TranscriptRange) ([]TermMatch, error) {
+func (v *Inspection) TermMatches(term, sceneRef string) ([]TermMatch, error) {
+	if !glossaryTextValid(term) {
+		return nil, sceneProblem(ErrInvalidTerm, term, "supply a nonblank whole term or phrase")
+	}
+	scenes, err := v.ScopedScenes(sceneRef)
+	if err != nil {
+		return nil, err
+	}
+	matches := []TermMatch{}
+	if len(scenes) == 0 {
+		return matches, nil
+	}
+	selections, err := v.tx.rawSelections()
+	if err != nil {
+		return nil, err
+	}
+	for _, scene := range scenes {
+		id := strings.TrimPrefix(scene.Ref, ScenePrefix)
+		stagedDocument := v.edits != nil && v.edits.scenes[id].Ref != ""
+		matches, err = v.tx.appendTermMatches(matches, scene.Scene, term, selections[id][performanceJob], nil, !stagedDocument)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return matches, nil
+}
+
+func (c *catalogTx) appendTermMatches(matches []TermMatch, scene Scene, term, takeID string, manual map[ComparisonLine]TranscriptRange, useAlignment bool) ([]TermMatch, error) {
 	lines := scene.dialogueCues()
 	speech := make([]string, len(lines))
 	for i, line := range lines {
@@ -103,7 +134,7 @@ func (c *catalogTx) appendTermMatches(matches []TermMatch, scene Scene, term, ta
 				return nil, sceneProblem(ErrComparisonRange, subject, "check the duration of "+take.Ref)
 			}
 			delete(manual, key)
-		} else if take.Ref != "" && aligned == nil {
+		} else if useAlignment && take.Ref != "" && aligned == nil {
 			var err error
 			aligned, err = c.termAlignment(take, scene, speech)
 			if err != nil {
@@ -128,6 +159,36 @@ func (c *catalogTx) appendTermMatches(matches []TermMatch, scene Scene, term, ta
 		}
 	}
 	return matches, nil
+}
+
+// MapTermTiming projects each canonical match onto the supplied audio's
+// immediate 48 kHz clock. Keep one row per occurrence, even for repeated audio.
+func (m *TermMatch) MapTermTiming(spans []media.AudioSpan, digest, stage string) {
+	m.Ref, m.SourceDigest, m.Stage = "", digest, stage
+	if m.TranscriptRange == nil {
+		return
+	}
+	start, end := sourceInterval(m.Take.ProbeResult, m.StartMS, m.EndMS)
+	owned := slices.DeleteFunc(slices.Clone(spans), func(span media.AudioSpan) bool {
+		return span.SourceRef != m.Take.Ref || span.SourceDigest != m.Take.Digest
+	})
+	mapped := projectEvidence(owned, start, end)
+	if len(mapped) == 1 && mapped[0].source == (ReviewSpan{start, end}) {
+		window := mapped[0].window()
+		m.ResultWindows = []ReviewSpan{window}
+		m.TranscriptRange = &TranscriptRange{
+			StartMS: media.FloorMS(window.StartFrame, media.StereoRate),
+			EndMS:   media.DurationMS(window.EndFrame, media.StereoRate),
+		}
+		return
+	}
+	m.Timing, m.TranscriptRange = "untimed", nil
+	for _, part := range mapped {
+		m.ResultWindows = append(m.ResultWindows, part.window())
+	}
+	slices.SortFunc(m.ResultWindows, func(a, b ReviewSpan) int {
+		return cmp.Or(cmp.Compare(a.StartFrame, b.StartFrame), cmp.Compare(a.EndFrame, b.EndFrame))
+	})
 }
 
 func (c *catalogTx) termAlignment(take Take, scene Scene, speech []string) ([][]wordPair, error) {

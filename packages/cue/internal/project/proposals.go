@@ -153,7 +153,7 @@ func (p *Project) SaveProposals(ctx context.Context, pending []PendingProposal) 
 		if live != candidate.work.Identity {
 			return fmt.Errorf("%w: current revision is %s", ErrStaleRunBase, live.Revision)
 		}
-		repairs, err := candidate.work.validateRunAuthority(tx, policy.Policy)
+		repairs, err := candidate.work.validateRunAuthority(tx, policy.Policy, nil)
 		if err != nil {
 			return err
 		}
@@ -354,6 +354,12 @@ func (p *Project) readProposals(id string, now time.Time) (Identity, []proposalR
 }
 
 func (p *Project) proposalsAt(tx *catalogTx, identity Identity, id string, now time.Time) ([]proposalRecord, error) {
+	view := Inspection{Identity: identity, tx: tx, project: p}
+	return view.proposalsAt(id, now)
+}
+
+func (v *Inspection) proposalsAt(id string, now time.Time) ([]proposalRecord, error) {
+	p, tx, identity := v.project, v.tx, v.Identity
 	if tx == nil || !tx.hasProposals {
 		return nil, nil
 	}
@@ -365,22 +371,23 @@ func (p *Project) proposalsAt(tx *catalogTx, identity Identity, id string, now t
 	if err != nil {
 		return nil, err
 	}
-	issues, err := tx.issues("", false)
+	issues, err := v.Issues("", "")
 	if err != nil {
 		return nil, err
 	}
 	policy, issuesByID := interview.Policy(), indexIssues(issues)
+	stagedContent := v.edits != nil && (v.Title != interview.Answers["title"] || v.edits.documentsChanged() || len(v.edits.performance) != 0)
 	verified := make(map[string]bool)
 	for i := range records {
 		r := &records[i]
 		switch {
 		case now.UnixMilli() >= r.ExpiresAt:
 			r.Applicability = "expired"
-		case r.checkContext(tx, identity, policy, now) != nil || r.checkIssueChoices(issuesByID) != nil ||
+		case stagedContent || r.checkContext(tx, identity, policy, now) != nil || r.checkIssueChoices(issuesByID) != nil ||
 			!p.proposalInputsAvailable(r.Dependencies, verified) || !p.proposalAssetsAvailable(*r):
 			r.Applicability = "stale"
 		case r.hasNewIssue(issues):
-			if _, _, err := p.validateProposal(tx, identity, interview, *r); err != nil {
+			if _, _, err := p.validateProposal(tx, identity, interview, *r, issues); err != nil {
 				r.Applicability = "stale"
 			}
 		}

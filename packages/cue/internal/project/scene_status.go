@@ -1,6 +1,11 @@
 package project
 
-import "strings"
+import (
+	"context"
+	"strings"
+
+	"github.com/lurkshark/cue/packages/cue/internal/media"
+)
 
 const (
 	SceneNeedsAdaptation    = "adaptation"
@@ -22,59 +27,55 @@ type SceneStatus struct {
 }
 
 func (p *Project) SceneStatus(id string) (Identity, SceneStatus, error) {
+	view, err := p.Inspect(context.Background())
+	if err != nil {
+		return Identity{}, SceneStatus{}, err
+	}
+	defer view.Close()
+	status, err := view.SceneStatus(id)
+	return view.Identity, status, err
+}
+
+func (v *Inspection) SceneStatus(id string) (SceneStatus, error) {
 	if !catalogID.MatchString(id) {
-		return Identity{}, SceneStatus{}, invalidSceneID(id)
+		return SceneStatus{}, invalidSceneID(id)
 	}
-	tx, err := p.beginCatalog(catalogRead)
+	scene, err := v.Scene(id)
 	if err != nil {
-		return Identity{}, SceneStatus{}, err
+		return SceneStatus{}, err
 	}
-	if tx != nil {
-		defer tx.close()
-	}
-	stored, err := tx.scene(id)
+	view, err := v.approvals()
 	if err != nil {
-		return Identity{}, SceneStatus{}, err
+		return SceneStatus{}, err
 	}
-	strategy, selections, err := tx.recordingState()
+	status, err := v.sceneStatus(scene.Scene, view)
 	if err != nil {
-		return Identity{}, SceneStatus{}, err
-	}
-	status, err := tx.sceneStatus(stored, strategy, selections[id])
-	if err != nil {
-		return Identity{}, SceneStatus{}, err
-	}
-	identity, err := tx.identity(p.initial)
-	if err != nil {
-		return Identity{}, SceneStatus{}, err
-	}
-	view, err := p.approvalView(tx)
-	if err != nil {
-		return Identity{}, SceneStatus{}, err
+		return SceneStatus{}, err
 	}
 	targets, err := view.sceneTargets(id)
 	if err != nil {
-		return Identity{}, SceneStatus{}, err
+		return SceneStatus{}, err
 	}
 	status.Approvals, err = view.statusesFor(targets)
-	return identity, status, err
+	return status, err
 }
 
-func (c *catalogTx) sceneStatus(s storedScene, strategy string, selections map[string]string) (SceneStatus, error) {
-	status := SceneStatus{SceneSummary: s.SceneSummary, Review: []ReviewCoverage{}}
-	if s.retired {
+func (v *Inspection) sceneStatus(scene Scene, view *approvalView) (SceneStatus, error) {
+	id := strings.TrimPrefix(scene.Ref, ScenePrefix)
+	return v.tx.sceneStatus(scene, view.strategy, view.selections[id], view.performanceEdits[id])
+}
+
+func (c *catalogTx) sceneStatus(scene Scene, strategy string, selections map[string]string, staged stagedPerformance) (SceneStatus, error) {
+	status := SceneStatus{SceneSummary: scene.SceneSummary, Review: []ReviewCoverage{}}
+	if scene.Retired {
 		status.Readiness = SceneRetired
 		status.Blockers = []string{"Restore the scene to return it to active work."}
 		return status, nil
 	}
-	if !s.Draft && strategy == "" {
+	if !scene.Draft && strategy == "" {
 		status.Readiness = SceneAwaitingRecording
 		status.Blockers = []string{"The scene is missing a recording."}
 		return status, nil
-	}
-	scene, err := s.document()
-	if err != nil {
-		return SceneStatus{}, err
 	}
 	if scene.Draft {
 		status := draftStatus(scene)
@@ -95,7 +96,17 @@ func (c *catalogTx) sceneStatus(s storedScene, strategy string, selections map[s
 			if err != nil {
 				return SceneStatus{}, err
 			}
-			status.Review, err = c.appendSelectionCoverage(status.Review, take, strategy)
+			if job == performanceJob && staged.audio.Frames() > 0 {
+				var raw ReviewCoverage
+				raw, err = c.takeCoverage(take)
+				frames := staged.audio.Frames()
+				status.Review = append(status.Review, raw, ReviewCoverage{
+					Digest: staged.audio.Metadata().Digest, Stage: "preview", Status: "unknown",
+					TotalFrames: frames, Uncovered: &ReviewSpan{0, frames}, sampleRate: media.StereoRate,
+				})
+			} else {
+				status.Review, err = c.appendSelectionCoverage(status.Review, take, strategy)
+			}
 			if err != nil {
 				return SceneStatus{}, err
 			}

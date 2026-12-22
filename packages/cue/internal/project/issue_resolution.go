@@ -1,7 +1,6 @@
 package project
 
 import (
-	"crypto/rand"
 	"errors"
 	"slices"
 	"unicode/utf8"
@@ -45,19 +44,10 @@ func (r IssueRemedy) RequiresProducer(policy string) bool {
 }
 
 func (p *Project) DecideIssue(id, version, action, actor, reason string) (Identity, Issue, EditorialPolicy, error) {
-	resolution := IssueResolution{Action: action, Actor: actor, Reason: reason, BasedOn: version}
-	switch actor {
-	case "agent":
-		resolution.AttributionSource = "agent"
-	case "producer":
-		resolution.AttributionSource = "agent_reported"
-	default:
-		return Identity{}, Issue{}, EditorialPolicy{}, ErrDecisionActor
+	resolution, err := newIssueResolution(action, version, actor, reason)
+	if err != nil {
+		return Identity{}, Issue{}, EditorialPolicy{}, err
 	}
-	if !issueText(reason) || !utf8.ValidString(reason) {
-		return Identity{}, Issue{}, EditorialPolicy{}, ErrDecisionReason
-	}
-
 	// Policy changes and remedy selections take the same catalog write lock.
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
@@ -70,52 +60,77 @@ func (p *Project) DecideIssue(id, version, action, actor, reason string) (Identi
 	if err != nil {
 		return Identity{}, Issue{}, EditorialPolicy{}, err
 	}
-	if issue.retired {
-		return Identity{}, Issue{}, EditorialPolicy{}, sceneProblem(ErrSceneRetired, issue.Scene, "restore the scene before choosing a remedy")
-	}
-	if err := issue.checkVersion(version); err != nil {
-		return Identity{}, Issue{}, EditorialPolicy{}, err
-	}
-	target := IssuePrefix + id
-	if issue.Verification != nil {
-		return Identity{}, Issue{}, EditorialPolicy{}, sceneProblem(ErrIssueClosed, target, "use a new report to supersede this outcome")
-	}
-	if issue.Resolution != nil {
-		return Identity{}, Issue{}, EditorialPolicy{}, sceneProblem(ErrIssueResolved, target, "the selected remedy is "+issue.Resolution.Action)
-	}
-	index := slices.IndexFunc(issue.Remedies, func(remedy IssueRemedy) bool { return remedy.Action == action })
-	if index < 0 {
-		return Identity{}, Issue{}, EditorialPolicy{}, sceneProblem(ErrIssueRemedy, target, "choose one of the remedies in cue issues "+id)
-	}
 	interview, err := tx.interview()
 	if err != nil {
 		return Identity{}, Issue{}, EditorialPolicy{}, err
 	}
 	policy := interview.Policy()
-	if actor == "agent" && issue.Remedies[index].RequiresProducer(policy.Policy) {
-		return Identity{}, Issue{}, EditorialPolicy{}, sceneProblem(ErrIssueAuthority, target, "the "+policy.Policy+" policy leaves the issue open for the producer's decision")
-	}
-	if err := p.verifyIssueEvidence(tx, issue.Scene, issue.issueInput); err != nil {
+	resolution, err = p.prepareIssueResolution(tx, issue, resolution, policy.Policy)
+	if err != nil {
 		return Identity{}, Issue{}, EditorialPolicy{}, err
 	}
 	identity, err := tx.identity(p.initial)
 	if err != nil {
 		return Identity{}, Issue{}, EditorialPolicy{}, err
 	}
-	resolution.AudioSHA256, resolution.Policy = issue.AudioSHA256, policy.Policy
-	if err := tx.saveIssueResolution(&issue, resolution); err != nil {
+	if err := tx.saveIssueResolution(&issue, newIssueVersion(), resolution); err != nil {
 		return Identity{}, Issue{}, EditorialPolicy{}, err
 	}
 	return identity, issue, policy, tx.Commit()
 }
 
-func (c *catalogTx) saveIssueResolution(issue *Issue, resolution IssueResolution) error {
+func newIssueResolution(action, version, actor, reason string) (IssueResolution, error) {
+	resolution := IssueResolution{Action: action, Actor: actor, Reason: reason, BasedOn: version}
+	switch actor {
+	case "agent":
+		resolution.AttributionSource = "agent"
+	case "producer":
+		resolution.AttributionSource = "agent_reported"
+	default:
+		return IssueResolution{}, ErrDecisionActor
+	}
+	if !issueText(reason) || !utf8.ValidString(reason) {
+		return IssueResolution{}, ErrDecisionReason
+	}
+
+	return resolution, nil
+}
+
+func (p *Project) prepareIssueResolution(tx *catalogTx, issue Issue, resolution IssueResolution, policy string) (IssueResolution, error) {
+	if issue.retired {
+		return IssueResolution{}, sceneProblem(ErrSceneRetired, issue.Scene, "restore the scene before choosing a remedy")
+	}
+	if err := issue.checkVersion(resolution.BasedOn); err != nil {
+		return IssueResolution{}, err
+	}
+	target := IssuePrefix + issue.ID
+	if issue.Verification != nil {
+		return IssueResolution{}, sceneProblem(ErrIssueClosed, target, "use a new report to supersede this outcome")
+	}
+	if issue.Resolution != nil {
+		return IssueResolution{}, sceneProblem(ErrIssueResolved, target, "the selected remedy is "+issue.Resolution.Action)
+	}
+	index := slices.IndexFunc(issue.Remedies, func(remedy IssueRemedy) bool { return remedy.Action == resolution.Action })
+	if index < 0 {
+		return IssueResolution{}, sceneProblem(ErrIssueRemedy, target, "choose one of the remedies in cue issues "+issue.ID)
+	}
+	if resolution.Actor == "agent" && issue.Remedies[index].RequiresProducer(policy) {
+		return IssueResolution{}, sceneProblem(ErrIssueAuthority, target, "the "+policy+" policy leaves the issue open for the producer's decision")
+	}
+	if err := p.verifyIssueEvidence(tx, issue.Scene, issue.issueInput); err != nil {
+		return IssueResolution{}, err
+	}
+	resolution.AudioSHA256, resolution.Policy = issue.AudioSHA256, policy
+	return resolution, nil
+}
+
+func (c *catalogTx) saveIssueResolution(issue *Issue, version string, resolution IssueResolution) error {
 	if !c.hasIssueResolutions {
 		if _, err := c.Exec(issueResolutionSchema); err != nil {
 			return err
 		}
 	}
-	version := "issue_" + rand.Text()
+	c.hasIssueResolutions = true
 	if _, err := c.Exec(`INSERT INTO issue_resolutions
 		(issue_id, version, based_on, audio_sha256, policy, action, actor, attribution_source, reason)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,

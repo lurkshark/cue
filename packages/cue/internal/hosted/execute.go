@@ -23,6 +23,7 @@ func (e *Error) Unwrap() error { return e.Err }
 
 type execution struct {
 	view           *project.Inspection
+	editorial      EditorialContext
 	working        *project.WorkingCopy
 	reports        []Report
 	remaining      int
@@ -33,8 +34,8 @@ type execution struct {
 	nominations    []*candidateState
 }
 
-func Eval(view *project.Inspection, expression string, limits Limits, deadline time.Time) (Report, error) {
-	e := &execution{view: view, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}}
+func Eval(view *project.Inspection, expression string, limits Limits, deadline time.Time, editorial EditorialContext) (Report, error) {
+	e := &execution{view: view, editorial: editorial, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}}
 	thread, done := scriptThread(limits, deadline)
 	defer done()
 	globals := e.globals()
@@ -64,8 +65,8 @@ type RunOutput struct {
 	Nominations []Nomination
 }
 
-func Run(view *project.Inspection, working *project.WorkingCopy, filename string, source []byte, directApply bool, limits Limits, deadline time.Time) (RunOutput, error) {
-	e := &execution{view: view, working: working, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}, directApply: directApply}
+func Run(view *project.Inspection, working *project.WorkingCopy, filename string, source []byte, directApply bool, limits Limits, deadline time.Time, editorial EditorialContext) (RunOutput, error) {
+	e := &execution{view: view, editorial: editorial, working: working, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}, directApply: directApply}
 	thread, done := scriptThread(limits, deadline)
 	defer done()
 	globals := e.globals()
@@ -106,6 +107,7 @@ func (e *execution) globals() starlark.StringDict {
 	return starlark.StringDict{
 		"project": &object{host: e, family: "project", id: e.view.Project, revision: e.view.Revision},
 		"audio":   &object{host: e, family: "audio"},
+		"review":  &object{host: e, family: "review"},
 	}
 }
 

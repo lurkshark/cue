@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: impl
+phase: applied
 run: 20261222T174317-85db3ef133de6ad8318aca6e
 ---
 
@@ -34,6 +34,9 @@ Permit recording an issue, an authorized agent remedy and verification via stage
 - Review measurements accept an `Audio` value, and `review.analyze(audio, start_ms, end_ms)` measures a half-open window on that value's clock. `review.term_matches(term, scene=..., audio=...)` uses the selected raw performance when audio is omitted and maps available timing onto the supplied audio when present.
 - `project.issue(scene, report)` accepts the command report as a dictionary and returns an issue handle with the current `issue_version`. `issue.resolve(action, version=..., reason=...)` and `issue.verify(outcome, ref, start_ms, end_ms, version=..., evidence=...)` use explicit versions and the caller's agent identity. An identical report reopens the handle at the latest staged or saved version.
 
+- When supplied audio splits, truncates, or repeats a term's source interval, the match retains its canonical occurrence and lists the surviving contributions in `result_windows` on the supplied audio's 48 kHz clock. A single complete contribution also supplies the estimated millisecond bounds.
+- A run that stages issue changes cannot save a comparison with `--propose`. Saving a comparison requires committed issue reports and remedy choices.
+
 ## Notes
 
 - The focused Go evals built and ran through `cue.RunWith` using synthetic audio and an offline transport. CUE-105 reached the host and failed on missing `project.status`, `project.issues`, `project.proposals`, and the `review` namespace. CUE-106 reached the host and failed on missing `project.issue`. The command-side coverage, proposal and audio measurement fixtures ran successfully.
@@ -41,12 +44,15 @@ Permit recording an issue, an authorized agent remedy and verification via stage
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify host-editorial` passed the evals phase. The report contains 666 passing cases, 2 skipped cases, and 27 expected failures across the assigned IDs, including parent cases with failing subtests. Existing B02 case-count warnings remain for CUE-005, CUE-013, CUE-018, and CUE-060.
 - Corrected the coverage-window reference to append 20,300 ms to the same uncut PCM as the script. Retained the exact digest, plan and fractional EOF checks. The focused fail-first rerun reported undefined review and missing project.issue.
 
+- The first implementation run found the inconsistent reference WAV. Restored the same implementation after an independent re-audit of the corrected eval. The full verification runs against the checkout without overlays.
+
 ## Provenance
 
 - evals 2026-12-22T17:52:30.343554Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=695 failing=27 passing=666
 - audit 2026-12-22T18:06:10.800124Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-22T18:07:28.90429Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=695 failing=27 passing=666
 - audit 2026-12-22T18:08:20.377076Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-22T18:09:06.45711Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=695 failing=0 passing=693
 
 ## Audit
 
