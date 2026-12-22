@@ -1,5 +1,4 @@
 ---
-blocked: 'audit verification failed after 2 attempts: malformed audit submission: - CUE-042: "Neither text equality nor discrepancies may record verification or failure."'
 module: cue
 phase: audit
 run: 20261222T110846-149c8f8aa12d0f84a6a6ccdd
