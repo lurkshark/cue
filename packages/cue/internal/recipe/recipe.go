@@ -49,12 +49,29 @@ func allowed(file *syntax.File, env starlark.StringDict) error {
 	return problem
 }
 
-func clip(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	var first, last int64
-	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 2, &first, &last); err != nil {
-		return nil, err
-	}
-	return starlark.Tuple{starlark.String(b.Name()), args[0], args[1]}, nil
+// A clip is an immutable, validated source range, never a script-supplied tuple.
+type clipValue struct{ clip wave.Clip }
+
+func (v clipValue) String() string {
+	return fmt.Sprintf("%s(%d, %d)", v.clip.Source, v.clip.Start, v.clip.End)
+}
+func (clipValue) Type() string          { return "clip" }
+func (clipValue) Truth() starlark.Bool  { return starlark.True }
+func (clipValue) Freeze()               {}
+func (clipValue) Hash() (uint32, error) { return 0, fmt.Errorf("unhashable clip") }
+
+func clipBuiltin(name string, sources wave.Sources) *starlark.Builtin {
+	return starlark.NewBuiltin(name, func(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		var start, end int64
+		if err := starlark.UnpackPositionalArgs(name, args, kwargs, 2, &start, &end); err != nil {
+			return nil, err
+		}
+		cuts := []wave.Clip{{Source: name, Start: start, End: end}}
+		if _, err := sources.Map(cuts); err != nil {
+			return nil, err
+		}
+		return clipValue{cuts[0]}, nil
+	})
 }
 
 func Compile(src []byte, sources wave.Sources) ([]Option, error) {
@@ -83,15 +100,11 @@ func Compile(src []byte, sources wave.Sources) ([]Option, error) {
 		labels[label] = true
 		var cuts []wave.Clip
 		for _, v := range args[1:] {
-			// Only take and room can construct tuples in the allowed language.
-			part, ok := v.(starlark.Tuple)
-			if !ok || len(part) != 3 {
+			part, ok := v.(clipValue)
+			if !ok {
 				return nil, fmt.Errorf("expected a take or room clip")
 			}
-			name, _ := starlark.AsString(part[0])
-			start, _ := part[1].(starlark.Int).Int64()
-			end, _ := part[2].(starlark.Int).Int64()
-			cuts = append(cuts, wave.Clip{Source: name, Start: start, End: end})
+			cuts = append(cuts, part.clip)
 		}
 		frames, err := sources.Map(cuts)
 		if err != nil {
@@ -100,7 +113,7 @@ func Compile(src []byte, sources wave.Sources) ([]Option, error) {
 		list = append(list, Option{label, cuts, frames})
 		return starlark.None, nil
 	}
-	env := starlark.StringDict{"take": starlark.NewBuiltin("take", clip), "room": starlark.NewBuiltin("room", clip), "option": starlark.NewBuiltin("option", option)}
+	env := starlark.StringDict{"take": clipBuiltin("take", sources), "room": clipBuiltin("room", sources), "option": starlark.NewBuiltin("option", option)}
 	if err := allowed(file, env); err != nil {
 		return nil, err
 	}
