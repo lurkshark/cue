@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T163637-aa579dbbe5f26db045e3bdf6
 ---
 
@@ -41,7 +41,11 @@ List and show MUST recover the whole comparison, source clocks, policy requireme
 - The evals compare exact stereo frames, including multipart playback of disjoint windows, after deleting the recipe and reopening with a fresh audition cache. They cover late failure, a same-label standalone listen of identical audio, separate authorizations for sibling options, a shifted issue requiring both decisions, and stale and expired applicability.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify frozen-alternatives` passed the evals phase with existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, and CUE-060. `CGO_ENABLED=0 GOPROXY=off go test -count=1 ./... -skip '^Test_CUE_09[567]_'` passed the existing suite.
 - The retained facade already builds. CUE-095 can use the implementation-writable `packages/cue/internal/hosted/` bindings and `packages/cue/internal/project/working_copy.go` and `performance_edit.go` for immutable capture. CUE-096 can extend `packages/cue/internal/entry/hosted.go` and use the catalog transaction and repair validation in `packages/cue/internal/project/run_commit.go` and `repair.go`. CUE-097 can add proposal reads under `packages/cue/internal/project/` and route them through the existing entry dispatch and stereo listening bridge. The existing command boundary provides fail-first diagnostics without a stub.
+## Audit
+
+No findings; checked CUE-095, CUE-096, CUE-097
 ## Provenance
 
 - evals 2026-12-22T16:43:57.723742Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=641 failing=9 passing=630
+- audit 2026-12-22T16:44:30.288519Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
