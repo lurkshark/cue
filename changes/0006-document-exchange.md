@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T085902-0e8b43e66decd7a6047fef45
 ---
 
 ## Motivation
@@ -14,10 +16,10 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 3, 5, 1
 
 ## Added
 
-### new:document-exchange-checkout
+### CUE-016
 Export MUST write the committed Markdown brief or round-trippable JSON card or scene to a fresh caller path and return its base revision. Editing that copy alone leaves the project unchanged. Refuse overwrites, protected project paths and path escapes through links.
 
-### new:document-exchange-exchange
+### CUE-017
 Import MUST atomically replace the long-form brief at an exact base, preserving structured intake facts, strategy, policy and unrelated documents. Reject stale, empty or malformed input. history MUST identify old and new revisions and show REF --at REV MUST recover prior content.
 
 ## Modified
@@ -25,3 +27,17 @@ Import MUST atomically replace the long-form brief at an exact base, preserving 
 ## Removed
 
 ## Decisions
+
+- Export returns the current project content `revision` as the value to pass to `--base`, including after an unrelated edit. A brief's `brief_revision` identifies its Markdown version for historical reads.
+- `history brief` reports replacements in chronological order in `history`, with each replacement carrying `old_revision` and `new_revision` for the brief versions.
+- Brief imports preserve nonblank UTF-8 Markdown verbatim, including line endings, and reject embedded NUL bytes.
+
+## Notes
+
+- The CGO-disabled evals compiled and produced fail-first results for CUE-016 and CUE-017. The current CLI returned `USAGE` for valid `export` calls for the brief, voice, and scene, and for a valid `import document` call at the current base.
+- The CUE-001 through CUE-015 regression run passed with the expected pronunciation skip. `fireweed verify document-exchange` accepted the evals and reported the existing CUE-005 and CUE-013 case-count warnings. Both checks used `GOPROXY=off` and a temporary Go build cache.
+- The implementation-writable `packages/cue/internal/entry/run.go` can route export, document import, history, and historical show. Destination validation and export can use `packages/cue/internal/project/project.go` and the existing document readers, with a new file under `internal/project` if needed. Brief replacement and history can use `setup.go` and `catalog.go`, and `scene_context.go` holds the setup-time strategy lookup. The retained `api.go` already supports these evals.
+## Provenance
+
+- evals 2026-12-22T09:03:00.771457Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=104 failing=18 passing=85
+
