@@ -127,6 +127,33 @@ type storedScene struct {
 	retired bool
 }
 
+func (c *catalogTx) activeSceneDocuments(includeDrafts bool) ([]Scene, error) {
+	if !c.hasSceneBook {
+		return nil, nil
+	}
+	rows, err := c.Query(`SELECT id, source, draft, script FROM current_scenes
+		WHERE NOT retired AND (? OR NOT draft) ORDER BY position`, includeDrafts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var scenes []Scene
+	for rows.Next() {
+		var id string
+		var stored storedScene
+		if err := rows.Scan(&id, &stored.Source, &stored.Draft, &stored.script); err != nil {
+			return nil, err
+		}
+		stored.Ref = ScenePrefix + id
+		scene, err := stored.document()
+		if err != nil {
+			return nil, err
+		}
+		scenes = append(scenes, scene)
+	}
+	return scenes, rows.Err()
+}
+
 func (c *catalogTx) scene(id string) (storedScene, error) {
 	ref := ScenePrefix + id
 	scene := storedScene{SceneSummary: SceneSummary{Ref: ref}}

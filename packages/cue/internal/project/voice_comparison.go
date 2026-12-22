@@ -215,29 +215,3 @@ func (s Scene) hasVoiceLine(voice, line string) bool {
 	}
 	return false
 }
-
-func (c *catalogTx) activeReadyScenes() ([]Scene, error) {
-	if !c.hasSceneBook {
-		return nil, nil
-	}
-	rows, err := c.Query(`SELECT id, script FROM current_scenes WHERE NOT retired AND NOT draft ORDER BY position`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var scenes []Scene
-	for rows.Next() {
-		var id string
-		var stored storedScene
-		if err := rows.Scan(&id, &stored.script); err != nil {
-			return nil, err
-		}
-		stored.Ref = ScenePrefix + id
-		scene, err := stored.document()
-		if err != nil {
-			return nil, err
-		}
-		scenes = append(scenes, scene)
-	}
-	return scenes, rows.Err()
-}

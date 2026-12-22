@@ -6,7 +6,7 @@ import (
 )
 
 func (s *comparisonSources) selectRepresentatives(tx *catalogTx, voice string, selections map[string]map[string]string) error {
-	scenes, err := tx.activeReadyScenes()
+	scenes, err := tx.activeSceneDocuments(false)
 	if err != nil {
 		return err
 	}

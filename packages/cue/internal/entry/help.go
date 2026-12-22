@@ -146,6 +146,15 @@ var helpEntries = []helpEntry{
 		[]string{"cue context 01"},
 	},
 	{
+		"terms", []string{
+			"cue [--project DIR] terms [--find TEXT]",
+			"cue [--project DIR] terms --set TERM READING [--apply --base REV]",
+			"cue [--project DIR] terms --remove TERM [--apply --base REV]",
+		},
+		"Suggest names and unusual words from active scenes, or find exact phrases with neighboring dialogue. Quote multiword terms and use plain text for readings. Set and remove preview the effect on spoken lines. Review the changes and use --apply with the preview's revision. Readings match case and use the longest whole phrase at each position. Move acting tags outside a phrase to resolve blocked substitutions.",
+		[]string{`cue terms --find "river gate"`, `cue terms --set "river gate" "RIV-er gayt"`, `cue terms --remove "river gate" --apply --base "$REVISION"`},
+	},
+	{
 		"export", []string{"cue [--project DIR] export {brief|voice:ID|scene:ID} PATH"},
 		"Write a working copy of a committed brief, voice card, or scene to a fresh file in an existing directory. Use the returned project revision as --base when importing edits.",
 		[]string{"cue export brief bible.md", "cue export scene:01 opening.json"},
@@ -210,6 +219,7 @@ func rootHelp() any {
 		Workflow: []string{
 			"Start with cue init and cue import source. Use cue next to work through the producer interview, then cue setup --preview and cue setup to review and freeze the brief.",
 			"Use cue status to see scene readiness and cue context to adapt and cast a scene from its brief and source. Use cue help import scene and cue help import voice for the JSON formats.",
+			"Use cue terms to find pronunciations to check and preview reading changes across active scenes.",
 			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue review to listen through a take in overlapping pages and report heard intervals. Use cue status for coverage and cue history take:ID for evidence.",

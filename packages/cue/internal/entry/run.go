@@ -75,6 +75,9 @@ func dispatch(args []string, in io.Reader, handles audioHandles) (any, *commandE
 		}
 		return listen(args[1:], override, handles)
 	}
+	if args[0] == "terms" {
+		return terms(override, args[1:])
+	}
 	if args[0] == "compare" {
 		req, diagnostic := parseCompare(args[1:])
 		if diagnostic != nil {

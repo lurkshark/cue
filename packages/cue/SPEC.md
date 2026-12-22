@@ -137,6 +137,12 @@ Show substitutions, omissions and additions with surrounding script, speaker and
 ### CUE-043
 With just a voice ID, comparison MUST offer a representative excerpt per active speaking scene. Prefer explicit selections, then confirmed lines, then aligned estimates favoring sustained speech with little overlap. Label approximate ranges, report skipped scenes and allow manual replacement. Never upgrade transcript evidence to confirmed timing.
 
+### CUE-044
+Inventory MUST suggest people, places, named things and unusual terms across ordered scenes. Exact phrase lookup MUST also find arbitrary lowercase and Unicode terms, with cue, speaker and adjacent dialogue. Avoid accidental substring replacement inside another word.
+
+### CUE-045
+Setting or removing a reading MUST first preview affected scenes, speakers and before/after lines. Explicit apply at a current base MUST persist case-sensitive longest whole-phrase substitutions in spoken text only. Preserve script spelling and punctuation and reject invalid markup, conflicts and stale application. Both operations are previews by default. Show any blocked substitutions and never partially apply a batch.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -302,3 +308,13 @@ With just a voice ID, comparison MUST offer a representative excerpt per active 
 - transcript-evidence: Segment ranges may meet at a boundary. Estimate cue timing by the positions of aligned words within each segment, and center omission playback on the surrounding transcript words.
 
 - transcript-evidence: Rank estimated excerpts by mapped speech duration with a penalty for segments shared by different speakers and for authored overlap. Break score ties in cue order.
+
+- reading-glossary: Inventory exposes `suggestions` with a `term` for each candidate in first-appearance order. Lookup returns `matches` in active scene and cue order, with `scene`, `cue`, bare `voice`, canonical `text`, and the preceding and following dialogue in the same scene as `before` and `after`.
+
+- reading-glossary: A reading preview returns `changes` in scene and cue order, with `scene`, `cue`, bare `voice`, and the full spoken line `before` and `after`. The before and after lines use the current and proposed glossaries respectively, so removing a longer phrase can expose a shorter reading and setting an existing term can update its reading.
+
+- reading-glossary: A reading accepts plain text. Acting tags adjacent to a matched phrase are preserved, while a tag inside the phrase blocks that substitution. A preview can show eligible `changes` alongside `blocked` entries that give `scene`, `cue`, `voice`, and `reason`. Applying a blocked preview fails and returns the blocked entries with the diagnostic.
+
+- reading-glossary: Inventory uses capitalization, name particles, word length, and Unicode spelling as local heuristics over active dialogue, including drafts. Exact lookup matches case and uses Unicode letters, numbers, marks, connectors, and internal apostrophes to find whole phrases.
+
+- reading-glossary: Substitution scans each line from left to right and uses the longest match at a given position. Inserted readings are used verbatim in a single pass. Setting an identical reading or removing an absent entry reuses the current revision.
