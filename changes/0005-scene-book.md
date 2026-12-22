@@ -1,5 +1,4 @@
 ---
-blocked: 'audit verification failed after 2 attempts: malformed audit submission: - CUE-014: "pronunciation entries when present"'
 module: cue
 phase: audit
 run: 20261222T084031-6e93e0b6372ed60d278ee3b6
