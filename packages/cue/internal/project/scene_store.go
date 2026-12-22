@@ -133,13 +133,36 @@ type storedScene struct {
 }
 
 func (c *catalogTx) activeSceneDocuments(includeDrafts bool) ([]Scene, error) {
+	records, err := c.activeScenes(includeDrafts)
+	if err != nil {
+		return nil, err
+	}
+	var scenes []Scene
+	for _, stored := range records {
+		scene, err := stored.document()
+		if err != nil {
+			return nil, err
+		}
+		scenes = append(scenes, scene)
+	}
+	return scenes, nil
+}
+
+func (c *catalogTx) activeScenes(includeDrafts bool) ([]storedScene, error) {
 	var query string
 	switch {
-	case c.hasSceneBook:
-		query = `SELECT id, source, draft, script FROM current_scenes
+	case c == nil:
+		return nil, nil
+	case c.hasRecordingSwitches:
+		query = `SELECT id, source, draft, script, document_revision FROM current_scenes
 			WHERE NOT retired AND (? OR NOT draft) ORDER BY position`
+	case c.hasSceneBook:
+		query = `SELECT id, source, draft, script, (
+			SELECT revision FROM scene_documents WHERE scene_id = s.id ORDER BY position DESC LIMIT 1
+		) FROM current_scenes AS s WHERE NOT retired AND (? OR NOT draft) ORDER BY position`
 	case c.legacyScenes:
-		query = `SELECT id, 'source:' || source_id, draft, NULL FROM scenes WHERE (? OR NOT draft) ORDER BY id`
+		query = `SELECT s.id, 'source:' || s.source_id, s.draft, NULL, b.revision
+			FROM scenes AS s CROSS JOIN brief AS b WHERE (? OR NOT s.draft) ORDER BY s.id`
 	default:
 		return nil, nil
 	}
@@ -148,19 +171,15 @@ func (c *catalogTx) activeSceneDocuments(includeDrafts bool) ([]Scene, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var scenes []Scene
+	var scenes []storedScene
 	for rows.Next() {
 		var id string
 		var stored storedScene
-		if err := rows.Scan(&id, &stored.Source, &stored.Draft, &stored.script); err != nil {
+		if err := rows.Scan(&id, &stored.Source, &stored.Draft, &stored.script, &stored.revision); err != nil {
 			return nil, err
 		}
 		stored.Ref = ScenePrefix + id
-		scene, err := stored.document()
-		if err != nil {
-			return nil, err
-		}
-		scenes = append(scenes, scene)
+		scenes = append(scenes, stored)
 	}
 	return scenes, rows.Err()
 }

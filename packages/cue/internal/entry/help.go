@@ -65,6 +65,21 @@ var helpEntries = []helpEntry{
 		[]string{"cue status", "cue status 01"},
 	},
 	{
+		"eval", []string{"cue [--project DIR] eval EXPR"},
+		"Evaluate a read-only Starlark expression against the current production and return one JSON value. Use cue api to browse the available objects.",
+		[]string{`cue eval 'project.title'`, `cue eval '[s.id for s in project.scenes if s.stale]'`},
+	},
+	{
+		"run", []string{"cue [--project DIR] run FILE.star|-"},
+		"Run a Starlark file from the caller's directory, or read stdin with -. Project selection follows the caller's directory or --project. The preview receipt contains only explicit report results and execution metadata.",
+		[]string{"cue run inspect.star", `echo 'report(project.scenes, fields=["id", "title"])' | cue run -`},
+	},
+	{
+		"api", []string{"cue api [TOPIC]"},
+		"Browse Starlark families, signatures, return types, units, modes, and runnable examples from any directory.",
+		[]string{"cue api", "cue api project", "cue api Scene.take", "cue api report"},
+	},
+	{
 		"import", []string{importSourceUsage, importVoiceUsage, importSceneUsage, importDocumentUsage, importTakeUsage, importTranscriptUsage},
 		"Commit a source, voice card, scene, revised brief, recorded take, or transcript from a file. Paths are relative to the caller's working directory unless absolute. Use cue help import KIND for the file requirements.",
 		[]string{"cue import source story.txt --id story"},
@@ -270,6 +285,7 @@ func rootHelp() any {
 		Workflow: []string{
 			"Start with cue init and cue import source. Use cue next to work through the producer interview, then cue setup --preview and cue setup to review and freeze the brief.",
 			"Use cue status to see scene readiness and cue context to adapt and cast a scene from its brief and source. Use cue help import scene and cue help import voice for the JSON formats.",
+			"Use cue eval for a read-only production query, cue run for scripted reports, and cue api to find script operations and examples.",
 			"Use cue terms to find pronunciations to check and preview reading changes across active scenes.",
 			"Use cue impact to preview how a line, voice direction, bible, or strategy change affects recordings and review.",
 			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",

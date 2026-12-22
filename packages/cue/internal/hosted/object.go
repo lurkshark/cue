@@ -1,0 +1,164 @@
+package hosted
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"go.starlark.net/starlark"
+	"go.starlark.net/syntax"
+
+	"github.com/lurkshark/cue/packages/cue/internal/project"
+)
+
+// Object identity is scoped by family and, for cues, the owning scene.
+// All objects in an execution belong to the same project snapshot.
+type object struct {
+	host     *execution
+	family   string
+	id       string
+	scope    string
+	revision string
+	data     any
+}
+
+func (o *object) String() string       { return fmt.Sprintf("%s(%q)", o.family, o.id) }
+func (o *object) Type() string         { return o.family }
+func (o *object) Truth() starlark.Bool { return starlark.True }
+func (o *object) Freeze()              {}
+func (o *object) Hash() (uint32, error) {
+	return starlark.String(o.family + ":" + o.scope + ":" + o.id).Hash()
+}
+
+func (o *object) CompareSameType(op syntax.Token, value starlark.Value, _ int) (bool, error) {
+	other := value.(*object)
+	equal := o.family == other.family && o.id == other.id && o.scope == other.scope
+	switch op {
+	case syntax.EQL:
+		return equal, nil
+	case syntax.NEQ:
+		return !equal, nil
+	default:
+		return false, fmt.Errorf("%s does not support ordering", o.family)
+	}
+}
+
+func (o *object) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		ID       string `json:"id"`
+		Type     string `json:"type"`
+		Revision string `json:"revision"`
+		Scene    string `json:"scene,omitempty"`
+	}{o.id, o.family, o.revision, o.scope})
+}
+
+func (o *object) members() []member {
+	for _, f := range families {
+		if f.name == o.family {
+			return f.members
+		}
+	}
+	return nil
+}
+
+func (o *object) Attr(name string) (starlark.Value, error) {
+	for _, m := range o.members() {
+		if m.Name == name {
+			value, err := m.get(o)
+			if err != nil {
+				return nil, &Error{Operation: o.family + "." + name, Err: err}
+			}
+			return value, nil
+		}
+	}
+	return nil, nil
+}
+
+func (o *object) AttrNames() []string {
+	members := o.members()
+	names := make([]string, 0, len(members))
+	for _, m := range members {
+		names = append(names, m.Name)
+	}
+	return names
+}
+
+func projectScenes(o *object) (starlark.Value, error) {
+	scenes, err := o.host.view.Scenes()
+	if err != nil {
+		return nil, err
+	}
+	values := make([]starlark.Value, 0, len(scenes))
+	for _, scene := range scenes {
+		values = append(values, o.host.sceneObject(scene))
+	}
+	return frozenList(values), nil
+}
+
+func projectScene(o *object, id string) (starlark.Value, error) {
+	scene, err := o.host.view.Scene(id)
+	if err != nil {
+		return nil, &Error{Subject: &id, Err: err}
+	}
+	return o.host.sceneObject(scene), nil
+}
+
+func (e *execution) sceneObject(scene project.InspectionScene) *object {
+	id := strings.TrimPrefix(scene.Ref, project.ScenePrefix)
+	return &object{host: e, family: "Scene", id: id, revision: scene.Revision, data: scene}
+}
+
+func projectVoice(o *object, id string) (starlark.Value, error) {
+	voice, err := o.host.view.Voice(id)
+	if err != nil {
+		return nil, &Error{Subject: &id, Err: err}
+	}
+	return &object{family: "Voice", id: id, revision: voice.VoiceRevision}, nil
+}
+
+func sceneCues(o *object) (starlark.Value, error) {
+	scene := o.data.(project.InspectionScene)
+	values := make([]starlark.Value, 0, len(scene.Cues))
+	for _, cue := range scene.Cues {
+		values = append(values, &object{family: "Cue", id: cue.ID, scope: o.id, revision: o.revision, data: cue})
+	}
+	return frozenList(values), nil
+}
+
+func sceneStale(o *object) (starlark.Value, error) {
+	stale, err := o.host.view.SceneStale(o.data.(project.InspectionScene))
+	return starlark.Bool(stale), err
+}
+
+func sceneTake(o *object, job string) (starlark.Value, error) {
+	take, err := o.host.view.SceneTake(o.data.(project.InspectionScene), job)
+	if err != nil {
+		return nil, &Error{Subject: &job, Err: err}
+	}
+	if take == nil {
+		return starlark.None, nil
+	}
+	return &object{family: "Take", id: strings.TrimPrefix(take.Ref, project.TakePrefix), revision: take.Revision}, nil
+}
+
+func cueStart(o *object) (starlark.Value, error) {
+	start := o.data.(project.Cue).StartMS
+	if start == nil {
+		return starlark.None, nil
+	}
+	return starlark.MakeInt64(*start), nil
+}
+
+func cueDuration(o *object) (starlark.Value, error) {
+	duration := o.data.(project.Cue).DurationMS
+	if duration == 0 {
+		return starlark.None, nil
+	}
+	return starlark.MakeInt64(duration), nil
+}
+
+func frozenList(values []starlark.Value) *starlark.List {
+	list := starlark.NewList(values)
+	list.Freeze()
+	return list
+}

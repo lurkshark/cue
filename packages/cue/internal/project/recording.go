@@ -59,6 +59,7 @@ type Take struct {
 	SourcePath string `json:"source_path"`
 	Format     string `json:"format"`
 	media.ProbeResult
+	revision string
 }
 
 func validTakeID(id string) bool {
@@ -129,10 +130,11 @@ func (p *Project) ImportTake(path, sceneID, job, id string) (Identity, Take, err
 	if err := tx.recordRevision(&identity, nil); err != nil {
 		return Identity{}, Take{}, err
 	}
+	take.revision = identity.Revision
 	if _, err := tx.Exec(`INSERT INTO recording_takes
 		(id, scene_id, job, revision, source_path, format, digest, sample_rate, channels, frames, duration_ms, peak, downmixed_peak)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, sceneID, job, identity.Revision, []byte(take.SourcePath), take.Format, take.Digest, take.SampleRate, take.Channels,
+		id, sceneID, job, take.revision, []byte(take.SourcePath), take.Format, take.Digest, take.SampleRate, take.Channels,
 		take.Frames, take.DurationMS, take.Peak, take.DownmixedPeak); err != nil {
 		return Identity{}, Take{}, err
 	}
@@ -185,9 +187,9 @@ func (c *catalogTx) take(id string) (Take, error) {
 	var scene string
 	var path []byte
 	err := c.QueryRow(`SELECT scene_id, job, source_path, format, digest, sample_rate, channels,
-		frames, duration_ms, peak, downmixed_peak FROM recording_takes WHERE id = ?`, id).
+		frames, duration_ms, peak, downmixed_peak, revision FROM recording_takes WHERE id = ?`, id).
 		Scan(&scene, &take.Job, &path, &take.Format, &take.Digest, &take.SampleRate, &take.Channels,
-			&take.Frames, &take.DurationMS, &take.Peak, &take.DownmixedPeak)
+			&take.Frames, &take.DurationMS, &take.Peak, &take.DownmixedPeak, &take.revision)
 	take.Scene, take.SourcePath = ScenePrefix+scene, string(path)
 	return take, err
 }

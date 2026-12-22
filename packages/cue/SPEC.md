@@ -215,6 +215,15 @@ Cue MUST select a verified take for its own scene and job only, preserving every
 ### CUE-069
 Before integrated finishing, restore MUST switch the entire saved scene and verified raw selection together between named scripts. Check the current script and selection match --from, and destination recording and attached dependencies still match. Reject missing scripts, conflicting edits or mismatched inputs without altering either name. Switching back reuses audio.
 
+### CUE-070
+eval MUST return one JSON value. Expose project.title, project.scenes, project.scene(id), project.voice(id), scene.id, scene.cues, scene.stale, scene.take(job) and project.revision with stable identities. Comprehensions and filtering MUST see the same ordered state as commands. Reject unknown IDs with subject and guidance.
+
+### CUE-071
+Run stdin and caller-relative files with functions, loops and comprehensions. Return only explicit report(value[, fields=...]) results in order plus compact execution metadata. Project location follows --project and cwd independently of script path. A user failure MUST return line and operation without publishing staged state.
+
+### CUE-072
+api MUST list available object families, accepted arguments, return types, units, modes and runnable examples for implemented symbols. Topic lookup outside a project MUST work without evaluating files. Unknown symbols suggest valid names. Extend the registry with later operations.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -530,3 +539,23 @@ Before integrated finishing, restore MUST switch the entire saved scene and veri
 - switch-recording: A named restore reactivates the original scene document revision under a new project content revision so evidence tied to that document can apply again. A switch that already matches the live document and take reuses the current project revision.
 
 - switch-recording: A layered sound take can follow its unchanged source and cue across script revisions. Restoring a named performance requires each attached sound take to match a job in the destination scene and pass original audio verification.
+
+- hosted-inspection: `project.title` reads the current title answer. Script object IDs are bare catalog IDs. An explicit scene lookup can read a retired scene, while `project.scenes` follows the active playback order.
+
+- hosted-inspection: `scene.take(job)` returns the job's current raw selection or `None` for a recognized job with no selection. Reuse `SCENE_NOT_FOUND`, `VOICE_NOT_FOUND`, and `INVALID_RECORDING_JOB` for missing scenes, voices, and unknown jobs, with the failed selector in `error.subject`.
+
+- hosted-inspection: `scene.stale` includes a scene whose earlier approval has lost coverage after a script change. A scene with current approved inputs reports false.
+
+- hosted-inspection: A plain `run` receipt includes project identity, content revision, `mode: "preview"`, and a `reports` array. Field projection uses the requested `fields` and parallel column positions in each row of `rows`.
+
+- hosted-inspection: A hosted lookup failure in a script adds `error.line` and `error.operation` to its diagnostic. The line is one-based and identifies the failed call, including within a function.
+
+- hosted-inspection: `cue api` returns callable or browsable topic names in `families`. A family or symbol lookup returns `symbols` entries with `name`, `signature`, `returns`, `modes`, `units` where applicable, and `examples` with runnable `args` and optional `stdin`.
+
+- hosted-inspection: Object member topics use their family name, as in `project.scene` and `Scene.take`. Unknown topics return `API_SYMBOL_NOT_FOUND` with the topic as the subject and a valid nearby name in the hint.
+
+- hosted-inspection: Hosted objects serialize as their bare ID, type, and content revision. Cue summaries also include the owning scene ID, and unset cue times return `None`.
+
+- hosted-inspection: Each report captures its value at the call. Generic Starlark failures use `SCRIPT_FAILED`, and parse and name resolution errors identify their phase as the operation.
+
+- hosted-inspection: Hosted source is capped at 1 MiB. The interpreter uses a one-million-step budget and requests cancellation after five seconds.

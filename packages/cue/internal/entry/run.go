@@ -13,10 +13,25 @@ import (
 )
 
 type commandError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	Hint    string `json:"hint"`
-	Subject string `json:"subject,omitempty"`
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	Hint      string `json:"hint"`
+	Subject   string `json:"subject,omitempty"`
+	Line      int    `json:"line,omitempty"`
+	Operation string `json:"operation,omitempty"`
+
+	includeSubject bool
+}
+
+func (e commandError) MarshalJSON() ([]byte, error) {
+	type diagnostic commandError
+	if e.includeSubject && e.Subject == "" {
+		return json.Marshal(struct {
+			diagnostic
+			Subject string `json:"subject"`
+		}{diagnostic(e), e.Subject})
+	}
+	return json.Marshal(diagnostic(e))
 }
 
 func Run(args []string, in io.Reader, out, _ io.Writer, getenv func(string) string, now func() time.Time, _ http.RoundTripper) int {
@@ -55,6 +70,12 @@ func dispatch(args []string, in io.Reader, handles audioHandles) (any, *commandE
 	}
 	if len(args) == 3 && args[0] == "import" && isHelp(args[2]) {
 		return help(args[:2])
+	}
+	switch args[0] {
+	case "api":
+		return scriptAPI(args[1:])
+	case "eval", "run":
+		return inspectScript(override, args, in)
 	}
 
 	if args[0] == "init" {
