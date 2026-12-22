@@ -182,6 +182,44 @@ func Test_CUE_014_ContextUsesCitedSourceCastAndStrategy(t *testing.T) {
 	}
 }
 
+func Test_CUE_014_ContextIncludesRecordedPronunciation(t *testing.T) {
+	help := runCommand(t, "help", "terms")
+	if help.status != 0 && help.Error.Code == "USAGE" {
+		t.Skip("reading-glossary has not introduced cue terms yet")
+	}
+	if help.status != 0 {
+		t.Fatalf("cue help terms failed: %s", help.body)
+	}
+
+	root, current, source := sceneBookProject(t, "integrated-scene@1")
+	const term, reading = "Ternholm", "TERN-home"
+	doc := readyScene(source)
+	doc.Cues[1].Text = "Can you see the " + term + " light?"
+	current = writeBookScene(t, current, "01", doc)
+
+	before := runCommand(t, "context", "01")
+	assertProjectResult(t, before, current)
+	if hasGuidance(before.body, regexp.MustCompile(regexp.QuoteMeta(reading))) {
+		t.Errorf("context already contains the unrecorded reading %q: %s", reading, before.body)
+	}
+
+	current = assertSceneWrite(t, current, runCommand(t,
+		"terms", "--set", term, reading, "--apply", "--base", current.Revision))
+	t.Chdir(filepath.Dir(root))
+	scope := []string{"--project", root}
+	result := runCommand(t, append(scope, "context", "01")...)
+	assertProjectResult(t, result, current)
+	type pronunciation struct{ Term, Reading string }
+	var context struct {
+		Pronunciations []pronunciation `json:"pronunciations"`
+	}
+	requireOK(t, json.Unmarshal(result.body, &context))
+	if !slices.Contains(context.Pronunciations, pronunciation{Term: term, Reading: reading}) {
+		t.Errorf("context must include the recorded pronunciation of %q as %q: %s", term, reading, result.body)
+	}
+	assertBookDocument(t, current, "scene:01", doc, scope...)
+}
+
 func Test_CUE_014_InvalidSoundTimingLeavesSceneIntact(t *testing.T) {
 	_, current, source := sceneBookProject(t, "integrated-scene@1")
 	original := readyScene(source)

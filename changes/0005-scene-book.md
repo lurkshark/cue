@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20261222T084031-6e93e0b6372ed60d278ee3b6
 ---
 
@@ -45,18 +45,21 @@ A director MUST be able to retire and restore a scene at the current revision wi
 - Scene base checks use the current project content revision. A stale base returns `STALE_SCENE_BASE` for imports and membership changes.
 - Unresolved voice diagnostics name the voice identifier in `error.subject`. Duplicate cues, extra turns, and missing deliveries name the affected cue there.
 - Scene context includes ordered timed cues in `cues` and used voice cards in `voices`. It identifies the selected strategy by its versioned name.
+- Scene context exposes recorded pronunciations in `pronunciations` as objects with `term` and `reading` fields.
 - Scene reads expose chronological membership events in `history`. Each event records the `action` (`retire` or `restore`), resulting `revision`, and supplied `reason`.
 
 ## Notes
 
 - The CGO-disabled evals compiled and produced fail-first results for CUE-012 through CUE-015. The current implementation returned `USAGE` for a valid `add-scene`, the prerequisite `import scene` calls, and retirement of the opening draft created by `setup`.
 - `fireweed verify scene-book` accepted the fail-first results with the existing CUE-005 case-count warning. The CUE-001 through CUE-011 evals passed separately. Both checks used a writable temporary Go build cache and `GOPROXY=off`.
-- The context evals exercise both strategies using state created through public commands. The later reading-glossary change supplies the public command for recording pronunciation entries, so no fixture inserts pronunciation data in this phase.
+- The context evals exercise both strategies using state created through public commands. The pronunciation eval records a reading with `cue terms`, reopens the project, checks the exact term and reading in context, and verifies that the canonical script is preserved. It skips while `cue help terms` reports `USAGE` because reading-glossary introduces that public command.
+- After the audit follow-up, `fireweed verify scene-book` accepted the fail-first evals and reported the existing CUE-005 case-count warning. CUE-001 through CUE-011 passed, and the focused pronunciation eval reported its expected skip. These checks ran with CGO disabled and `GOPROXY=off`.
 - The writable `packages/cue/internal/entry/run.go` can route the new commands and expose their results. The writable `packages/cue/internal/project/setup.go` and `catalog.go` contain the scene lookups, production state, and transaction support. Scene validation, context, and membership logic can live in writable files under `packages/cue/internal/project/`. The retained API already supports these evals.
 ## Provenance
 
 - evals 2026-12-22T08:47:34.448088Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=65 failing=8 passing=57
 - audit 2026-12-22T08:49:48.804378Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- evals 2026-12-22T08:51:58.763598Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=66 failing=8 passing=57
 
 ## Audit
 
