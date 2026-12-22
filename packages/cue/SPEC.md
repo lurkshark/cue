@@ -191,6 +191,12 @@ Cue MUST persist a versioned issue against the exact audio and valid interval wi
 ### CUE-061
 An open issue MUST lead to guidance including the recommended action, comparison of quality, continuity, performance risk and cost, who can decide and which command records it. Preserve separate planned work and open issues. Replaying evidence never selects a remedy. From the first project listening or review response, offer the issue-reporting action with current scene and audio identity when known. Mark missing evidence as input for the listener.
 
+### CUE-062
+Under delegated policy allow a reversible local agent choice but require a recorded producer choice for significant changes and extra spending. Under consultative require the producer for every remedy. Under autonomous allow choices within the brief, subject to separate purchase checks. A blocked choice MUST explain who may act and leave the issue open.
+
+### CUE-063
+Persist one selected resolution, actor, reason and new issue version. Reject unavailable remedies, stale versions and blank reasons. A regeneration choice MUST surface revised direction as the next task without submitting. An acceptance MUST request a recheck. An edit MUST lead to audition and verification. Bind the choice to the issue version, evidence digest and policy. Policy or evidence changes require a fresh decision against verified evidence. Preserve prior rationale.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -466,3 +472,13 @@ An open issue MUST lead to guidance including the recommended action, comparison
 - issue-intake: Resume leads with the earliest filed issue in an active scene. Reports for retired scenes remain available through `issues`.
 
 - issue-intake: Batch listening identifies the scene and take when the whole plan points to one retained take. If the plan leaves the scene or take ambiguous, the reporting action asks the listener to supply the missing identity.
+
+- editorial-authority: Omitting `--actor` records an agent choice. A producer choice passed via `--actor producer` follows the existing CLI convention for reporting the producer's decision.
+
+- editorial-authority: The remedy flags are JSON booleans. Reports filed in the original format remain readable, and a local edit with neither flag set may still be chosen under delegated policy.
+
+- editorial-authority: The decision receipt and issue detail return the active choice in `resolution` with `action`, `actor`, `reason`, `based_on`, `audio_sha256`, and `policy`. The `based_on` field records the supplied issue version, and the top-level `issue_version` identifies the resulting issue state independently of the project content revision.
+
+- editorial-authority: An effective policy change after a selection exposes a fresh issue version and no active resolution. Issue detail retains superseded choices in chronological order in `prior_resolutions`, even when the policy returns to a previous mode.
+
+- editorial-authority: Resume leads with the earliest open issue in an active scene, then the earliest selected remedy awaiting follow-up. If the cited original is missing or altered, resume asks for the exact bytes to be restored or for a fresh report and decision about different audio.

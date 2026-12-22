@@ -24,6 +24,7 @@ type Production struct {
 	Approvals       []ApprovalStatus
 	RevisionRequest string
 	OpenIssues      []Issue
+	SelectedIssue   *Issue
 }
 
 func (p Production) FirstSource() string {
@@ -59,7 +60,7 @@ func (p *Project) Production(mode ProductionView) (Production, error) {
 		return state, err
 	}
 	if mode == ProductionResume {
-		state.OpenIssues, err = tx.issues("", true)
+		err = p.resumeIssues(tx, &state)
 		if err != nil || tx == nil || !tx.hasDecisions {
 			return state, err
 		}

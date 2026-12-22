@@ -56,7 +56,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"next", []string{"cue [--project DIR] next"},
-		"Resume from the committed project. The task explains who acts and why. Run next_args as arguments to cue after replacing any indicated placeholders. A pending issue leads to its evidence and remedy choices under the current editorial policy. The ordinary production step appears in planned_work.",
+		"Resume from the committed project. The task explains who acts and why. Run next_args as arguments to cue after replacing any indicated placeholders. A pending issue leads to its evidence and remedy choices under the current editorial policy. A selected remedy leads to its follow-up task. The ordinary production step appears in planned_work.",
 		[]string{"cue --project ./production next"},
 	},
 	{
@@ -133,12 +133,12 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"issue", []string{issueUsage},
-		"File a defect using one UTF-8 JSON object at a caller-relative or absolute path. Supply a bare id, the exact retained take:ID in ref, its original digest in audio_sha256, and raw in stage. Supply start_ms and end_ms as a half-open interval on the take's clock. Describe the intended result in expected, what you heard in observed, and the concrete listening evidence in evidence. Offer at least two distinct remedies from edit, regenerate, and accept as objects with action and rationale. Put one offered action in recommendation. Key tradeoffs by the offered actions and give quality, continuity, performance_risk, and cost for each. Use listen_args to replay the evidence and follow any playback next_args to hear the remainder.",
+		"File a defect using one UTF-8 JSON object at a caller-relative or absolute path. Supply a bare id, the exact retained take:ID in ref, its original digest in audio_sha256, and raw in stage. Supply start_ms and end_ms as a half-open interval on the take's clock. Describe the intended result in expected, what you heard in observed, and the concrete listening evidence in evidence. Offer at least two distinct remedies from edit, regenerate, and accept as objects with action, rationale, and optional JSON booleans significant and additional_spend. Set the flags to true for a significant change or extra spending. Omitted flags default to false. Put one offered action in recommendation. Key tradeoffs by the offered actions and give quality, continuity, performance_risk, and cost for each. Use listen_args to replay the evidence and follow any playback next_args to hear the remainder.",
 		[]string{"cue issue 01 bell-issue.json", "cue issues bell-overlap"},
 	},
 	{
 		"issues", []string{issuesUsage},
-		"List reports in filing order or read one by its bare issue ID. Each report retains its own issue_version and the playback command for its exact take and interval.",
+		"List reports in filing order or read one by its bare issue ID. Each report retains its own issue_version and the playback command for its exact take and interval. Issue detail shows the current editorial authority, selected remedy, and any superseded choices.",
 		[]string{"cue issues", "cue issues bell-overlap"},
 	},
 	{
@@ -192,9 +192,10 @@ var helpEntries = []helpEntry{
 		[]string{"cue export brief bible.md", "cue export scene:01 opening.json"},
 	},
 	{
-		"decide", []string{decideUsage},
-		"Review a script:ID, voice:ID, take:ID, or scene:ID and use its current token from cue status. Approve the current inputs, request a revision, or add a note. A note preserves the current verdict and refreshes the token. A scene requires approvals of its script, used voices, and usable selected takes. Use --actor agent for your own decision or --actor producer to record an agent-reported producer choice.",
-		[]string{`cue decide script:01 "$TOKEN" approve --reason "The producer accepted the wording" --actor producer`},
+		"decide", []string{decideUsage, decideIssueUsage},
+		"Review a script:ID, voice:ID, take:ID, or scene:ID and use its current token from cue status. Approve the current inputs, request a revision, or add a note. A note preserves the current verdict and refreshes the token. A scene requires approvals of its script, used voices, and usable selected takes. Use --actor agent for your own decision or --actor producer to report a producer choice. For issue:ID, choose an offered remedy with the issue_version from cue issues ID and a nonblank reason. The issue form defaults to agent. Consultative policy requires the producer for every remedy. Delegated policy requires the producer for significant changes and extra spending. Autonomous choices stay within the brief, and purchases require separate authorization. A policy change reopens a selected issue for a new decision.",
+		[]string{`cue decide script:01 "$TOKEN" approve --reason "The producer accepted the wording" --actor producer`,
+			`cue decide issue:bell-overlap edit --revision "$ISSUE_VERSION" --reason "Preserve the delivery and fade the bell tail"`},
 	},
 	{
 		"history", []string{"cue [--project DIR] history [TARGET]", "cue [--project DIR] history brief", "cue [--project DIR] history take:ID"},
@@ -261,7 +262,7 @@ func rootHelp() any {
 			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue review to listen through a take in overlapping pages and report heard intervals. Use cue status for coverage and cue history take:ID for evidence.",
-			"Use the issue_report action from project listening or review to file a defect with evidence and remedy choices. Use cue issues to reopen it.",
+			"Use the issue_report action from project listening or review to file a defect with evidence and remedy choices. Use cue issues to reopen it and cue decide issue:ID to record a remedy under the current policy.",
 			"Use approval tokens from cue status with cue decide to record approvals, revision requests, and notes. Use cue history to read decisions and their attribution.",
 			"Use cue analyze to locate quiet spans, tones, and sharp attacks, then audition the relevant passage with cue listen.",
 			"Use cue windows to plan full listening coverage or find candidate excerpts for endings, effects, and sample matches.",

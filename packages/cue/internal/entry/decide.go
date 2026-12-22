@@ -7,7 +7,10 @@ import (
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
-const decideUsage = "cue [--project DIR] decide TARGET TOKEN approve|revise|note --reason TEXT --actor ACTOR"
+const (
+	decideUsage      = "cue [--project DIR] decide TARGET TOKEN approve|revise|note --reason TEXT --actor ACTOR"
+	decideIssueUsage = "cue [--project DIR] decide issue:ID edit|regenerate|accept --revision VERSION --reason TEXT [--actor agent|producer]"
+)
 
 func decide(p *project.Project, override string, args []string, now func() time.Time) (any, *commandError) {
 	target, token, action := args[0], args[1], args[2]
@@ -29,6 +32,29 @@ func decide(p *project.Project, override string, args []string, now func() time.
 		projectResult
 		Decision project.DecisionEvent `json:"decision"`
 	}{projectResult{identity, scopedArgs(override, "status")}, event}, nil
+}
+
+func decideIssue(p *project.Project, id string, args []string) (any, *commandError) {
+	action, actor := args[0], "agent"
+	var version, reason string
+	options := map[string]*string{"--revision": &version, "--reason": &reason, "--actor": &actor}
+	for args = args[1:]; len(args) > 0; args = args[2:] {
+		flag := args[0]
+		value, allowed := options[flag]
+		if len(args) < 2 || !allowed {
+			return nil, &commandError{Code: "USAGE", Message: "Supply each issue decision option once with its value.", Hint: "Use " + decideIssueUsage + "."}
+		}
+		*value = args[1]
+		delete(options, flag)
+	}
+	identity, issue, policy, err := p.DecideIssue(id, version, action, actor, reason)
+	if err != nil {
+		if errors.Is(err, project.ErrDecisionActor) || errors.Is(err, project.ErrDecisionReason) {
+			return nil, decisionError(project.IssuePrefix+id, err)
+		}
+		return nil, issueError(err)
+	}
+	return issueDetail(p.RootPath(), identity, issue, policy), nil
 }
 
 func decisionError(target string, err error) *commandError {

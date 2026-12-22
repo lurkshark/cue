@@ -166,6 +166,9 @@ func validProjectArgs(args []string) bool {
 	case "issues":
 		return len(args) == 1 || len(args) == 2 && args[1] != ""
 	case "decide":
+		if len(args) >= 2 && strings.HasPrefix(args[1], project.IssuePrefix) {
+			return len(args) >= 3
+		}
 		return len(args) >= 4
 	case "impact":
 		if len(args) < 2 {
@@ -246,6 +249,9 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			Approvals     []project.ApprovalStatus `json:"approvals"`
 		}{projectResult{state.Identity, next}, state.Sources, state.Scenes, state.RetiredScenes, state.Voices, state.Approvals}, readErr
 	case "decide":
+		if id, ok := strings.CutPrefix(args[1], project.IssuePrefix); ok {
+			return decideIssue(p, id, args[2:])
+		}
 		return decide(p, override, args[1:], handles.now)
 	case "impact":
 		var edit project.ImpactEdit

@@ -2,13 +2,15 @@ package project
 
 import (
 	"crypto/rand"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"unicode/utf8"
 )
+
+const IssuePrefix = "issue:"
 
 const issueSchema = `
 CREATE TABLE review_issues (
@@ -29,8 +31,10 @@ var (
 )
 
 type IssueRemedy struct {
-	Action    string `json:"action"`
-	Rationale string `json:"rationale"`
+	Action          string `json:"action"`
+	Rationale       string `json:"rationale"`
+	Significant     bool   `json:"significant"`
+	AdditionalSpend bool   `json:"additional_spend"`
 }
 
 type IssueTradeoff struct {
@@ -57,8 +61,12 @@ type issueInput struct {
 
 type Issue struct {
 	issueInput
-	Scene        string `json:"scene"`
-	IssueVersion string `json:"issue_version"`
+	Scene               string            `json:"scene"`
+	IssueVersion        string            `json:"issue_version"`
+	Resolution          *IssueResolution  `json:"resolution"`
+	PriorResolutions    []IssueResolution `json:"prior_resolutions,omitempty"`
+	EvidenceUnavailable bool              `json:"-"`
+	retired             bool
 }
 
 func readIssue(path string) (issueInput, error) {
@@ -107,8 +115,8 @@ func (input *issueInput) decodeChoices(remedies []json.RawMessage, tradeoffs jso
 	fields := make(map[string]any, len(remedies))
 	tradeoffBodies := make([]json.RawMessage, len(remedies))
 	for i, body := range remedies {
-		var remedy IssueRemedy
-		if err := requiredJSONFields(body, map[string]any{"action": &remedy.Action, "rationale": &remedy.Rationale}); err != nil {
+		remedy, err := decodeIssueRemedy(body)
+		if err != nil {
 			return fmt.Errorf("remedy %d: %w", i+1, err)
 		}
 		switch remedy.Action {
@@ -148,6 +156,25 @@ func (input *issueInput) decodeChoices(remedies []json.RawMessage, tradeoffs jso
 	return nil
 }
 
+func decodeIssueRemedy(body json.RawMessage) (IssueRemedy, error) {
+	var remedy IssueRemedy
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(body, &keys); err != nil {
+		return remedy, err
+	}
+	// The original format omitted both flags. Validate exact keys, duplicates,
+	// and value types with the same decoder used by the rest of the report.
+	fields := map[string]any{"action": &remedy.Action, "rationale": &remedy.Rationale}
+	if _, found := keys["significant"]; found {
+		fields["significant"] = &remedy.Significant
+	}
+	if _, found := keys["additional_spend"]; found {
+		fields["additional_spend"] = &remedy.AdditionalSpend
+	}
+	err := requiredJSONFields(body, fields)
+	return remedy, err
+}
+
 func issueText(fields ...string) bool {
 	for _, field := range fields {
 		if strings.TrimSpace(field) == "" || strings.ContainsRune(field, 0) {
@@ -177,24 +204,8 @@ func (p *Project) FileIssue(scene, path string) (Identity, Issue, EditorialPolic
 	if err != nil {
 		return Identity{}, Issue{}, EditorialPolicy{}, err
 	}
-	take, err := tx.requireTake(input.Ref)
-	if err != nil {
-		return Identity{}, Issue{}, EditorialPolicy{}, sceneProblem(err, input.Ref, "cite a retained take in "+storedScene.Ref)
-	}
-	if take.Scene != storedScene.Ref {
-		return Identity{}, Issue{}, EditorialPolicy{}, sceneProblem(ErrInvalidIssue, take.Ref, "the take belongs to "+take.Scene)
-	}
-	if input.AudioSHA256 != take.Digest {
-		return Identity{}, Issue{}, EditorialPolicy{}, sceneProblem(ErrReviewSource, take.Ref, "use the cited take's original digest")
-	}
-	if input.StartMS < 0 || input.EndMS <= input.StartMS {
-		return Identity{}, Issue{}, EditorialPolicy{}, sceneProblem(ErrIssueRange, take.Ref, "use whole milliseconds with 0 <= start_ms < end_ms")
-	}
-	if _, _, valid := take.WindowAtMS(input.StartMS, input.EndMS); !valid {
-		return Identity{}, Issue{}, EditorialPolicy{}, sceneProblem(ErrIssueRange, take.Ref, "choose an interval containing at least one source frame")
-	}
-	if err := p.verifyOriginal(take); err != nil {
-		return Identity{}, Issue{}, EditorialPolicy{}, sceneProblem(ErrReviewSource, take.Ref, err.Error())
+	if err := p.verifyIssueEvidence(tx, storedScene.Ref, input); err != nil {
+		return Identity{}, Issue{}, EditorialPolicy{}, err
 	}
 	identity, err := tx.identity(p.initial)
 	if err != nil {
@@ -208,27 +219,48 @@ func (p *Project) FileIssue(scene, path string) (Identity, Issue, EditorialPolic
 	return identity, issue, interview.Policy(), err
 }
 
+func (p *Project) verifyIssueEvidence(tx *catalogTx, scene string, input issueInput) error {
+	take, err := tx.requireTake(input.Ref)
+	if err != nil {
+		return sceneProblem(err, input.Ref, "cite a retained take in "+scene)
+	}
+	if take.Scene != scene {
+		return sceneProblem(ErrInvalidIssue, take.Ref, "the take belongs to "+take.Scene)
+	}
+	if input.AudioSHA256 != take.Digest {
+		return sceneProblem(ErrReviewSource, take.Ref, "use the cited take's original digest")
+	}
+	if input.StartMS < 0 || input.EndMS <= input.StartMS {
+		return sceneProblem(ErrIssueRange, take.Ref, "use whole milliseconds with 0 <= start_ms < end_ms")
+	}
+	if _, _, valid := take.WindowAtMS(input.StartMS, input.EndMS); !valid {
+		return sceneProblem(ErrIssueRange, take.Ref, "choose an interval containing at least one source frame")
+	}
+	if err := p.verifyOriginal(take); err != nil {
+		return sceneProblem(ErrReviewSource, take.Ref, err.Error())
+	}
+	return nil
+}
+
 func (c *catalogTx) saveIssue(sceneID string, input issueInput) (Issue, error) {
 	issue := Issue{issueInput: input, Scene: ScenePrefix + sceneID}
+	existing, err := c.issues(input.ID, false)
+	if err != nil {
+		return Issue{}, err
+	}
+	if len(existing) != 0 {
+		saved := existing[0]
+		if saved.Scene != issue.Scene || !reflect.DeepEqual(saved.issueInput, input) {
+			return Issue{}, sceneProblem(ErrIssueConflict, input.ID, "choose a new ID for the new report")
+		}
+		return saved, nil
+	}
 	body, err := json.Marshal(input)
 	if err != nil {
 		return Issue{}, err
 	}
 	if !c.hasIssues {
 		if _, err := c.Exec(issueSchema); err != nil {
-			return Issue{}, err
-		}
-	} else {
-		var existingScene, existingBody string
-		err := c.QueryRow(`SELECT scene_id, version, body FROM review_issues WHERE id = ?`, input.ID).
-			Scan(&existingScene, &issue.IssueVersion, &existingBody)
-		switch {
-		case err == nil:
-			if existingScene != sceneID || existingBody != string(body) {
-				return Issue{}, sceneProblem(ErrIssueConflict, input.ID, "choose a new ID for the new report")
-			}
-			return issue, nil
-		case !errors.Is(err, sql.ErrNoRows):
 			return Issue{}, err
 		}
 	}
@@ -262,6 +294,7 @@ func (p *Project) Issues(id string) (Identity, []Issue, EditorialPolicy, error) 
 	if len(issues) == 0 {
 		return identity, nil, EditorialPolicy{}, sceneProblem(ErrIssueMissing, id, "choose an ID from cue issues")
 	}
+	p.checkSelectedIssueEvidence(tx, &issues[0])
 	interview, err := tx.interview()
 	return identity, issues, interview.Policy(), err
 }
@@ -271,7 +304,7 @@ func (c *catalogTx) issues(id string, activeOnly bool) ([]Issue, error) {
 	if c == nil || !c.hasIssues {
 		return issues, nil
 	}
-	rows, err := c.Query(`SELECT s.id, i.version, i.body FROM review_issues AS i
+	rows, err := c.Query(`SELECT s.id, s.retired, i.version, i.body FROM review_issues AS i
 		JOIN current_scenes AS s ON s.id = i.scene_id
 		WHERE (? = '' OR i.id = ?) AND (NOT ? OR NOT s.retired) ORDER BY i.position`, id, id, activeOnly)
 	if err != nil {
@@ -281,7 +314,7 @@ func (c *catalogTx) issues(id string, activeOnly bool) ([]Issue, error) {
 	for rows.Next() {
 		var issue Issue
 		var scene, body string
-		if err := rows.Scan(&scene, &issue.IssueVersion, &body); err != nil {
+		if err := rows.Scan(&scene, &issue.retired, &issue.IssueVersion, &body); err != nil {
 			return nil, err
 		}
 		issue.Scene = ScenePrefix + scene
@@ -290,5 +323,15 @@ func (c *catalogTx) issues(id string, activeOnly bool) ([]Issue, error) {
 		}
 		issues = append(issues, issue)
 	}
-	return issues, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if c.hasIssueResolutions {
+		for i := range issues {
+			if err := c.readIssueResolutions(&issues[i]); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return issues, nil
 }
