@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T125910-f85fce69510186f56bfdefef
 ---
 
@@ -47,7 +47,11 @@ An open issue MUST lead to guidance including the recommended action, comparison
 - The retained public facade compiled without a stub. Implementation-writable entry points are `packages/cue/internal/entry/run.go`, `help.go`, `listen.go`, `review.go`, and `review_timing.go`. Issue storage can live in `packages/cue/internal/project` beside the catalog and review ledger, with the resume view assembled in `setup.go`.
 
 - `fireweed verify issue-intake` passed the evals phase with CGO disabled, offline Go dependency resolution, and temporary Go and playback caches. Fireweed reported existing case-count warnings for CUE-005, CUE-013, and CUE-018.
+## Audit
+
+No findings; checked CUE-060, CUE-061
 ## Provenance
 
 - evals 2026-12-22T13:04:42.993442Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=373 failing=11 passing=358
+- audit 2026-12-22T13:05:09.400808Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
