@@ -59,6 +59,12 @@ Export MUST write the committed Markdown brief or round-trippable JSON card or s
 ### CUE-017
 Import MUST atomically replace the long-form brief at an exact base, preserving structured intake facts, strategy, policy and unrelated documents. Reject stale, empty or malformed input. history MUST identify old and new revisions and show REF --at REV MUST recover prior content.
 
+### CUE-018
+Root help MUST work without a project, describe discovery and creation and route to supported workflows. Topic and command --help MUST agree, show concrete argument shapes and valid examples and bypass dispatch even inside a broken project. Unknown topics suggest related valid entries.
+
+### CUE-019
+Each ready transition through source, interview, adaptation, casting and awaiting a recording MUST return one actionable next_args array, guidance explaining the next decision and actor, and any input placeholders. status MUST show ordered scene readiness and blockers without mutating progress. Additional commands MUST supply help as they land. Until recording import exists, explain the missing recording and offer the supported scene context action.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -114,3 +120,9 @@ Import MUST atomically replace the long-form brief at an exact base, preserving 
 - document-exchange: Reimporting identical Markdown at the current base reuses the project and brief revisions.
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
+
+- workflow-help: When a draft has dialogue and delivery direction but still needs its first voice card, the casting action is `import voice`. The director assigns the imported voice in the scene document.
+
+- workflow-help: `status SCENE` accepts a bare scene ID and reports that scene's readiness and blockers from the same committed state as project status.
+
+- workflow-help: When an uncast draft can use an existing voice card, `next` offers to export a working copy for assignment. It also offers export when the document only needs to be marked ready.

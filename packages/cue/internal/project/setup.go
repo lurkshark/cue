@@ -16,8 +16,8 @@ var (
 type Production struct {
 	Identity
 	Sources       []SourceSummary
-	Scenes        []SceneSummary
-	RetiredScenes []SceneSummary
+	Scenes        []SceneStatus
+	RetiredScenes []SceneStatus
 	Voices        []VoiceSummary
 	Interview     Interview
 	HasBrief      bool
@@ -43,7 +43,7 @@ func (p *Project) Production() (Production, error) {
 	if tx == nil {
 		return Production{
 			Identity: p.initial, Sources: []SourceSummary{}, Voices: []VoiceSummary{},
-			Scenes: []SceneSummary{}, RetiredScenes: []SceneSummary{},
+			Scenes: []SceneStatus{}, RetiredScenes: []SceneStatus{},
 		}, nil
 	}
 	defer tx.close()

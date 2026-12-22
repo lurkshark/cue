@@ -81,14 +81,14 @@ func (c *catalogTx) saveSceneDocument(id, revision, source string, draft bool, s
 	return err
 }
 
-func (c *catalogTx) scenes() (active, retired []SceneSummary, err error) {
-	active, retired = []SceneSummary{}, []SceneSummary{}
+func (c *catalogTx) scenes() (active, retired []SceneStatus, err error) {
+	active, retired = []SceneStatus{}, []SceneStatus{}
 	var query string
 	switch {
 	case c.hasSceneBook:
-		query = `SELECT id, source, draft, retired FROM current_scenes ORDER BY position`
+		query = `SELECT id, source, draft, script, retired FROM current_scenes ORDER BY position`
 	case c.legacyScenes:
-		query = `SELECT id, 'source:' || source_id, draft, 0 FROM scenes ORDER BY id`
+		query = `SELECT id, 'source:' || source_id, draft, NULL, 0 FROM scenes ORDER BY id`
 	default:
 		return active, retired, nil
 	}
@@ -99,16 +99,19 @@ func (c *catalogTx) scenes() (active, retired []SceneSummary, err error) {
 	defer rows.Close()
 	for rows.Next() {
 		var id string
-		var scene SceneSummary
-		var isRetired bool
-		if err := rows.Scan(&id, &scene.Source, &scene.Draft, &isRetired); err != nil {
+		var scene storedScene
+		if err := rows.Scan(&id, &scene.Source, &scene.Draft, &scene.script, &scene.retired); err != nil {
 			return nil, nil, err
 		}
 		scene.Ref = ScenePrefix + id
-		if isRetired {
-			retired = append(retired, scene)
+		status, err := scene.status()
+		if err != nil {
+			return nil, nil, err
+		}
+		if scene.retired {
+			retired = append(retired, status)
 		} else {
-			active = append(active, scene)
+			active = append(active, status)
 		}
 	}
 	return active, retired, rows.Err()

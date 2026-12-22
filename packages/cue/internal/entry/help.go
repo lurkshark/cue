@@ -1,0 +1,204 @@
+package entry
+
+import (
+	"fmt"
+	"strings"
+)
+
+const (
+	importSourceUsage   = "cue [--project DIR] import source PATH --id ID"
+	importVoiceUsage    = "cue [--project DIR] import voice FILE --id ID [--base REV]"
+	importSceneUsage    = "cue [--project DIR] import scene FILE --id ID [--base REV]"
+	importDocumentUsage = "cue [--project DIR] import document PATH --id brief --base REV"
+)
+
+type helpEntry struct {
+	Topic       string   `json:"topic"`
+	Usage       []string `json:"usage"`
+	Description string   `json:"description"`
+	Examples    []string `json:"examples"`
+}
+
+var helpEntries = []helpEntry{
+	{
+		"help", []string{"cue help [TOPIC]", "cue COMMAND --help", "cue --help"},
+		"Read workflow help from any directory. Use a command name or an import topic.",
+		[]string{"cue help import scene", "cue status --help"},
+	},
+	{
+		"init", []string{"cue init PATH"},
+		"Create a project in a new or empty directory. Cue writes the .cue/project.json marker and returns the command to begin intake.",
+		[]string{"cue init ./production"},
+	},
+	{
+		"next", []string{"cue [--project DIR] next"},
+		"Resume from the committed project. The task explains who acts and why. Run next_args as arguments to cue after replacing any indicated placeholders.",
+		[]string{"cue --project ./production next"},
+	},
+	{
+		"status", []string{"cue [--project DIR] status [SCENE]"},
+		"List imported sources and voices, active scenes in playback order, and retired scenes. Supply a bare scene ID to inspect its readiness and blockers.",
+		[]string{"cue status", "cue status 01"},
+	},
+	{
+		"import", []string{importSourceUsage, importVoiceUsage, importSceneUsage, importDocumentUsage},
+		"Commit a source, voice card, scene, or revised brief from a file. Paths are relative to the caller's working directory unless absolute. See cue help import source, cue help import voice, cue help import scene, or cue help import document for file requirements.",
+		[]string{"cue import source story.txt --id story"},
+	},
+	{
+		"import source", []string{importSourceUsage},
+		"Import a nonempty UTF-8 story file under a source ID. Use the resulting source:ID reference to cite the story in a scene.",
+		[]string{"cue import source story.txt --id story"},
+	},
+	{
+		"import voice", []string{importVoiceUsage},
+		"Import a UTF-8 JSON voice card with nonblank name and direction strings. The character and fish_id strings are optional. For an existing card, pass the current project revision as --base. Assign the bare voice ID in scene dialogue cues.",
+		[]string{`narrator.json contains {"name":"Narrator","direction":"Read quietly with a pause between sentences."}`, "cue import voice narrator.json --id narrator"},
+	},
+	{
+		"import scene", []string{importSceneUsage},
+		"Import UTF-8 JSON for a new scene or an existing draft. Pass the current project revision as --base when replacing an authored scene. A ready scene has a title, a cited source, a beat, and at least one dialogue cue with a voice ID, canonical text, and a matching turn with delivery direction. Set draft to true for incomplete work. Optional notes and location are strings. Pause, sfx, ambience, and music cues have an ID, kind, description, positive duration_ms, and optional nonnegative start_ms.",
+		[]string{
+			`opening.json contains {"title":"Opening","source":"source:story","beat":"The narrator notices a light.","draft":false,"cues":[{"id":"first","kind":"dialogue","voice":"narrator","text":"A light came on."}],"turns":[{"cue":"first","delivery":"Quietly, with surprise."}]}`,
+			"cue import scene opening.json --id 01",
+		},
+	},
+	{
+		"import document", []string{importDocumentUsage},
+		"Replace the frozen brief with a nonblank UTF-8 Markdown file. Substitute the project revision returned by cue export brief for r42 in the example.",
+		[]string{"cue import document bible.md --id brief --base r42"},
+	},
+	{
+		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID}", "cue [--project DIR] show brief --at REV"},
+		"Read the committed source, voice card, brief, or scene. Use cue history brief to find a brief revision to substitute for r42.",
+		[]string{"cue show scene:01", "cue show brief --at r42"},
+	},
+	{
+		"answer", []string{"cue [--project DIR] answer KEY VALUE ... [--reason TEXT]"},
+		"Record one or more producer answers in one command. The required fields are title, audience, treatment, narrator, sound, and strategy. Strategy accepts integrated-scene@1 or layered-scene@1. A change to editorial_policy requires --reason with the producer's rationale.",
+		[]string{`cue answer title "First Light" sound "A distant bell"`, `cue answer editorial_policy consultative --reason "The producer will choose revisions"`},
+	},
+	{
+		"setup", []string{"cue [--project DIR] setup [--preview]"},
+		"Preview the production bible and remaining questions with --preview. After the interview, run setup to freeze the brief and create the opening draft if needed.",
+		[]string{"cue setup --preview", "cue setup"},
+	},
+	{
+		"add-scene", []string{"cue [--project DIR] add-scene ID SOURCE_REF"},
+		"Append a draft using an unused scene ID and the reference of an imported source.",
+		[]string{"cue add-scene 02 source:story"},
+	},
+	{
+		"context", []string{"cue [--project DIR] context ID"},
+		"Read the scene's brief, cited source text, script, used voice cards, and strategy guidance. Supply the bare scene ID.",
+		[]string{"cue context 01"},
+	},
+	{
+		"export", []string{"cue [--project DIR] export {brief|voice:ID|scene:ID} PATH"},
+		"Write a working copy of a committed brief, voice card, or scene to a fresh file in an existing directory. Use the returned project revision as --base when importing edits.",
+		[]string{"cue export brief bible.md", "cue export scene:01 opening.json"},
+	},
+	{
+		"history", []string{"cue [--project DIR] history brief"},
+		"List brief replacements in chronological order with their old and new brief revisions.",
+		[]string{"cue history brief"},
+	},
+	{
+		"retire", []string{"cue [--project DIR] retire scene:ID --base REV --reason TEXT"},
+		"Remove a scene from active work while retaining its document, history, and position. Substitute the current project revision from cue status for r42 and record the director's reason.",
+		[]string{`cue retire scene:01 --base r42 --reason "Cut from rehearsal"`},
+	},
+	{
+		"restore", []string{"cue [--project DIR] restore scene:ID --base REV --reason TEXT"},
+		"Return a retired scene to its original place in active work. Substitute the current project revision from cue status for r42 and record the director's reason.",
+		[]string{`cue restore scene:01 --base r42 --reason "Return to rehearsal"`},
+	},
+}
+
+func help(args []string) (any, *commandError) {
+	if len(args) == 0 {
+		return rootHelp(), nil
+	}
+	topic := strings.Join(args, " ")
+	for _, entry := range helpEntries {
+		if topic == entry.Topic {
+			return entry, nil
+		}
+	}
+	diagnostic := &commandError{Code: "USAGE", Message: fmt.Sprintf("Unknown help topic %q.", topic), Hint: "Run cue help to see the available topics."}
+	if related := relatedHelpTopic(strings.ToLower(topic)); related != "" {
+		diagnostic.Hint = "Did you mean cue help " + related + "? " + diagnostic.Hint
+	}
+	return nil, diagnostic
+}
+
+func rootHelp() any {
+	var usage []string
+	topics := make([]string, 0, len(helpEntries))
+	seen := make(map[string]bool)
+	for _, entry := range helpEntries {
+		topics = append(topics, entry.Topic)
+		for _, form := range entry.Usage {
+			if !seen[form] {
+				usage = append(usage, form)
+				seen[form] = true
+			}
+		}
+	}
+	return struct {
+		Usage     []string `json:"usage"`
+		Topics    []string `json:"topics"`
+		Discovery string   `json:"discovery"`
+		Workflow  []string `json:"workflow"`
+		Examples  []string `json:"examples"`
+	}{
+		Usage:     usage,
+		Topics:    topics,
+		Discovery: "Cue searches upward from the physical working directory and opens the nearest .cue/project.json marker. Use --project PATH to select an exact root. Use cue init PATH to create a project. Help works from any directory.",
+		Workflow: []string{
+			"Start with cue init and cue import source. Use cue next to work through the producer interview, then cue setup --preview and cue setup to review and freeze the brief.",
+			"Use cue status to see scene readiness and cue context to adapt and cast a scene from its brief and source. Use cue help import scene and cue help import voice for the JSON formats.",
+			"Use cue export to make working copies for editing. Use cue help TOPIC for argument shapes and examples.",
+		},
+		Examples: []string{"cue init ./production", "cue --project ./production import source story.txt --id story", "cue --project ./production next"},
+	}
+}
+
+func relatedHelpTopic(topic string) string {
+	var related string
+	best := 3
+	for _, entry := range helpEntries {
+		if distance := editDistance(topic, entry.Topic); distance < best {
+			related, best = entry.Topic, distance
+		}
+	}
+	if related == "" {
+		command, _, _ := strings.Cut(topic, " ")
+		for _, entry := range helpEntries {
+			if entry.Topic == command {
+				return command
+			}
+		}
+	}
+	return related
+}
+
+func editDistance(input, candidate string) int {
+	row := make([]int, len(candidate)+1)
+	for j := range row {
+		row[j] = j
+	}
+	for i := 0; i < len(input); i++ {
+		diagonal := row[0]
+		row[0] = i + 1
+		for j := 0; j < len(candidate); j++ {
+			replacement := diagonal
+			if input[i] != candidate[j] {
+				replacement++
+			}
+			diagonal = row[j+1]
+			row[j+1] = min(row[j]+1, diagonal+1, replacement)
+		}
+	}
+	return row[len(candidate)]
+}

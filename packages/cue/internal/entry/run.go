@@ -11,26 +11,6 @@ import (
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
-const (
-	initUsage           = "cue init PATH"
-	nextUsage           = "cue [--project DIR] next"
-	importSourceUsage   = "cue [--project DIR] import source PATH --id ID"
-	importVoiceUsage    = "cue [--project DIR] import voice FILE --id ID [--base REV]"
-	importSceneUsage    = "cue [--project DIR] import scene FILE --id ID [--base REV]"
-	importDocumentUsage = "cue [--project DIR] import document PATH --id brief --base REV"
-	exportUsage         = "cue [--project DIR] export {brief|voice:ID|scene:ID} PATH"
-	historyUsage        = "cue [--project DIR] history brief"
-	addSceneUsage       = "cue [--project DIR] add-scene ID SOURCE_REF"
-	contextUsage        = "cue [--project DIR] context ID"
-	retireUsage         = "cue [--project DIR] retire scene:ID --base REV --reason TEXT"
-	restoreUsage        = "cue [--project DIR] restore scene:ID --base REV --reason TEXT"
-	showUsage           = "cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID}"
-	showBriefAtUsage    = "cue [--project DIR] show brief --at REV"
-	statusUsage         = "cue [--project DIR] status"
-	answerUsage         = "cue [--project DIR] answer KEY VALUE ... [--reason TEXT]"
-	setupUsage          = "cue [--project DIR] setup [--preview]"
-)
-
 type commandError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -61,11 +41,14 @@ func dispatch(args []string) (any, *commandError) {
 		}
 		override, args = args[1], args[2:]
 	}
-	if len(args) == 0 || args[0] == "help" || isHelp(args[0]) {
-		return help(args)
+	if len(args) == 0 || len(args) == 1 && isHelp(args[0]) {
+		return help(nil)
 	}
 	if len(args) == 2 && isHelp(args[1]) {
 		return help(args[:1])
+	}
+	if args[0] == "help" {
+		return help(args[1:])
 	}
 	if len(args) == 3 && args[0] == "import" && isHelp(args[2]) {
 		return help(args[:2])
@@ -109,8 +92,10 @@ func initProject(path string) (any, *commandError) {
 
 func validProjectArgs(args []string) bool {
 	switch args[0] {
-	case "next", "status":
+	case "next":
 		return len(args) == 1
+	case "status":
+		return len(args) <= 2
 	case "import":
 		if len(args) < 5 || args[3] != "--id" {
 			return false
@@ -148,12 +133,20 @@ func runProjectCommand(p *project.Project, override string, args []string) (any,
 		state, readErr := p.Production()
 		result, err = nextIntake(override, state), readErr
 	case "status":
+		if len(args) == 2 {
+			identity, status, statusErr := p.SceneStatus(args[1])
+			result, err = struct {
+				projectResult
+				project.SceneStatus
+			}{projectResult{identity, next}, status}, statusErr
+			break
+		}
 		state, readErr := p.Production()
 		result, err = struct {
 			projectResult
 			Sources       []project.SourceSummary `json:"sources"`
-			Scenes        []project.SceneSummary  `json:"scenes"`
-			RetiredScenes []project.SceneSummary  `json:"retired_scenes"`
+			Scenes        []project.SceneStatus   `json:"scenes"`
+			RetiredScenes []project.SceneStatus   `json:"retired_scenes"`
 			Voices        []project.VoiceSummary  `json:"voices"`
 		}{projectResult{state.Identity, next}, state.Sources, state.Scenes, state.RetiredScenes, state.Voices}, readErr
 	case "add-scene":
@@ -319,29 +312,30 @@ func nextIntake(override string, state project.Production) intakeResult {
 	switch {
 	case source == "":
 		result.Stage = "source"
-		result.Task = "Import a story to begin intake. Replace <path> with the story file path and <id> with a source ID."
+		result.Task = "The director chooses the story to adapt and imports it to begin intake. Replace <path> with the story file path and <id> with a source ID."
 		result.NextArgs = scopedArgs(override, "import", "source", "<path>", "--id", "<id>")
 	case state.HasBrief:
 		result.Stage = "adaptation"
 		for _, scene := range state.Scenes {
 			if scene.Draft {
-				result.Task = "Finish the adaptation draft " + scene.Ref + " using the committed brief and cited story."
-				result.NextArgs = scopedArgs(override, "context", strings.TrimPrefix(scene.Ref, project.ScenePrefix))
+				result.Stage, result.Task, result.NextArgs = nextDraft(override, scene, len(state.Voices) > 0)
 				return result
 			}
 		}
 		if len(state.Scenes) == 0 {
-			result.Task = "Add an active scene draft. Replace <id> with an unused scene ID."
+			result.Task = "The director chooses a new scene to adapt from " + source + ". Replace <id> with an unused scene ID to add the draft."
 			result.NextArgs = scopedArgs(override, "add-scene", "<id>", source)
 		} else {
-			result.Task = "Review the script and performance context for " + state.Scenes[0].Ref + "."
-			result.NextArgs = scopedArgs(override, "context", strings.TrimPrefix(state.Scenes[0].Ref, project.ScenePrefix))
+			scene := state.Scenes[0]
+			result.Stage = scene.Readiness
+			result.Task = strings.Join(scene.Blockers, " ") + " The director can review the script, cast, and delivery direction for " + scene.Ref + " in scene context to prepare for recording."
+			result.NextArgs = scopedArgs(override, "context", strings.TrimPrefix(scene.Ref, project.ScenePrefix))
 		}
 	default:
 		result.Stage = "brief"
 		remaining := state.Interview.Remaining(source)
 		if len(remaining) == 0 {
-			result.Task = "Run setup to freeze the production bible and create the opening draft. Use cue setup --preview to review the bible first."
+			result.Task = "The director can review the producer's answers with cue setup --preview, then run setup to freeze the production bible and prepare the opening draft."
 			result.NextArgs = scopedArgs(override, "setup")
 			break
 		}
@@ -349,11 +343,29 @@ func nextIntake(override string, state project.Production) intakeResult {
 		result.Question = question.Question
 		result.Task = "Discuss the adaptation intent in the producer conversation and replace <answer> with the producer's answer."
 		if question.Field == "strategy" {
-			result.Task = "integrated-scene@1 records the full scene as one performance, so changing one element may require a new recording. layered-scene@1 keeps dialogue, effects, and ambience separate for independent edits and requires assembling the mix. Replace <answer> with the chosen strategy."
+			result.Task = "Ask the producer to choose a strategy. integrated-scene@1 records the full scene as one performance, so changing one element may require a new recording. layered-scene@1 keeps dialogue, effects, and ambience separate for independent edits and requires assembling the mix. Replace <answer> with the producer's chosen strategy."
 		}
 		result.NextArgs = scopedArgs(override, "answer", question.Field, "<answer>")
 	}
 	return result
+}
+
+func nextDraft(override string, scene project.SceneStatus, hasVoices bool) (stage, task string, args []string) {
+	switch scene.Readiness {
+	case project.SceneNeedsCasting:
+		if !hasVoices {
+			return "casting", "The director chooses the first voice for " + scene.Ref + ". Replace <path> with the JSON voice card file containing its name and direction, and <id> with an unused voice ID. Assign that ID to the dialogue cue in the scene document after import.",
+				scopedArgs(override, "import", "voice", "<path>", "--id", "<id>")
+		}
+		return "casting", "The director chooses a voice card for each uncast cue in " + scene.Ref + ". Find imported voices in project status. Replace <path> with a fresh JSON file path, set the voice IDs in the exported scene, and use cue import scene with the revision returned by export as --base.",
+			scopedArgs(override, "export", scene.Ref, "<path>")
+	case project.SceneNeedsFinalization:
+		return "adaptation", "The director reviews the draft of " + scene.Ref + " and marks it ready. Replace <path> with a fresh JSON file path, set draft to false in the exported scene, and use cue import scene with the revision returned by export as --base.",
+			scopedArgs(override, "export", scene.Ref, "<path>")
+	default:
+		return "adaptation", "The director uses the brief and available source text in scene context to adapt " + scene.Ref + ". " + strings.Join(scene.Blockers, " ") + " See cue help import scene for the scene document format.",
+			scopedArgs(override, "context", strings.TrimPrefix(scene.Ref, project.ScenePrefix))
+	}
 }
 
 func scopedArgs(override string, args ...string) []string {
@@ -441,57 +453,6 @@ func projectError(err error) *commandError {
 
 func isHelp(arg string) bool {
 	return arg == "-h" || arg == "--help"
-}
-
-func help(args []string) (any, *commandError) {
-	if len(args) > 0 && args[0] == "help" {
-		args = args[1:]
-	}
-	usage := []string{initUsage, nextUsage, importSourceUsage, importVoiceUsage, importSceneUsage, importDocumentUsage, addSceneUsage,
-		showUsage, showBriefAtUsage, exportUsage, historyUsage, contextUsage, retireUsage, restoreUsage, statusUsage, answerUsage, setupUsage}
-	switch {
-	case len(args) == 0:
-	case len(args) == 1 && isHelp(args[0]):
-	case len(args) == 1 && args[0] == "init":
-		usage = []string{initUsage}
-	case len(args) == 1 && args[0] == "next":
-		usage = []string{nextUsage}
-	case len(args) == 1 && args[0] == "import":
-		usage = []string{importSourceUsage, importVoiceUsage, importSceneUsage, importDocumentUsage}
-	case len(args) == 2 && args[0] == "import" && args[1] == "source":
-		usage = []string{importSourceUsage}
-	case len(args) == 2 && args[0] == "import" && args[1] == "voice":
-		usage = []string{importVoiceUsage}
-	case len(args) == 2 && args[0] == "import" && args[1] == "scene":
-		usage = []string{importSceneUsage}
-	case len(args) == 2 && args[0] == "import" && args[1] == "document":
-		usage = []string{importDocumentUsage}
-	case len(args) == 1 && args[0] == "export":
-		usage = []string{exportUsage}
-	case len(args) == 1 && args[0] == "history":
-		usage = []string{historyUsage}
-	case len(args) == 1 && args[0] == "add-scene":
-		usage = []string{addSceneUsage}
-	case len(args) == 1 && args[0] == "context":
-		usage = []string{contextUsage}
-	case len(args) == 1 && args[0] == "retire":
-		usage = []string{retireUsage}
-	case len(args) == 1 && args[0] == "restore":
-		usage = []string{restoreUsage}
-	case len(args) == 1 && args[0] == "show":
-		usage = []string{showUsage, showBriefAtUsage}
-	case len(args) == 1 && args[0] == "status":
-		usage = []string{statusUsage}
-	case len(args) == 1 && args[0] == "answer":
-		usage = []string{answerUsage}
-	case len(args) == 1 && args[0] == "setup":
-		usage = []string{setupUsage}
-	default:
-		return nil, usageError()
-	}
-	return struct {
-		Usage []string `json:"usage"`
-	}{Usage: usage}, nil
 }
 
 func usageError() *commandError {
