@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T032812-3f29f6774293db69edefc2b4
 ---
 
@@ -31,4 +31,8 @@ For a truncated data chunk, a partial final frame or non-WAVE bytes, probe MUST 
 ## Provenance
 
 - evals 2026-12-22T03:28:44.887796Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=11 failing=3 passing=8
+- audit 2026-12-22T03:28:53.503254Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-009, CUE-010, CUE-011
