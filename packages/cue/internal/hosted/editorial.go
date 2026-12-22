@@ -207,6 +207,9 @@ func issueResolve(o *object) (starlark.Value, error) {
 		if err := starlark.UnpackArgs(b.Name(), args, kwargs, "action", &action, "version", &version, "reason", &reason); err != nil {
 			return nil, err
 		}
+		if err := o.requireWorking(); err != nil {
+			return nil, err
+		}
 		issue, err := o.host.working.ResolveIssue(o.id, version, action, reason)
 		if err != nil {
 			return nil, &Error{Operation: b.Name(), Err: err}
@@ -224,6 +227,9 @@ func issueVerify(o *object) (starlark.Value, error) {
 		}
 		if err := starlark.UnpackArgs(b.Name(), args, kwargs, "outcome", &check.Outcome, "ref", &check.Ref,
 			"start_ms", &check.StartMS, "end_ms", &check.EndMS, "version", &version, "evidence", &check.Evidence); err != nil {
+			return nil, err
+		}
+		if err := o.requireWorking(); err != nil {
 			return nil, err
 		}
 		issue, err := o.host.working.VerifyIssue(o.id, version, check)

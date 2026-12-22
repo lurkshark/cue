@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS run_receipts (
 // RunInputs identifies one request independently of its base revision.
 type RunInputs struct {
 	Key, Actor, Reason, ScriptDigest string
-	Imports, Arguments               []string
+	Imports                          map[string]string
+	Arguments                        map[string]any
 }
 
 type RunReceipt struct {
@@ -46,6 +47,13 @@ type RunReceipt struct {
 	PriorRevision string `json:"prior_revision"`
 	Revision      string `json:"revision"`
 	RecordedAt    int64  `json:"recorded_at"`
+	*RunScriptReceipt
+}
+
+type RunScriptReceipt struct {
+	ScriptDigest string            `json:"script_digest"`
+	Arguments    map[string]any    `json:"arguments"`
+	Dependencies map[string]string `json:"dependencies"`
 }
 
 func (v *Inspection) RunRetry(inputs RunInputs) ([]byte, error) {
@@ -86,11 +94,22 @@ func (w *WorkingCopy) PrepareCommit(inputs RunInputs, recordedAt int64) RunCommi
 	if w.changed() {
 		next.Revision = newContentRevision()
 	}
-	return RunCommit{
-		work: w, inputs: inputs, identity: next,
-		receipt: RunReceipt{ID: "run_" + rand.Text(), Actor: inputs.Actor, Reason: inputs.Reason,
-			PriorRevision: w.Revision, Revision: next.Revision, RecordedAt: recordedAt},
+	receipt := RunReceipt{ID: "run_" + rand.Text(), Actor: inputs.Actor, Reason: inputs.Reason,
+		PriorRevision: w.Revision, Revision: next.Revision, RecordedAt: recordedAt}
+	if inputs.ScriptDigest != "" {
+		receipt.RunScriptReceipt = &RunScriptReceipt{
+			ScriptDigest: inputs.ScriptDigest,
+			Arguments:    maps.Clone(inputs.Arguments),
+			Dependencies: maps.Clone(inputs.Imports),
+		}
+		if receipt.Arguments == nil {
+			receipt.Arguments = make(map[string]any)
+		}
+		if receipt.Dependencies == nil {
+			receipt.Dependencies = make(map[string]string)
+		}
 	}
+	return RunCommit{work: w, inputs: inputs, identity: next, receipt: receipt}
 }
 
 func (c RunCommit) ResultIdentity() Identity { return c.identity }

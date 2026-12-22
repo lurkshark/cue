@@ -23,6 +23,8 @@ func (e *Error) Unwrap() error { return e.Err }
 
 type execution struct {
 	view             *project.Inspection
+	header           *project.RecipeHeader
+	moduleDepth      int
 	editorial        EditorialContext
 	working          *project.WorkingCopy
 	reports          []Report
@@ -66,15 +68,17 @@ type RunOutput struct {
 	Nominations []Nomination
 }
 
-func Run(view *project.Inspection, working *project.WorkingCopy, filename string, source []byte, directApply bool, limits Limits, deadline time.Time, editorial EditorialContext) (RunOutput, error) {
-	e := &execution{view: view, editorial: editorial, working: working, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}, directApply: directApply}
+func Run(view *project.Inspection, working *project.WorkingCopy, script *Script, header *project.RecipeHeader, arguments map[string]any, directApply bool, limits Limits, deadline time.Time, editorial EditorialContext) (RunOutput, error) {
+	e := &execution{view: view, header: header, editorial: editorial, working: working, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}, directApply: directApply}
 	thread, done := scriptThread(limits, deadline)
 	defer done()
 	globals := e.globals()
 	globals[reportSymbol.Name] = starlark.NewBuiltin(reportSymbol.Name, e.report)
 	globals[listenSymbol.Name] = starlark.NewBuiltin(listenSymbol.Name, e.listen)
-	options := &syntax.FileOptions{TopLevelControl: true, GlobalReassign: true}
-	if _, err := starlark.ExecFileOptions(options, thread, filename, source, globals); err != nil || CheckDeadline(deadline) != nil {
+	globals["args"] = recipeArgs(arguments)
+	globals["print"] = starlark.Universe["print"]
+	thread.Load = e.loadLibraries(script, globals)
+	if _, err := script.program.Init(thread, globals); err != nil || CheckDeadline(deadline) != nil {
 		return RunOutput{}, executionError("run", err, thread, limits, deadline)
 	}
 	if directApply {
@@ -184,6 +188,9 @@ func (e *execution) capture(value, fields starlark.Value) (Report, error) {
 }
 
 func (e *execution) report(_ *starlark.Thread, builtin *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	if err := e.checkModuleEffect(); err != nil {
+		return nil, err
+	}
 	var value starlark.Value
 	var fields starlark.Value = starlark.None
 	if err := starlark.UnpackArgs(builtin.Name(), args, kwargs, "value", &value, "fields?", &fields); err != nil {

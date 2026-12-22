@@ -3,11 +3,11 @@ package entry
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"strings"
 	"time"
@@ -32,6 +32,9 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		}
 		input = request.path
 		argumentBytes += len(input) + len(request.key) + len(request.reason)
+		for _, operand := range request.arguments {
+			argumentBytes += len(operand)
+		}
 	} else {
 		if len(args) != 2 || args[1] == "" {
 			return nil, &commandError{Code: "USAGE", Message: "Expected one expression for cue eval.", Hint: "Run cue help eval for usage."}
@@ -52,7 +55,8 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	defer p.Close()
 
 	var source []byte
-	if mode == "run" {
+	named := mode == "run" && strings.HasPrefix(input, project.RecipePrefix)
+	if mode == "run" && !named {
 		var err error
 		source, err = readScript(input, in, limits.ProgramBytes)
 		if err != nil {
@@ -90,9 +94,64 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		return result, nil
 	}
 
-	inputs := project.RunInputs{Key: request.key, Actor: "agent", Reason: request.reason}
+	readModule := p.ReadRecipeModule
+	var pin project.RecipePin
+	if named {
+		pin, err = view.Recipe(input)
+		if err != nil {
+			return nil, recipeCommandError(err, deadline)
+		}
+		source, err = view.RecipeBytes(input, pin.Digest, limits.ProgramBytes)
+		if err != nil {
+			return nil, recipeCommandError(err, deadline)
+		}
+		readModule = func(module string, remaining int) ([]byte, error) {
+			digest, ok := pin.Dependencies[module]
+			if !ok {
+				return nil, fmt.Errorf("%w: module %q is missing from the recipe pins", project.ErrRecipeSource, module)
+			}
+			return view.RecipeBytes(module, digest, remaining)
+		}
+	}
+	header, err := project.ParseRecipeHeader(input, source, named)
+	if err != nil {
+		return nil, recipeCommandError(err, deadline)
+	}
+	arguments, err := header.BindArguments(request.arguments)
+	if err != nil {
+		return nil, recipeCommandError(err, deadline)
+	}
+
+	filename := input
+	if input == "-" {
+		filename = "<stdin>"
+	}
+	inputs := project.RunInputs{
+		Key: request.key, Actor: "agent", Reason: request.reason,
+		ScriptDigest: project.RecipeDigest(source), Arguments: arguments,
+	}
+	script, err := hosted.CompileScript(filename, source, readModule, limits, deadline)
+	if err != nil {
+		var limit hosted.LimitError
+		if request.apply && !errors.As(err, &limit) && !errors.Is(err, project.ErrRecipeSize) {
+			// An invalid changed file or dependency graph still conflicts with a used key.
+			if _, retryErr := view.RunRetry(inputs); retryErr != nil {
+				return nil, hostedRunError(retryErr, deadline)
+			}
+		}
+		return nil, scriptError(err)
+	}
+	dependencies := script.Dependencies()
+	if named && !maps.Equal(pin.Dependencies, dependencies) {
+		diagnostic := recipeCommandError(project.ErrRecipeSource, deadline)
+		diagnostic.Subject = input
+		return nil, diagnostic
+	}
+
 	if request.apply {
-		inputs.ScriptDigest = fmt.Sprintf("%x", sha256.Sum256(source))
+		if len(dependencies) != 0 {
+			inputs.Imports = dependencies
+		}
 		saved, err := view.RunRetry(inputs)
 		if err != nil {
 			return nil, hostedRunError(err, deadline)
@@ -102,12 +161,8 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		}
 	}
 
-	filename := input
-	if input == "-" {
-		filename = "<stdin>"
-	}
 	working := view.WorkingCopy()
-	output, err := hosted.Run(view, working, filename, source, request.apply, limits, deadline, editorial)
+	output, err := hosted.Run(view, working, script, header, arguments, request.apply, limits, deadline, editorial)
 	if err != nil {
 		return nil, scriptError(err)
 	}
@@ -179,12 +234,13 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 type scriptRun struct {
 	path, key, reason string
 	apply, propose    bool
+	arguments         []string
 }
 
 func parseScriptRun(args []string) (scriptRun, *commandError) {
 	var run scriptRun
 	usage := func(message string) (scriptRun, *commandError) {
-		return scriptRun{}, &commandError{Code: "USAGE", Message: message, Hint: "Use cue run [--propose | --apply --key KEY --reason TEXT] FILE|-. Supply a nonblank key and reason to apply."}
+		return scriptRun{}, &commandError{Code: "USAGE", Message: message, Hint: "Use cue run [--propose | --apply --key KEY --reason TEXT] FILE|-|@project/NAME [--arg KEY=VALUE]. Supply a nonblank key and reason to apply."}
 	}
 	var keySet, reasonSet bool
 	for i := 0; i < len(args); i++ {
@@ -199,6 +255,14 @@ func parseScriptRun(args []string) (scriptRun, *commandError) {
 				return usage("Supply --propose once.")
 			}
 			run.propose = true
+		case "--arg":
+			if i+1 >= len(args) {
+				diagnostic := recipeError(fmt.Errorf("%w: use --arg KEY=VALUE", project.ErrRecipeArgument))
+				diagnostic.includeSubject = true
+				return scriptRun{}, diagnostic
+			}
+			i++
+			run.arguments = append(run.arguments, args[i])
 		case "--key", "--reason":
 			if i+1 >= len(args) {
 				return usage("Supply a value for " + arg + ".")
@@ -213,13 +277,13 @@ func parseScriptRun(args []string) (scriptRun, *commandError) {
 			}
 		default:
 			if run.path != "" || arg == "" || strings.HasPrefix(arg, "--") {
-				return usage("Expected one script path or - for stdin.")
+				return usage("Expected one file path, registered recipe reference, or - for stdin.")
 			}
 			run.path = arg
 		}
 	}
 	if run.path == "" {
-		return usage("Expected one script path or - for stdin.")
+		return usage("Expected one file path, registered recipe reference, or - for stdin.")
 	}
 	if run.apply && run.propose {
 		return usage("Choose one of --apply or --propose.")
@@ -298,10 +362,13 @@ func scriptError(err error) *commandError {
 	diagnostic := &commandError{Code: "SCRIPT_FAILED", Message: err.Error(),
 		Hint: "Correct the indicated Starlark operation and retry. Run cue api to see the available operations."}
 	var limit hosted.LimitError
+	recipeDiagnostic := recipeError(err)
 	switch {
 	case errors.As(err, &limit):
 		diagnostic = &commandError{Code: "LIMIT_EXCEEDED", Message: limit.Error(),
 			Hint: "Narrow the query or split the script into smaller runs. See cue api limits."}
+	case recipeDiagnostic != nil:
+		diagnostic = recipeDiagnostic
 	case errors.Is(err, project.ErrSceneMissing):
 		diagnostic = projectError(err)
 		diagnostic.Hint = "Run cue status for scene references, then pass the bare ID to project.scene."
@@ -369,7 +436,7 @@ func scriptAPI(args []string, getenv func(string) string) (any, *commandError) {
 	case 0:
 		return struct {
 			Families []string `json:"families"`
-		}{hosted.FamilyNames()}, nil
+		}{append(hosted.FamilyNames(), "recipes", "libraries")}, nil
 	case 1:
 		topic := args[0]
 		if topic == "limits" {
@@ -380,7 +447,7 @@ func scriptAPI(args []string, getenv func(string) string) (any, *commandError) {
 				ResultNesting int           `json:"result_nesting"`
 				Guidance      string        `json:"guidance"`
 			}{topic, hosted.EffectiveLimits(getenv("CUE_HOST_LIMITS")), hosted.SnapshotBytes, hosted.ResultNesting,
-				"Set CUE_HOST_LIMITS to a JSON object to lower individual limits with positive integers. Program bytes cover the explicit source. Argument bytes cover separate run or eval operands, including a script path and any project override. Result bytes cover the complete run, eval, or report page receipt. Time limits measure computation after the program is read. Audio limits count decoded source frames, cumulative scratch allocations, and stereo audition frames across all listen calls."}, nil
+				"Set CUE_HOST_LIMITS to a JSON object to lower individual limits with positive integers. Program bytes cover the explicit source and every distinct imported library. Argument bytes cover separate run or eval operands, including recipe inputs, a script path, and any project override. Result bytes cover the complete run, eval, or report page receipt. Time limits measure computation after the program is read. Audio limits count decoded source frames, cumulative scratch allocations, and stereo audition frames across all listen calls."}, nil
 		}
 		if symbols := hosted.Symbols(topic); topic != "" && len(symbols) > 0 {
 			return struct {

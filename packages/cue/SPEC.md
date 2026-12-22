@@ -437,6 +437,12 @@ Cue MUST record a human program decision against exact revision and media identi
 ### CUE-143
 Delivery review MUST page through the complete long master and transitions. Term playback MUST use confirmed output mappings or explicit current chapter offsets. Never silently transfer source ranges through deletions. Preserve listening coverage by exact stage and identity.
 
+### CUE-144
+Read a # cue JSON header with API version, description, capabilities and typed arguments. Resolve explicit project:lib/NAME.star imports. Registration MUST pin exact source and transitive digests. List and inspect without execution. Named runs keep the committed version until re-registration. Unregistered file runs use current files.
+
+### CUE-145
+Cue MUST validate required string, bool, int and number arguments with defaults and numeric ranges before calling the recipe. Treat argument values only as data. Reject repeated, extra, missing and incompatible parameters. Include the effective arguments and dependency identities in receipts and retry checks.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1100,3 +1106,15 @@ Delivery review MUST page through the complete long master and transitions. Term
 - delivery-handoff: A saved program keeps its delivery reference when it is published. When a committed program repair has a pending recheck, `next_args` opens that exact verification window and `delivery.listen_args` opens the saved master for review.
 
 - delivery-handoff: A render saves confirmed chapter ranges with its receipt. For earlier receipts without that evidence, term playback uses explicit chapter offsets, and a changed revision with untracked inputs is reported conservatively as stale.
+
+- named-recipes: The first line uses `# cue ` followed by a JSON object with integer `api_version` (currently `1`), `description`, `capabilities`, and an `arguments` map keyed by name. Each argument has `type` and may have `default`, `min`, or `max`. Without a default the argument is required, and numeric bounds are inclusive.
+
+- named-recipes: Recipes read a global `args` dictionary. `--arg` splits at the first `=`, preserves string values verbatim, parses lowercase `true` and `false` as booleans, and binds `int` as a Starlark integer and `number` as a finite float. Invalid arguments return `INVALID_RECIPE_ARGUMENT` with the offending key in `error.subject`.
+
+- named-recipes: `api recipes` lists registered recipes and `api libraries` lists current project library files, using `recipes` and `libraries` arrays of summaries with `ref` and `description`. `show` exposes metadata, `source` and its byte `digest`, with a pinned `dependencies` map from `project:lib/NAME.star` to byte digest for recipes.
+
+- named-recipes: An apply receipt exposes `script_digest`, effective `arguments`, and the transitive `dependencies` map. Retries compare typed effective arguments, so argument order and explicitly passing a default leave request identity unchanged.
+
+- named-recipes: Registration changes the named binding without advancing the production content revision. A named invocation reads the binding and its pins in the same catalog snapshot as its starting project state.
+
+- named-recipes: The run program byte budget covers the entry script and each distinct imported library. Import traversal allows up to 128 nested libraries.

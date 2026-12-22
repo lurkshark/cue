@@ -195,6 +195,12 @@ func (e *execution) listen(_ *starlark.Thread, b *starlark.Builtin, args starlar
 }
 
 func (e *execution) audition(audio media.Audio, label string) error {
+	if err := e.checkModuleEffect(); err != nil {
+		return err
+	}
+	if err := e.requireCapability(project.RecipeAudioCapability); err != nil {
+		return err
+	}
 	if audio.Frames() == 0 {
 		return errors.New("listen requires audio with at least one frame")
 	}

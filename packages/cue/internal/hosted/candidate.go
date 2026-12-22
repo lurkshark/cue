@@ -126,6 +126,9 @@ func candidatePropose(o *object) (starlark.Value, error) {
 		if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 0); err != nil {
 			return nil, err
 		}
+		if err := o.host.checkModuleEffect(); err != nil {
+			return nil, err
+		}
 		if o.host.directApply {
 			return nil, errors.New("candidate.propose is unavailable during direct apply. Use cue run --propose to save the comparison")
 		}

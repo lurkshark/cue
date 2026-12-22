@@ -6,6 +6,8 @@ import (
 
 	starjson "go.starlark.net/lib/json"
 	"go.starlark.net/starlark"
+
+	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
 func projectBase(o *object) (starlark.Value, error) {
@@ -142,7 +144,10 @@ func (o *object) requireWorking() error {
 	if o.base || o.host.working == nil {
 		return fmt.Errorf("this handle is read-only. Edit the working project in cue run")
 	}
-	return nil
+	if err := o.host.checkModuleEffect(); err != nil {
+		return err
+	}
+	return o.host.requireCapability(project.RecipeEditCapability)
 }
 
 func bind(o *object, name string, fn func(*starlark.Thread, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error)) (starlark.Value, error) {

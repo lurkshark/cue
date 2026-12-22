@@ -81,14 +81,19 @@ var helpEntries = []helpEntry{
 		[]string{`cue eval 'project.title'`, `cue eval '[s.id for s in project.scenes if s.stale]'`},
 	},
 	{
-		"run", []string{"cue [--project DIR] run FILE.star|-", "cue [--project DIR] run --propose FILE.star|-", "cue [--project DIR] run --apply --key KEY --reason TEXT FILE.star|-"},
-		"Run a Starlark file from the caller's directory, or read stdin with -. Project selection follows the caller's directory or --project. Preview returns explicit reports, requested auditions, and staged impact, then discards the edits. Use cue api Audio and cue api listen to find audition operations. Use --propose to save auditioned options nominated with candidate.propose() and keep the active edit unchanged. Use --apply with a nonblank key and reason to commit permitted edits together and receive an attributed receipt.",
-		[]string{"cue run inspect.star", "cue run --propose pauses.star", `echo 'report(project.scenes, fields=["id", "title"])' | cue run -`, `cue run --apply --key opening-revision --reason "Clarify the opening line" edit.star`},
+		"run", []string{"cue [--project DIR] run FILE.star|-", "cue [--project DIR] run --propose FILE.star|-", "cue [--project DIR] run --apply --key KEY --reason TEXT FILE.star|-", "cue [--project DIR] run [--propose | --apply --key KEY --reason TEXT] @project/NAME [--arg KEY=VALUE ...]"},
+		"Run a Starlark file from the caller's directory, or read stdin with -. A registered @project/NAME runs its pinned source and project libraries. A file path uses the current script and libraries. Supply declared recipe inputs with --arg KEY=VALUE and inspect them with cue show @project/NAME. Project selection follows the caller's directory or --project. Preview returns explicit reports, requested auditions, and staged impact, then discards the edits. Use cue api Audio and cue api listen to find audition operations. Use --propose to save auditioned options nominated with candidate.propose() and keep the active edit unchanged. Use --apply with a nonblank key and reason to commit permitted edits together and receive an attributed receipt.",
+		[]string{"cue run inspect.star", "cue run @project/room --arg preset=hall", "cue run --propose pauses.star", `echo 'report(project.scenes, fields=["id", "title"])' | cue run -`, `cue run --apply --key opening-revision --reason "Clarify the opening line" edit.star`},
 	},
 	{
-		"api", []string{"cue api [TOPIC]"},
-		"Browse Starlark families, signatures, return types, units, modes, and runnable examples from any directory. Use cue api limits to see the effective run and eval ceilings.",
-		[]string{"cue api", "cue api limits", "cue api project", "cue api Scene.take", "cue api report"},
+		"register", []string{registerRecipeUsage},
+		"Read recipes/NAME.star from the project and pin its exact bytes and transitive project:lib/NAME.star imports without executing the code. Use a first-line # cue JSON header on recipes and libraries. Include api_version 1, a description, a capabilities array, and an arguments object. Capabilities request project.read, project.edit, or audio.render. Each argument declares type string, bool, int, or number. A default makes it optional. Numeric min and max are inclusive. Register again to use revised files.",
+		[]string{`# cue {"api_version":1,"description":"Compare room presets","capabilities":["audio.render"],"arguments":{"preset":{"type":"string","default":"hall"}}}`, "cue register @project/room"},
+	},
+	{
+		"api", []string{"cue api [TOPIC]", "cue [--project DIR] api recipes|libraries"},
+		"Browse Starlark families, signatures, return types, units, modes, and runnable examples from any directory. Use cue api limits to see the effective run and eval ceilings. In a project, cue api recipes lists registered recipes and cue api libraries lists current library files.",
+		[]string{"cue api", "cue api limits", "cue api project", "cue api Scene.take", "cue api report", "cue api recipes", "cue api libraries"},
 	},
 	{
 		"import", []string{importSourceUsage, importVoiceUsage, importSceneUsage, importDocumentUsage, importTakeUsage, importTranscriptUsage},
@@ -238,9 +243,9 @@ var helpEntries = []helpEntry{
 		[]string{"cue sounds", "cue show sound:bell", "cue listen sound:bell", "cue export sound:bell bell.wav"},
 	},
 	{
-		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|edit:ID|alignment:ID|sound:ID|program|delivery:ID}", "cue [--project DIR] show brief --at REV", "cue [--project DIR] show scene:ID --at REV", "cue [--project DIR] show HANDLE", "cue [--project DIR] show PAGE", "cue [--project DIR] show PROPOSAL"},
-		"Read the committed source, voice card, brief, scene, take, or sound metadata. Use cue show program to recover the latest program render and its input revision. Pass a delivery:ID from cue status or cue history to recover its media digest, settings, and render manifest. Pass an edit:ID from cue takes SCENE to read its digest, frame count, and timing map on the 48 kHz edit clock. Pass the alignment reference from cue import transcript to see the original segments, cue matches, and unmatched words. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief for brief revisions. Use the scene_revision from a script or scene decision in cue history for a historical scene document. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry. Open hosted audition handles in their originating project. Pass a returned page: continuation in the originating project to read the next part of a hosted report. Pass a saved proposal ID to inspect its captured operations, impact, repair decisions, playback windows, and siblings.",
-		[]string{"cue show scene:01", `cue show scene:01 --at "$SCENE_REVISION"`, "cue show voice:narrator", "cue show take:local-01", `cue show "$EDIT_REF"`, "cue show brief --at r42", "cue show program", `cue show "$DELIVERY_REF"`, `cue show "$ALIGNMENT"`, `cue show "$HANDLE"`, `cue show "$PROPOSAL"`},
+		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|edit:ID|alignment:ID|sound:ID|program|delivery:ID}", "cue [--project DIR] show brief --at REV", "cue [--project DIR] show scene:ID --at REV", "cue [--project DIR] show HANDLE", "cue [--project DIR] show PAGE", "cue [--project DIR] show PROPOSAL", "cue [--project DIR] show @project/NAME|@project/lib/NAME"},
+		"Read the committed source, voice card, brief, scene, take, or sound metadata. Use cue show program to recover the latest program render and its input revision. Pass a delivery:ID from cue status or cue history to recover its media digest, settings, and render manifest. Pass an edit:ID from cue takes SCENE to read its digest, frame count, and timing map on the 48 kHz edit clock. Pass the alignment reference from cue import transcript to see the original segments, cue matches, and unmatched words. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief for brief revisions. Use the scene_revision from a script or scene decision in cue history for a historical scene document. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry. Open hosted audition handles in their originating project. Pass a returned page: continuation in the originating project to read the next part of a hosted report. Pass a saved proposal ID to inspect its captured operations, impact, repair decisions, playback windows, and siblings. Pass a recipe or library reference to inspect its header, exact source, and digest. Registered recipes also show their pinned dependency digests.",
+		[]string{"cue show scene:01", `cue show scene:01 --at "$SCENE_REVISION"`, "cue show voice:narrator", "cue show take:local-01", `cue show "$EDIT_REF"`, "cue show brief --at r42", "cue show program", `cue show "$DELIVERY_REF"`, `cue show "$ALIGNMENT"`, `cue show "$HANDLE"`, `cue show "$PROPOSAL"`, "cue show @project/room", "cue show @project/lib/acoustics"},
 	},
 	{
 		"answer", []string{"cue [--project DIR] answer KEY VALUE ... [--reason TEXT]"},
@@ -364,7 +369,7 @@ func rootHelp() any {
 		Workflow: []string{
 			"Start with cue init and cue import source. Use cue next to work through the producer interview, then cue setup --preview and cue setup to review and freeze the brief.",
 			"Use cue status to see scene readiness and cue context to adapt and cast a scene from its brief and source. Use cue help import scene and cue help import voice for the JSON formats.",
-			"Use cue eval for a read-only production query, cue run for scripted reports, and cue api to find script operations and examples.",
+			"Use cue eval for a read-only production query, cue run for scripted reports, and cue api to find script operations, examples, and registered recipes.",
 			"Use cue terms to find pronunciations to check and preview reading changes across active scenes.",
 			"Use cue mark to confirm a line span or a named point on a take. Use cue impact to find unresolved anchors or preview how a line, voice direction, bible, or strategy change affects recordings and review.",
 			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",

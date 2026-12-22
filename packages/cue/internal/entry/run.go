@@ -75,7 +75,19 @@ func dispatch(args []string, in io.Reader, handles audioHandles) (any, *commandE
 	}
 	switch args[0] {
 	case "api":
+		if len(args) == 2 && (args[1] == "recipes" || args[1] == "libraries") {
+			return recipeCommand(override, args[1], "", hosted.EffectiveLimits(handles.getenv("CUE_HOST_LIMITS")))
+		}
 		return scriptAPI(args[1:], handles.getenv)
+	case "register":
+		if len(args) != 2 {
+			return nil, &commandError{Code: "USAGE", Message: "Register requires one project recipe reference.", Hint: registerRecipeUsage}
+		}
+		return recipeCommand(override, args[0], args[1], hosted.EffectiveLimits(handles.getenv("CUE_HOST_LIMITS")))
+	case "show":
+		if len(args) == 2 && strings.HasPrefix(args[1], project.RecipePrefix) {
+			return recipeCommand(override, args[0], args[1], hosted.EffectiveLimits(handles.getenv("CUE_HOST_LIMITS")))
+		}
 	case "eval", "run":
 		return inspectScript(override, args, in, reportPages(handles))
 	case "treat":

@@ -79,6 +79,9 @@ func (o *object) members() []member {
 func (o *object) Attr(name string) (starlark.Value, error) {
 	for _, m := range o.members() {
 		if m.Name == name && (!m.runOnly || o.host.working != nil) {
+			if err := o.checkMemberCapability(m); err != nil {
+				return nil, &Error{Operation: o.family + "." + name, Err: err}
+			}
 			value, err := m.get(o)
 			if err != nil {
 				return nil, &Error{Operation: o.family + "." + name, Err: err}
@@ -87,6 +90,16 @@ func (o *object) Attr(name string) (starlark.Value, error) {
 		}
 	}
 	return nil, nil
+}
+
+func (o *object) checkMemberCapability(m member) error {
+	switch {
+	case o.family == "project", o.family == "review" && m.Name == "term_matches":
+		return o.host.requireCapability(project.RecipeReadCapability)
+	case o.family == "audio", o.family == "Audio", o.family == "review", m.Returns == "Audio":
+		return o.host.requireCapability(project.RecipeAudioCapability)
+	}
+	return nil
 }
 
 func (o *object) AttrNames() []string {
