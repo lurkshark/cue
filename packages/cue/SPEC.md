@@ -161,6 +161,12 @@ verify MUST reject wrong active ID or revision as STALE_PROJECT, empty or out-of
 ### CUE-051
 Direct application MUST reject a stale revision with STALE_PROJECT, consultative policy with PRODUCER_REQUIRED, blank reason with INVALID_REASON, and multiple options, blank key or late script error with INVALID_RECIPE. Leave project and media unchanged on these failures. Help MUST explain direct application and the retry key.
 
+### CUE-052
+After apply, show ID MUST include comparison listing just the frozen batch in order with id, label, frames and sha256 per entry. Show active true for the installed choice, false for siblings. Include the current verification for the active ID matching next alongside its immutable receipt. Another session MUST be able to replay a sibling from this list without changing the decision.
+
+### CUE-053
+After undo, next MUST expose last_undo with id, revision and reason. show ID using that ID MUST return active false and the same comparison with the original receipt and checks, preserving next. Help MUST explain recovering alternatives after selection.
+
 ## Decisions
 
 - import-source: Retrying an import of the same bytes at the same ID returns the existing receipt without advancing the revision.

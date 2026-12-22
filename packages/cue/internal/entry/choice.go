@@ -165,6 +165,9 @@ func (p *project) undo(id, rev, reason string) (any, *diagnostic) {
 
 func (p *project) decisionGuidance(r map[string]any) {
 	r["policy"] = p.mode()
+	if n := len(p.Reversals); n > 0 {
+		r["last_undo"] = p.Reversals[n-1]
+	}
 	if p.Active == "" {
 		return
 	}
@@ -180,10 +183,7 @@ func (p *project) decisionGuidance(r map[string]any) {
 	r["verification"], r["approval"] = "pending", "pending"
 	r["next_args"] = []string{"review", "edit", "--out", "PATH"}
 	task := "Listen to the edit before using verify_args."
-	for _, v := range p.Checks {
-		if v.ID != p.Active || v.Revision != p.Revision {
-			continue
-		}
+	if v := p.latestCheck(); v != nil {
 		r["verification"] = v.Result
 		r["checked_output_frames"] = []int64{v.Start, v.End}
 		r["next_args"] = []string{"show", p.Active}
@@ -193,6 +193,16 @@ func (p *project) decisionGuidance(r map[string]any) {
 		}
 	}
 	r["guidance"] = task + " Use cue show " + p.Active + " or cue review edit [START END] --out PATH (48000 Hz). Coverage refers to raw audio. Approval is separate."
+}
+
+func (p *project) latestCheck() *verification {
+	for i := len(p.Checks) - 1; i >= 0; i-- {
+		v := &p.Checks[i]
+		if v.ID == p.Active && v.Revision == p.Revision {
+			return v
+		}
+	}
+	return nil
 }
 
 const choiceHelp = `Use cue apply ID --reason TEXT for a reversible local choice. Consult the producer on significant changes. Only on explicit direction set cue policy MODE --preference TEXT (delegated by default, autonomous within brief, consultative requires appending --producer-choice TEXT to apply). A reported choice is not approval. Review with cue review edit [START END] --out PATH. Restore raw with cue undo ID --revision REV --reason TEXT.`

@@ -75,6 +75,18 @@ func (p *project) showOption(id string) (any, *diagnostic) {
 		return nil, unknownOption
 	}
 	r := map[string]any{"project": p.ID, "revision": p.Revision, "base_revision": f.Revision, "issue": f.Evidence, "option": o, "take_sha256": f.Take, "script_sha256": f.Script, "approval": "pending"}
+	r["active"] = p.Active == id
+	if p.Active == id {
+		r["verification"] = "pending"
+		if v := p.latestCheck(); v != nil {
+			r["verification"] = v.Result
+		}
+	}
+	var comparison []map[string]any
+	for _, entry := range f.Options {
+		comparison = append(comparison, map[string]any{"id": entry.ID, "label": entry.Label, "frames": entry.Frames, "sha256": entry.Digest})
+	}
+	r["comparison"] = comparison
 	if receipt := p.receiptFor(id); receipt != nil {
 		r["receipt"] = receipt
 		var checks []verification
@@ -198,4 +210,4 @@ func (p *project) reviewOption(id string, args []string) (any, *diagnostic) {
 	return r, nil
 }
 
-const proposeHelp = "Save alternatives with cue run --propose FILE [--room WAV]. Recover IDs with cue show issue. Inspect cue show ID. Hear cue review ID [START END] --out PATH (48 kHz output frames). Approval remains pending."
+const proposeHelp = "Save alternatives with cue run --propose FILE [--room WAV]. Recover IDs with cue show issue. Inspect cue show ID. Hear cue review ID [START END] --out PATH (48 kHz output frames). After selection use the comparison in cue show ID to replay alternatives. After undo find that ID in last_undo. Approval remains pending."
