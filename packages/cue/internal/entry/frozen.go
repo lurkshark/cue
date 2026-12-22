@@ -75,6 +75,9 @@ func (p *project) showOption(id string) (any, *diagnostic) {
 		return nil, unknownOption
 	}
 	r := map[string]any{"project": p.ID, "revision": p.Revision, "base_revision": f.Revision, "issue": f.Evidence, "option": o, "take_sha256": f.Take, "script_sha256": f.Script, "approval": "pending"}
+	if receipt := p.receiptFor(id); receipt != nil {
+		r["receipt"] = receipt
+	}
 	if f.Room != "" {
 		r["room_sha256"] = f.Room
 	}
@@ -145,11 +148,24 @@ func (p *project) freeze(b *batch, sources wave.Sources) (*frozen, *diagnostic) 
 }
 
 func (p *project) reviewOption(id string, args []string) (any, *diagnostic) {
-	_, o := p.findOption(id)
+	stage := "audition"
+	if id == "edit" {
+		if p.Active == "" {
+			return nil, &diagnostic{"NO_EDIT", "Use cue next and compare saved options first."}
+		}
+		id, stage = p.Active, "edit"
+	}
+	f, o := p.findOption(id)
 	if o == nil {
 		return nil, unknownOption
 	}
-	w, d := p.savedAudio(o.Digest)
+	var w *wave.Source
+	var d *diagnostic
+	if stage == "edit" {
+		w, d = p.render(f, o)
+	} else {
+		w, d = p.savedAudio(o.Digest)
+	}
 	if d != nil {
 		return nil, d
 	}
@@ -167,7 +183,7 @@ func (p *project) reviewOption(id string, args []string) (any, *diagnostic) {
 	if d := writeExcerpt(w.Info, bytes.NewReader(w.Data), path, start, end); d != nil {
 		return nil, d
 	}
-	return map[string]any{"project": p.ID, "revision": p.Revision, "id": id, "label": o.Label, "stage": "audition", "sha256": o.Digest, "start_frame": start, "end_frame": end, "sample_rate_hz": 48000, "path": path}, nil
+	return map[string]any{"project": p.ID, "revision": p.Revision, "id": id, "label": o.Label, "stage": stage, "sha256": o.Digest, "start_frame": start, "end_frame": end, "sample_rate_hz": 48000, "path": path}, nil
 }
 
 const proposeHelp = "Save alternatives with cue run --propose FILE [--room WAV]. Recover IDs with cue show issue. Inspect cue show ID. Hear cue review ID [START END] --out PATH (48 kHz output frames). Approval remains pending."

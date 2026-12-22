@@ -14,17 +14,21 @@ import (
 )
 
 type project struct {
-	ID       string            `json:"project"`
-	Revision string            `json:"revision"`
-	Story    string            `json:"story,omitempty"`
-	Brief    map[string]string `json:"brief,omitempty"`
-	Scene    *scene            `json:"scene,omitempty"`
-	Take     *wave.Info        `json:"take,omitempty"`
-	Notes    []note            `json:"notes,omitempty"`
-	Issue    *issue            `json:"issue,omitempty"`
-	Frozen   []frozen          `json:"frozen,omitempty"`
-	snapshot [32]byte
-	marker   string
+	ID        string            `json:"project"`
+	Revision  string            `json:"revision"`
+	Story     string            `json:"story,omitempty"`
+	Brief     map[string]string `json:"brief,omitempty"`
+	Scene     *scene            `json:"scene,omitempty"`
+	Take      *wave.Info        `json:"take,omitempty"`
+	Notes     []note            `json:"notes,omitempty"`
+	Issue     *issue            `json:"issue,omitempty"`
+	Frozen    []frozen          `json:"frozen,omitempty"`
+	Policy    *policy           `json:"policy,omitempty"`
+	Active    string            `json:"active_id,omitempty"`
+	Receipts  []receipt         `json:"receipts,omitempty"`
+	Reversals []reversal        `json:"reversals,omitempty"`
+	snapshot  [32]byte
+	marker    string
 }
 
 func create(root string) (*project, *diagnostic) {
@@ -139,7 +143,7 @@ func (p *project) valid() bool {
 	if p.Scene != nil && (!p.briefComplete() || !p.Scene.valid()) {
 		return false
 	}
-	if !p.validOptions() {
+	if !p.validOptions() || !p.validChoices() {
 		return false
 	}
 	if p.Issue != nil && (!p.Issue.valid(p) || p.Issue.Observation.Revision != p.Revision) {

@@ -128,7 +128,7 @@ func (p *project) reviewGuidance(result map[string]any) {
 		}
 		if len(ids) > 0 {
 			result["proposal_ids"] = ids
-			result["guidance"] = proposeHelp
+			result["guidance"] = proposeHelp + " Choose with cue apply ID --reason TEXT under the current policy. See cue repair --help."
 		}
 		result["issue_args"] = "cue show issue"
 	} else if result["coverage"] == "complete" {

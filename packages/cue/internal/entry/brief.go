@@ -86,6 +86,7 @@ func (p *project) next() map[string]any {
 	default:
 		p.sceneGuidance(result)
 	}
+	p.decisionGuidance(result)
 	return result
 }
 
