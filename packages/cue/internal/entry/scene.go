@@ -59,6 +59,34 @@ func (s *scene) valid() bool {
 	return true
 }
 
+// The standard decoder accepts case aliases and silently merges duplicate
+// fields. Check the decoded keys in each object before committing the scene.
+func unambiguous(d *json.Decoder) bool {
+	token, err := d.Token()
+	if err != nil {
+		return false
+	}
+	if token != json.Delim('{') && token != json.Delim('[') {
+		return true
+	}
+	seen := make(map[string]bool)
+	for d.More() {
+		if token == json.Delim('{') {
+			key, err := d.Token()
+			name, ok := key.(string)
+			if err != nil || !ok || seen[name] || name != strings.ToLower(name) {
+				return false
+			}
+			seen[name] = true
+		}
+		if !unambiguous(d) {
+			return false
+		}
+	}
+	_, err = d.Token()
+	return err == nil
+}
+
 func (p *project) addScene(raw string) (any, *diagnostic) {
 	if !p.briefComplete() {
 		return nil, &diagnostic{"BRIEF_REQUIRED", "Use cue next to finish the production brief."}
@@ -71,6 +99,9 @@ func (p *project) addScene(raw string) (any, *diagnostic) {
 	d.DisallowUnknownFields()
 	if !utf8.ValidString(raw) || !json.Valid([]byte(raw)) || d.Decode(&s) != nil || !s.valid() {
 		return nil, &diagnostic{"INVALID_SCENE", "Follow the cue next example. Use unique cue IDs and either sound or speech by the named voice for each cue."}
+	}
+	if !unambiguous(json.NewDecoder(strings.NewReader(raw))) {
+		return nil, &diagnostic{"INVALID_SCENE", "Use lowercase field names and include each field only once per object."}
 	}
 	updated := *p
 	updated.Scene = &s

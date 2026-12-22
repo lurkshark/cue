@@ -98,6 +98,12 @@ For 16-bit PCM, a byte rate inconsistent with sample rate and frame width, or a 
 ### CUE-030
 A directory supplied as a recording MUST fail probe and import take with nonzero exit and error.code AUDIO_UNREADABLE, with a hint to choose a file. Preserve next.
 
+### CUE-031
+Repeated JSON keys within a scene, voice or cue object, including equivalent escaped names, or incorrectly cased keys MUST return nonzero with error.code INVALID_SCENE. Preserve next and allow a corrected scene with repeated fields across separate cues.
+
+### CUE-032
+Repeating a flag within a brief command MUST fail with nonzero exit and error.code INVALID_BRIEF, preserving the previous answers, revision and next. Updating a saved answer in a later command remains valid.
+
 ## Decisions
 
 - import-source: Retrying an import of the same bytes at the same ID returns the existing receipt without advancing the revision.

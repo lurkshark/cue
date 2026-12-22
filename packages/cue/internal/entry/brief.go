@@ -37,17 +37,22 @@ func (p *project) updateBrief(args []string) (any, *diagnostic) {
 	if len(args) == 0 || len(args)%2 != 0 {
 		return nil, invalid
 	}
-	updated := *p
-	updated.Brief = make(map[string]string)
-	maps.Copy(updated.Brief, p.Brief)
+	answers := make(map[string]string)
 	for len(args) > 0 {
 		name, ok := strings.CutPrefix(args[0], "--")
 		if !ok || !validAnswer(name, args[1]) {
 			return nil, invalid
 		}
-		updated.Brief[name] = args[1]
+		if _, repeated := answers[name]; repeated {
+			return nil, &diagnostic{"INVALID_BRIEF", "Provide only one value for --" + name + "."}
+		}
+		answers[name] = args[1]
 		args = args[2:]
 	}
+	updated := *p
+	updated.Brief = make(map[string]string)
+	maps.Copy(updated.Brief, p.Brief)
+	maps.Copy(updated.Brief, answers)
 	if maps.Equal(p.Brief, updated.Brief) {
 		return p.showBrief(), nil
 	}
