@@ -191,7 +191,9 @@ func Test_CUE_105_ReviewQueriesUseStagedAudioAndRemapTermTiming(t *testing.T) {
 	t.Run("coverage windows reach staged EOF", func(t *testing.T) {
 		const tailMS = 20300
 		path := filepath.Join(t.TempDir(), "extended-edit.wav")
-		pcm := append(f.repairedPCM(), make([]int16, 2*tailMS*mixFramesPerMS)...)
+		// This script extends the uncut take in a fresh working copy.
+		pcm := make([]int16, len(f.pcm)+2*tailMS*mixFramesPerMS)
+		copy(pcm, f.pcm)
 		requireOK(t, os.WriteFile(path, pcm16WAV(reelRate, 2, pcm), 0o644))
 		command := f.call(t, "windows", path)
 		if command.status != 0 {
