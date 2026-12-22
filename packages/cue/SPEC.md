@@ -353,6 +353,12 @@ Persist manual confirmed line spans and named point markers in the original cloc
 ### CUE-115
 Reject conflicting anchors. Estimates alone never establish confirmation. Missing, partially cut, removed or duplicated anchors and changed takes MUST flag the affected placement, block final rendering and preserve the last good result until explicitly remapped.
 
+### CUE-116
+Apply envelope gain to the finished dry scene before new placements. Ramp linearly in amplitude from unity to target and back within each interval. Mute reaches exact zero. Outside frames and overlaid sounds MUST be unchanged. Support gain from -96 to +24 dB.
+
+### CUE-117
+Reject overlapping or out-of-bounds intervals, incompatible targets and fades longer than the interval. A changed dry digest MUST invalidate affected timings until rechecked. A local replace_ms placement may suppress the original only for a validated span fitting both signals. Guidance MUST warn about dialogue under the patch. Muting a disputed interval or replacing it requires current edit authority before persistence.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -864,3 +870,15 @@ Reject conflicting anchors. Estimates alone never establish confirmation. Missin
 - verified-anchors: Placing a sound captures the current confirmed range and exact take identity. Updating a mark supplies new evidence for subsequent placements. Remove and recreate an existing placement to bind it to a different confirmation.
 
 - verified-anchors: Source offsets can be signed whole milliseconds as long as the resolved occurrence fits within the scene timeline. A changed mark advances the content revision and repeating the same mark reuses it.
+
+- gain-automation: `master_sha256` identifies the 48 kHz stereo dry master WAV bytes after performance edits and before envelopes and placements. A recheck can bind updated intervals to the digest of the auditioned dry edit.
+
+- gain-automation: Envelope fades reach both endpoints within their fade frames, following the existing linear fade convention. The two fades together must fit inside the interval.
+
+- gain-automation: `replace_ms` counts from the placement's resolved start. It must fit within both the trimmed direct sound and the remaining dry scene, and `mix-check` warns that the original dialogue under the patch can be affected.
+
+- gain-automation: `scene.set_envelopes` replaces the scene's entire interval list. Use `mute: True` for a mute target and an empty list with the current dry digest to clear the envelopes.
+
+- gain-automation: A positive `replace_ms` binds the suppression span to the current dry master digest. After a dry change, reaudition the span and recreate the replacement placement. An omitted or zero duration leaves the placement additive.
+
+- gain-automation: The scene form of `mix-check` returns `master_sha256` for the dry edit and measures the mix when automation is active. `master` continues to export the dry edit.

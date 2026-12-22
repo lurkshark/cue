@@ -148,7 +148,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"mix-check", []string{"cue [--project DIR] mix-check SCENE [DRAFT]"},
-		"Measure the selected integrated performance or a caller-relative or absolute draft JSON file. Use a bare scene ID or scene:ID. Set audio_sha256 to the take digest from cue show take:ID. List cuts in playback order with unique names and half-open whole-millisecond start_ms and end_ms ranges in the take. Use end_ms 0 for EOF. Use gap_before_ms for silence or crossfade_ms for overlap before that cut. Use gain_db to adjust its level and tail_ms for silence after the last cut. The report includes source duration, output spans, loud source boundaries, peak, and overloads before encoding.",
+		"Measure the selected integrated performance, the scene mix with active gain automation, or a caller-relative or absolute draft JSON file. The scene check provides master_sha256 for Scene.set_envelopes and warns when replacement can suppress dialogue. Use a bare scene ID or scene:ID. Set audio_sha256 to the take digest from cue show take:ID. List cuts in playback order with unique names and half-open whole-millisecond start_ms and end_ms ranges in the take. Use end_ms 0 for EOF. Use gap_before_ms for silence or crossfade_ms for overlap before that cut. Use gain_db to adjust its level and tail_ms for silence after the last cut. The report includes source duration, output spans, loud source boundaries, peak, and overloads before encoding.",
 		[]string{"cue mix-check 01", "cue mix-check scene:01 rhythm.json",
 			`Draft JSON uses {"audio_sha256":"TAKE_DIGEST","cuts":[{"name":"lead","start_ms":0,"end_ms":2000},{"name":"reply","start_ms":2200,"end_ms":0,"gap_before_ms":80,"gain_db":-1}],"tail_ms":90}`},
 	},

@@ -100,6 +100,10 @@ var families = []family{
 		withPrerequisite(property("mix", "SceneMix", "Read the scene mix.",
 			`project.scene("01").mix.render()`, "", sceneMix), "Select an integrated performance in scene 01."),
 		scenePlaceMember(),
+		withUnits(runMember("set_envelopes", "set_envelopes(master_sha256: string, intervals: list[dict])", "None",
+			"Stage all dry master gain intervals before placements. Supply start_ms and end_ms, exactly one of mute=True or gain_db (-96 to +24), and optional fade_in_ms and fade_out_ms. Use an empty list to clear. Audition the dry edit and recheck the intervals if its master_sha256 changes.",
+			`project.scene("01").set_envelopes("MASTER_SHA256", [{"start_ms": 100, "end_ms": 120, "gain_db": -6, "fade_in_ms": 2, "fade_out_ms": 2}])`,
+			"Select a performance at least 120 ms long for scene 01, then substitute master_sha256 from cue mix-check 01.", sceneSetEnvelopes), "dry master milliseconds and decibels"),
 		lookup("placement", "id", "Placement", "Find a placement by its bare ID in this scene.",
 			`project.scene("01").placement("gate")`, placementLookupPrerequisite, scenePlacement),
 		lookup("placements", "sound_id", "list[Placement]", "Find all occurrences of a library sound in placement order.",
@@ -286,7 +290,7 @@ const candidateExample = `s = project.scene("01")
 c = s.candidate(label="Lower the performance", edit=s.edit.audio.gain(-2))`
 
 func sceneMixRenderMember() member {
-	render := property("render", "Audio", "Render the performance and timeline placements as immutable audio.",
+	render := property("render", "Audio", "Render the dry performance with envelopes, then add placements to produce immutable audio.",
 		`project.scene("01").mix.render()`, "48 kHz working frames", renderSceneMix)
 	render.Signature = "render()"
 	return withPrerequisite(render, "Select an integrated performance in scene 01.")
@@ -413,8 +417,8 @@ const placementLookupPrerequisite = "Create scene 01 and commit a placement with
 const placementLookupExample = `project.scene("01").placement("gate")`
 
 func scenePlaceMember() member {
-	m := withUnits(runMember("place", "place(audio: Audio, id: string, at_ms: int = omitted, anchor: string = omitted, trim_start_ms: int = 0, trim_end_ms: int = 0, fade_in_ms: int = 0, fade_out_ms: int = 0, gain_db: number = 0, pan: number = 0, acoustics: dict = omitted, after: Line = omitted, at: Marker = omitted, offset_ms: int = 0)", "Placement",
-		"Place a sound at a fixed timeline position, after a confirmed line, or at a named take marker. Apply a source anchor offset in the output clock.", placementExample, placementPrerequisite, scenePlace), "milliseconds, decibels, pan from -1 to 1")
+	m := withUnits(runMember("place", "place(audio: Audio, id: string, at_ms: int = omitted, anchor: string = omitted, trim_start_ms: int = 0, trim_end_ms: int = 0, fade_in_ms: int = 0, fade_out_ms: int = 0, gain_db: number = 0, pan: number = 0, acoustics: dict = omitted, after: Line = omitted, at: Marker = omitted, offset_ms: int = 0, replace_ms: int = 0)", "Placement",
+		"Place a sound at a fixed timeline position, after a confirmed line, or at a named take marker. Apply a source anchor offset in the output clock. A positive replace_ms suppresses dry audio from the resolved start and can affect dialogue under the patch.", placementExample, placementPrerequisite, scenePlace), "milliseconds, decibels, pan from -1 to 1")
 	m.Examples = append(m.Examples,
 		Example{
 			Args: []string{"run", "-"},

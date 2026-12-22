@@ -70,7 +70,7 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 				return nil, err
 			}
 		}
-		for _, p := range staged.current {
+		for _, p := range staged.current.Placements {
 			ref := SoundPrefix + p.SoundID
 			if _, pending := w.edits.sounds[ref]; !pending {
 				if err := w.project.verifyMedia((Sound{Digest: p.DryDigest}).wavName(), p.DryDigest); err != nil {
@@ -78,7 +78,7 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 				}
 			}
 		}
-		if changes := changedPlacementSpans(staged); len(changes) != 0 {
+		if changes := mix.changedSpans(); len(changes) != 0 {
 			placementChanges[id] = changes
 		}
 	}
@@ -145,7 +145,7 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 		}
 		for _, id := range slices.Sorted(maps.Keys(placementChanges)) {
 			if !slices.ContainsFunc(repairs[id], func(r repairRange) bool { return r.mixWindow.EndFrame != 0 }) {
-				return nil, sceneProblem(ErrRunAuthority, ScenePrefix+id, "record the producer's choice for the placement repair")
+				return nil, sceneProblem(ErrRunAuthority, ScenePrefix+id, "record the producer's choice for the scene mix repair")
 			}
 		}
 	}

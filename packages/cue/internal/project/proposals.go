@@ -150,7 +150,7 @@ func (p *Project) SaveProposals(ctx context.Context, pending []PendingProposal) 
 	}
 	for i, option := range pending {
 		candidate, record := option.candidate, &pending[i].record
-		if candidate.work.HasPlacementChanges() {
+		if candidate.work.HasMixSettingsChanges() {
 			return ErrProposalPlacements
 		}
 		if live != candidate.work.Identity {

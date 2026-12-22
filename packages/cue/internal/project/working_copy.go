@@ -210,8 +210,16 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 	if len(proposal.performance) != 0 {
 		proposal.fields = append(proposal.fields, "edit")
 	}
-	if w.HasPlacementChanges() {
+	var placementsChanged, envelopesChanged bool
+	for _, settings := range w.edits.placements {
+		placementsChanged = placementsChanged || settings.placementsChanged()
+		envelopesChanged = envelopesChanged || settings.envelopesChanged()
+	}
+	if placementsChanged {
 		proposal.fields = append(proposal.fields, "placements")
+	}
+	if envelopesChanged {
+		proposal.fields = append(proposal.fields, "envelopes")
 	}
 	summary := emptyImpact()
 	if len(proposal.fields) != 0 {
@@ -230,7 +238,7 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 }
 
 func (w *WorkingCopy) changed() bool {
-	return w.documentsChanged() || len(w.edits.performance) != 0 || w.HasSoundChanges() || w.HasPlacementChanges()
+	return w.documentsChanged() || len(w.edits.performance) != 0 || w.HasSoundChanges() || w.HasMixSettingsChanges()
 }
 
 func (w *WorkingCopy) documentsChanged() bool {

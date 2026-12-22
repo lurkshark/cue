@@ -30,21 +30,27 @@ func runMixCommand(p *project.Project, override string, args []string) (any, err
 	if len(args) > 2 {
 		draft = args[2]
 	}
-	mix, err := p.PrepareSceneMix(scene, draft, draft == "" && command != "mix-check")
-	if err != nil {
-		return nil, err
-	}
-	switch command {
-	case "mix-check":
-		report, err := mix.Render(nil)
+	if command == "mix-check" {
+		identity, report, err := p.CheckSceneMix(scene, draft)
+		if err != nil {
+			return nil, err
+		}
 		next := scopedArgs(override, "master", scene)
 		if draft != "" {
 			next = scopedArgs(override, "render", scene, draft)
+		} else if report.MixRef != "" {
+			next = scopedArgs(override, "review", report.MixRef)
 		}
 		return struct {
 			projectResult
 			project.MixReport
-		}{projectResult{mix.Identity, next}, report}, err
+		}{projectResult{identity, next}, report}, nil
+	}
+	mix, err := p.PrepareSceneMix(scene, draft, draft == "")
+	if err != nil {
+		return nil, err
+	}
+	switch command {
 	case "audition":
 		var join string
 		if len(args) == 4 {

@@ -16,7 +16,7 @@ func scenePlace(o *object) (starlark.Value, error) {
 		settings := &p.Treatment
 		err := starlark.UnpackArgs(b.Name(), args, kwargs, "audio", &value, "id", &p.ID, "at_ms?", &atMS, "anchor?", &anchor,
 			"trim_start_ms?", &p.TrimStartMS, "trim_end_ms?", &p.TrimEndMS, "fade_in_ms?", &settings.FadeInMS, "fade_out_ms?", &settings.FadeOutMS,
-			"gain_db?", treatmentNumber(&settings.GainDB), "pan?", treatmentNumber(&settings.Pan), "acoustics?", &acoustics, "after?", &after, "at?", &at, "offset_ms?", &offset)
+			"gain_db?", treatmentNumber(&settings.GainDB), "pan?", treatmentNumber(&settings.Pan), "acoustics?", &acoustics, "after?", &after, "at?", &at, "offset_ms?", &offset, "replace_ms?", &p.ReplaceMS)
 		if err != nil {
 			return nil, project.InvalidPlacement(placementArgumentID(p.ID, args, kwargs), err.Error())
 		}
@@ -35,6 +35,25 @@ func scenePlace(o *object) (starlark.Value, error) {
 		p, err = o.resolvePlacementAudio(p, value)
 		if err != nil {
 			return nil, err
+		}
+		if p.ReplaceMS > 0 {
+			_, _, dry, err := placementPerformance(o)
+			if err != nil {
+				return nil, err
+			}
+			resolved, err := o.view().ResolvedPlacements(o.id, []project.Placement{p})
+			if err != nil {
+				return nil, err
+			}
+			if resolved[0].UnresolvedReason == "" {
+				if err := resolved[0].CheckReplacement(dry.Frames()); err != nil {
+					return nil, err
+				}
+			}
+			p.ReplaceSHA256, err = dry.WAVDigest(o.host.checkTime)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if err := o.host.working.ChangePlacement(o.id, p.ID, &p, true); err != nil {
 			return nil, err
@@ -223,11 +242,13 @@ func loadPlacementSound(o *object, id string) (media.Audio, error) {
 type placementRender struct {
 	items, resolved  []project.Placement
 	performance, mix media.Audio
+	envelopes        project.GainEnvelopes
 }
 
-func (r placementRender) matches(items, resolved []project.Placement, base media.Audio) bool {
+func (r placementRender) matches(items, resolved []project.Placement, base media.Audio, envelopes project.GainEnvelopes) bool {
 	return len(r.items) == len(items) && (len(items) == 0 || &r.items[0] == &items[0]) &&
 		(r.performance.SameSelection(base) || r.performance.Frames() == 0 && base.Frames() == 0) &&
+		r.envelopes.MasterSHA256 == envelopes.MasterSHA256 && slices.Equal(r.envelopes.Intervals, envelopes.Intervals) &&
 		slices.EqualFunc(r.resolved, resolved, func(a, b project.Placement) bool { return a.StartFrame == b.StartFrame })
 }
 
@@ -243,26 +264,23 @@ func placementMixAudio(o *object, stage bool) (media.Audio, error) {
 	if err := project.RequireResolvedPlacements(resolved); err != nil {
 		return media.Audio{}, err
 	}
-	take, edit, err := o.view().PlacementPerformance(o.id)
+	envelopes, err := o.view().Envelopes(o.id)
 	if err != nil {
 		return media.Audio{}, err
 	}
-	performance, staged := o.view().StagedPerformance(o.id)
-	if !staged && take.Ref != "" {
-		performance, err = loadPerformance(o, take, edit)
-		if err != nil {
-			return media.Audio{}, err
-		}
+	take, edit, performance, err := placementPerformance(o)
+	if err != nil {
+		return media.Audio{}, err
 	}
 	cached, ok := o.host.placementRenders[o.id]
-	if !ok || !cached.matches(items, resolved, performance) {
-		mix, err := project.RenderPlacements(o.id, performance, resolved, func(id string) (media.Audio, error) {
+	if !ok || !cached.matches(items, resolved, performance, envelopes) {
+		mix, _, err := project.RenderPlacements(o.id, performance, resolved, envelopes, func(id string) (media.Audio, error) {
 			return loadPlacementSound(o, id)
-		}, o.host.debitScratch, o.host.checkTime)
+		}, o.host.debitScratch, o.host.checkTime, true)
 		if err != nil {
 			return media.Audio{}, err
 		}
-		cached = placementRender{items, resolved, performance, mix}
+		cached = placementRender{items, resolved, performance, mix, envelopes}
 		if o.host.placementRenders == nil {
 			o.host.placementRenders = make(map[string]placementRender)
 		}
@@ -270,11 +288,26 @@ func placementMixAudio(o *object, stage bool) (media.Audio, error) {
 	}
 	mix := cached.mix
 	if stage {
-		if err := o.host.working.StagePlacementMix(o.id, mix, performance, take, edit, resolved); err != nil {
+		if err := o.host.working.StagePlacementMix(o.id, mix, performance, take, edit, resolved, envelopes); err != nil {
 			return media.Audio{}, err
 		}
 	}
 	return mix, nil
+}
+
+func placementPerformance(o *object) (project.Take, *project.PerformanceEdit, media.Audio, error) {
+	take, edit, err := o.view().PlacementPerformance(o.id)
+	if err != nil {
+		return take, edit, media.Audio{}, err
+	}
+	performance, staged := o.view().StagedPerformance(o.id)
+	if !staged && take.Ref != "" {
+		performance, err = loadPerformance(o, take, edit)
+		if err != nil {
+			return take, edit, media.Audio{}, err
+		}
+	}
+	return take, edit, performance, nil
 }
 
 func (e *execution) stagePlacementMixes() error {

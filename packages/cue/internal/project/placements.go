@@ -12,7 +12,7 @@ import (
 var (
 	ErrInvalidPlacement   = errors.New("invalid sound placement")
 	ErrPlacementMixLimit  = errors.New("scene mix exceeds the scratch memory limit")
-	ErrProposalPlacements = errors.New("saving a performance comparison requires committed placements")
+	ErrProposalPlacements = errors.New("saving a performance comparison requires committed placements and envelopes")
 )
 
 type PlacementInfo struct {
@@ -27,6 +27,7 @@ type PlacementInfo struct {
 	EndFrame         int64            `json:"end_frame"`
 	GainDB           float64          `json:"gain_db"`
 	Pan              float64          `json:"pan"`
+	ReplaceMS        int64            `json:"replace_ms,omitempty"`
 	UnresolvedReason string           `json:"unresolved_reason,omitempty"`
 	Source           *PlacementSource `json:"source_anchor,omitempty"`
 }
@@ -35,6 +36,7 @@ type Placement struct {
 	PlacementInfo
 	TrimStartMS, TrimEndMS int64
 	Treatment              media.Treatment
+	ReplaceSHA256          string `json:"replace_sha256,omitempty"`
 }
 
 func InvalidPlacement(id, detail string) error {
@@ -63,6 +65,9 @@ func (v *Inspection) ResolvePlacement(p Placement, soundAudio media.Audio) (Plac
 		return Placement{}, InvalidPlacement(p.ID, "trims must be nonnegative and leave at least one dry frame")
 	}
 	direct := sound.Frames - trimStart - trimEnd
+	if p.ReplaceMS < 0 || media.FrameAtMS(p.ReplaceMS, media.StereoRate) > direct {
+		return Placement{}, InvalidPlacement(p.ID, "replace_ms must be nonnegative and fit within the trimmed direct sound")
+	}
 	extent, err := p.Treatment.Extent(direct)
 	if err != nil {
 		return Placement{}, InvalidPlacement(p.ID, err.Error())
@@ -78,12 +83,22 @@ func (v *Inspection) ResolvePlacement(p Placement, soundAudio media.Audio) (Plac
 }
 
 func (v *Inspection) Placements(scene string) ([]Placement, error) {
+	settings, err := v.placementSettings(scene)
+	return settings.Placements, err
+}
+
+func (v *Inspection) Envelopes(scene string) (GainEnvelopes, error) {
+	settings, err := v.placementSettings(scene)
+	return settings.Envelopes, err
+}
+
+func (v *Inspection) placementSettings(scene string) (placementSettings, error) {
 	if v.edits != nil {
 		if staged, ok := v.edits.placements[scene]; ok {
 			return staged.current, nil
 		}
 	}
-	return v.tx.scenePlacements(scene, "")
+	return v.tx.scenePlacementSettings(scene, "")
 }
 
 func (v *Inspection) Placement(scene, id string) (Placement, error) {
@@ -113,49 +128,80 @@ func placementIndex(placements []Placement, id string) int {
 	return slices.IndexFunc(placements, func(p Placement) bool { return p.ID == id })
 }
 
+type placementSettings struct {
+	Placements []Placement
+	Envelopes  GainEnvelopes
+}
+
+func (s placementSettings) hasAutomation() bool {
+	return len(s.Envelopes.Intervals) != 0 || hasReplacement(s.Placements)
+}
+
+func hasReplacement(items []Placement) bool {
+	return slices.ContainsFunc(items, func(p Placement) bool { return p.ReplaceMS > 0 })
+}
+
 type stagedPlacements struct {
-	// Each operation replaces the slice, so frozen views keep their inputs.
-	before, current []Placement
+	// Each operation replaces its settings, so frozen views keep their inputs.
+	before, current placementSettings
+}
+
+func (w *WorkingCopy) editPlacementSettings(scene string) (stagedPlacements, error) {
+	if staged, ok := w.edits.placements[scene]; ok {
+		return staged, nil
+	}
+	saved, err := w.tx.scenePlacementSettings(scene, "")
+	return stagedPlacements{before: saved, current: saved}, err
+}
+
+func (w *WorkingCopy) keepPlacementSettings(scene string, staged stagedPlacements) {
+	if !staged.placementsChanged() && !staged.envelopesChanged() {
+		delete(w.edits.placements, scene)
+	} else {
+		w.edits.placements[scene] = staged
+	}
+	w.approval = nil
 }
 
 func (w *WorkingCopy) ChangePlacement(scene, id string, replacement *Placement, add bool) error {
 	if _, err := w.editableScene(scene); err != nil {
 		return err
 	}
-	staged, ok := w.edits.placements[scene]
-	if !ok {
-		saved, err := w.tx.scenePlacements(scene, "")
-		if err != nil {
-			return err
-		}
-		staged = stagedPlacements{before: saved, current: saved}
+	staged, err := w.editPlacementSettings(scene)
+	if err != nil {
+		return err
 	}
-	index := placementIndex(staged.current, id)
+	items := staged.current.Placements
+	index := placementIndex(items, id)
 	switch {
 	case add && index >= 0:
 		return InvalidPlacement(id, "choose an unused placement ID in this scene")
 	case add:
-		staged.current = append(slices.Clone(staged.current), *replacement)
+		items = append(slices.Clone(items), *replacement)
 	case index < 0:
 		return InvalidPlacement(id, "use an existing placement ID in this scene")
 	case replacement == nil:
-		staged.current = slices.Delete(slices.Clone(staged.current), index, index+1)
+		items = slices.Delete(slices.Clone(items), index, index+1)
 	default:
-		staged.current = slices.Clone(staged.current)
-		staged.current[index] = *replacement
+		items = slices.Clone(items)
+		items[index] = *replacement
 	}
-	if slices.EqualFunc(staged.before, staged.current, equalPlacements) {
-		delete(w.edits.placements, scene)
-	} else {
-		w.edits.placements[scene] = staged
-	}
-	w.approval = nil
+	staged.current.Placements = items
+	w.keepPlacementSettings(scene, staged)
 	return nil
 }
 
 func equalPlacements(a, b Placement) bool { return reflect.DeepEqual(a, b) }
 
-func (w *WorkingCopy) HasPlacementChanges() bool { return len(w.edits.placements) != 0 }
+func (s stagedPlacements) placementsChanged() bool {
+	return !slices.EqualFunc(s.before.Placements, s.current.Placements, equalPlacements)
+}
+
+func (s stagedPlacements) envelopesChanged() bool {
+	return !s.before.Envelopes.equal(s.current.Envelopes)
+}
+
+func (w *WorkingCopy) HasMixSettingsChanges() bool { return len(w.edits.placements) != 0 }
 
 func (w *WorkingCopy) PlacementMixScenes() ([]string, error) {
 	ids := make([]string, 0, len(w.edits.placements)+len(w.edits.performance))
@@ -216,31 +262,83 @@ func (v *Inspection) HasPlacementMix(id string) (bool, error) {
 	return mix != nil, err
 }
 
-func RenderPlacements(scene string, base media.Audio, items []Placement, load func(string) (media.Audio, error), reserve func(int64) error, check func() error) (media.Audio, error) {
-	if err := RequireResolvedPlacements(items); err != nil {
-		return media.Audio{}, err
+// CheckReplacement validates the suppression window on the resolved scene clock.
+func (p Placement) CheckReplacement(dryFrames int64) error {
+	if p.ReplaceMS == 0 {
+		return nil
 	}
-	if err := reserve(int64(len(items)) * 256); err != nil {
-		return media.Audio{}, err
+	span := media.FrameAtMS(p.ReplaceMS, media.StereoRate)
+	if p.ReplaceMS < 0 || span > p.DirectEndFrame-p.StartFrame ||
+		p.StartFrame < 0 || span > dryFrames-p.StartFrame {
+		return InvalidPlacement(p.ID, "replace_ms must fit within the trimmed direct sound and the dry scene from the resolved start")
+	}
+	return nil
+}
+
+func RenderPlacements(scene string, base media.Audio, items []Placement, envelopes GainEnvelopes, load func(string) (media.Audio, error), reserve func(int64) error, check func() error, final bool) (media.Audio, media.MixLevels, error) {
+	mix, levels, err := renderPlacementAudio(scene, base, items, envelopes, load, reserve, check)
+	if err == nil && final && mix.HasClipping() {
+		err = sceneProblem(ErrMixOverload, ScenePrefix+scene, "reduce envelope or placement gain before rendering the scene mix")
+	}
+	return mix, levels, err
+}
+
+func checkDryTiming(scene string, base media.Audio, items []Placement, envelopes GainEnvelopes, check func() error) error {
+	if err := RequireResolvedPlacements(items); err != nil {
+		return err
+	}
+	var dryDigest string
+	if len(envelopes.Intervals) != 0 || hasReplacement(items) {
+		var err error
+		dryDigest, err = base.WAVDigest(check)
+		if err != nil {
+			return err
+		}
+	}
+	if len(envelopes.Intervals) != 0 && envelopes.MasterSHA256 != dryDigest {
+		return staleEnvelopeTiming(scene)
+	}
+	for _, p := range items {
+		if p.ReplaceMS > 0 && p.ReplaceSHA256 != dryDigest {
+			return sceneProblem(ErrStaleDryTiming, p.ID,
+				"audition the current dry edit and recreate the replacement placement over the rechecked dialogue span")
+		}
+		if err := p.CheckReplacement(base.Frames()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func renderPlacementAudio(scene string, base media.Audio, items []Placement, envelopes GainEnvelopes, load func(string) (media.Audio, error), reserve func(int64) error, check func() error) (media.Audio, media.MixLevels, error) {
+	var levels media.MixLevels
+	if err := checkDryTiming(scene, base, items, envelopes, check); err != nil {
+		return media.Audio{}, levels, err
+	}
+	if err := reserve(int64(len(items))*256 + int64(len(envelopes.Intervals))*48); err != nil {
+		return media.Audio{}, levels, err
+	}
+	gains, err := envelopes.frames(scene, base.Frames())
+	if err != nil {
+		return media.Audio{}, levels, err
 	}
 	placements := make([]media.PositionedTreatment, 0, len(items))
 	for _, p := range items {
 		dry, err := load(p.SoundID)
 		if err != nil {
-			return media.Audio{}, err
+			return media.Audio{}, levels, err
 		}
 		if dry.Metadata().Digest != p.DryDigest {
-			return media.Audio{}, sceneProblem(ErrReviewSource, SoundPrefix+p.SoundID, "restore the dry asset used by this placement")
+			return media.Audio{}, levels, sceneProblem(ErrReviewSource, SoundPrefix+p.SoundID, "restore the dry asset used by this placement")
 		}
 		dry, err = dry.Clip(p.SourceStart, p.SourceEnd)
 		if err != nil {
-			return media.Audio{}, InvalidPlacement(p.ID, err.Error())
+			return media.Audio{}, levels, InvalidPlacement(p.ID, err.Error())
 		}
-		placements = append(placements, media.PositionedTreatment{Audio: dry, StartFrame: p.StartFrame, Name: p.ID, Treatment: p.Treatment})
+		placements = append(placements, media.PositionedTreatment{
+			Audio: dry, StartFrame: p.StartFrame, Name: p.ID, Treatment: p.Treatment,
+			ReplaceFrames: media.FrameAtMS(p.ReplaceMS, media.StereoRate),
+		})
 	}
-	mix, err := media.MixPlacements(base, placements, reserve, check)
-	if err == nil && mix.HasClipping() {
-		return media.Audio{}, sceneProblem(ErrMixOverload, ScenePrefix+scene, "reduce the gain of overlapping placements before rendering the scene mix")
-	}
-	return mix, err
+	return media.MixPlacements(base, placements, gains, reserve, check)
 }

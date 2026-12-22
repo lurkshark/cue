@@ -166,6 +166,10 @@ func (m *Mix) addGap(ms int64, name string) error {
 	return nil
 }
 
+func (m Mix) SourceWAVDigest(check func() error) (string, error) {
+	return m.source.WAVDigest(check)
+}
+
 func (m Mix) Frames() int64 { return m.frames }
 
 func (m Mix) Warnings() []CutWarning { return m.warnings }
@@ -268,27 +272,34 @@ func (part mixPart) addSamples(dst []float64, pcm []byte, start, end int64) {
 
 type PositionedTreatment struct {
 	Audio
-	StartFrame int64
-	Name       string
-	Treatment  Treatment
+	StartFrame, ReplaceFrames int64
+	Name                      string
+	Treatment                 Treatment
+}
+
+// GainEnvelope operates in the finished dry signal's working frame clock.
+type GainEnvelope struct {
+	Start, End, FadeIn, FadeOut int64
+	Target                      float64
 }
 
 // MixPlacements accumulates the performance and every treatment at full
 // precision. Only the final sum is rounded and checked for PCM16 headroom.
-func MixPlacements(base Audio, placements []PositionedTreatment, reserve func(int64) error, check func() error) (Audio, error) {
+func MixPlacements(base Audio, placements []PositionedTreatment, envelopes []GainEnvelope, reserve func(int64) error, check func() error) (Audio, MixLevels, error) {
+	var levels MixLevels
 	var end int64
 	start := int64(MaxStereoWAVFrames)
 	if err := reserve(int64(len(placements)) * 8); err != nil {
-		return Audio{}, err
+		return Audio{}, levels, err
 	}
 	extents := make([]int64, len(placements))
 	for i, p := range placements {
 		extent, err := p.Treatment.Extent(p.Frames())
 		if err != nil {
-			return Audio{}, err
+			return Audio{}, levels, err
 		}
 		if p.StartFrame < 0 || p.StartFrame > MaxStereoWAVFrames-extent {
-			return Audio{}, ErrWAVTooLarge
+			return Audio{}, levels, ErrWAVTooLarge
 		}
 		extents[i] = extent
 		start, end = min(start, p.StartFrame), max(end, p.StartFrame+extent)
@@ -296,19 +307,18 @@ func MixPlacements(base Audio, placements []PositionedTreatment, reserve func(in
 	start = min(start, end)
 	frames := max(base.Frames(), end)
 	if err := reserve(frames*StereoFrameBytes + (end-start)*16); err != nil {
-		return Audio{}, err
+		return Audio{}, levels, err
 	}
 	out := Audio{pcm: make([]byte, frames*StereoFrameBytes)}
 	copy(out.pcm, base.pcm)
 	sum := make([][2]float64, end-start)
-	for frame := start; frame < min(end, base.Frames()); frame++ {
-		if frame%4096 == 0 {
+	for _, p := range placements {
+		if p.ReplaceFrames != 0 {
 			if err := check(); err != nil {
-				return Audio{}, err
+				return Audio{}, levels, err
 			}
+			clear(out.pcm[p.StartFrame*StereoFrameBytes : (p.StartFrame+p.ReplaceFrames)*StereoFrameBytes])
 		}
-		offset := frame * StereoFrameBytes
-		sum[frame-start] = [2]float64{float64(pcm16(base.pcm[offset:])), float64(pcm16(base.pcm[offset+2:]))}
 	}
 	spans := []AudioSpan{}
 	appendSpans := func(source Audio, at int64, name string) error {
@@ -326,7 +336,7 @@ func MixPlacements(base Audio, placements []PositionedTreatment, reserve func(in
 		return nil
 	}
 	if err := appendSpans(base, 0, ""); err != nil {
-		return Audio{}, err
+		return Audio{}, levels, err
 	}
 	for i, p := range placements {
 		if err := p.treatedFrames(p.Treatment, extents[i], reserve, check, func(frame int64, left, right float64, _ bool) error {
@@ -335,35 +345,57 @@ func MixPlacements(base Audio, placements []PositionedTreatment, reserve func(in
 			dst[1] += right
 			return nil
 		}); err != nil {
-			return Audio{}, err
+			return Audio{}, levels, err
 		}
 		if err := appendSpans(p.Audio, p.StartFrame, p.Name); err != nil {
-			return Audio{}, err
+			return Audio{}, levels, err
 		}
 		for _, reflection := range p.Treatment.Acoustics.Reflections {
 			if err := appendSpans(p.Audio, p.StartFrame+FrameAtMS(reflection.DelayMS, StereoRate), p.Name); err != nil {
-				return Audio{}, err
+				return Audio{}, levels, err
 			}
 		}
 	}
-	for frame, stereo := range sum {
+	for frame := int64(0); frame < frames; frame++ {
 		if frame%4096 == 0 {
 			if err := check(); err != nil {
-				return Audio{}, err
+				return Audio{}, levels, err
 			}
 		}
+		if len(envelopes) != 0 && frame >= envelopes[0].End {
+			envelopes = envelopes[1:]
+		}
+		gain := 1.0
+		if len(envelopes) != 0 && frame >= envelopes[0].Start {
+			e := envelopes[0]
+			fade := fadeLevel(frame-e.Start, e.End-e.Start, e.FadeIn, e.FadeOut)
+			gain = 1 - fade + e.Target*fade
+		}
+		offset := frame * StereoFrameBytes
+		stereo := [2]float64{float64(pcm16(out.pcm[offset:])) * gain, float64(pcm16(out.pcm[offset+2:])) * gain}
+		if start <= frame && frame < end {
+			stereo[0] += sum[frame-start][0]
+			stereo[1] += sum[frame-start][1]
+		}
 		for channel, sample := range stereo {
+			amplitude := math.Abs(sample) / 32768
+			if !math.IsNaN(amplitude) {
+				levels.Peak = max(levels.Peak, amplitude)
+			}
+			if amplitude > 1 {
+				levels.Overloads++
+			}
 			if rounded := math.Round(sample); math.IsNaN(rounded) || rounded < -32768 || rounded > 32767 {
-				if err := out.markClipped(start+int64(frame), reserve); err != nil {
-					return Audio{}, err
+				if err := out.markClipped(frame, reserve); err != nil {
+					return Audio{}, levels, err
 				}
 				if math.IsNaN(sample) {
 					stereo[channel] = 0
 				}
 			}
 		}
-		out.encodeTreatmentFrame(start+int64(frame), stereo[0], stereo[1])
+		out.encodeTreatmentFrame(frame, stereo[0], stereo[1])
 	}
 	digest, err := out.WAVDigest(check)
-	return out.WithEditMap("mix", digest, spans, nil), err
+	return out.WithEditMap("mix", digest, spans, nil), levels, err
 }

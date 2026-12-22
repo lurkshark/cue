@@ -779,13 +779,17 @@ func projectError(err error) *commandError {
 	case errors.Is(err, project.ErrRepairScope):
 		return &commandError{Code: "AMBIGUOUS_REPAIR_SCOPE", Message: message, Hint: "Ask the listener which occurrence they heard before applying the repair."}
 	case errors.Is(err, project.ErrProposalPlacements):
-		return &commandError{Code: "RUN_MODE_CONFLICT", Message: message, Hint: "Apply the placement changes before saving the comparison."}
+		return &commandError{Code: "RUN_MODE_CONFLICT", Message: message, Hint: "Apply the placement and envelope changes before saving the comparison."}
 	case errors.Is(err, project.ErrInvalidMark):
 		return &commandError{Code: "INVALID_MARK", Message: message, Hint: "Use cue help mark for line spans and named points."}
 	case errors.Is(err, project.ErrPlacementMixLimit):
 		return &commandError{Code: "LIMIT_EXCEEDED", Message: message, Hint: "Shorten the mix or reduce the number of simultaneous placements."}
 	case errors.Is(err, project.ErrUnresolvedPlacementAnchor):
 		return &commandError{Code: "UNRESOLVED_PLACEMENT_ANCHOR", Message: message, Hint: "Run cue impact to find affected placements. Restore the retained material or remove and recreate each affected placement against a confirmed mark."}
+	case errors.Is(err, project.ErrInvalidEnvelope):
+		return &commandError{Code: "INVALID_GAIN_ENVELOPE", Message: message, Hint: "Use Scene.set_envelopes with the dry master digest, nonoverlapping in-bounds intervals, and valid targets and fades."}
+	case errors.Is(err, project.ErrStaleDryTiming):
+		return &commandError{Code: "STALE_DRY_TIMING", Message: message, Hint: "Audition the current dry master, recheck the affected timing, then bind the intervals or recreate the replacement."}
 	case errors.Is(err, project.ErrInvalidPlacement):
 		return &commandError{Code: "INVALID_PLACEMENT", Message: message, Hint: "Use a unique placement ID, whole dry library audio and valid timeline and treatment settings. See cue api Scene.place."}
 	case errors.Is(err, project.ErrPlacementMixMissing):

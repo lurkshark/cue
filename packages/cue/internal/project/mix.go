@@ -1,8 +1,10 @@
 package project
 
 import (
+	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
@@ -29,10 +31,13 @@ type MixSource struct {
 
 type MixReport struct {
 	MixSource
-	Edit       string `json:"edit,omitempty"`
-	SampleRate int    `json:"sample_rate"`
-	Channels   int    `json:"channels"`
-	Frames     int64  `json:"frames"`
+	Edit         string `json:"edit,omitempty"`
+	MasterSHA256 string `json:"master_sha256,omitempty"`
+	MixRef       string `json:"mix_ref,omitempty"`
+	Guidance     string `json:"guidance,omitempty"`
+	SampleRate   int    `json:"sample_rate"`
+	Channels     int    `json:"channels"`
+	Frames       int64  `json:"frames"`
 	media.MixLevels
 	TimeMap  media.MixTimeMap   `json:"time_map"`
 	Warnings []media.CutWarning `json:"warnings,omitempty"`
@@ -45,8 +50,102 @@ type SceneMix struct {
 	edit *PerformanceEdit
 }
 
+// CheckSceneMix meters the active finishing settings without writing media.
+func (p *Project) CheckSceneMix(ref, draftPath string) (Identity, MixReport, error) {
+	view, err := p.Inspect(context.Background())
+	if err != nil {
+		return Identity{}, MixReport{}, err
+	}
+	defer view.Close()
+
+	id := strings.TrimPrefix(ref, ScenePrefix)
+	if !catalogID.MatchString(id) {
+		return Identity{}, MixReport{}, invalidSceneID(ref)
+	}
+	if draftPath == "" {
+		settings, err := view.placementSettings(id)
+		if err != nil {
+			return Identity{}, MixReport{}, err
+		}
+		if settings.hasAutomation() {
+			report, err := view.checkPlacementMix(id, settings)
+			return view.Identity, report, err
+		}
+	}
+
+	mix, err := p.prepareSceneMix(view.tx, ref, draftPath, false)
+	if err != nil {
+		return Identity{}, MixReport{}, err
+	}
+	report, err := mix.Render(nil)
+	if err == nil && draftPath == "" {
+		report.MasterSHA256, err = mix.mix.SourceWAVDigest(view.tx.ctx.Err)
+	}
+	return view.Identity, report, err
+}
+
+func (v *Inspection) checkPlacementMix(id string, settings placementSettings) (MixReport, error) {
+	scene, err := v.Scene(id)
+	if err != nil {
+		return MixReport{}, err
+	}
+	take, edit, err := v.PlacementPerformance(id)
+	if err != nil {
+		return MixReport{}, err
+	}
+	if take.Ref == "" {
+		return MixReport{}, missingMixSelection(scene.Ref)
+	}
+	check := v.tx.ctx.Err
+	dry, err := v.project.readMixPerformance(take, edit, check)
+	if err != nil {
+		return MixReport{}, err
+	}
+	resolved, err := v.ResolvedPlacements(id, settings.Placements)
+	if err != nil {
+		return MixReport{}, err
+	}
+	reserve := placementScratch(check)
+	load := v.placementSoundLoader(reserve, check)
+	audio, levels, err := RenderPlacements(id, dry, resolved, settings.Envelopes, load, reserve, check, false)
+	if err != nil {
+		return MixReport{}, err
+	}
+	dryDigest, err := dry.WAVDigest(check)
+	if err != nil {
+		return MixReport{}, err
+	}
+	report := MixReport{
+		MixSource: mixSource(take, scene.Revision), SampleRate: media.StereoRate, Channels: 2,
+		Frames: audio.Frames(), MixLevels: levels, MasterSHA256: dryDigest,
+		TimeMap: media.MixTimeMap{Spans: slices.Collect(audio.Contributors())},
+	}
+	if edit != nil {
+		report.Edit, report.Warnings = edit.Ref, edit.Warnings
+	}
+	if hasReplacement(resolved) {
+		report.Guidance = "Replacement suppresses the original sound, including any dialogue under the patch. Audition the span with surrounding speech."
+	}
+	saved, err := v.tx.placementMix("scene_id", id)
+	if err == nil && saved != nil && saved.digest == audio.Metadata().Digest {
+		report.MixRef = saved.ref
+	}
+	return report, err
+}
+
 func (p *Project) PrepareSceneMix(ref, draftPath string, final bool) (SceneMix, error) {
-	identity, sceneRevision, take, edit, err := p.mixSelection(ref, draftPath == "", final)
+	tx, err := p.beginCatalog(catalogRead)
+	if err != nil {
+		return SceneMix{}, err
+	}
+	if tx != nil {
+		defer tx.close()
+	}
+	return p.prepareSceneMix(tx, ref, draftPath, final)
+}
+
+func (p *Project) prepareSceneMix(tx *catalogTx, ref, draftPath string, final bool) (SceneMix, error) {
+	identity, sceneRevision, take, edit, err := p.mixSelection(tx, ref, draftPath == "", final)
 	if err != nil {
 		return SceneMix{}, err
 	}
@@ -60,21 +159,9 @@ func (p *Project) PrepareSceneMix(ref, draftPath string, final bool) (SceneMix, 
 			return SceneMix{}, sceneProblem(ErrMixDraftSource, take.Ref, "audio_sha256 must identify the selected take")
 		}
 	}
-	check := func() error { return nil }
-	var source media.Audio
-	if edit == nil {
-		source, err = p.readTakeAudio(take, check)
-		if err != nil {
-			return SceneMix{}, sceneProblem(ErrReviewSource, take.Ref, err.Error())
-		}
-	} else {
-		if err := p.verifyOriginal(take); err != nil {
-			return SceneMix{}, sceneProblem(ErrReviewSource, take.Ref, err.Error())
-		}
-		source, err = p.readPerformanceEdit(*edit, check)
-		if err != nil {
-			return SceneMix{}, err
-		}
+	source, err := p.readMixPerformance(take, edit, tx.ctx.Err)
+	if err != nil {
+		return SceneMix{}, err
 	}
 	var mix media.Mix
 	if draftPath == "" {
@@ -89,26 +176,34 @@ func (p *Project) PrepareSceneMix(ref, draftPath string, final bool) (SceneMix, 
 		}
 		return SceneMix{}, sceneProblem(ErrInvalidMixDraft, draftPath, err.Error())
 	}
-	return SceneMix{
-		Identity: identity, mix: mix, edit: edit,
-		MixSource: MixSource{
-			Scene: take.Scene, SceneRevision: sceneRevision, Take: take.Ref, SourceDigest: take.Digest,
-			SourceSampleRate: take.SampleRate, SourceFrames: take.Frames, SourceDurationMS: take.DurationMS,
-		},
-	}, nil
+	return SceneMix{Identity: identity, mix: mix, edit: edit, MixSource: mixSource(take, sceneRevision)}, nil
 }
 
-func (p *Project) mixSelection(ref string, activeEdit, final bool) (Identity, string, Take, *PerformanceEdit, error) {
+func mixSource(take Take, sceneRevision string) MixSource {
+	return MixSource{
+		Scene: take.Scene, SceneRevision: sceneRevision, Take: take.Ref, SourceDigest: take.Digest,
+		SourceSampleRate: take.SampleRate, SourceFrames: take.Frames, SourceDurationMS: take.DurationMS,
+	}
+}
+
+func (p *Project) readMixPerformance(take Take, edit *PerformanceEdit, check func() error) (media.Audio, error) {
+	if edit == nil {
+		source, err := p.readTakeAudio(take, check)
+		if err != nil {
+			return media.Audio{}, sceneProblem(ErrReviewSource, take.Ref, err.Error())
+		}
+		return source, nil
+	}
+	if err := p.verifyOriginal(take); err != nil {
+		return media.Audio{}, sceneProblem(ErrReviewSource, take.Ref, err.Error())
+	}
+	return p.readPerformanceEdit(*edit, check)
+}
+
+func (p *Project) mixSelection(tx *catalogTx, ref string, activeEdit, final bool) (Identity, string, Take, *PerformanceEdit, error) {
 	id := strings.TrimPrefix(ref, ScenePrefix)
 	if !catalogID.MatchString(id) {
 		return Identity{}, "", Take{}, nil, invalidSceneID(ref)
-	}
-	tx, err := p.beginCatalog(catalogRead)
-	if err != nil {
-		return Identity{}, "", Take{}, nil, err
-	}
-	if tx != nil {
-		defer tx.close()
 	}
 	scene, err := tx.scene(id)
 	if err != nil {

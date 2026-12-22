@@ -7,13 +7,50 @@ import (
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 )
 
+func (mix stagedPlacementMix) changedSpans() []ReviewSpan {
+	edits := mix.placements
+	spans := changedPlacementSpans(edits)
+	before, current := edits.before.Envelopes, edits.current.Envelopes
+	if before.equal(current) {
+		return spans
+	}
+	sameMaster := before.MasterSHA256 == current.MasterSHA256
+	// Use the actual dry length so a rounded-up EOF cannot widen a fade-out's
+	// affected span beyond the last changed frame.
+	byInterval := make(map[EnvelopeInterval]int64, len(before.Intervals)+len(current.Intervals))
+	for _, e := range before.Intervals {
+		byInterval[e] = before.DryFrames
+	}
+	for _, e := range current.Intervals {
+		if _, exists := byInterval[e]; sameMaster && exists {
+			delete(byInterval, e)
+		} else {
+			byInterval[e] = max(byInterval[e], current.DryFrames)
+		}
+	}
+	for e, dryFrames := range byInterval {
+		if !e.Mute && e.GainDB == 0 {
+			continue
+		}
+		start, end := e.frameBounds(dryFrames)
+		if e.FadeInMS != 0 {
+			start++
+		}
+		if e.FadeOutMS != 0 {
+			end--
+		}
+		spans = append(spans, ReviewSpan{start, end})
+	}
+	return spans
+}
+
 func changedPlacementSpans(edits stagedPlacements) []ReviewSpan {
 	var spans []ReviewSpan
-	before := make(map[string]Placement, len(edits.before))
-	for _, p := range edits.before {
+	before := make(map[string]Placement, len(edits.before.Placements))
+	for _, p := range edits.before.Placements {
 		before[p.ID] = p
 	}
-	for _, p := range edits.current {
+	for _, p := range edits.current.Placements {
 		old, exists := before[p.ID]
 		delete(before, p.ID)
 		if exists && equalPlacements(old, p) {
@@ -101,7 +138,7 @@ func (w *WorkingCopy) placementIssueWindow(tx *catalogTx, id string, issue Issue
 	for _, window := range windows {
 		if !overlapsPlacement(window, changes) {
 			return ReviewSpan{}, sceneProblem(ErrRepairScope, IssuePrefix+issue.ID,
-				"the evidence maps to multiple passages and only some are changed by placements; clarify which passage needs repair")
+				"the evidence maps to multiple passages and only some are changed by the mix; clarify which passage needs repair")
 		}
 	}
 	frames := mix.frames

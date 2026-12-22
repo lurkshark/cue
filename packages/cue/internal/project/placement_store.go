@@ -78,9 +78,10 @@ func (c *catalogTx) placementMix(column, value string) (*placementMix, error) {
 	return &m, nil
 }
 
-func (c *catalogTx) scenePlacements(id, at string) ([]Placement, error) {
+func (c *catalogTx) scenePlacementSettings(id, at string) (placementSettings, error) {
+	var settings placementSettings
 	if c == nil || !c.hasPlacementMixes {
-		return nil, nil
+		return settings, nil
 	}
 	var body string
 	query := `SELECT placements FROM scene_placement_mixes WHERE scene_id = ?`
@@ -92,18 +93,23 @@ func (c *catalogTx) scenePlacements(id, at string) ([]Placement, error) {
 	}
 	err := c.QueryRow(query+` ORDER BY position DESC LIMIT 1`, args...).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return settings, nil
 	}
 	if err != nil {
-		return nil, err
+		return settings, err
 	}
-	var placements []Placement
-	err = json.Unmarshal([]byte(body), &placements)
-	return placements, err
+	if strings.HasPrefix(body, "[") || body == "null" {
+		// Earlier mix records contain only the placement array.
+		err = json.Unmarshal([]byte(body), &settings.Placements)
+	} else {
+		err = json.Unmarshal([]byte(body), &settings)
+	}
+	return settings, err
 }
 
 func (v *Inspection) ScenePlacementInfo(id, at string) ([]PlacementInfo, error) {
-	rows, err := v.tx.scenePlacements(id, at)
+	settings, err := v.tx.scenePlacementSettings(id, at)
+	rows := settings.Placements
 	if err != nil {
 		return nil, err
 	}
@@ -128,8 +134,8 @@ type stagedPlacementMix struct {
 	placements         stagedPlacements
 }
 
-func (w *WorkingCopy) StagePlacementMix(id string, audio, performance media.Audio, take Take, edit *PerformanceEdit, items []Placement) error {
-	before, err := w.tx.scenePlacements(id, "")
+func (w *WorkingCopy) StagePlacementMix(id string, audio, performance media.Audio, take Take, edit *PerformanceEdit, items []Placement, envelopes GainEnvelopes) error {
+	before, err := w.tx.scenePlacementSettings(id, "")
 	if err != nil {
 		return err
 	}
@@ -137,7 +143,8 @@ func (w *WorkingCopy) StagePlacementMix(id string, audio, performance media.Audi
 	for _, placement := range items {
 		frames = max(frames, placement.EndFrame)
 	}
-	w.edits.placementMixes[id] = stagedPlacementMix{audio, performance, take, edit, frames, stagedPlacements{before, items}}
+	current := placementSettings{Placements: items, Envelopes: envelopes}
+	w.edits.placementMixes[id] = stagedPlacementMix{audio, performance, take, edit, frames, stagedPlacements{before, current}}
 	return nil
 }
 
@@ -175,7 +182,7 @@ func (c RunCommit) writePlacementMixes(tx *catalogTx, repairs map[string][]repai
 				}
 			}
 		}
-		if err := tx.linkPlacementRechecks(id, ref, mix.audio.Frames(), staged); err != nil {
+		if err := tx.linkPlacementRechecks(id, ref, mix); err != nil {
 			return err
 		}
 		p := c.work.project
@@ -203,11 +210,12 @@ func (c *catalogTx) linkPlacementRepair(ref string, issue Issue, window ReviewSp
 	return err
 }
 
-func (c *catalogTx) linkPlacementRechecks(id, ref string, frames int64, staged stagedPlacements) error {
+func (c *catalogTx) linkPlacementRechecks(id, ref string, mix stagedPlacementMix) error {
+	frames := mix.frames
 	if frames == 0 || !c.hasIssueOutcomeEvents {
 		return nil
 	}
-	changes := changedPlacementSpans(staged)
+	changes := mix.changedSpans()
 	if len(changes) == 0 {
 		return nil
 	}
@@ -262,50 +270,65 @@ func (w *WorkingCopy) stageAnchoredProposalMixes(render bool) error {
 	if !w.tx.hasPlacementMixes {
 		return nil
 	}
-	remaining := int64(128 << 20)
-	reserve := func(bytes int64) error {
-		remaining -= bytes
-		if remaining < 0 {
-			return ErrPlacementMixLimit
+	reserve := placementScratch(w.tx.ctx.Err)
+	load := w.placementSoundLoader(reserve, w.tx.ctx.Err)
+	for _, id := range slices.Sorted(maps.Keys(w.edits.performance)) {
+		settings, err := w.placementSettings(id)
+		if err != nil {
+			return err
 		}
-		return w.tx.ctx.Err()
+		if !settings.hasAutomation() && !slices.ContainsFunc(settings.Placements, func(p Placement) bool { return p.Source != nil }) {
+			continue
+		}
+		resolved, err := w.ResolvedPlacements(id, settings.Placements)
+		if err != nil {
+			return err
+		}
+		edit := w.edits.performance[id]
+		var mix media.Audio
+		if render {
+			mix, _, err = RenderPlacements(id, edit.audio, resolved, settings.Envelopes, load, reserve, w.tx.ctx.Err, true)
+		} else {
+			err = checkDryTiming(id, edit.audio, resolved, settings.Envelopes, w.tx.ctx.Err)
+		}
+		if err != nil {
+			return err
+		}
+		if err := w.StagePlacementMix(id, mix, edit.audio, edit.take, edit.previous, resolved, settings.Envelopes); err != nil {
+			return err
+		}
 	}
-	load := func(id string) (media.Audio, error) {
-		sound, err := w.Sound(id)
+	return nil
+}
+
+func (v *Inspection) placementSoundLoader(reserve func(int64) error, check func() error) func(string) (media.Audio, error) {
+	loaded := make(map[string]media.Audio)
+	return func(id string) (media.Audio, error) {
+		if audio, ok := loaded[id]; ok {
+			return audio, nil
+		}
+		sound, err := v.Sound(id)
 		if err != nil {
 			return media.Audio{}, err
 		}
 		if err := reserve(sound.Frames * media.StereoFrameBytes); err != nil {
 			return media.Audio{}, err
 		}
-		return w.ReadSoundAudio(sound, w.tx.ctx.Err)
+		audio, err := v.ReadSoundAudio(sound, check)
+		if err == nil {
+			loaded[id] = audio
+		}
+		return audio, err
 	}
-	for _, id := range slices.Sorted(maps.Keys(w.edits.performance)) {
-		items, err := w.Placements(id)
-		if err != nil {
-			return err
+}
+
+func placementScratch(check func() error) func(int64) error {
+	remaining := int64(128 << 20)
+	return func(bytes int64) error {
+		remaining -= bytes
+		if remaining < 0 {
+			return ErrPlacementMixLimit
 		}
-		if !slices.ContainsFunc(items, func(p Placement) bool { return p.Source != nil }) {
-			continue
-		}
-		resolved, err := w.ResolvedPlacements(id, items)
-		if err != nil {
-			return err
-		}
-		if err := RequireResolvedPlacements(resolved); err != nil {
-			return err
-		}
-		edit := w.edits.performance[id]
-		var mix media.Audio
-		if render {
-			mix, err = RenderPlacements(id, edit.audio, resolved, load, reserve, w.tx.ctx.Err)
-			if err != nil {
-				return err
-			}
-		}
-		if err := w.StagePlacementMix(id, mix, edit.audio, edit.take, edit.previous, resolved); err != nil {
-			return err
-		}
+		return check()
 	}
-	return nil
 }

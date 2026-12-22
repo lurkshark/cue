@@ -328,6 +328,7 @@ func scriptError(err error) *commandError {
 		errors.Is(err, project.ErrMixOverload), errors.Is(err, project.ErrRepairScope),
 		errors.Is(err, project.ErrRepairLink), errors.Is(err, project.ErrUnresolvedPlacementAnchor), errors.Is(err, project.ErrInvalidPlacement), errors.Is(err, project.ErrInvalidPerformanceEdit), errors.Is(err, project.ErrIssueMissing), errors.Is(err, project.ErrIssueID),
 		errors.Is(err, project.ErrMixSelection), errors.Is(err, project.ErrMixStrategy),
+		errors.Is(err, project.ErrInvalidEnvelope), errors.Is(err, project.ErrStaleDryTiming),
 		errors.Is(err, project.ErrSourceMissing), errors.Is(err, project.ErrSourceID),
 		errors.Is(err, project.ErrSceneID), errors.Is(err, project.ErrSceneConflict), errors.Is(err, project.ErrInvalidScene),
 		errors.Is(err, project.ErrSceneActive), errors.Is(err, project.ErrSceneReason),
