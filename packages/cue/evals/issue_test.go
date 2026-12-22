@@ -22,6 +22,12 @@ func Test_CUE_035_Citation(t *testing.T) {
 	sameVersion(t, got, r)
 	issue := got["issue"].(map[string]any)
 	id := field(t, issue, "id")
+	obs := issue["observation"].(map[string]any)
+	equal(t, obs["sha256"], field(t, r, "sha256"))
+	equal(t, obs["revision"], rev)
+	equal(t, obs["start_frame"], float64(50))
+	equal(t, obs["end_frame"], float64(100))
+	equal(t, obs["text"], "early")
 	equal(t, issue["scene_id"], "dock")
 	equal(t, issue["observation"], cited)
 	equal(t, issue["expectation"], "late")
@@ -47,7 +53,7 @@ func Test_CUE_036_IssueErrors(t *testing.T) {
 	heard(t, "", rev, "0", "100", "late ring")
 	run(t, "NO_ISSUE", "show", "issue")
 	for _, a := range [][]string{{"help"}, {"next"}} {
-		contains(t, strings.ToLower(field(t, run(t, "", a...), "guidance")), "issue", "--revision", "--expect", "--compare", "edit", "retake", "accept")
+		contains(t, strings.ToLower(field(t, run(t, "", a...), "guidance")), "issue", "--revision", "--expect", "--compare", "edit", "retake", "accept", "number", "no purchase")
 	}
 	for _, c := range [][]string{{"STALE_PROJECT", "1", "old", "a", "b"}, {"INVALID_NOTE", "0", rev, "a", "b"}, {"INVALID_NOTE", "2", rev, "a", "b"}, {"INVALID_NOTE", "x", rev, "a", "b"}, {"INVALID_ISSUE", "1", rev, " ", "b"}, {"INVALID_ISSUE", "1", rev, "a", "\n"}, {"ISSUE_EXISTS", "1", rev, "a", "b"}} {
 		if c[0] == "ISSUE_EXISTS" {
@@ -68,7 +74,7 @@ func Test_CUE_037_TopicHelp(t *testing.T) {
 		for _, topic := range []string{"scene", "repair"} {
 			before := snapshot(t)
 			guide := field(t, run(t, "", topic, "--help"), "guidance")
-			contains(t, strings.ToLower(guide), "script", "fixed", "note", "shorter", "frame")
+			contains(t, strings.ToLower(guide), "script", "fixed", "note", "shorter", "frame", "wav", "too large")
 			equal(t, snapshot(t), before)
 		}
 	}
