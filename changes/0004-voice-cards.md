@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T083149-16725a2302c386935b780a1e
 ---
 
@@ -36,7 +36,11 @@ Updating a card MUST require the current content revision, retain its stable ide
 - The CGO-disabled evals ran with a writable Go build cache and `GOPROXY=off`. Both CUE-010 evals failed because valid voice imports returned `USAGE`. For CUE-011, a scoped `--base` invocation returned `USAGE` instead of `NO_PROJECT`, and the revision and rejection cases could not create their prerequisite cards. All earlier module evals passed.
 - `fireweed verify voice-cards` accepted the fail-first results and reported the existing CUE-005 case-count warning.
 - Both IDs can be implemented in the writable `packages/cue/internal/entry/run.go` and `packages/cue/internal/project/` files. The entry package can route voice import, show, and status and encode their results. The project package can validate cards and apply guarded updates through its catalog transactions. The retained `packages/cue/api.go` already supports the evals.
+## Audit
+
+No findings; checked CUE-010, CUE-011
 ## Provenance
 
 - evals 2026-12-22T08:35:54.318521Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=52 failing=4 passing=48
+- audit 2026-12-22T08:36:17.713031Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
