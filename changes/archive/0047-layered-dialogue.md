@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261222T194427-d505261c6d8ab4d442ee166b
 ---
 
@@ -39,12 +39,18 @@ An effect insert MUST advance the next line by each ordered offset and trimmed d
 - `normalize_peak` is a linear full-scale target for the trimmed direct signal before the existing fade, gain, pan, and room treatment settings. `trim_start_ms` and `trim_end_ms` reuse the existing placement trim convention.
 - The mix-check report and render manifest use `clock: "chapter"`, the existing `time_map.spans` convention, ordered `gaps` with `name`, `source_frame`, `start_frame`, and `end_frame`, and `speech_spans` with `cue`, `start_frame`, and `end_frame` from confirmed performance marks. Resolved `layers` are keyed by cue and report `source_digest`, the trimmed working-frame bounds `source_start_frame` and `source_end_frame`, and chapter-local `start_frame`, `direct_end_frame`, and `end_frame`.
 - Invalid draft settings use `INVALID_MIX_DRAFT` with the affected gap or cue as subject when available. Reuse `RECORDING_CHECK_FAILED` for an absent selected recording and `STALE_AUDIO_SOURCE` for an altered recording or digest mismatch, naming the cue for a layer and the take for the dialogue.
+- Gap cuts are strictly increasing on the selected performance's working clock. An insert or an unfaded interior fixed gap uses the existing stereo cut threshold, and a cut through a confirmed speech span is invalid even with a fade.
+- A gap on a confirmed line's start shifts that line, and a gap on its end follows the line. Tail silence follows the later of dry dialogue end and the final treated layer frame.
+- An omitted gap or layer collection is empty. Normalize a nonsilent trimmed signal to a target above zero and at most one.
 
 ## Notes
 
 - `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(118|119|120)_' -count=1` compiled and ran through `cue.RunWith` with synthetic PCM and a transport that rejects HTTP requests. All six new top-level evals reached the layered draft commands and failed because the current mix route returns `INVALID_RECORDING_JOB` for layered scenes.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify layered-dialogue` passed the evals phase and accepted the fail-first results. Fireweed reported existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117. `git diff --check` passed.
 - Implementation can extend the writable command and help files `packages/cue/internal/entry/mix.go` and `help.go`, draft parsing and mix preparation in `packages/cue/internal/project/mix_draft.go` and `mix.go`, and the writable PCM editing and treatment files in `packages/cue/internal/media/`. The retained facade already builds.
+- Implementation passed all six CUE-118 through CUE-120 evals with `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(118|119|120)_' -count=1`. The fixtures exercised mix-check, preview render, and WAV export through `cue.RunWith` with offline PCM.
+- `CGO_ENABLED=0 GOPROXY=off fireweed verify layered-dialogue` passed the implementation phase. It reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117. `git diff --check` passed.
+
 ## Audit
 
 No findings; checked CUE-118, CUE-119, CUE-120
@@ -52,4 +58,5 @@ No findings; checked CUE-118, CUE-119, CUE-120
 
 - evals 2026-12-22T19:52:42.96129Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=821 failing=24 passing=797
 - audit 2026-12-22T19:53:41.642751Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-22T20:01:46.457286Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=821 failing=0 passing=821
 

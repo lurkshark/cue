@@ -359,6 +359,15 @@ Apply envelope gain to the finished dry scene before new placements. Ramp linear
 ### CUE-117
 Reject overlapping or out-of-bounds intervals, incompatible targets and fades longer than the interval. A changed dry digest MUST invalidate affected timings until rechecked. A local replace_ms placement may suppress the original only for a validated span fitting both signals. Guidance MUST warn about dialogue under the patch. Muting a disputed interval or replacing it requires current edit authority before persistence.
 
+### CUE-118
+Cue MUST construct a stereo dialogue timeline from the selected performance. Support ordered named gaps at valid original offsets with boundary fades and optional leading silence. Preserve explicit fixed pauses. Rebase later positions exactly once. Return the named gaps, source map, speech spans and chapter-local clock.
+
+### CUE-119
+Cue MUST resolve isolated selected effects, ambience and imported music by cue and digest. Place each relative to start, a named gap, speech end or finish plus signed offset. Apply trim, requested peak normalization, fades, gain, pan and treatment once. Reject missing or stale layers, conflicting anchors, unsafe cuts and out-of-bounds starts with the responsible ID.
+
+### CUE-120
+An effect insert MUST advance the next line by each ordered offset and trimmed direct duration plus the final hold, which defaults to zero. Recalculate from source frames after every trim. Place subsequent effects relative to the preceding direct end. Reflections may overlap later speech and extend the render without delaying dialogue. Reject invalid or repeated effect IDs, negative insert offsets and nonquiet cuts.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -882,3 +891,21 @@ Reject overlapping or out-of-bounds intervals, incompatible targets and fades lo
 - gain-automation: A positive `replace_ms` binds the suppression span to the current dry master digest. After a dry change, reaudition the span and recreate the replacement placement. An omitted or zero duration leaves the placement additive.
 
 - gain-automation: The scene form of `mix-check` returns `master_sha256` for the dry edit and measures the mix when automation is active. `master` continues to export the dry edit.
+
+- layered-dialogue: A layered draft uses `version: 1`, optional `lead_in_ms`, an ordered `gaps` array, and a `layers` object keyed by bare sound cue ID. Each gap uses `name` and original-clock `at_ms`, with optional `duration_ms` for a fixed pause and `fade_ms` for linear fades at the two dialogue boundaries.
+
+- layered-dialogue: Each layer's `audio_sha256` binds the selected recording for its cue. A standalone layer selects exactly one of `anchor: "start"` for chapter frame zero, `anchor: "finish"` for dry dialogue end, `gap: NAME` for the named gap's start, or `after: CUE` for the confirmed line's rebased end. The resolved start must lie from chapter zero through dry dialogue end, inclusive, and the layer may extend beyond that boundary.
+
+- layered-dialogue: An insert gap lists its layer IDs in `effects`. An inserted layer's `offset_ms` is relative to the gap start or the preceding layer's direct end, and `hold_ms` follows the last direct end. Only cues named by the draft participate in the mix.
+
+- layered-dialogue: `normalize_peak` is a linear full-scale target for the trimmed direct signal before the existing fade, gain, pan, and room treatment settings. `trim_start_ms` and `trim_end_ms` reuse the existing placement trim convention.
+
+- layered-dialogue: The mix-check report and render manifest use `clock: "chapter"`, the existing `time_map.spans` convention, ordered `gaps` with `name`, `source_frame`, `start_frame`, and `end_frame`, and `speech_spans` with `cue`, `start_frame`, and `end_frame` from confirmed performance marks. Resolved `layers` are keyed by cue and report `source_digest`, the trimmed working-frame bounds `source_start_frame` and `source_end_frame`, and chapter-local `start_frame`, `direct_end_frame`, and `end_frame`.
+
+- layered-dialogue: Invalid draft settings use `INVALID_MIX_DRAFT` with the affected gap or cue as subject when available. Reuse `RECORDING_CHECK_FAILED` for an absent selected recording and `STALE_AUDIO_SOURCE` for an altered recording or digest mismatch, naming the cue for a layer and the take for the dialogue.
+
+- layered-dialogue: Gap cuts are strictly increasing on the selected performance's working clock. An insert or an unfaded interior fixed gap uses the existing stereo cut threshold, and a cut through a confirmed speech span is invalid even with a fade.
+
+- layered-dialogue: A gap on a confirmed line's start shifts that line, and a gap on its end follows the line. Tail silence follows the later of dry dialogue end and the final treated layer frame.
+
+- layered-dialogue: An omitted gap or layer collection is empty. Normalize a nonsilent trimmed signal to a target above zero and at most one.

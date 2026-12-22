@@ -271,17 +271,19 @@ func (a Audio) splice(start, end int64, material Audio, overlap int64, reserve f
 	return result, nil
 }
 
+const quietCutPeak = 104 // About -50 dBFS.
+
 func (a Audio) cutWarning(cut int64) (CutWarning, bool) {
-	const quietPeak, searchFrames = 104, StereoRate / 100 // About -50 dBFS and 10 ms.
+	const searchFrames = StereoRate / 100
 	if cut <= 0 || cut >= a.Frames() {
 		return CutWarning{}, false
 	}
 	peak := a.boundaryPeak(cut)
-	if peak <= quietPeak {
+	if peak <= quietCutPeak {
 		return CutWarning{}, false
 	}
 	suggested := cut
-	for delta := int64(1); delta <= searchFrames && peak > quietPeak; delta++ {
+	for delta := int64(1); delta <= searchFrames && peak > quietCutPeak; delta++ {
 		for _, candidate := range []int64{cut - delta, cut + delta} {
 			if candidate > 0 && candidate < a.Frames() {
 				if level := a.boundaryPeak(candidate); level < peak {

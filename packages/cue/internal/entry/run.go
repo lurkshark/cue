@@ -912,9 +912,9 @@ func projectError(err error) *commandError {
 	case errors.Is(err, project.ErrProposalAltered):
 		return &commandError{Code: "PROPOSAL_ALTERED", Message: message, Hint: "Choose an intact proposal or save a fresh preview with cue run --propose FILE."}
 	case errors.Is(err, project.ErrMixDraftSource):
-		return &commandError{Code: "STALE_AUDIO_SOURCE", Message: message, Hint: "Use the selected take's digest from cue show take:ID and recheck the draft's cut times."}
+		return &commandError{Code: "STALE_AUDIO_SOURCE", Message: message, Hint: "Use the selected take's digest from cue show take:ID and recheck timing against that recording."}
 	case errors.Is(err, project.ErrInvalidMixDraft):
-		return &commandError{Code: "INVALID_MIX_DRAFT", Message: message, Hint: "Run cue help mix-check for the draft JSON fields and valid cut ranges."}
+		return &commandError{Code: "INVALID_MIX_DRAFT", Message: message, Hint: "Run cue help mix-check for the draft JSON fields and valid timing settings."}
 	case errors.Is(err, project.ErrInvalidMixJoin):
 		return &commandError{Code: "INVALID_MIX_JOIN", Message: message, Hint: "Use the name of the second or a later cut, or omit JOIN for the first available join."}
 	case errors.Is(err, project.ErrMixOverload):

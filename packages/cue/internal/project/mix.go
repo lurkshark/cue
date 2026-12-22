@@ -31,6 +31,7 @@ type MixSource struct {
 
 type MixReport struct {
 	MixSource
+	*LayeredMixReport
 	Edit         string `json:"edit,omitempty"`
 	MasterSHA256 string `json:"master_sha256,omitempty"`
 	MixRef       string `json:"mix_ref,omitempty"`
@@ -46,8 +47,9 @@ type MixReport struct {
 type SceneMix struct {
 	Identity
 	MixSource
-	mix  media.Mix
-	edit *PerformanceEdit
+	mix     media.Mix
+	edit    *PerformanceEdit
+	layered *layeredMix
 }
 
 // CheckSceneMix meters the active finishing settings without writing media.
@@ -73,7 +75,7 @@ func (p *Project) CheckSceneMix(ref, draftPath string) (Identity, MixReport, err
 		}
 	}
 
-	mix, err := p.prepareSceneMix(view.tx, ref, draftPath, false)
+	mix, err := p.prepareSceneMix(view.tx, ref, draftPath, false, false)
 	if err != nil {
 		return Identity{}, MixReport{}, err
 	}
@@ -133,7 +135,7 @@ func (v *Inspection) checkPlacementMix(id string, settings placementSettings) (M
 	return report, err
 }
 
-func (p *Project) PrepareSceneMix(ref, draftPath string, final bool) (SceneMix, error) {
+func (p *Project) PrepareSceneMix(ref, draftPath string, audition bool) (SceneMix, error) {
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
 		return SceneMix{}, err
@@ -141,13 +143,39 @@ func (p *Project) PrepareSceneMix(ref, draftPath string, final bool) (SceneMix, 
 	if tx != nil {
 		defer tx.close()
 	}
-	return p.prepareSceneMix(tx, ref, draftPath, final)
+	return p.prepareSceneMix(tx, ref, draftPath, draftPath == "", audition)
 }
 
-func (p *Project) prepareSceneMix(tx *catalogTx, ref, draftPath string, final bool) (SceneMix, error) {
-	identity, sceneRevision, take, edit, err := p.mixSelection(tx, ref, draftPath == "", final)
+func (p *Project) prepareSceneMix(tx *catalogTx, ref, draftPath string, final, audition bool) (SceneMix, error) {
+	id := strings.TrimPrefix(ref, ScenePrefix)
+	if !catalogID.MatchString(id) {
+		return SceneMix{}, invalidSceneID(ref)
+	}
+	scene, err := tx.scene(id)
 	if err != nil {
 		return SceneMix{}, err
+	}
+	strategy, selections, err := tx.recordingState()
+	if err != nil {
+		return SceneMix{}, err
+	}
+	layered := strategy == "layered-scene@1" && draftPath != "" && !audition
+	if err := checkMixSceneReadiness(scene.SceneSummary, scene.retired); err != nil {
+		return SceneMix{}, err
+	}
+	if !layered && strategy != "integrated-scene@1" {
+		return SceneMix{}, sceneProblem(ErrMixStrategy, scene.Ref, "use an integrated scene or supply a layered draft to mix-check or render")
+	}
+	identity, take, edit, err := p.mixSelection(tx, id, selections[id][performanceJob], draftPath == "", final)
+	if err != nil {
+		return SceneMix{}, err
+	}
+	if layered {
+		mix, err := p.prepareLayeredMix(tx, scene, take, selections[id], draftPath)
+		if err != nil {
+			return SceneMix{}, err
+		}
+		return SceneMix{Identity: identity, MixSource: mixSource(take, scene.revision), layered: &mix}, nil
 	}
 	var draft mixDraft
 	if draftPath != "" {
@@ -176,7 +204,7 @@ func (p *Project) prepareSceneMix(tx *catalogTx, ref, draftPath string, final bo
 		}
 		return SceneMix{}, sceneProblem(ErrInvalidMixDraft, draftPath, err.Error())
 	}
-	return SceneMix{Identity: identity, mix: mix, edit: edit, MixSource: mixSource(take, sceneRevision)}, nil
+	return SceneMix{Identity: identity, mix: mix, edit: edit, MixSource: mixSource(take, scene.revision)}, nil
 }
 
 func mixSource(take Take, sceneRevision string) MixSource {
@@ -200,63 +228,55 @@ func (p *Project) readMixPerformance(take Take, edit *PerformanceEdit, check fun
 	return p.readPerformanceEdit(*edit, check)
 }
 
-func (p *Project) mixSelection(tx *catalogTx, ref string, activeEdit, final bool) (Identity, string, Take, *PerformanceEdit, error) {
-	id := strings.TrimPrefix(ref, ScenePrefix)
-	if !catalogID.MatchString(id) {
-		return Identity{}, "", Take{}, nil, invalidSceneID(ref)
-	}
-	scene, err := tx.scene(id)
-	if err != nil {
-		return Identity{}, "", Take{}, nil, err
-	}
-	strategy, selections, err := tx.recordingState()
-	if err != nil {
-		return Identity{}, "", Take{}, nil, err
-	}
-	if err := checkMixScene(scene.SceneSummary, scene.retired, strategy); err != nil {
-		return Identity{}, "", Take{}, nil, err
-	}
+func (p *Project) mixSelection(tx *catalogTx, id, takeID string, activeEdit, final bool) (Identity, Take, *PerformanceEdit, error) {
 	if final {
 		view := Inspection{tx: tx, project: p}
 		items, err := view.Placements(id)
 		if err != nil {
-			return Identity{}, "", Take{}, nil, err
+			return Identity{}, Take{}, nil, err
 		}
 		resolved, err := view.ResolvedPlacements(id, items)
 		if err != nil {
-			return Identity{}, "", Take{}, nil, err
+			return Identity{}, Take{}, nil, err
 		}
 		if err := RequireResolvedPlacements(resolved); err != nil {
-			return Identity{}, "", Take{}, nil, err
+			return Identity{}, Take{}, nil, err
 		}
 	}
-	takeID := selections[id][performanceJob]
 	if takeID == "" {
-		return Identity{}, "", Take{}, nil, missingMixSelection(scene.Ref)
+		return Identity{}, Take{}, nil, missingMixSelection(ScenePrefix + id)
 	}
 	take, err := tx.take(takeID)
 	if err != nil {
-		return Identity{}, "", Take{}, nil, err
+		return Identity{}, Take{}, nil, err
 	}
 	var edit *PerformanceEdit
 	if activeEdit {
 		edit, err = tx.currentEdit(take)
 		if err != nil {
-			return Identity{}, "", Take{}, nil, err
+			return Identity{}, Take{}, nil, err
 		}
 	}
 	identity, err := tx.identity(p.initial)
-	return identity, scene.revision, take, edit, err
+	return identity, take, edit, err
 }
 
 func checkMixScene(scene SceneSummary, retired bool, strategy string) error {
+	if err := checkMixSceneReadiness(scene, retired); err != nil {
+		return err
+	}
+	if strategy != "integrated-scene@1" {
+		return sceneProblem(ErrMixStrategy, scene.Ref, "use a scene with a selected integrated performance")
+	}
+	return nil
+}
+
+func checkMixSceneReadiness(scene SceneSummary, retired bool) error {
 	switch {
 	case retired:
 		return sceneProblem(ErrSceneRetired, scene.Ref, "restore the scene to finish its performance")
 	case scene.Draft:
 		return sceneProblem(ErrSceneDraft, scene.Ref, "mark the scene ready before finishing its performance")
-	case strategy != "integrated-scene@1":
-		return sceneProblem(ErrMixStrategy, scene.Ref, "use a scene with a selected integrated performance")
 	}
 	return nil
 }
@@ -266,6 +286,19 @@ func missingMixSelection(scene string) error {
 }
 
 func (m SceneMix) Render(w io.Writer) (MixReport, error) {
+	if m.layered != nil {
+		preview := m.layered
+		if w != nil {
+			if err := preview.audio.WriteWAV(w); err != nil {
+				return MixReport{}, err
+			}
+		}
+		return MixReport{
+			MixSource: m.MixSource, LayeredMixReport: &preview.report,
+			SampleRate: media.StereoRate, Channels: 2, Frames: preview.audio.Frames(),
+			MixLevels: preview.levels, TimeMap: media.MixTimeMap{Spans: slices.Collect(preview.audio.Contributors())},
+		}, nil
+	}
 	frames := m.mix.Frames()
 	levels, err := m.mix.Render(w, 0, frames)
 	if err != nil {

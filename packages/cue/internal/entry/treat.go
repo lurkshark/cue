@@ -1,7 +1,6 @@
 package entry
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -103,33 +102,7 @@ func readTreatment(path string) (media.Treatment, error) {
 		return settings, errors.New("settings must contain a single JSON object")
 	}
 	if acoustics != nil {
-		settings.Acoustics, err = decodeAcoustics(acoustics)
+		settings.Acoustics, err = project.DecodeAcoustics(acoustics)
 	}
 	return settings, err
-}
-
-func decodeAcoustics(body json.RawMessage) (media.Acoustics, error) {
-	var acoustics media.Acoustics
-	var reflections []json.RawMessage
-	_, err := decodeObjectFields(json.NewDecoder(bytes.NewReader(body)), map[string]any{
-		"highpass_hz": &acoustics.HighpassHz, "lowpass_hz": &acoustics.LowpassHz, "width": &acoustics.Width,
-		"end_pan": &acoustics.EndPan, "reflections": &reflections,
-	})
-	if err != nil {
-		return acoustics, fmt.Errorf("acoustics: %w", err)
-	}
-	if len(reflections) > media.MaxReflections {
-		return acoustics, fmt.Errorf("supply at most %d reflections", media.MaxReflections)
-	}
-	for i, raw := range reflections {
-		var tap media.Reflection
-		_, err := decodeObjectFields(json.NewDecoder(bytes.NewReader(raw)), map[string]any{
-			"delay_ms": &tap.DelayMS, "gain_db": &tap.GainDB, "pan": &tap.Pan, "lowpass_hz": &tap.LowpassHz,
-		})
-		if err != nil {
-			return acoustics, fmt.Errorf("reflection %d: %w", i+1, err)
-		}
-		acoustics.Reflections = append(acoustics.Reflections, tap)
-	}
-	return acoustics, nil
 }

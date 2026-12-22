@@ -46,7 +46,7 @@ func runMixCommand(p *project.Project, override string, args []string) (any, err
 			project.MixReport
 		}{projectResult{identity, next}, report}, nil
 	}
-	mix, err := p.PrepareSceneMix(scene, draft, draft == "")
+	mix, err := p.PrepareSceneMix(scene, draft, command == "audition")
 	if err != nil {
 		return nil, err
 	}

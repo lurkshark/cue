@@ -275,6 +275,7 @@ type PositionedTreatment struct {
 	StartFrame, ReplaceFrames int64
 	Name                      string
 	Treatment                 Treatment
+	InputGain                 float64 // Zero is the default unity gain.
 }
 
 // GainEnvelope operates in the finished dry signal's working frame clock.
@@ -286,6 +287,10 @@ type GainEnvelope struct {
 // MixPlacements accumulates the performance and every treatment at full
 // precision. Only the final sum is rounded and checked for PCM16 headroom.
 func MixPlacements(base Audio, placements []PositionedTreatment, envelopes []GainEnvelope, reserve func(int64) error, check func() error) (Audio, MixLevels, error) {
+	return mixPlacements(base, placements, envelopes, 0, reserve, check)
+}
+
+func mixPlacements(base Audio, placements []PositionedTreatment, envelopes []GainEnvelope, tailFrames int64, reserve func(int64) error, check func() error) (Audio, MixLevels, error) {
 	var levels MixLevels
 	var end int64
 	start := int64(MaxStereoWAVFrames)
@@ -305,7 +310,11 @@ func MixPlacements(base Audio, placements []PositionedTreatment, envelopes []Gai
 		start, end = min(start, p.StartFrame), max(end, p.StartFrame+extent)
 	}
 	start = min(start, end)
-	frames := max(base.Frames(), end)
+	lastSound := max(base.Frames(), end)
+	if tailFrames < 0 || tailFrames > MaxStereoWAVFrames-lastSound {
+		return Audio{}, levels, ErrWAVTooLarge
+	}
+	frames := lastSound + tailFrames
 	if err := reserve(frames*StereoFrameBytes + (end-start)*16); err != nil {
 		return Audio{}, levels, err
 	}
@@ -339,7 +348,7 @@ func MixPlacements(base Audio, placements []PositionedTreatment, envelopes []Gai
 		return Audio{}, levels, err
 	}
 	for i, p := range placements {
-		if err := p.treatedFrames(p.Treatment, extents[i], reserve, check, func(frame int64, left, right float64, _ bool) error {
+		if err := p.treatedFrames(p.Treatment, p.InputGain, extents[i], reserve, check, func(frame int64, left, right float64, _ bool) error {
 			dst := &sum[p.StartFrame-start+frame]
 			dst[0] += left
 			dst[1] += right
@@ -355,6 +364,9 @@ func MixPlacements(base Audio, placements []PositionedTreatment, envelopes []Gai
 				return Audio{}, levels, err
 			}
 		}
+	}
+	if tailFrames > 0 {
+		spans = append(spans, AudioSpan{ResultStart: lastSound, ResultEnd: frames})
 	}
 	for frame := int64(0); frame < frames; frame++ {
 		if frame%4096 == 0 {

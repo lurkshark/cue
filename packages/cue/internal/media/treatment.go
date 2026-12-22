@@ -121,7 +121,7 @@ func (a Audio) Treat(s Treatment, reserve func(int64) error, check func() error)
 			return Audio{}, err
 		}
 	}
-	err = a.treatedFrames(s, outFrames, reserve, check, func(frame int64, left, right float64, clipped bool) error {
+	err = a.treatedFrames(s, 1, outFrames, reserve, check, func(frame int64, left, right float64, clipped bool) error {
 		if clipped || max(math.Abs(left), math.Abs(right)) > 32768 {
 			if err := out.markClipped(frame, reserve); err != nil {
 				return err
@@ -141,8 +141,11 @@ func (a Audio) encodeTreatmentFrame(frame int64, left, right float64) {
 
 // Each return reads the same filtered input and writes once into a bounded
 // delay line. Callers can sum the unencoded samples on their output clock.
-func (a Audio) treatedFrames(s Treatment, outFrames int64, reserve func(int64) error, check func() error, emit func(int64, float64, float64, bool) error) error {
+func (a Audio) treatedFrames(s Treatment, inputGain float64, outFrames int64, reserve func(int64) error, check func() error, emit func(int64, float64, float64, bool) error) error {
 	frames := a.Frames()
+	if inputGain == 0 {
+		inputGain = 1
+	}
 	acoustics := s.Acoustics
 	width, endPan := s.balances()
 	fadeIn, fadeOut := FrameAtMS(s.FadeInMS, StereoRate), FrameAtMS(s.FadeOutMS, StereoRate)
@@ -182,7 +185,7 @@ func (a Audio) treatedFrames(s Treatment, outFrames int64, reserve func(int64) e
 		}
 		if frame < frames {
 			offset := frame * StereoFrameBytes
-			fade := fadeLevel(frame, frames, fadeIn, fadeOut)
+			fade := inputGain * fadeLevel(frame, frames, fadeIn, fadeOut)
 			left := filters[0].apply(float64(pcm16(a.pcm[offset:])) * fade)
 			right := filters[1].apply(float64(pcm16(a.pcm[offset+2:])) * fade)
 			mid := (left + right) * 0.5
@@ -212,6 +215,27 @@ func (a Audio) treatedFrames(s Treatment, outFrames int64, reserve func(int64) e
 		}
 	}
 	return check()
+}
+
+// PeakNormalization measures the trimmed stereo signal before any treatment.
+func (a Audio) PeakNormalization(target float64, check func() error) (float64, error) {
+	if !(target > 0 && target <= 1) {
+		return 0, errors.New("normalize_peak must be greater than zero and at most one")
+	}
+	var peak int
+	for offset := 0; offset < len(a.pcm); offset += 2 {
+		if offset%16384 == 0 {
+			if err := check(); err != nil {
+				return 0, err
+			}
+		}
+		sample := int(pcm16(a.pcm[offset:]))
+		peak = max(peak, sample, -sample)
+	}
+	if peak == 0 {
+		return 0, errors.New("normalize_peak requires a nonsilent trimmed signal")
+	}
+	return (32768 * target) / float64(peak), nil
 }
 
 type treatmentFrame struct {

@@ -148,9 +148,13 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"mix-check", []string{"cue [--project DIR] mix-check SCENE [DRAFT]"},
-		"Measure the selected integrated performance, the scene mix with active gain automation, or a caller-relative or absolute draft JSON file. The scene check provides master_sha256 for Scene.set_envelopes and warns when replacement can suppress dialogue. Use a bare scene ID or scene:ID. Set audio_sha256 to the take digest from cue show take:ID. List cuts in playback order with unique names and half-open whole-millisecond start_ms and end_ms ranges in the take. Use end_ms 0 for EOF. Use gap_before_ms for silence or crossfade_ms for overlap before that cut. Use gain_db to adjust its level and tail_ms for silence after the last cut. The report includes source duration, output spans, loud source boundaries, peak, and overloads before encoding.",
+		"Measure audio without saving a render. Use a bare scene ID or scene:ID and a caller-relative or absolute draft JSON file. With an integrated draft, set audio_sha256 from cue show take:ID and use unique named cuts with half-open whole-millisecond start_ms and end_ms. Use end_ms 0 for EOF, gap_before_ms or crossfade_ms before a cut, and gain_db to adjust its level. The scene-only check provides master_sha256 for Scene.set_envelopes and warns when replacement can suppress dialogue.\n\n" +
+			"For a layered scene, supply a draft with version 1 and dialogue_sha256 from the selected performance. Use lead_in_ms for leading silence and tail_ms for silence after the dialogue and layers finish. List unique named gaps in original at_ms order. Use duration_ms for a fixed gap and fade_ms for linear boundary fades. At a quiet insert, list the sound cue IDs in effects and use optional hold_ms after the last direct sound.\n\n" +
+			"Key layers by bare sound cue ID and bind each with its selected audio_sha256. Use one anchor of start or finish, gap with a name, or after with a dialogue cue confirmed using cue mark. Standalone offset_ms can be signed. Insert offsets must be nonnegative and run from the gap start or the previous effect's direct end. Trim with trim_start_ms and trim_end_ms, set normalize_peak above zero and up to one, and use the fade, gain, pan, and acoustics fields from cue help treat. The report includes chapter-local gap, speech, and layer spans, a source time map, peak, and overloads.",
 		[]string{"cue mix-check 01", "cue mix-check scene:01 rhythm.json",
-			`Draft JSON uses {"audio_sha256":"TAKE_DIGEST","cuts":[{"name":"lead","start_ms":0,"end_ms":2000},{"name":"reply","start_ms":2200,"end_ms":0,"gap_before_ms":80,"gain_db":-1}],"tail_ms":90}`},
+			`Integrated draft JSON {"audio_sha256":"TAKE_DIGEST","cuts":[{"name":"lead","start_ms":0,"end_ms":2000},{"name":"reply","start_ms":2200,"end_ms":0,"gap_before_ms":80,"gain_db":-1}],"tail_ms":90}`,
+			"cue mix-check scene:01 layered.json",
+			`Layered draft JSON {"version":1,"dialogue_sha256":"PERFORMANCE_DIGEST","lead_in_ms":10,"gaps":[{"name":"signal","at_ms":50,"effects":["ring"],"hold_ms":5}],"layers":{"ring":{"audio_sha256":"RING_DIGEST","offset_ms":4}}}`},
 	},
 	{
 		"audition", []string{"cue [--project DIR] audition SCENE DRAFT [JOIN]"},
@@ -159,8 +163,8 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"render", []string{"cue [--project DIR] render SCENE [DRAFT]", renderLinesUsage},
-		"Keep an exportable 48 kHz stereo WAV and mix manifest for the scene. A supplied draft creates a separate preview of the selected take. With no draft, render the active audio. Use cue export with the returned ref to save a copy. Use --lines outside a project to render a finished line plan with draft set to false. Run cue check --lines PLAN to inspect it first. Render writes a 24 kHz mono PCM16 WAV to a fresh path and refuses overloads.",
-		[]string{"cue render 01", "cue render 01 rhythm.json", "cue render --lines lines.json --out readings.wav"},
+		"Keep an exportable 48 kHz stereo WAV and mix manifest for the scene. Supply an integrated or layered draft to create a separate preview. Run cue help mix-check for the draft fields and examples. With no draft, render the active integrated audio. Use cue export with the returned ref to save a copy. Use --lines outside a project to render a finished line plan with draft set to false. Run cue check --lines PLAN to inspect it first. Line rendering writes a 24 kHz mono PCM16 WAV to a fresh path and refuses overloads.",
+		[]string{"cue render 01", "cue render 01 rhythm.json", "cue render 01 layered.json", "cue render --lines lines.json --out readings.wav"},
 	},
 	{
 		"master", []string{"cue [--project DIR] master SCENE"},
@@ -354,7 +358,7 @@ func rootHelp() any {
 			"Use cue analyze to locate quiet spans, tones, and sharp attacks, then audition the relevant passage with cue listen.",
 			"Use cue windows to plan full listening coverage or find candidate excerpts for endings, effects, and sample matches.",
 			"Use cue import transcript to attach optional evidence. Use cue review take:ID --diff to find playback windows for discrepancies.",
-			"Use cue mix-check to measure the integrated performance, cue audition to hear draft joins, and cue render or cue master to keep an exportable WAV.",
+			"Use cue mix-check to measure an integrated performance or layered draft, cue audition to hear integrated draft joins, and cue render or cue master to keep an exportable WAV.",
 			"Use cue check --lines --source FILE to prepare standalone line readings, cue check --lines PLAN to measure them, and cue render --lines PLAN --out FILE to save a listening copy.",
 			"Use cue export to make working copies for editing. Use cue help TOPIC for argument shapes and examples.",
 		},
