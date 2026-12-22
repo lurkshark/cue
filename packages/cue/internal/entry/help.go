@@ -126,9 +126,10 @@ var helpEntries = []helpEntry{
 		[]string{"cue check 01"},
 	},
 	{
-		"review", []string{reviewPageUsage, reviewHeardUsage, reviewDiffUsage},
-		"Use a raw take:ID. Pages overlap and start at 1. Follow listen_args with a fresh WAV path and next_args for the next page. After listening, report the actual half-open interval in milliseconds with the page's digest and a nonblank note. Use cue history take:ID to recover observations. With --diff, read the script and transcript differences and play their compact audio windows. Estimated times are approximate, including when several cues fall inside one segment. Use next_args for manual review. Approval requires a separate decision.",
-		[]string{"cue review take:local-01 --page 2", "cue review take:local-01 --diff", `cue review take:local-01 --heard 0 3500 --sha "$DIGEST" --note "The opening line is clear."`},
+		"review", []string{reviewPageUsage, reviewHeardUsage, reviewDiffUsage, reviewTimingUsage},
+		"Use a raw take:ID for overlapping pages starting at 1. Follow listen_args with a fresh WAV path and next_args for the next page. After listening, report the actual half-open interval in milliseconds with the page's digest and a nonblank note. Use cue history take:ID to recover observations. With --diff, read the script and transcript differences and play their compact audio windows. Estimated times are approximate, including when several cues fall inside one segment. Use next_args for manual review. To check timing, supply a scene ID and --timing to list sounds and nearby dialogue. Add a sound ID and a dialogue ID to compare their positions in the selected raw performance. A positive line_minus_sound_ms means the sound starts first. Override either estimate with a whole-millisecond position before EOF. Pass the returned plan array on stdin to cue listen --batch -. Approval requires a separate decision.",
+		[]string{"cue review take:local-01 --page 2", "cue review take:local-01 --diff", `cue review take:local-01 --heard 0 3500 --sha "$DIGEST" --note "The opening line is clear."`,
+			"cue review 01 --timing", "cue review 01 --timing bell greeting --sound-ms 1400 --line-ms 1920"},
 	},
 	{
 		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|alignment:ID}", "cue [--project DIR] show brief --at REV", "cue show HANDLE"},

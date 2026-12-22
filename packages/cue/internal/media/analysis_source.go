@@ -85,6 +85,15 @@ func (s AnalysisSource) Analyze(start, end, endMS int64) (SignalAnalysis, error)
 	return s.analyze(start, end, endMS, true)
 }
 
+func (s AnalysisSource) Attacks(startMS, endMS int64) ([]AnalysisAttack, error) {
+	start, end, valid := s.WindowAtMS(startMS, endMS)
+	if !valid {
+		return nil, nil
+	}
+	analysis, err := s.analyze(start, end, endMS, false)
+	return analysis.AttackCandidates, err
+}
+
 func (s AnalysisSource) analyze(start, end, endMS int64, measureTones bool) (SignalAnalysis, error) {
 	analysis := newSignalAnalyzer(s.SampleRate, s.Channels, start, end, endMS)
 	if s.wavOffset != 0 {

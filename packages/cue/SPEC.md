@@ -161,6 +161,12 @@ Return a valid batch plan covering long recordings with overlap and no uncovered
 ### CUE-051
 A supplied sample MUST find repeated occurrences even with different levels, report ranked scores, suppress duplicate nearby peaks and identify weak results as uncertain. Reject silent samples. Do not turn a similarity match into a placement or decision.
 
+### CUE-052
+Cue MUST list sound IDs, planned starts and surrounding dialogue IDs. For a selected pair return planned and measured or estimated positions on the raw clock and signed line_minus_sound_ms. Positive means sound first. Mark unavailable data explicitly.
+
+### CUE-053
+Manual offsets MUST override the respective estimate independently. Return a batch-playable plan covering both events even when far apart, with labels and line text. Reject wrong cue kinds and out-of-range times. Preserve all editorial state.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -372,3 +378,19 @@ A supplied sample MUST find repeated occurrences even with different levels, rep
 - listening-windows: Event candidates use audible runs with gaps of up to 30 ms bridged. Ending candidates bridge up to 150 ms between active blocks, show up to 450 ms of the end of each sustained run, and retain the final run even if it is brief.
 
 - listening-windows: Sound search ranks absolute normalized waveform correlations in the target sample clock, using the stronger sample channel and the best correlation across target channels. It offers scores of at least 0.35, marks scores below 0.80 and constant templates uncertain, and suppresses lower-scoring peaks within half the sample length or 1 ms, whichever is longer.
+
+- timing-check: The `sounds` array lists `sfx`, `ambience`, and `music` cues in document order. Each entry gives `cue`, `planned_start_ms`, and the nearest dialogue cue IDs in `before` and `after`, with null for absent values.
+
+- timing-check: A pair receipt identifies the `scene` and selected raw performance by `ref`, `digest`, and `stage`. The `sound` and `line` objects give `cue`, `planned_start_ms`, raw `start_ms`, and `timing` (`estimated`, `explicit`, or `unavailable`), and `line.text` gives the canonical dialogue. Unavailable positions and differences are null.
+
+- timing-check: Estimate the sound onset from an audio attack candidate near its authored start. Estimate the line from the current transcript alignment of the selected raw performance. Missing evidence leaves that position unavailable.
+
+- timing-check: Return a `plan` array in the existing batch format, using the selected take ref and labels that identify the covered cues. Use focused excerpts for distant events and allow a shared excerpt when both events fall together.
+
+- timing-check: Wrong or unknown cue kinds return `INVALID_TIMING_CUE`. Invalid manual offsets return `INVALID_TIMING_RANGE`. Both identify the offending cue in `error.subject`. Manual points use whole milliseconds and must identify a frame before EOF.
+
+- timing-check: Select the nearest attack candidate within 1,000 ms of the planned sound start, preferring the earlier candidate on a tie.
+
+- timing-check: Playback excerpts include up to 500 ms before and 2,500 ms after each available position, clipped to the recording. Return the excerpts in source order and merge windows that touch or overlap.
+
+- timing-check: A pair with one available position offers playback for that position. If the selected recording fails validation, return the existing stale audio diagnostic with its take reference.

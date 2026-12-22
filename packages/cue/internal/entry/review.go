@@ -22,6 +22,8 @@ func review(p *project.Project, override string, args []string, handles audioHan
 	ref := args[0]
 	number := int64(1)
 	switch {
+	case len(args) >= 2 && args[1] == "--timing":
+		return reviewTiming(p, ref, args[2:])
 	case len(args) == 2 && args[1] == "--diff":
 		return reviewTranscript(p, ref)
 	case len(args) == 8 && args[1] == "--heard" && args[4] == "--sha" && args[6] == "--note":
