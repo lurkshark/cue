@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T033740-782e8d7dd882e36cb86f4c36
 ---
 
 ## Motivation
@@ -12,10 +14,10 @@ Use cue.Run. Keep help available independently of project state and keep complet
 
 ## Added
 
-### new:review-history
+### CUE-025
 After take import, `cue show notes` MUST return exit 0, project, revision, ref, sha256 and notes in report order for only the current revision and take, empty when none. Include start_frame, end_frame and text per note. With reports, next MUST point to cue show notes without embedding the entire history. Reading MUST preserve next.
 
-### new:offline-help
+### CUE-026
 `cue help` and `cue --help` MUST return exit 0 with a guidance string outside projects and inside a malformed project without modifying files. Explain init and next, --project, next_args placeholders, brief and scene discovery, PCM WAV take import, review frame units and exclusive end, listening before reporting via note_args and how to retrieve notes.
 
 ## Modified
@@ -23,3 +25,7 @@ After take import, `cue show notes` MUST return exit 0, project, revision, ref, 
 ## Removed
 
 ## Decisions
+## Provenance
+
+- evals 2026-12-22T03:38:05.033073Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=26 failing=2 passing=24
+
