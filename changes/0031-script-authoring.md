@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T145533-4b1c3716c81086b5ddf4a8e0
 ---
 
@@ -38,7 +38,11 @@ A bad cross-reference, duplicate cue or invalid duration MUST roll back the enti
 - The retained facade already builds. The implementation can add hosted operations in `packages/cue/internal/hosted/registry.go` and files alongside `working_copy.go`, then reuse project validation and persistence in `packages/cue/internal/project/scene_input.go`, `scene_store.go`, `voice.go`, `working_copy.go`, and `run_commit.go`. Strategy lookup and revalidation can use `scene_context.go` and `recording_check.go`. Impact and hosted diagnostics can use `packages/cue/internal/project/impact.go` and `packages/cue/internal/entry/hosted.go`. These paths are implementation-writable and no stub is needed.
 - The focused CGO-disabled evals compiled and reached the public facade. CUE-079 failed on missing `project.set_strategy` and `Scene.script`. CUE-080 failed because the missing strategy method prevented valid preview and apply and preempted the expected late validation diagnostics.
 - With `CGO_ENABLED=0` and `GOPROXY=off`, the preceding module evals passed and `fireweed verify script-authoring` accepted the fail-first results. Fireweed reported existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, and CUE-060.
+## Audit
+
+No findings; checked CUE-079, CUE-080
 ## Provenance
 
 - evals 2026-12-22T15:01:10.54643Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=537 failing=10 passing=523
+- audit 2026-12-22T15:01:39.218784Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
