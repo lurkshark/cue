@@ -33,6 +33,9 @@ func newIssueReport(root, scene, ref, digest string) *issueReport {
 	if ref == "" {
 		report.MissingInputs = append(report.MissingInputs, "ref", "audio_sha256", "stage")
 		report.Guidance += " Identify the retained take you heard and use its digest and raw stage."
+	} else if strings.HasPrefix(ref, project.EditPrefix) {
+		report.Stage = project.EditReviewStage
+		report.Guidance = "Replace <file> with a JSON report. Use milliseconds on the cited committed edit's clock. Supply what you expected, what you observed, and the listening evidence. See cue help issue for the remedy and tradeoff fields."
 	} else {
 		report.Stage = project.RawReviewStage
 	}
@@ -112,6 +115,12 @@ func selectedIssueStep(root string, issue issuePlayback) productionStep {
 	switch issue.Resolution.Action {
 	case "edit":
 		step.Task = "Audition the cited passage" + subject + " as a baseline. After editing, audition the changed passage in context and verify it against the reported expectation."
+		if issue.RepairRef != "" {
+			step.NextArgs = reviewPageArgs(root, issue.RepairRef, issue.RepairPage)
+			step.Task = "Recheck the changed passage" + subject + " on the committed edit, then use cue verify " +
+				issue.ID + " " + issue.IssueVersion + " pass|fail " + issue.RepairRef +
+				" START_MS END_MS --evidence TEXT. Supply the actual listening bounds and evidence."
+		}
 	case "regenerate":
 		step.Task = "Draft revised direction" + subject + " using the evidence and scene context. Any purchase requires separate authorization."
 		step.NextArgs = scopedArgs(root, "context", strings.TrimPrefix(issue.Scene, project.ScenePrefix))
@@ -222,6 +231,9 @@ func issueError(err error) *commandError {
 	case errors.Is(err, project.ErrIssueVersion):
 		diagnostic.Code = "STALE_ISSUE_VERSION"
 		diagnostic.Hint = "Run cue issues ID and review its evidence and current authority. Use its issue_version as VERSION for verify or with --revision for decide."
+	case errors.Is(err, project.ErrRepairDecision):
+		diagnostic.Code = "REPAIR_DECISION_REQUIRED"
+		diagnostic.Hint = "Inspect the issue and record an edit choice under the current editorial policy."
 	case errors.Is(err, project.ErrIssueResolved):
 		diagnostic.Code = "ISSUE_REMEDY_SELECTED"
 		diagnostic.Hint = "Run cue issues ID to read the selected remedy and its follow-up task."

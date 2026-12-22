@@ -1,6 +1,7 @@
 package media
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -33,13 +34,15 @@ type AudioMetadata struct {
 
 // Audio owns or shares read-only interleaved stereo PCM16 on the working clock.
 type Audio struct {
-	pcm      []byte
-	source   audioInfo
-	stage    string
-	origin   int64
-	gap      bool
-	spans    []AudioSpan // In the composed audio's original clock.
-	warnings []CutWarning
+	pcm       []byte
+	source    audioInfo
+	sourceRef string
+	stage     string
+	origin    int64
+	gap       bool
+	spans     []AudioSpan // In the composed audio's original clock.
+	warnings  []CutWarning
+	clipped   []bool // Frames that lost headroom during processing.
 }
 
 func (a Audio) Frames() int64 { return int64(len(a.pcm) / StereoFrameBytes) }
@@ -104,7 +107,7 @@ func ReadWorkingAudio(source io.Reader, label string, expected ProbeResult, chec
 			pcm = w.appendPCM(pcm, w.Frames, start, min(start+blockFrames, frames), StereoRate, 2, "")
 		}
 	}
-	return Audio{pcm: pcm, source: info, stage: "raw"}, nil
+	return Audio{pcm: pcm, source: info, sourceRef: label, stage: "raw"}, nil
 }
 
 type checkedReader struct {
@@ -139,18 +142,21 @@ func (a Audio) Clip(start, end int64) (Audio, error) {
 
 func (a Audio) selection(start, end int64) Audio {
 	a.pcm = a.pcm[start*StereoFrameBytes : end*StereoFrameBytes]
+	if a.clipped != nil {
+		a.clipped = a.clipped[start:end]
+	}
 	a.origin += start
 	a.warnings = nil
 	return a
 }
 
-func (a Audio) Gain(db float64, check func() error) (Audio, error) {
+func (a Audio) Gain(db float64, reserve func(int64) error, check func() error) (Audio, error) {
 	// Larger multipliers already saturate every nonzero PCM16 sample.
 	level := min(32768, math.Pow(10, db/20))
-	return a.scale(func(int64) float64 { return level }, check)
+	return a.scale(func(int64) float64 { return level }, reserve, check)
 }
 
-func (a Audio) Fade(inFrames, outFrames int64, check func() error) (Audio, error) {
+func (a Audio) Fade(inFrames, outFrames int64, reserve func(int64) error, check func() error) (Audio, error) {
 	return a.scale(func(frame int64) float64 {
 		if frame < inFrames {
 			return float64(frame) / float64(max(1, inFrames-1))
@@ -159,12 +165,13 @@ func (a Audio) Fade(inFrames, outFrames int64, check func() error) (Audio, error
 			return float64(remaining) / float64(max(1, outFrames-1))
 		}
 		return 1
-	}, check)
+	}, reserve, check)
 }
 
 // scale applies a per-frame multiplier to both channels and saturates to PCM16.
-func (a Audio) scale(multiplier func(frame int64) float64, check func() error) (Audio, error) {
-	pcm := make([]byte, len(a.pcm))
+func (a Audio) scale(multiplier func(frame int64) float64, reserve func(int64) error, check func() error) (Audio, error) {
+	output := a
+	output.pcm, output.stage, output.clipped = make([]byte, len(a.pcm)), "preview", nil
 	for frame := range a.Frames() {
 		if frame%4096 == 0 {
 			if err := check(); err != nil {
@@ -172,15 +179,41 @@ func (a Audio) scale(multiplier func(frame int64) float64, check func() error) (
 			}
 		}
 		level := multiplier(frame)
+		clipped := level != 0 && a.clipped != nil && a.clipped[frame]
 		for channel := range int64(2) {
 			offset := frame*StereoFrameBytes + 2*channel
 			input := int16(binary.LittleEndian.Uint16(a.pcm[offset:]))
-			sample := math.Round(float64(input) * level)
-			binary.LittleEndian.PutUint16(pcm[offset:], uint16(int16(min(32767, max(-32768, sample)))))
+			sample := float64(input) * level
+			clipped = clipped || math.Abs(sample) > 32768
+			binary.LittleEndian.PutUint16(output.pcm[offset:], uint16(int16(min(32767, max(-32768, math.Round(sample))))))
+		}
+		if clipped {
+			if err := output.markClipped(frame, reserve); err != nil {
+				return Audio{}, err
+			}
 		}
 	}
-	a.pcm, a.stage = pcm, "preview"
-	return a, nil
+	return output, nil
+}
+
+func (a *Audio) markClipped(frame int64, reserve func(int64) error) error {
+	if a.clipped == nil {
+		if err := reserve(a.Frames()); err != nil {
+			return err
+		}
+		a.clipped = make([]bool, a.Frames())
+	}
+	a.clipped[frame] = true
+	return nil
+}
+
+func (a Audio) HasClipping() bool {
+	for _, clipped := range a.clipped {
+		if clipped {
+			return true
+		}
+	}
+	return false
 }
 
 func (a Audio) wavHeader() [wavHeader]byte {
@@ -198,4 +231,26 @@ func (a Audio) WAV() []byte {
 	wav := make([]byte, wavHeader, wavHeader+len(a.pcm))
 	copy(wav, header[:])
 	return append(wav, a.pcm...)
+}
+
+func (a Audio) WriteWAV(w io.Writer) error {
+	header := a.wavHeader()
+	if _, err := w.Write(header[:]); err != nil {
+		return err
+	}
+	_, err := w.Write(a.pcm)
+	return err
+}
+
+func (a Audio) SamePCM(b Audio, start, end int64) bool {
+	return start >= 0 && end <= min(a.Frames(), b.Frames()) &&
+		bytes.Equal(a.pcm[start*StereoFrameBytes:end*StereoFrameBytes], b.pcm[start*StereoFrameBytes:end*StereoFrameBytes])
+}
+
+// WithEditMap describes the exact PCM as a new, source-mapped audio value.
+// The supplied spans and warnings are immutable.
+func (a Audio) WithEditMap(stage, digest string, spans []AudioSpan, warnings []CutWarning) Audio {
+	a.origin, a.stage, a.spans, a.warnings = 0, stage, spans, warnings
+	a.source = audioInfo{Digest: digest, SampleRate: StereoRate, Channels: 2, Frames: a.Frames()}
+	return a
 }

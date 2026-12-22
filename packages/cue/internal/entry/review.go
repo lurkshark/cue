@@ -91,21 +91,21 @@ func openReviewPage(p *project.Project, ref string, number int64, handles audioH
 	if err != nil {
 		return nil, reviewError(ref, err)
 	}
-	_, mix, err := p.PrepareReviewAudio(page.Take, page.ReviewSpan)
+	_, mix, err := p.PrepareReviewAudio(page.Source, page.ReviewSpan)
 	if err != nil {
 		return nil, reviewError(ref, err)
 	}
-	rate := page.Take.SampleRate
+	rate := page.Source.SampleRate
 	result := listenResult{
-		Identity: &id, Digest: page.Take.Digest, Stage: project.RawReviewStage,
+		Identity: &id, Digest: page.Source.Digest, Stage: page.Source.Stage,
 		SourceSampleRate: rate, StartFrame: page.StartFrame, EndFrame: page.EndFrame,
 		DurationMS: media.DurationMS(page.EndFrame-page.StartFrame, rate),
-		Label:      fmt.Sprintf("%s raw review page %d", ref, number),
+		Label:      fmt.Sprintf("%s %s review page %d", ref, page.Source.Stage, number),
 		SampleRate: media.CompactRate, Channels: 1, MixMethod: mix,
-		Guidance: listenGuidance, IssueReport: newIssueReport(p.RootPath(), page.Take.Scene, page.Take.Ref, page.Take.Digest),
+		Guidance: listenGuidance, IssueReport: newIssueReport(p.RootPath(), page.Source.Scene, page.Source.Ref, page.Source.Digest),
 	}
 	receipt := playbackReceipt{
-		listenResult: result, Source: []byte(p.RootPath()), TakeRef: ref,
+		listenResult: result, Source: []byte(p.RootPath()), TakeRef: ref, PreparedReview: true,
 		ExpiresAt: handles.now().Add(audioHandleLifetime).UnixMilli(),
 	}
 	handle := audioHandlePrefix + rand.Text()
@@ -118,7 +118,7 @@ func openReviewPage(p *project.Project, ref string, number int64, handles audioH
 		policy = &page.Policy
 		guidance += " " + firstReviewGuidance
 	}
-	if page.EndFrame < page.Take.Frames {
+	if page.EndFrame < page.Source.Frames {
 		result.NextArgs = reviewPageArgs(p.RootPath(), ref, number+1)
 	}
 	result.Guidance = guidance
@@ -133,7 +133,7 @@ func openReviewPage(p *project.Project, ref string, number int64, handles audioH
 		ExpiresAt  int64    `json:"expires_at"`
 		ListenArgs []string `json:"listen_args"`
 	}{
-		result, policy, ref, page.Take.Scene, number, page.CueIDs, handle, receipt.ExpiresAt,
+		result, policy, ref, page.Source.Scene, number, page.CueIDs, handle, receipt.ExpiresAt,
 		[]string{"listen", handle, "--out", "<path>"},
 	}, nil
 }

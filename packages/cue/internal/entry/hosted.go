@@ -218,7 +218,13 @@ func hostedRunError(err error, deadline time.Time) *commandError {
 	if errors.Is(err, context.DeadlineExceeded) || hosted.CheckDeadline(deadline) != nil {
 		return scriptError(hosted.TimeLimit)
 	}
-	return projectError(err)
+	diagnostic := projectError(err)
+	var problem *project.SceneProblem
+	if errors.As(err, &problem) {
+		diagnostic.Subject = problem.Subject
+		diagnostic.includeSubject = true
+	}
+	return diagnostic
 }
 
 func savedRunResult(result []byte, limits hosted.Limits, deadline time.Time) (any, *commandError) {
@@ -279,6 +285,8 @@ func scriptError(err error) *commandError {
 		diagnostic = projectError(err)
 		diagnostic.Hint = "Run cue status for voice references, then pass the bare ID to project.voice."
 	case errors.Is(err, project.ErrRecordingJob), errors.Is(err, project.ErrReviewSource),
+		errors.Is(err, project.ErrRepairLink), errors.Is(err, project.ErrInvalidPerformanceEdit),
+		errors.Is(err, project.ErrMixSelection), errors.Is(err, project.ErrMixStrategy),
 		errors.Is(err, project.ErrSourceMissing), errors.Is(err, project.ErrSourceID),
 		errors.Is(err, project.ErrSceneID), errors.Is(err, project.ErrSceneConflict), errors.Is(err, project.ErrInvalidScene),
 		errors.Is(err, project.ErrSceneActive), errors.Is(err, project.ErrSceneReason),

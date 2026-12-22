@@ -69,6 +69,8 @@ type Issue struct {
 	Verification        *IssueVerification `json:"verification,omitempty"`
 	SupersededBy        string             `json:"superseded_by,omitempty"`
 	EvidenceUnavailable bool               `json:"-"`
+	RepairRef           string             `json:"-"`
+	RepairPage          int64              `json:"-"`
 	retired             bool
 	history             []IssueEvent
 }
@@ -116,8 +118,8 @@ func (input *issueInput) decode(body []byte) error {
 	if !issueText(input.Expected, input.Observed, input.Evidence) {
 		return errors.New("expected, observed, and evidence each require nonblank text")
 	}
-	if input.Stage != RawReviewStage {
-		return errors.New("use stage raw with a retained take:ID")
+	if input.Stage != RawReviewStage && input.Stage != EditReviewStage {
+		return errors.New("use stage raw with a retained take:ID or edited with a committed edit reference")
 	}
 	if len(remedies) < 2 || len(remedies) > 3 {
 		return errors.New("offer two or three distinct remedies")
@@ -234,24 +236,24 @@ func (p *Project) FileIssue(scene, path string) (Identity, Issue, EditorialPolic
 }
 
 func (p *Project) verifyIssueEvidence(tx *catalogTx, scene string, input issueInput) error {
-	take, err := tx.requireTake(input.Ref)
+	source, err := tx.reviewSource(input.Ref)
 	if err != nil {
-		return sceneProblem(err, input.Ref, "cite a retained take in "+scene)
+		return sceneProblem(err, input.Ref, "cite retained audio in "+scene)
 	}
-	if take.Scene != scene {
-		return sceneProblem(ErrInvalidIssue, take.Ref, "the take belongs to "+take.Scene)
+	if source.Scene != scene || input.Stage != source.Stage {
+		return sceneProblem(ErrInvalidIssue, source.Ref, "cite audio in "+scene+" with its recorded stage")
 	}
-	if input.AudioSHA256 != take.Digest {
-		return sceneProblem(ErrReviewSource, take.Ref, "use the cited take's original digest")
+	if input.AudioSHA256 != source.Digest {
+		return sceneProblem(ErrReviewSource, source.Ref, "use the cited audio's digest")
 	}
 	if input.StartMS < 0 || input.EndMS <= input.StartMS {
-		return sceneProblem(ErrIssueRange, take.Ref, "use whole milliseconds with 0 <= start_ms < end_ms")
+		return sceneProblem(ErrIssueRange, source.Ref, "use whole milliseconds with 0 <= start_ms < end_ms")
 	}
-	if _, _, valid := take.WindowAtMS(input.StartMS, input.EndMS); !valid {
-		return sceneProblem(ErrIssueRange, take.Ref, "choose an interval containing at least one source frame")
+	if _, _, valid := source.WindowAtMS(input.StartMS, input.EndMS); !valid {
+		return sceneProblem(ErrIssueRange, source.Ref, "choose an interval containing at least one source frame")
 	}
-	if err := p.verifyOriginal(take); err != nil {
-		return sceneProblem(ErrReviewSource, take.Ref, err.Error())
+	if err := p.verifyReviewSource(source); err != nil {
+		return sceneProblem(ErrReviewSource, source.Ref, err.Error())
 	}
 	return nil
 }
@@ -323,7 +325,9 @@ func (p *Project) Issues(id string) (Identity, []Issue, EditorialPolicy, error) 
 	if len(issues) == 0 {
 		return identity, nil, EditorialPolicy{}, sceneProblem(ErrIssueMissing, id, "choose an ID from cue issues")
 	}
-	p.checkSelectedIssueEvidence(tx, &issues[0])
+	if err := p.checkSelectedIssueEvidence(tx, &issues[0]); err != nil {
+		return Identity{}, nil, EditorialPolicy{}, err
+	}
 	interview, err := tx.interview()
 	return identity, issues, interview.Policy(), err
 }

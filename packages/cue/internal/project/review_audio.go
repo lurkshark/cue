@@ -11,30 +11,30 @@ import (
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 )
 
-func (p *Project) PrepareReviewAudio(take Take, span ReviewSpan) (wav []byte, mix string, err error) {
-	if !validMediaDigest(take.Digest) || take.SampleRate <= 0 ||
-		span.StartFrame < 0 || span.EndFrame <= span.StartFrame || span.EndFrame > take.Frames ||
-		span.EndFrame-span.StartFrame > reviewPageSeconds*take.SampleRate {
+func (p *Project) PrepareReviewAudio(source ReviewSource, span ReviewSpan) (wav []byte, mix string, err error) {
+	if !validMediaDigest(source.Digest) || source.SampleRate <= 0 ||
+		span.StartFrame < 0 || span.EndFrame <= span.StartFrame || span.EndFrame > source.Frames ||
+		span.EndFrame-span.StartFrame > reviewPageSeconds*source.SampleRate {
 		return nil, "", ErrReviewPage
 	}
 	// The version identifies the compact format and conversion settings.
-	name := fmt.Sprintf("review-v1-%s-%d-%d-%d", take.Digest, take.SampleRate, span.StartFrame, span.EndFrame)
+	name := fmt.Sprintf("review-v1-%s-%d-%d-%d", source.Digest, source.SampleRate, span.StartFrame, span.EndFrame)
 	if wav, mix := p.readReviewAudio(name); wav != nil {
-		if err := p.verifyOriginal(take); err != nil {
+		if err := p.verifyReviewSource(source); err != nil {
 			return nil, "", fmt.Errorf("%w: %w", ErrReviewSource, err)
 		}
 		return wav, mix, nil
 	}
 
-	file, err := p.OpenTakeOriginal(take)
+	file, err := p.OpenReviewSource(source)
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: %w", ErrReviewSource, err)
 	}
 	defer file.Close()
-	window, err := media.ReadWindowFrom(file, take.Ref, func(int64) (int64, int64) {
+	window, err := media.ReadWindowFrom(file, source.Ref, func(int64) (int64, int64) {
 		return span.StartFrame, span.EndFrame
 	})
-	if err != nil || window.Digest != take.Digest || window.SampleRate != take.SampleRate || window.Frames != take.Frames {
+	if err != nil || window.Digest != source.Digest || window.SampleRate != source.SampleRate || window.Frames != source.Frames {
 		return nil, "", ErrReviewSource
 	}
 	frames := span.EndFrame - span.StartFrame

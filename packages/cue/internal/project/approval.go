@@ -13,15 +13,16 @@ const scriptPrefix = "script:"
 
 // A view derives approval inputs and verdicts from one committed catalog snapshot.
 type approvalView struct {
-	project    *Project
-	tx         *catalogTx
-	strategy   string
-	selections map[string]map[string]string
-	readings   readingMatcher
-	scenes     map[string]approvalScene
-	statuses   map[string]ApprovalStatus
-	voiceEdits map[string]Voice
-	sceneEdits map[string]InspectionScene
+	project          *Project
+	tx               *catalogTx
+	strategy         string
+	selections       map[string]map[string]string
+	readings         readingMatcher
+	scenes           map[string]approvalScene
+	statuses         map[string]ApprovalStatus
+	voiceEdits       map[string]Voice
+	sceneEdits       map[string]InspectionScene
+	performanceEdits map[string]stagedPerformance
 }
 
 type approvalScene struct {
@@ -286,6 +287,23 @@ func (v *approvalView) sceneInputs(id string, script bool, status *ApprovalStatu
 		}
 		if err := requireApproval(TakePrefix + take); err != nil {
 			return err
+		}
+	}
+	if v.strategy == "integrated-scene@1" {
+		if staged, ok := v.performanceEdits[id]; ok {
+			dependencies = append(dependencies, "staged edit", staged.audio.Metadata().Digest)
+		} else {
+			edit, err := v.tx.performanceEdit("scene_id", id)
+			if err != nil {
+				return err
+			}
+			if edit != nil {
+				dependencies = append(dependencies, edit.Ref, edit.Digest)
+				if err := v.project.verifyMedia(editWAVName(edit.Ref), edit.Digest); err != nil {
+					status.Blockers = append(status.Blockers, "Restore the intact edited audio for "+edit.Ref+".")
+					dependencies = append(dependencies, "unavailable edit")
+				}
+			}
 		}
 	}
 	status.inputs = fingerprint(dependencies)

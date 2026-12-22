@@ -95,11 +95,10 @@ func (c *catalogTx) sceneStatus(s storedScene, strategy string, selections map[s
 			if err != nil {
 				return SceneStatus{}, err
 			}
-			coverage, err := c.takeCoverage(take)
+			status.Review, err = c.appendSelectionCoverage(status.Review, take, strategy)
 			if err != nil {
 				return SceneStatus{}, err
 			}
-			status.Review = append(status.Review, coverage)
 			continue
 		}
 		if status.MissingJob == "" {

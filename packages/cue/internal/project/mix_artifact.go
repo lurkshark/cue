@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"strings"
 )
@@ -87,8 +88,12 @@ func (p *Project) SaveSceneMix(mix SceneMix, stage MixStage) (MixArtifact, error
 		ON CONFLICT (id) DO NOTHING`, id, artifact.Digest, artifact.Stage, string(manifest)); err != nil {
 		return MixArtifact{}, err
 	}
-	if err := p.publishMedia(temp, mixWAVName(artifact.Digest), artifact.Digest); err != nil {
-		return MixArtifact{}, fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+	// An uncut PCM16 master can be byte-identical to its retained original.
+	// Both catalog references can then use the same immutable WAV.
+	if artifact.Digest != mix.SourceDigest || p.verifyMedia(recordingMediaName(artifact.Digest, "wav"), artifact.Digest) != nil {
+		if err := p.publishMedia(temp, mixWAVName(artifact.Digest), artifact.Digest); err != nil {
+			return MixArtifact{}, fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return MixArtifact{}, err
@@ -114,6 +119,9 @@ func (p *Project) ExportSceneMix(ref, path string) (Identity, error) {
 		return Identity{}, sceneProblem(ErrMixArtifactStore, ref, "invalid stored WAV digest")
 	}
 	file, err := p.openStoredMedia(mixWAVName(digest))
+	if errors.Is(err, fs.ErrNotExist) {
+		file, err = p.openStoredMedia(recordingMediaName(digest, "wav"))
+	}
 	if err != nil {
 		return Identity{}, sceneProblem(ErrMixArtifactStore, ref, err.Error())
 	}

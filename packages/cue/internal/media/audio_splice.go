@@ -14,7 +14,25 @@ type AudioSpan struct {
 	ResultStart, ResultEnd int64
 	SourceStart, SourceEnd int64
 	SourceDigest           string // Empty for explicit silence.
+	SourceRef              string // Internal identity, independent of identical media bytes.
 	Name                   string
+}
+
+func (s *AudioSpan) UnmarshalJSON(data []byte) error {
+	var span struct {
+		ResultStart  int64  `json:"result_start_frame"`
+		ResultEnd    int64  `json:"result_end_frame"`
+		SourceStart  int64  `json:"source_start_frame"`
+		SourceEnd    int64  `json:"source_end_frame"`
+		SourceDigest string `json:"source_digest"`
+		Name         string `json:"name"`
+	}
+	if err := json.Unmarshal(data, &span); err != nil {
+		return err
+	}
+	*s = AudioSpan{ResultStart: span.ResultStart, ResultEnd: span.ResultEnd, SourceStart: span.SourceStart,
+		SourceEnd: span.SourceEnd, SourceDigest: span.SourceDigest, Name: span.Name}
+	return nil
 }
 
 func (s AudioSpan) MarshalJSON() ([]byte, error) {
@@ -51,6 +69,8 @@ func (a Audio) Spans() iter.Seq[AudioSpan] {
 	return a.sourceSpans
 }
 
+func (a Audio) Contributors() iter.Seq[AudioSpan] { return a.sourceSpans }
+
 func (a Audio) sourceSpans(yield func(AudioSpan) bool) {
 	end := a.origin + a.Frames()
 	if a.spans == nil {
@@ -58,6 +78,7 @@ func (a Audio) sourceSpans(yield func(AudioSpan) bool) {
 			span := AudioSpan{ResultEnd: a.Frames()}
 			if !a.gap {
 				span.SourceDigest, span.SourceStart, span.SourceEnd = a.source.Digest, a.origin, end
+				span.SourceRef = a.sourceRef
 			}
 			yield(span)
 		}
@@ -68,8 +89,10 @@ func (a Audio) sourceSpans(yield func(AudioSpan) bool) {
 		if start >= stop {
 			continue
 		}
-		span.SourceStart += start - span.ResultStart
-		span.SourceEnd -= span.ResultEnd - stop
+		if span.SourceDigest != "" {
+			span.SourceStart += start - span.ResultStart
+			span.SourceEnd -= span.ResultEnd - stop
+		}
 		span.ResultStart, span.ResultEnd = start-a.origin, stop-a.origin
 		if !yield(span) {
 			return
@@ -111,7 +134,7 @@ func JoinAudio(parts []JoinPart, reserve func(int64) error, check func() error) 
 	var end int64
 	for _, part := range parts {
 		start := end - part.Overlap
-		if err := splicePCM(result.pcm[start*StereoFrameBytes:], part.Audio.pcm, part.Overlap, check); err != nil {
+		if err := result.splicePCM(part.Audio, start, part.Overlap, reserve, check); err != nil {
 			return Audio{}, err
 		}
 		for span := range part.Audio.sourceSpans {
@@ -141,7 +164,8 @@ func JoinAudio(parts []JoinPart, reserve func(int64) error, check func() error) 
 
 const spliceBlockBytes = 32 << 10
 
-func splicePCM(dst, src []byte, overlap int64, check func() error) error {
+func (a *Audio) splicePCM(source Audio, at, overlap int64, reserve func(int64) error, check func() error) error {
+	dst, src := a.pcm[at*StereoFrameBytes:], source.pcm
 	for frame := range overlap {
 		if frame%(spliceBlockBytes/StereoFrameBytes) == 0 {
 			if err := check(); err != nil {
@@ -151,8 +175,13 @@ func splicePCM(dst, src []byte, overlap int64, check func() error) error {
 		incoming, outgoing := overlapWeights(frame, overlap)
 		for channel := range int64(2) {
 			offset := frame*StereoFrameBytes + 2*channel
-			sample := math.Round(float64(pcm16(dst[offset:]))*outgoing + float64(pcm16(src[offset:]))*incoming)
-			binary.LittleEndian.PutUint16(dst[offset:], uint16(int16(min(32767, max(-32768, sample)))))
+			sample := float64(pcm16(dst[offset:]))*outgoing + float64(pcm16(src[offset:]))*incoming
+			if math.Abs(sample) > 32768 {
+				if err := a.markClipped(at+frame, reserve); err != nil {
+					return err
+				}
+			}
+			binary.LittleEndian.PutUint16(dst[offset:], uint16(int16(min(32767, max(-32768, math.Round(sample))))))
 		}
 	}
 	for start := int(overlap * StereoFrameBytes); start < len(src); start += spliceBlockBytes {
@@ -161,6 +190,13 @@ func splicePCM(dst, src []byte, overlap int64, check func() error) error {
 		}
 		end := min(start+spliceBlockBytes, len(src))
 		copy(dst[start:end], src[start:end])
+	}
+	for frame, clipped := range source.clipped {
+		if clipped {
+			if err := a.markClipped(at+int64(frame), reserve); err != nil {
+				return err
+			}
+		}
 	}
 	return check()
 }

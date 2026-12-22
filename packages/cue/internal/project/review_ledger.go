@@ -207,6 +207,14 @@ func (p *Project) DecisionHistory(target string) (DecisionHistory, error) {
 }
 
 func (c *catalogTx) decisionTargetHistory(target string) (*[]ReviewObservation, error) {
+	if strings.HasPrefix(target, EditPrefix) {
+		source, err := c.reviewSource(target)
+		if err != nil {
+			return nil, err
+		}
+		observations, err := c.reviewHistory(source)
+		return &observations, err
+	}
 	kind, id, err := decisionTarget(target)
 	if err != nil {
 		return nil, err
@@ -217,11 +225,11 @@ func (c *catalogTx) decisionTargetHistory(target string) (*[]ReviewObservation, 
 	case "voice":
 		_, err = c.requireVoice(id)
 	case "take":
-		take, err := c.requireTake(target)
+		source, err := c.reviewSource(target)
 		if err != nil {
 			return nil, err
 		}
-		observations, err := c.reviewHistory(take)
+		observations, err := c.reviewHistory(source)
 		return &observations, err
 	}
 	return nil, err

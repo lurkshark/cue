@@ -115,7 +115,32 @@ func (p *Project) verifyRemedyResult(tx *catalogTx, issue Issue, check *IssueVer
 		check.AudioSHA256, check.Stage = issue.AudioSHA256, issue.Stage
 		return nil
 	case "edit":
-		return sceneProblem(ErrVerificationResult, check.Ref, "editing requires a committed repair for this issue")
+		edit, window, err := tx.currentIssueRepair(issue)
+		if err != nil {
+			return err
+		}
+		if edit == nil || check.Ref != edit.Ref {
+			detail := "editing requires a committed repair for this issue"
+			if edit != nil {
+				detail = "recheck the current committed repair " + edit.Ref
+			}
+			return sceneProblem(ErrVerificationResult, check.Ref, detail)
+		}
+		if err := p.verifyIssueEvidence(tx, issue.Scene, issue.issueInput); err != nil {
+			return err
+		}
+		input := issue.issueInput
+		input.Ref, input.AudioSHA256, input.Stage = edit.Ref, edit.Digest, EditReviewStage
+		input.StartMS, input.EndMS = check.StartMS, check.EndMS
+		if err := p.verifyIssueEvidence(tx, issue.Scene, input); err != nil {
+			return err
+		}
+		start, end := sourceInterval(edit.Probe(), check.StartMS, check.EndMS)
+		if start > window.StartFrame || end < window.EndFrame {
+			return sceneProblem(ErrIssueRange, check.Ref, "include the repaired passage in the recheck interval")
+		}
+		check.AudioSHA256, check.Stage = edit.Digest, EditReviewStage
+		return nil
 	case "regenerate":
 		return sceneProblem(ErrVerificationResult, check.Ref, "regeneration requires a new recording committed as the replacement for this issue")
 	default:

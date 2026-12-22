@@ -161,28 +161,32 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 	var identity *project.Identity
 	var report *issueReport
 	label := filepath.Base(req.file)
-	if strings.HasPrefix(req.file, project.TakePrefix) {
+	var stage string
+	if strings.HasPrefix(req.file, project.TakePrefix) || strings.HasPrefix(req.file, project.EditPrefix) {
 		p, diagnostic := resolveProject(override)
 		if diagnostic != nil {
 			return nil, diagnostic
 		}
 		defer p.Close()
-		id, take, err := p.ShowTake(req.file)
+		id, source, err := p.ShowReviewSource(req.file)
 		if err != nil {
 			return nil, projectError(err)
 		}
-		file, err := p.OpenTakeOriginal(take)
+		file, err := p.OpenReviewSource(source)
 		if err != nil {
 			return nil, staleTakeSource(req.file)
 		}
 		defer file.Close()
 		window, err = media.ReadWindowFrom(file, req.file, req.bounds)
-		if err != nil || window.Digest != take.Digest {
+		if err != nil || window.Digest != source.Digest {
 			return nil, staleTakeSource(req.file)
 		}
-		identity, label = &id, take.Ref
+		identity, label = &id, source.Ref
+		if source.Stage == project.EditReviewStage {
+			stage = source.Stage
+		}
 		req.projectOverride, req.projectRoot = override, p.RootPath()
-		report = newIssueReport(req.projectRoot, take.Scene, take.Ref, take.Digest)
+		report = newIssueReport(req.projectRoot, source.Scene, source.Ref, source.Digest)
 	} else {
 		var err error
 		window, err = media.ReadWindow(req.file, req.bounds)
@@ -204,8 +208,8 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 		return nil, &commandError{Code: "INVALID_LISTEN_RANGE", Message: "The selected window is empty or exceeds the source duration.", Hint: hint, Subject: req.file}
 	}
 	result := listenResult{
-		Identity: identity,
-		Digest:   window.Digest, SourceSampleRate: window.SampleRate,
+		Identity: identity, Stage: stage,
+		Digest: window.Digest, SourceSampleRate: window.SampleRate,
 		StartFrame: start, EndFrame: end, DurationMS: media.DurationMS(end-start, window.SampleRate),
 		Label: label, SampleRate: media.CompactRate, Channels: 1,
 		Guidance: listenGuidance, IssueReport: report,

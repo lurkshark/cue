@@ -35,32 +35,41 @@ func (e *execution) debitScratch(bytes int64) error {
 
 func takeAudio(o *object) (starlark.Value, error) {
 	take := o.data.(project.Take)
-	e := o.host
-	if source, ok := e.audio.sources[take.Digest]; ok {
-		return e.audioObject(source), nil
-	}
-	if take.Frames <= 0 || take.SampleRate <= 0 {
-		return nil, &Error{Subject: &take.Ref, Err: project.ErrReviewSource}
-	}
-	if take.Frames > int64(e.audio.budget.DecodedFrames) {
-		return nil, LimitError("decoded_frames")
-	}
-	e.audio.budget.DecodedFrames -= int(take.Frames)
-	// MP3 can decode into stereo even for a mono source. Reserve both the
-	// decoded input and the working audio used during conversion.
-	frames := media.StereoFrames(take.Frames, take.SampleRate)
-	if err := e.debitScratch((take.Frames + frames) * media.StereoFrameBytes); err != nil {
+	source, err := o.host.loadAudio(take.Ref, take.ProbeResult, func() (media.Audio, error) {
+		return o.view().TakeAudio(take, o.host.checkTime)
+	})
+	if err != nil {
 		return nil, err
 	}
-	source, err := o.view().TakeAudio(take, e.checkTime)
+	return o.host.audioObject(source), nil
+}
+
+func (e *execution) loadAudio(ref string, info media.ProbeResult, load func() (media.Audio, error)) (media.Audio, error) {
+	if source, ok := e.audio.sources[ref]; ok {
+		return source, nil
+	}
+	if info.Frames <= 0 || info.SampleRate <= 0 {
+		return media.Audio{}, &Error{Subject: &ref, Err: project.ErrReviewSource}
+	}
+	if info.Frames > int64(e.audio.budget.DecodedFrames) {
+		return media.Audio{}, LimitError("decoded_frames")
+	}
+	e.audio.budget.DecodedFrames -= int(info.Frames)
+	// MP3 can decode into stereo even for a mono source. Reserve both the
+	// decoded input and the working audio used during conversion.
+	frames := media.StereoFrames(info.Frames, info.SampleRate)
+	if err := e.debitScratch((info.Frames + frames) * media.StereoFrameBytes); err != nil {
+		return media.Audio{}, err
+	}
+	source, err := load()
 	if err != nil {
-		return nil, &Error{Subject: &take.Ref, Err: err}
+		return media.Audio{}, &Error{Subject: &ref, Err: err}
 	}
 	if e.audio.sources == nil {
 		e.audio.sources = make(map[string]media.Audio)
 	}
-	e.audio.sources[take.Digest] = source
-	return e.audioObject(source), nil
+	e.audio.sources[ref] = source
+	return source, nil
 }
 
 func (e *execution) audioObject(a media.Audio) *object {
@@ -129,7 +138,7 @@ func audioGain(o *object, b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 	if err := o.host.debitScratch(source.Frames() * media.StereoFrameBytes); err != nil {
 		return nil, err
 	}
-	output, err := source.Gain(db, o.host.checkTime)
+	output, err := source.Gain(db, o.host.debitScratch, o.host.checkTime)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +164,7 @@ func audioFade(o *object, b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 	if err := o.host.debitScratch(source.Frames() * media.StereoFrameBytes); err != nil {
 		return nil, err
 	}
-	output, err := source.Fade(inFrames, outFrames, o.host.checkTime)
+	output, err := source.Fade(inFrames, outFrames, o.host.debitScratch, o.host.checkTime)
 	if err != nil {
 		return nil, err
 	}

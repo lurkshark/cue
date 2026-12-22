@@ -281,6 +281,15 @@ Render MUST use the checked order and gains and produce a new 24 kHz mono PCM li
 ### CUE-091
 Preparing prose MUST create one ordered narrator line per nonempty paragraph with distinct suggested take paths. Preserve punctuation and mark the plan as a draft. Checking an unfinished plan MUST list all missing or empty takes together and show draft status. Block rendering until the draft flag is cleared and every line is available. Keep one line-plan format.
 
+### CUE-092
+Expose raw and active edit separately. Staging a replacement MUST update duration, mix, impact and timing immediately. A prior render value remains immutable. Validate source ownership. Allow private audition without a remedy decision. A preview never establishes authority or verification.
+
+### CUE-093
+Apply MUST commit the exact staged edit with provenance, keep originals and require rechecking its affected ranges. master and review MUST resolve the new version after restart. A linked verification must cite its current edited result. A stale source or changed policy blocks the commit.
+
+### CUE-094
+Before persisting a repair, Cue MUST derive affected unresolved issues from the scene, source and changed spans. Include shifted audio and issues awaiting verification. Require every affected issue’s current edit decision, actor authority, matching policy and intact evidence. Reject missing, unrelated or invalid links atomically. If scope is uncertain, identify the ambiguity and request clarification. Permit clearly unrelated work. Consultative corrections require a recorded producer choice.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -702,3 +711,7 @@ Preparing prose MUST create one ordered narrator line per nonempty paragraph wit
 - line-assembly: A gap on the first line inserts leading silence. Each crossfade uses the available frames of its two adjacent lines, excluding frames already used in an earlier crossfade.
 
 - line-assembly: Prepared paragraphs join wrapped lines with a space and suggest `takes/line-001.wav` and subsequent numbered paths. A take that decodes to zero frames is empty.
+
+- stage-performance: A raw issue can be ambiguous when the active edit contains multiple occurrences of its cited interval. If a proposed repair changes only one occurrence, ask which occurrence the issue refers to before applying the repair.
+
+- stage-performance: Committed performance edits use the `edited` review stage. A staged edit with clipping can be auditioned privately, and apply rejects it before replacing the active edit.

@@ -49,13 +49,14 @@ func emptyImpact() ImpactSummary {
 }
 
 type impactProposal struct {
-	fields    []string
-	scenes    map[string]InspectionScene
-	voices    map[string]Voice
-	strategy  string
-	readings  readingMatcher
-	newScenes []string
-	newVoices []string
+	performance map[string]stagedPerformance
+	fields      []string
+	scenes      map[string]InspectionScene
+	voices      map[string]Voice
+	strategy    string
+	readings    readingMatcher
+	newScenes   []string
+	newVoices   []string
 }
 
 func (p *Project) PreviewImpact(edit ImpactEdit) (Identity, ImpactSummary, error) {
@@ -197,7 +198,7 @@ func (proposal impactProposal) changesVoice(scene Scene) bool {
 
 func (proposal impactProposal) sceneIDs(tx *catalogTx) ([]string, error) {
 	allScenes := slices.Contains(proposal.fields, "bible") || proposal.strategy != ""
-	if tx == nil || !allScenes && len(proposal.scenes) == 0 && len(proposal.voices) == 0 {
+	if tx == nil || !allScenes && len(proposal.scenes) == 0 && len(proposal.voices) == 0 && len(proposal.performance) == 0 {
 		return nil, nil
 	}
 	scenes, err := tx.orderedScenes(true, len(proposal.scenes) != 0)
@@ -207,7 +208,8 @@ func (proposal impactProposal) sceneIDs(tx *catalogTx) ([]string, error) {
 	var ids []string
 	for _, stored := range scenes {
 		id := strings.TrimPrefix(stored.Ref, ScenePrefix)
-		if _, edited := proposal.scenes[id]; edited || !stored.retired && allScenes {
+		_, audioEdited := proposal.performance[id]
+		if _, edited := proposal.scenes[id]; edited || audioEdited || !stored.retired && allScenes {
 			ids = append(ids, id)
 		} else if !stored.retired && len(proposal.voices) != 0 {
 			scene, err := stored.document()
@@ -232,6 +234,7 @@ func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []st
 		return summary, err
 	}
 	after := before.withEdits(proposal.scenes, proposal.voices)
+	after.performanceEdits = proposal.performance
 	if proposal.readings != nil {
 		after.readings = proposal.readings
 	}
@@ -260,6 +263,12 @@ func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []st
 		summary.AffectedScenes = append(summary.AffectedScenes, proposed.Ref)
 		if err := summary.compareRecordings(before, after, id, original, proposed, reviewBible, proposal.changesVoice(proposed.Scene)); err != nil {
 			return summary, err
+		}
+		if _, edited := proposal.performance[id]; edited {
+			job := ImpactJob{Scene: proposed.Ref, Job: performanceJob}
+			if !slices.Contains(summary.Listening, job) {
+				summary.Listening = append(summary.Listening, job)
+			}
 		}
 	}
 	for _, id := range proposal.newScenes {

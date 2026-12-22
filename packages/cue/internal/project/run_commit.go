@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 )
 
@@ -122,9 +123,35 @@ func (c RunCommit) Commit(ctx context.Context, result []byte) ([]byte, error) {
 	if live != c.work.Identity {
 		return nil, fmt.Errorf("%w: current revision is %s", ErrStaleRunBase, live.Revision)
 	}
-	if c.receipt.Revision != c.receipt.PriorRevision {
-		if err := c.writeEdits(tx); err != nil {
+	var published []string
+	var committed bool
+	defer func() {
+		if !committed {
+			for _, name := range published {
+				p.metadata.Remove(name)
+			}
+		}
+	}()
+	if c.work.changed() || len(c.work.edits.repairLinks) > 0 {
+		interview, err := tx.interview()
+		if err != nil {
 			return nil, err
+		}
+		policy := interview.Policy().Policy
+		if policy == "consultative" && c.work.documentsChanged() {
+			return nil, ErrRunAuthority
+		}
+		repairs, err := c.validateRepairs(tx, policy)
+		if err != nil {
+			return nil, err
+		}
+		if c.work.changed() {
+			if err := c.writeEdits(tx, interview); err != nil {
+				return nil, err
+			}
+			if err := c.writePerformanceEdits(tx, repairs, &published); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if !tx.hasRunReceipts {
@@ -139,18 +166,60 @@ func (c RunCommit) Commit(ctx context.Context, result []byte) ([]byte, error) {
 		live.Project, c.inputs.Key, fingerprint(c.inputs), r.ID, r.Actor, r.Reason, r.PriorRevision, r.Revision, r.RecordedAt, result); err != nil {
 		return nil, err
 	}
-	return result, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	committed = true
+	return result, nil
 }
 
-func (c RunCommit) writeEdits(tx *catalogTx) error {
+func (c RunCommit) writePerformanceEdits(tx *catalogTx, repairs map[string][]repairRange, published *[]string) error {
+	if len(c.work.edits.performance) == 0 {
+		return nil
+	}
+	if !tx.hasPerformanceEdits {
+		if _, err := tx.Exec(editSchema); err != nil {
+			return err
+		}
+	}
+	p := c.work.project
+	for _, id := range slices.Sorted(maps.Keys(c.work.edits.performance)) {
+		edit := c.work.edits.performance[id]
+		ref := EditPrefix + rand.Text()
+		timing, err := json.Marshal(edit.timing)
+		if err != nil {
+			return err
+		}
+		digest := edit.audio.Metadata().Digest
+		if _, err := tx.Exec(`INSERT INTO performance_edits (ref, scene_id, take_ref, revision, run_id, digest, frames, timing)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, ref, id, edit.take.Ref, c.identity.Revision, c.receipt.ID,
+			digest, edit.audio.Frames(), string(timing)); err != nil {
+			return err
+		}
+		for _, repair := range repairs[id] {
+			if _, err := tx.Exec(`INSERT INTO performance_repair_links (edit_ref, issue_id, issue_version, start_frame, end_frame)
+				VALUES (?, ?, ?, ?, ?)`, ref, repair.issue.ID, repair.issue.IssueVersion,
+				repair.window.StartFrame, repair.window.EndFrame); err != nil {
+				return err
+			}
+		}
+		temp := "edit-stage-" + rand.Text()
+		if err := p.stageMedia(temp, func(file *os.File) error { return edit.audio.WriteWAV(file) }); err != nil {
+			return err
+		}
+		name := editWAVName(ref)
+		err = p.publishMedia(temp, name, digest)
+		p.metadata.Remove(temp)
+		if err != nil {
+			return err
+		}
+		*published = append(*published, name)
+	}
+	return nil
+}
+
+func (c RunCommit) writeEdits(tx *catalogTx, interview Interview) error {
 	w := c.work
-	interview, err := tx.interview()
-	if err != nil {
-		return err
-	}
-	if interview.Policy().Policy == "consultative" {
-		return ErrRunAuthority
-	}
 
 	var interviewBody *string
 	if w.Title != w.base.Title {

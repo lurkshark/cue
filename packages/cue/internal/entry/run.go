@@ -689,6 +689,16 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "STALE_RUN_BASE", Message: message, Hint: "Run a fresh preview against the current revision before applying."}
 	case errors.Is(err, project.ErrRunAuthority):
 		return &commandError{Code: "RUN_AUTHORITY_REQUIRED", Message: message, Hint: "Preview the edit and ask the producer to choose it under the current policy."}
+	case errors.Is(err, project.ErrRepairLink):
+		return &commandError{Code: "INVALID_REPAIR_LINK", Message: message, Hint: "Inspect the affected issues and link each current issue version in the script."}
+	case errors.Is(err, project.ErrRepairDecision), errors.Is(err, project.ErrIssueAuthority), errors.Is(err, project.ErrIssueVersion):
+		return issueError(err)
+	case errors.Is(err, project.ErrRepairScope):
+		return &commandError{Code: "AMBIGUOUS_REPAIR_SCOPE", Message: message, Hint: "Ask the listener which occurrence they heard before applying the repair."}
+	case errors.Is(err, project.ErrInvalidPerformanceEdit):
+		return &commandError{Code: "INVALID_PERFORMANCE_EDIT", Message: message, Hint: "Stage audio built from the scene's selected performance and any required silence."}
+	case errors.Is(err, project.ErrEditMissing):
+		return &commandError{Code: "EDIT_NOT_FOUND", Message: message, Hint: "Use an edit reference from the project's scene status."}
 	case errors.Is(err, project.ErrRunKeyConflict):
 		return &commandError{Code: "RUN_KEY_CONFLICT", Message: message, Hint: "Retry with the original script and arguments, or choose a fresh key for the changed request."}
 	case errors.Is(err, project.ErrSourceID):

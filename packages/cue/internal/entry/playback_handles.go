@@ -31,10 +31,15 @@ type audioHandles struct {
 
 type playbackReceipt struct {
 	listenResult
-	Source        []byte `json:"source"` // Keep filesystem path bytes even on systems allowing non-UTF-8 names.
-	ExpiresAt     int64  `json:"expires_at"`
-	TakeRef       string `json:"take_ref,omitempty"`       // Source is the project root for a take or hosted audition.
-	PreviewDigest string `json:"preview_digest,omitempty"` // Digest of the cached WAV.
+	Source         []byte `json:"source"` // Keep filesystem path bytes even on systems allowing non-UTF-8 names.
+	ExpiresAt      int64  `json:"expires_at"`
+	TakeRef        string `json:"take_ref,omitempty"` // Source is the project root for a take or hosted audition.
+	PreparedReview bool   `json:"prepared_review,omitempty"`
+	PreviewDigest  string `json:"preview_digest,omitempty"` // Digest of the cached WAV.
+}
+
+func (r playbackReceipt) isReviewPage() bool {
+	return r.PreparedReview || r.Stage == project.RawReviewStage && r.PreviewDigest == ""
 }
 
 func (h audioHandles) issue(req listenRequest, result listenResult) (any, *commandError) {
@@ -143,7 +148,8 @@ func (h audioHandles) lookup(ref, override string) (playbackReceipt, *commandErr
 	var receipt playbackReceipt
 	if err != nil || json.Unmarshal(data, &receipt) != nil ||
 		!filepath.IsAbs(string(receipt.Source)) || len(receipt.Digest) != 64 ||
-		(receipt.TakeRef != "" && (receipt.Identity == nil || !strings.HasPrefix(receipt.TakeRef, project.TakePrefix))) ||
+		(receipt.TakeRef != "" && (receipt.Identity == nil ||
+			!strings.HasPrefix(receipt.TakeRef, project.TakePrefix) && !strings.HasPrefix(receipt.TakeRef, project.EditPrefix))) ||
 		receipt.SourceSampleRate <= 0 || receipt.StartFrame < 0 || receipt.EndFrame <= receipt.StartFrame ||
 		(receipt.SampleRate != media.StereoRate || receipt.Channels != 2) &&
 			(receipt.SampleRate != media.CompactRate || receipt.Channels != 1) {
@@ -158,7 +164,8 @@ func (h audioHandles) lookup(ref, override string) (playbackReceipt, *commandErr
 		if diagnostic := receipt.checkAuditionScope(ref, override); diagnostic != nil {
 			return playbackReceipt{}, diagnostic
 		}
-	} else if receipt.Stage != "" && (receipt.Stage != project.RawReviewStage || receipt.TakeRef == "" || receipt.Channels != 1) {
+	} else if receipt.isReviewPage() && (receipt.TakeRef == "" || receipt.Channels != 1) ||
+		receipt.Stage != "" && receipt.Stage != project.RawReviewStage && receipt.Stage != project.EditReviewStage {
 		return playbackReceipt{}, invalid
 	}
 	if h.now().UnixMilli() >= receipt.ExpiresAt {
@@ -166,7 +173,7 @@ func (h audioHandles) lookup(ref, override string) (playbackReceipt, *commandErr
 		if receipt.TakeRef != "" {
 			hint = "Run cue listen on the original take reference in its project to obtain a new handle."
 		}
-		if receipt.Stage == project.RawReviewStage {
+		if receipt.isReviewPage() {
 			hint = "Reopen the page with cue review to obtain a new handle."
 		}
 		if receipt.PreviewDigest != "" {
@@ -230,7 +237,7 @@ func (h audioHandles) export(req listenRequest) (any, *commandError) {
 	}
 	sourceFrames := receipt.EndFrame - receipt.StartFrame
 	frames := sourceFrames
-	if receipt.Stage == project.RawReviewStage && receipt.PreviewDigest == "" {
+	if receipt.isReviewPage() {
 		frames = window.Frames
 		result.MixMethod = mix
 		mix = "mono" // The cached audio is already downmixed.
@@ -262,23 +269,23 @@ func (h audioHandles) playbackWindow(r playbackReceipt, handle string) (media.Wi
 		window, diagnostic := h.auditionWindow(r, handle)
 		return window, "", diagnostic
 	}
-	if r.Stage == project.RawReviewStage {
-		p, take, diagnostic := r.resolveTake(handle)
+	if r.isReviewPage() {
+		p, source, diagnostic := r.resolveReviewSource(handle)
 		if diagnostic != nil {
 			return media.Window{}, "", diagnostic
 		}
 		defer p.Close()
 		span := project.ReviewSpan{StartFrame: r.StartFrame, EndFrame: r.EndFrame}
-		wav, mix, err := p.PrepareReviewAudio(take, span)
+		wav, mix, err := p.PrepareReviewAudio(source, span)
 		if err != nil {
-			return media.Window{}, "", reviewError(take.Ref, err)
+			return media.Window{}, "", reviewError(source.Ref, err)
 		}
 		frames := ((r.EndFrame-r.StartFrame)*media.CompactRate + r.SourceSampleRate - 1) / r.SourceSampleRate
 		window, err := media.ReadWindowFrom(bytes.NewReader(wav), r.Label, func(int64) (int64, int64) {
 			return 0, frames
 		})
 		if err != nil || window.SampleRate != media.CompactRate || window.Channels != 1 || window.Frames != frames {
-			return media.Window{}, "", reviewError(take.Ref, project.ErrReviewCache)
+			return media.Window{}, "", reviewError(source.Ref, project.ErrReviewCache)
 		}
 		return window, mix, nil
 	}
@@ -305,29 +312,29 @@ func (r playbackReceipt) openSource(handle string) (*os.File, string, *commandEr
 		}
 		return file, path, nil
 	}
-	p, take, diagnostic := r.resolveTake(handle)
+	p, source, diagnostic := r.resolveReviewSource(handle)
 	if diagnostic != nil {
 		return nil, "", diagnostic
 	}
 	defer p.Close()
-	file, err := p.OpenTakeOriginal(take)
+	file, err := p.OpenReviewSource(source)
 	if err != nil {
 		return nil, "", r.staleSource(handle)
 	}
-	return file, take.Ref, nil
+	return file, source.Ref, nil
 }
 
-func (r playbackReceipt) resolveTake(handle string) (*project.Project, project.Take, *commandError) {
+func (r playbackReceipt) resolveReviewSource(handle string) (*project.Project, project.ReviewSource, *commandError) {
 	p, err := project.Resolve(string(r.Source))
 	if err != nil {
-		return nil, project.Take{}, r.staleSource(handle)
+		return nil, project.ReviewSource{}, r.staleSource(handle)
 	}
-	id, take, err := p.ShowTake(r.TakeRef)
-	if err != nil || id.Project != r.Project || take.Digest != r.Digest || take.SampleRate != r.SourceSampleRate {
+	id, source, err := p.ShowReviewSource(r.TakeRef)
+	if err != nil || id.Project != r.Project || source.Digest != r.Digest || source.SampleRate != r.SourceSampleRate {
 		p.Close()
-		return nil, project.Take{}, r.staleSource(handle)
+		return nil, project.ReviewSource{}, r.staleSource(handle)
 	}
-	return p, take, nil
+	return p, source, nil
 }
 
 func (r playbackReceipt) staleSource(ref string) *commandError {

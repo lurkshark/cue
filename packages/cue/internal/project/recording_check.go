@@ -109,7 +109,7 @@ func (p *Project) CheckRecordings(id string) (Identity, RecordingCheck, error) {
 	if err != nil {
 		return Identity{}, RecordingCheck{}, err
 	}
-	selections, err := tx.rawSelections()
+	strategy, selections, err := tx.recordingState()
 	if err != nil {
 		return Identity{}, RecordingCheck{}, err
 	}
@@ -124,11 +124,10 @@ func (p *Project) CheckRecordings(id string) (Identity, RecordingCheck, error) {
 			}
 			entry.Take = take.Ref
 			takes[take.Ref] = take
-			coverage, err := tx.takeCoverage(take)
+			report.Review, err = tx.appendSelectionCoverage(report.Review, take, strategy)
 			if err != nil {
 				return Identity{}, RecordingCheck{}, err
 			}
-			report.Review = append(report.Review, coverage)
 		}
 		report.Jobs = append(report.Jobs, entry)
 	}

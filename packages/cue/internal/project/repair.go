@@ -1,0 +1,371 @@
+package project
+
+import (
+	"cmp"
+	"database/sql"
+	"errors"
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"strings"
+
+	"github.com/lurkshark/cue/packages/cue/internal/media"
+)
+
+type repairRange struct {
+	issue  Issue
+	window ReviewSpan
+}
+
+func (c RunCommit) validateRepairs(tx *catalogTx, policy string) (map[string][]repairRange, error) {
+	w := c.work
+	links := maps.Clone(w.edits.repairLinks)
+	repairs := make(map[string][]repairRange)
+	for _, id := range slices.Sorted(maps.Keys(w.edits.performance)) {
+		edit := w.edits.performance[id]
+		if edit.audio.HasClipping() {
+			return nil, sceneProblem(ErrMixOverload, edit.take.Scene, "reduce gain before the overloaded splice or processing step")
+		}
+		scene, err := tx.scene(id)
+		if err != nil {
+			return nil, err
+		}
+		strategy, selections, err := tx.recordingState()
+		if err != nil {
+			return nil, err
+		}
+		if w.edits.strategy != "" {
+			strategy = w.edits.strategy
+		}
+		retired := scene.retired
+		if event, ok := w.edits.membership[id]; ok {
+			retired = event.Action == "retire"
+		}
+		summary := scene.SceneSummary
+		if staged, ok := w.edits.scenes[id]; ok {
+			summary = staged.SceneSummary
+		}
+		if err := checkMixScene(summary, retired, strategy); err != nil {
+			return nil, err
+		}
+		if TakePrefix+selections[id][performanceJob] != edit.take.Ref {
+			return nil, sceneProblem(ErrReviewSource, edit.take.Ref, "the selected performance changed; restage the repair")
+		}
+		if err := w.project.verifyOriginal(edit.take); err != nil {
+			return nil, sceneProblem(ErrReviewSource, edit.take.Ref, err.Error())
+		}
+		if edit.previous != nil {
+			if err := w.project.verifyMedia(editWAVName(edit.previous.Ref), edit.previous.Digest); err != nil {
+				return nil, sceneProblem(ErrReviewSource, edit.previous.Ref, err.Error())
+			}
+		}
+	}
+
+	if len(w.edits.performance) != 0 {
+		issues, err := tx.issues("", false)
+		if err != nil {
+			return nil, err
+		}
+		for _, issue := range issues {
+			if err := tx.ctx.Err(); err != nil {
+				return nil, err
+			}
+			id := strings.TrimPrefix(issue.Scene, ScenePrefix)
+			edit, staged := w.edits.performance[id]
+			if !staged || issue.Verification != nil || issue.SupersededBy != "" {
+				continue
+			}
+			window, affected, err := edit.affectedIssue(tx, issue)
+			if err != nil {
+				return nil, err
+			}
+			if !affected {
+				continue
+			}
+			version, linked := links[issue.ID]
+			subject := IssuePrefix + issue.ID
+			if !linked {
+				return nil, sceneProblem(ErrRepairLink, subject,
+					"link this affected issue with project.link_repair(id, version) using the current issue_version")
+			}
+			if err := issue.checkVersion(version); err != nil {
+				return nil, err
+			}
+			if err := issue.authorizeRepair(policy); err != nil {
+				return nil, err
+			}
+			if err := w.project.verifyIssueEvidence(tx, issue.Scene, issue.issueInput); err != nil {
+				return nil, err
+			}
+			repairs[id] = append(repairs[id], repairRange{issue, window})
+			delete(links, issue.ID)
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(links)) {
+		return nil, sceneProblem(ErrRepairLink, IssuePrefix+id, "the staged edit does not affect this unresolved issue")
+	}
+	if policy == "consultative" {
+		for _, id := range slices.Sorted(maps.Keys(w.edits.performance)) {
+			if len(repairs[id]) == 0 {
+				return nil, sceneProblem(ErrRunAuthority, ScenePrefix+id, "record the producer's choice for the repair")
+			}
+		}
+	}
+	return repairs, nil
+}
+
+func (issue Issue) authorizeRepair(policy string) error {
+	target := IssuePrefix + issue.ID
+	choice := issue.Resolution
+	if choice == nil || choice.Action != "edit" {
+		detail := "record a current edit choice before applying this repair"
+		if policy == "consultative" {
+			detail = "record the producer's edit choice before applying this repair"
+		}
+		return sceneProblem(ErrRepairDecision, target, detail)
+	}
+	if choice.Policy != policy || choice.AudioSHA256 != issue.AudioSHA256 {
+		return sceneProblem(ErrRepairDecision, target, "choose the remedy again against the current policy and evidence")
+	}
+	for _, remedy := range issue.Remedies {
+		if remedy.Action == "edit" {
+			if choice.Actor == "producer" || choice.Actor == "agent" && !remedy.RequiresProducer(policy) {
+				return nil
+			}
+			return sceneProblem(ErrIssueAuthority, target, "the current policy requires a recorded producer choice")
+		}
+	}
+	return sceneProblem(ErrRepairDecision, target, "the issue must offer an edit remedy")
+}
+
+type mappedEvidence struct {
+	source ReviewSpan
+	offset int64
+}
+
+func projectEvidence(spans []media.AudioSpan, start, end int64) []mappedEvidence {
+	var mapped []mappedEvidence
+	for _, span := range spans {
+		if span.SourceDigest == "" {
+			continue
+		}
+		first, last := max(start, span.SourceStart), min(end, span.SourceEnd)
+		if first < last {
+			mapped = append(mapped, mappedEvidence{ReviewSpan{first, last}, span.ResultStart - span.SourceStart})
+		}
+	}
+	slices.SortFunc(mapped, func(a, b mappedEvidence) int {
+		return cmp.Or(cmp.Compare(a.offset, b.offset), cmp.Compare(a.source.StartFrame, b.source.StartFrame))
+	})
+	// Splitting a contiguous source contribution into several splice parts
+	// does not change the source locations.
+	merged := mapped[:0]
+	for _, part := range mapped {
+		if n := len(merged); n != 0 && merged[n-1].offset == part.offset && merged[n-1].source.EndFrame == part.source.StartFrame {
+			merged[n-1].source.EndFrame = part.source.EndFrame
+		} else {
+			merged = append(merged, part)
+		}
+	}
+	return merged
+}
+
+func (m mappedEvidence) window() ReviewSpan {
+	return ReviewSpan{m.source.StartFrame + m.offset, m.source.EndFrame + m.offset}
+}
+
+func (edit stagedPerformance) affectedIssue(tx *catalogTx, issue Issue) (ReviewSpan, bool, error) {
+	if issue.Ref != edit.take.Ref {
+		return edit.affectedEditedIssue(tx, issue)
+	}
+	start, end := sourceInterval(edit.take.ProbeResult, issue.StartMS, issue.EndMS)
+	before, after := slices.Collect(edit.before.Contributors()), edit.timing.Spans
+	old, proposed := projectEvidence(before, start, end), projectEvidence(after, start, end)
+	unchanged, copies, unchangedCopies := 0, 0, 0
+	for _, span := range old {
+		window := span.window()
+		same := slices.Contains(proposed, span) && edit.samePassage(window)
+		if same {
+			unchanged++
+		}
+		if span.source == (ReviewSpan{start, end}) {
+			copies++
+			if same {
+				unchangedCopies++
+			}
+		}
+	}
+	if unchanged == len(old) && slices.Equal(old, proposed) {
+		if len(old) == 0 {
+			_, prior, err := tx.issueRepair(issue.ID, "")
+			if err != nil {
+				return ReviewSpan{}, false, err
+			}
+			next := replacementWindow(after, start, end, edit.audio.Frames())
+			if prior.EndFrame == 0 {
+				prior = replacementWindow(before, start, end, edit.before.Frames())
+			}
+			return next, prior != next || !edit.samePassage(prior), nil
+		}
+		return ReviewSpan{}, false, nil
+	}
+	// Each distinct offset is a potential occurrence of the reported source
+	// interval. Keep the complete affected set when all copies change.
+	if copies > 1 && unchangedCopies > 0 && unchangedCopies < copies {
+		return ReviewSpan{}, false, sceneProblem(ErrRepairScope, IssuePrefix+issue.ID,
+			"the raw interval maps to multiple passages and only part of that evidence changes; clarify which occurrence the issue refers to")
+	}
+	var window ReviewSpan
+	for _, span := range proposed {
+		window = unionWindow(window, span.window())
+	}
+	// If source frames disappeared, include the replacement between the
+	// surrounding source boundaries so the new join can be checked by ear.
+	bySource := slices.Clone(proposed)
+	slices.SortFunc(bySource, func(a, b mappedEvidence) int { return cmp.Compare(a.source.StartFrame, b.source.StartFrame) })
+	cursor := start
+	for _, span := range bySource {
+		if cursor < span.source.StartFrame {
+			window = unionWindow(window, replacementWindow(after, cursor, span.source.StartFrame, edit.audio.Frames()))
+		}
+		cursor = max(cursor, span.source.EndFrame)
+	}
+	if cursor < end {
+		window = unionWindow(window, replacementWindow(after, cursor, end, edit.audio.Frames()))
+	}
+	return window, true, nil
+}
+
+func (edit stagedPerformance) samePassage(window ReviewSpan) bool {
+	start, end := window.StartFrame, window.EndFrame
+	if !edit.before.SamePCM(edit.audio, start, end) {
+		return false
+	}
+	before, _ := edit.before.Clip(start, end)
+	after, _ := edit.audio.Clip(start, end)
+	return sameContributors(before, after)
+}
+
+func sameContributors(a, b media.Audio) bool {
+	// Compare source contributions in both clocks, ignoring contiguous splits.
+	return slices.Equal(projectEvidence(slices.Collect(a.Contributors()), 0, math.MaxInt64),
+		projectEvidence(slices.Collect(b.Contributors()), 0, math.MaxInt64))
+}
+
+func replacementWindow(spans []media.AudioSpan, start, end, frames int64) ReviewSpan {
+	var left, right int64
+	var leftSource, rightSource int64 = -1, math.MaxInt64
+	right = frames
+	for _, part := range spans {
+		if part.SourceDigest == "" {
+			continue
+		}
+		if part.SourceEnd <= start && part.SourceEnd > leftSource {
+			left, leftSource = part.ResultEnd, part.SourceEnd
+		}
+		if part.SourceStart >= end && part.SourceStart < rightSource {
+			right, rightSource = part.ResultStart, part.SourceStart
+		}
+	}
+	if left < right {
+		return ReviewSpan{left, right}
+	}
+	if left == right {
+		return ReviewSpan{max(0, left-1), min(frames, right+1)}
+	}
+	return ReviewSpan{right, left}
+}
+
+func unionWindow(a, b ReviewSpan) ReviewSpan {
+	if a.EndFrame == 0 {
+		return b
+	}
+	return ReviewSpan{min(a.StartFrame, b.StartFrame), max(a.EndFrame, b.EndFrame)}
+}
+
+func sourceInterval(info media.ProbeResult, startMS, endMS int64) (int64, int64) {
+	start := media.FrameAtMS(startMS, info.SampleRate)
+	end := min(info.Frames, media.FrameAtMS(endMS, info.SampleRate))
+	return media.StereoFrames(start, info.SampleRate), media.StereoFrames(end, info.SampleRate)
+}
+
+func (edit stagedPerformance) affectedEditedIssue(tx *catalogTx, issue Issue) (ReviewSpan, bool, error) {
+	if !strings.HasPrefix(issue.Ref, EditPrefix) || edit.previous == nil {
+		return ReviewSpan{}, false, nil
+	}
+	_, window, err := tx.issueRepair(issue.ID, "")
+	if err != nil {
+		return ReviewSpan{}, false, err
+	}
+	if window.EndFrame == 0 {
+		evidence, err := tx.performanceEdit("ref", issue.Ref)
+		if err != nil || evidence == nil {
+			return ReviewSpan{}, false, err
+		}
+		start, end := sourceInterval(evidence.Probe(), issue.StartMS, issue.EndMS)
+		window = ReviewSpan{start, end}
+	}
+	if edit.samePassage(window) {
+		return ReviewSpan{}, false, nil
+	}
+
+	var result ReviewSpan
+	if cited, err := edit.before.Clip(window.StartFrame, window.EndFrame); err == nil {
+		for span := range cited.Contributors() {
+			if span.SourceDigest == "" {
+				continue
+			}
+			proposed := projectEvidence(edit.timing.Spans, span.SourceStart, span.SourceEnd)
+			if len(proposed) == 0 {
+				result = unionWindow(result, replacementWindow(edit.timing.Spans, span.SourceStart, span.SourceEnd, edit.audio.Frames()))
+				continue
+			}
+			if len(proposed) > 1 {
+				// The cited edit locates a specific copy. If it survives at
+				// that offset, retain it. Otherwise ask the listener which copy moved.
+				offset := window.StartFrame + span.ResultStart - span.SourceStart
+				at := slices.IndexFunc(proposed, func(part mappedEvidence) bool { return part.offset == offset })
+				if at < 0 {
+					return ReviewSpan{}, false, sceneProblem(ErrRepairScope, IssuePrefix+issue.ID,
+						"the cited edited passage could map to multiple new positions; clarify which occurrence to recheck")
+				}
+				proposed = proposed[at : at+1]
+			}
+			result = unionWindow(result, proposed[0].window())
+		}
+	}
+	if result.EndFrame != 0 {
+		return result, true, nil
+	}
+	frames := edit.audio.Frames()
+	return ReviewSpan{min(window.StartFrame, frames-1), min(window.EndFrame, frames)}, true, nil
+}
+
+func (c *catalogTx) issueRepair(id, version string) (string, ReviewSpan, error) {
+	if c == nil || !c.hasPerformanceEdits {
+		return "", ReviewSpan{}, nil
+	}
+	var ref string
+	var window ReviewSpan
+	err := c.QueryRow(`SELECT r.edit_ref, r.start_frame, r.end_frame
+		FROM performance_repair_links AS r JOIN performance_edits AS e ON e.ref = r.edit_ref
+		WHERE r.issue_id = ? AND (? = '' OR r.issue_version = ?) ORDER BY e.position DESC LIMIT 1`,
+		id, version, version).Scan(&ref, &window.StartFrame, &window.EndFrame)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return ref, window, err
+}
+
+func (c *catalogTx) currentIssueRepair(issue Issue) (*PerformanceEdit, ReviewSpan, error) {
+	ref, window, err := c.issueRepair(issue.ID, issue.IssueVersion)
+	if err != nil || ref == "" {
+		return nil, window, err
+	}
+	edit, err := c.performanceEdit("scene_id", strings.TrimPrefix(issue.Scene, ScenePrefix))
+	if edit == nil && err == nil {
+		err = fmt.Errorf("missing performance edit for %s", issue.Scene)
+	}
+	return edit, window, err
+}

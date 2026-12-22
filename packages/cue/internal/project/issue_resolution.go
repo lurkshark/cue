@@ -161,13 +161,24 @@ func (p *Project) resumeIssues(tx *catalogTx, state *Production) error {
 	}
 	if issue := state.SelectedIssue; issue != nil && len(state.OpenIssues) == 0 {
 		// Only the selected remedy that can lead resume needs its source checked.
-		p.checkSelectedIssueEvidence(tx, issue)
+		return p.checkSelectedIssueEvidence(tx, issue)
 	}
 	return nil
 }
 
-func (p *Project) checkSelectedIssueEvidence(tx *catalogTx, issue *Issue) {
+func (p *Project) checkSelectedIssueEvidence(tx *catalogTx, issue *Issue) error {
 	if issue.Resolution != nil && issue.Verification == nil {
 		issue.EvidenceUnavailable = p.verifyIssueEvidence(tx, issue.Scene, issue.issueInput) != nil
+		if issue.Resolution.Action == "edit" {
+			edit, window, err := tx.currentIssueRepair(*issue)
+			if err != nil {
+				return err
+			}
+			if edit != nil {
+				issue.RepairRef = edit.Ref
+				issue.RepairPage = reviewPageFor(window.StartFrame, edit.Probe().SampleRate)
+			}
+		}
 	}
+	return nil
 }

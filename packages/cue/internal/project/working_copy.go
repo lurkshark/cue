@@ -13,21 +13,25 @@ type WorkingCopy struct {
 }
 
 type workingEdits struct {
-	scenes     map[string]InspectionScene
-	voices     map[string]Voice
-	membership map[string]SceneEvent
-	newScenes  []string
-	newVoices  []string
-	bible      *string
-	strategy   string
+	scenes      map[string]InspectionScene
+	voices      map[string]Voice
+	membership  map[string]SceneEvent
+	newScenes   []string
+	newVoices   []string
+	bible       *string
+	strategy    string
+	performance map[string]stagedPerformance
+	repairLinks map[string]string
 }
 
 func (v *Inspection) WorkingCopy() *WorkingCopy {
 	view := *v
 	view.edits = &workingEdits{
-		scenes:     make(map[string]InspectionScene),
-		voices:     make(map[string]Voice),
-		membership: make(map[string]SceneEvent),
+		scenes:      make(map[string]InspectionScene),
+		voices:      make(map[string]Voice),
+		membership:  make(map[string]SceneEvent),
+		performance: make(map[string]stagedPerformance),
+		repairLinks: make(map[string]string),
 	}
 	view.approval = nil
 	return &WorkingCopy{Inspection: &view, base: v}
@@ -147,6 +151,7 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 	proposal := impactProposal{
 		scenes: scenes, voices: w.edits.voices, strategy: w.edits.strategy,
 		newScenes: w.edits.newScenes, newVoices: w.edits.newVoices,
+		performance: w.edits.performance,
 	}
 	if w.Title != w.base.Title {
 		proposal.fields = append(proposal.fields, "title")
@@ -166,6 +171,9 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 	if w.edits.strategy != "" {
 		proposal.fields = append(proposal.fields, "strategy")
 	}
+	if len(proposal.performance) != 0 {
+		proposal.fields = append(proposal.fields, "edit")
+	}
 	if len(proposal.fields) == 0 {
 		return emptyImpact(), nil
 	}
@@ -177,6 +185,10 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 }
 
 func (w *WorkingCopy) changed() bool {
+	return w.documentsChanged() || len(w.edits.performance) != 0
+}
+
+func (w *WorkingCopy) documentsChanged() bool {
 	return w.Title != w.base.Title || len(w.edits.scenes) != 0 || len(w.edits.voices) != 0 ||
 		len(w.edits.membership) != 0 || w.edits.bible != nil || w.edits.strategy != ""
 }

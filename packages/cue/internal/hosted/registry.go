@@ -66,6 +66,9 @@ var families = []family{
 		property("brief", "Brief", "The working production brief.", "project.brief.title", "", projectBrief),
 		runMember("impact", "impact()", "Impact", "Inspect the cumulative effect of staged edits.",
 			"report(project.impact().summary())", "", projectImpact),
+		runMember("link_repair", "link_repair(id: string, version: string)", "None",
+			"Link the current issue version to a staged performance repair.",
+			`project.link_repair("interruption", "<issue_version>")`, "Supply the current issue version from cue issues interruption.", linkRepair),
 	}},
 	{"Scene", []member{
 		identity("[s.id for s in project.scenes]"),
@@ -78,6 +81,13 @@ var families = []family{
 			"[s.id for s in project.scenes if s.stale]", "", sceneStale),
 		lookup("take", "job", "Take | None", "Read the current raw selection. Use performance, or a sound cue ID for a layered sound job.",
 			`[s.take("performance") for s in project.scenes]`, "", sceneTake),
+		withPrerequisite(property("edit", "SceneEdit", "Read the active integrated performance edit.",
+			`project.scene("01").edit.audio`, "", sceneEdit), "Select an integrated performance in scene 01."),
+		withPrerequisite(property("mix", "SceneMix", "Read the integrated scene mix.",
+			`project.scene("01").mix.render()`, "", sceneMix), "Select an integrated performance in scene 01."),
+		runMember("set_edit", "set_edit(audio: Audio, issue: string = omitted)", "None",
+			"Stage immutable performance audio. An optional issue ID links its current version.",
+			`s = project.scene("01")`+"\n"+`s.set_edit(s.edit.audio.gain(-2))`, "Select an integrated performance in scene 01.", setSceneEdit),
 		lookup("line", "id", "Line", "Find a dialogue cue by bare ID.",
 			`project.scene("01").line("opening")`, "Create scene 01 with a dialogue cue named opening.", sceneLine),
 		property("script", "Script", "The canonical scene script.", "project.scenes[0].script if project.scenes else None", "", sceneScript),
@@ -175,6 +185,22 @@ var families = []family{
 		identity(`[t.id for t in [s.take("performance") for s in project.scenes] if t != None]`),
 		revision(`[t.revision for t in [s.take("performance") for s in project.scenes] if t != None]`),
 	}},
+	{"SceneEdit", []member{
+		withPrerequisite(property("audio", "Audio", "Read the current performance audio with its timing map.",
+			`project.scene("01").edit.audio`, "48 kHz working frames", editAudio), "Select an integrated performance in scene 01."),
+		withPrerequisite(property("duration_ms", "int", "Read the active edit duration rounded up to a whole millisecond.",
+			`project.scene("01").edit.duration_ms`, "milliseconds", editDuration), "Select an integrated performance in scene 01."),
+	}},
+	{"SceneMix", []member{
+		sceneMixRenderMember(),
+	}},
+}
+
+func sceneMixRenderMember() member {
+	render := property("render", "Audio", "Render an immutable value of the current integrated mix.",
+		`project.scene("01").mix.render()`, "48 kHz working frames", renderSceneMix)
+	render.Signature = "render()"
+	return withPrerequisite(render, "Select an integrated performance in scene 01.")
 }
 
 var listenSymbol = Symbol{

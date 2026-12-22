@@ -280,6 +280,17 @@ func (c *catalogTx) commitRecordingSwitch(identity Identity, event RecordingSwit
 	if event.Take == event.PreviousTake && event.SceneRevision == previousSceneRevision {
 		return identity, event, nil
 	}
+	id := strings.TrimPrefix(event.Scene, ScenePrefix)
+	if event.Job == performanceJob {
+		edit, err := c.performanceEdit("scene_id", id)
+		if err != nil {
+			return Identity{}, RecordingSwitch{}, err
+		}
+		if edit != nil {
+			return Identity{}, RecordingSwitch{}, sceneProblem(ErrRecordingSwitch, event.Scene,
+				"the current performance edit "+edit.Ref+" depends on the selected take and scene")
+		}
+	}
 	if !c.hasRecordingSwitches {
 		if _, err := c.Exec(recordingSwitchSchema); err != nil {
 			return Identity{}, RecordingSwitch{}, err
@@ -289,7 +300,6 @@ func (c *catalogTx) commitRecordingSwitch(identity Identity, event RecordingSwit
 		return Identity{}, RecordingSwitch{}, err
 	}
 	event.Revision = identity.Revision
-	id := strings.TrimPrefix(event.Scene, ScenePrefix)
 	takeID := strings.TrimPrefix(event.Take, TakePrefix)
 	if _, err := c.Exec(`INSERT INTO raw_recordings (scene_id, job, take_id) VALUES (?, ?, ?)
 		ON CONFLICT (scene_id, job) DO UPDATE SET take_id = excluded.take_id`, id, event.Job, takeID); err != nil {

@@ -194,7 +194,9 @@ func (c *catalogTx) take(id string) (Take, error) {
 	return take, err
 }
 
-func (t Take) originalName() string { return "recording-" + t.Digest + "." + t.Format }
+func (t Take) originalName() string { return recordingMediaName(t.Digest, t.Format) }
+
+func recordingMediaName(digest, format string) string { return "recording-" + digest + "." + format }
 
 func (p *Project) OpenTakeOriginal(take Take) (*os.File, error) {
 	if !validMediaDigest(take.Digest) ||

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"strings"
 	"unicode/utf8"
 
@@ -33,8 +34,68 @@ type ReviewPage struct {
 	ReviewSpan
 	Page   int64           `json:"page"`
 	CueIDs []string        `json:"cue_ids"`
-	Take   Take            `json:"-"`
+	Source ReviewSource    `json:"-"`
 	Policy EditorialPolicy `json:"-"`
+}
+
+type ReviewSource struct {
+	Ref, Scene, Stage string
+	media.ProbeResult
+	take *Take
+	edit *PerformanceEdit
+}
+
+func rawReviewSource(take Take) ReviewSource {
+	return ReviewSource{take.Ref, take.Scene, RawReviewStage, take.ProbeResult, &take, nil}
+}
+
+func editedReviewSource(edit *PerformanceEdit) ReviewSource {
+	return ReviewSource{edit.Ref, edit.Scene, EditReviewStage, edit.Probe(), nil, edit}
+}
+
+func (c *catalogTx) reviewSource(ref string) (ReviewSource, error) {
+	if strings.HasPrefix(ref, EditPrefix) {
+		edit, err := c.performanceEdit("ref", ref)
+		if err != nil {
+			return ReviewSource{}, err
+		}
+		if edit == nil {
+			return ReviewSource{}, sceneProblem(ErrEditMissing, ref, "use an edit reference from this project's scene status")
+		}
+		return editedReviewSource(edit), nil
+	}
+	take, err := c.requireTake(ref)
+	return rawReviewSource(take), err
+}
+
+func (p *Project) ShowReviewSource(ref string) (Identity, ReviewSource, error) {
+	tx, err := p.beginCatalog(catalogRead)
+	if err != nil {
+		return Identity{}, ReviewSource{}, err
+	}
+	if tx != nil {
+		defer tx.close()
+	}
+	source, err := tx.reviewSource(ref)
+	if err != nil {
+		return Identity{}, ReviewSource{}, err
+	}
+	id, err := tx.identity(p.initial)
+	return id, source, err
+}
+
+func (p *Project) OpenReviewSource(source ReviewSource) (*os.File, error) {
+	if source.edit != nil {
+		return p.openStoredMedia(editWAVName(source.Ref))
+	}
+	return p.OpenTakeOriginal(*source.take)
+}
+
+func (p *Project) verifyReviewSource(source ReviewSource) error {
+	if source.edit != nil {
+		return p.verifyMedia(editWAVName(source.Ref), source.Digest)
+	}
+	return p.verifyOriginal(*source.take)
 }
 
 func (p *Project) ReviewPage(ref string, number int64) (Identity, ReviewPage, error) {
@@ -45,20 +106,20 @@ func (p *Project) ReviewPage(ref string, number int64) (Identity, ReviewPage, er
 	if tx != nil {
 		defer tx.close()
 	}
-	take, err := tx.requireTake(ref)
+	source, err := tx.reviewSource(ref)
 	if err != nil {
 		return Identity{}, ReviewPage{}, err
 	}
-	lastPage := reviewPageFor(take.Frames-1, take.SampleRate)
+	lastPage := reviewPageFor(source.Frames-1, source.SampleRate)
 	if number < 1 || number > lastPage {
 		return Identity{}, ReviewPage{}, fmt.Errorf("%w: choose a page from 1 through %d", ErrReviewPage, lastPage)
 	}
-	start := (number - 1) * reviewStrideSeconds * take.SampleRate
+	start := (number - 1) * reviewStrideSeconds * source.SampleRate
 	page := ReviewPage{
-		Take: take, Page: number,
-		ReviewSpan: ReviewSpan{start, start + min(reviewPageSeconds*take.SampleRate, take.Frames-start)},
+		Source: source, Page: number,
+		ReviewSpan: ReviewSpan{start, start + min(reviewPageSeconds*source.SampleRate, source.Frames-start)},
 	}
-	page.CueIDs, err = tx.reviewCueIDs(take, page.ReviewSpan)
+	page.CueIDs, err = tx.reviewCueIDs(source, page.ReviewSpan)
 	if err != nil {
 		return Identity{}, ReviewPage{}, err
 	}
@@ -83,12 +144,12 @@ func reviewPageFor(frame, rate int64) int64 {
 	return 2 + (frame-width)/(reviewStrideSeconds*rate)
 }
 
-func (c *catalogTx) reviewCueIDs(take Take, span ReviewSpan) ([]string, error) {
-	if take.Job != performanceJob {
+func (c *catalogTx) reviewCueIDs(source ReviewSource, span ReviewSpan) ([]string, error) {
+	if source.take != nil && source.take.Job != performanceJob {
 		// An isolated sound starts at its own origin, regardless of its scene placement.
-		return []string{take.Job}, nil
+		return []string{source.take.Job}, nil
 	}
-	stored, err := c.scene(strings.TrimPrefix(take.Scene, ScenePrefix))
+	stored, err := c.scene(strings.TrimPrefix(source.Scene, ScenePrefix))
 	if err != nil {
 		return nil, err
 	}
@@ -106,9 +167,19 @@ func (c *catalogTx) reviewCueIDs(take Take, span ReviewSpan) ([]string, error) {
 			continue
 		}
 		if cue.StartMS != nil {
-			start := media.FrameAtMS(*cue.StartMS, take.SampleRate)
+			start := media.FrameAtMS(*cue.StartMS, source.SampleRate)
 			endMS := *cue.StartMS + min(cue.DurationMS, math.MaxInt64-*cue.StartMS)
-			end := media.FrameAtMS(endMS, take.SampleRate)
+			end := media.FrameAtMS(endMS, source.SampleRate)
+			if source.edit != nil {
+				for _, part := range projectEvidence(source.edit.Spans, start, max(start+1, end)) {
+					window := part.window()
+					if window.StartFrame < span.EndFrame && window.EndFrame > span.StartFrame {
+						ids = append(ids, cue.ID)
+						break
+					}
+				}
+				continue
+			}
 			// A timed cue without a duration identifies a point on the timeline.
 			if start >= span.EndFrame || (end <= span.StartFrame && start < span.StartFrame) {
 				continue
@@ -149,23 +220,23 @@ func (p *Project) ReportHeard(ref, digest, note string, startMS, endMS int64) (I
 	if strings.TrimSpace(note) == "" || !utf8.ValidString(note) {
 		return Identity{}, ReviewObservation{}, ErrHeardNote
 	}
-	_, take, err := p.ShowTake(ref)
+	_, source, err := p.ShowReviewSource(ref)
 	if err != nil {
 		return Identity{}, ReviewObservation{}, err
 	}
-	if digest != take.Digest {
+	if digest != source.Digest {
 		return Identity{}, ReviewObservation{}, ErrReviewSource
 	}
-	if startMS < 0 || endMS <= startMS || endMS > take.DurationMS {
+	if startMS < 0 || endMS <= startMS || endMS > source.DurationMS {
 		return Identity{}, ReviewObservation{}, ErrHeardRange
 	}
-	start := media.FrameAtMS(startMS, take.SampleRate)
-	end := min(take.Frames, media.FrameAtMS(endMS, take.SampleRate))
+	start := media.FrameAtMS(startMS, source.SampleRate)
+	end := min(source.Frames, media.FrameAtMS(endMS, source.SampleRate))
 	if end <= start {
 		return Identity{}, ReviewObservation{}, ErrHeardRange
 	}
-	// Takes are immutable. Verify the bytes before taking the catalog write lock.
-	if err := p.verifyOriginal(take); err != nil {
+	// Review sources are immutable. Verify the bytes before the catalog write lock.
+	if err := p.verifyReviewSource(source); err != nil {
 		return Identity{}, ReviewObservation{}, fmt.Errorf("%w: %w", ErrReviewSource, err)
 	}
 	tx, err := p.beginCatalog(catalogWrite)
@@ -186,8 +257,8 @@ func (p *Project) ReportHeard(ref, digest, note string, startMS, endMS int64) (I
 		}
 	}
 	observation := ReviewObservation{
-		Ref: take.Ref, Digest: digest, Stage: RawReviewStage, StartMS: startMS, EndMS: endMS,
-		Actor: "agent", Note: note, Scene: take.Scene,
+		Ref: source.Ref, Digest: digest, Stage: source.Stage, StartMS: startMS, EndMS: endMS,
+		Actor: "agent", Note: note, Scene: source.Scene,
 	}
 	if _, err := tx.Exec(`INSERT INTO review_observations
 		(ref, digest, stage, start_ms, end_ms, start_frame, end_frame, actor, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -197,19 +268,19 @@ func (p *Project) ReportHeard(ref, digest, note string, startMS, endMS int64) (I
 	return identity, observation, tx.Commit()
 }
 
-func (c *catalogTx) reviewHistory(take Take) ([]ReviewObservation, error) {
+func (c *catalogTx) reviewHistory(source ReviewSource) ([]ReviewObservation, error) {
 	history := []ReviewObservation{}
 	if !c.hasReviewObservations {
 		return history, nil
 	}
 	rows, err := c.Query(`SELECT start_ms, end_ms, actor, note FROM review_observations
-		WHERE ref = ? AND stage = ? AND digest = ? ORDER BY position`, take.Ref, RawReviewStage, take.Digest)
+		WHERE ref = ? AND stage = ? AND digest = ? ORDER BY position`, source.Ref, source.Stage, source.Digest)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		observation := ReviewObservation{Ref: take.Ref, Digest: take.Digest, Stage: RawReviewStage}
+		observation := ReviewObservation{Ref: source.Ref, Digest: source.Digest, Stage: source.Stage}
 		if err := rows.Scan(&observation.StartMS, &observation.EndMS, &observation.Actor, &observation.Note); err != nil {
 			return nil, err
 		}
@@ -234,14 +305,35 @@ func (r ReviewCoverage) ResumePage() int64 {
 }
 
 func (c *catalogTx) takeCoverage(take Take) (ReviewCoverage, error) {
+	return c.reviewCoverage(rawReviewSource(take))
+}
+
+func (c *catalogTx) appendSelectionCoverage(list []ReviewCoverage, take Take, strategy string) ([]ReviewCoverage, error) {
+	raw, err := c.takeCoverage(take)
+	if err != nil {
+		return nil, err
+	}
+	list = append(list, raw)
+	if take.Job != performanceJob || strategy != "integrated-scene@1" {
+		return list, nil
+	}
+	edit, err := c.currentEdit(take)
+	if err != nil || edit == nil {
+		return list, err
+	}
+	coverage, err := c.reviewCoverage(editedReviewSource(edit))
+	return append(list, coverage), err
+}
+
+func (c *catalogTx) reviewCoverage(source ReviewSource) (ReviewCoverage, error) {
 	coverage := ReviewCoverage{
-		Ref: take.Ref, Digest: take.Digest, Stage: RawReviewStage, Status: "unknown",
-		TotalFrames: take.Frames, sampleRate: take.SampleRate,
+		Ref: source.Ref, Digest: source.Digest, Stage: source.Stage, Status: "unknown",
+		TotalFrames: source.Frames, sampleRate: source.SampleRate,
 	}
 	var coveredEnd int64
 	if c.hasReviewObservations {
 		rows, err := c.Query(`SELECT start_frame, end_frame FROM review_observations
-			WHERE ref = ? AND stage = ? AND digest = ? ORDER BY start_frame, end_frame`, take.Ref, RawReviewStage, take.Digest)
+			WHERE ref = ? AND stage = ? AND digest = ? ORDER BY start_frame, end_frame`, source.Ref, source.Stage, source.Digest)
 		if err != nil {
 			return ReviewCoverage{}, err
 		}
@@ -261,8 +353,8 @@ func (c *catalogTx) takeCoverage(take Take) (ReviewCoverage, error) {
 			return ReviewCoverage{}, err
 		}
 	}
-	if coverage.Uncovered == nil && coveredEnd < take.Frames {
-		coverage.Uncovered = &ReviewSpan{coveredEnd, take.Frames}
+	if coverage.Uncovered == nil && coveredEnd < source.Frames {
+		coverage.Uncovered = &ReviewSpan{coveredEnd, source.Frames}
 	}
 	if coverage.CoveredFrames > 0 {
 		coverage.Status = "partial"
