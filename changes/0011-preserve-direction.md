@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T040111-86eb260c04ce331e30cc8e63
 ---
 
 ## Motivation
@@ -12,10 +14,10 @@ Use cue.Run to supply a brief or scene before recording. Scene field names are l
 
 ## Added
 
-### new:unambiguous-scene
+### CUE-031
 Repeated JSON keys within a scene, voice or cue object, including equivalent escaped names, or incorrectly cased keys MUST return nonzero with error.code INVALID_SCENE. Preserve next and allow a corrected scene with repeated fields across separate cues.
 
-### new:unambiguous-brief
+### CUE-032
 Repeating a flag within a brief command MUST fail with nonzero exit and error.code INVALID_BRIEF, preserving the previous answers, revision and next. Updating a saved answer in a later command remains valid.
 
 ## Modified
@@ -23,3 +25,7 @@ Repeating a flag within a brief command MUST fail with nonzero exit and error.co
 ## Removed
 
 ## Decisions
+## Provenance
+
+- evals 2026-12-22T04:01:28.994415Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=32 failing=2 passing=30
+
