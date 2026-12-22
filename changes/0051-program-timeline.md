@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T205248-c251b95b0d8654b646deaeb5
 ---
 
@@ -39,7 +39,11 @@ Check MUST return deterministic complete-program digest, duration, chapter IDs, 
 - `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_(128|129)_' -count=1` compiled and ran five top-level evals. Both IDs reached the existing CLI after fixture setup and failed with `USAGE` because the program routes are missing. A temporary fixture check independently matched the integrated and layered PCM against existing hosted scene renders and confirmed the restored layered scene rejects a damaged selected effect with `STALE_AUDIO_SOURCE`. The fixture check file was removed.
 - `CGO_ENABLED=0 fireweed verify program-timeline` passed the evals phase and accepted fail-first evidence for both IDs. It reported existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
 - CUE-128 and CUE-129 can use writable routing and help under `packages/cue/internal/entry/`, active-scene mix resolution and artifact export under `packages/cue/internal/project/`, and WAV framing under `packages/cue/internal/media/`. The hosted binding can extend `packages/cue/internal/hosted/`. The retained facade compiles without a stub.
+## Audit
+
+No findings; checked CUE-128, CUE-129
 ## Provenance
 
 - evals 2026-12-22T21:02:21.834357Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=858 failing=7 passing=851
+- audit 2026-12-22T21:03:24.153896Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
