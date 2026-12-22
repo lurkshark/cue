@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T075701-fdb6a3983250e3de85d2d94c
 ---
 
 ## Motivation
@@ -14,13 +16,13 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 3, 5, 1
 
 ## Added
 
-### new:production-root-identity
+### CUE-001
 init MUST create the named root and a versioned .cue/project.json marker, return distinct stable project and revision strings, then next MUST return those identities, stage source and guidance to import a story on every reopen. Refuse to overwrite an existing project or nonempty unrelated folder with PROJECT_EXISTS.
 
-### new:production-root-scope
+### CUE-002
 next MUST find the closest marker from the physical caller directory upward, even during intake. An explicit project overrides discovery and names only that exact root. Missing markers return NO_PROJECT and an override example without creating anything.
 
-### new:production-root-boundary
+### CUE-003
 A corrupt, unreadable or symlinked marker or linked .cue directory MUST return INVALID_PROJECT without falling through or changing either project. Resolving a symlink to a valid project root itself is allowed.
 
 ## Modified
@@ -28,3 +30,13 @@ A corrupt, unreadable or symlinked marker or linked .cue directory MUST return I
 ## Removed
 
 ## Decisions
+
+## Notes
+
+- The CGO-disabled module evals compiled and ran through `cue.Run`. Fail-first evidence came from `Test_CUE_001_InitAndReopen`, `Test_CUE_002_MissingProjectDoesNotCreateState`, and `Test_CUE_003_CorruptMarkerWithNoEnclosingProduction`. The stub returned exit status 2 with empty stdout for each command.
+- `fireweed verify production-root` accepted the fail-first results for all three IDs. It reported a nonblocking B03 warning for the eval-to-disposable line ratio against the initial 14-line stub.
+- The implementation phase can replace `packages/cue/internal/entry/run.go` for initialization, project resolution, and marker validation. Fireweed also permits new code under `packages/cue/internal/`.
+## Provenance
+
+- evals 2026-12-22T08:02:08.372486Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=13 failing=13 passing=0
+
