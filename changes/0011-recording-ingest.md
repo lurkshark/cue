@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T095615-94a950ecd65437787c2d2b17
 ---
 
 ## Motivation
@@ -14,13 +16,13 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 5, 7.
 
 ## Added
 
-### new:recording-ingest-ingest
+### CUE-028
 Ingest MUST preserve original bytes and format by digest, return stable take identity, scene, job, source provenance and technical measurements, and keep playback possible after removal of the incoming file. Imported media MUST remain distinguishable from provider output and carry no invented request or cost.
 
-### new:recording-ingest-select
+### CUE-029
 The first valid recording of a job MUST become its raw selection. A second ID MUST preserve the first and remain available without silently replacing it. Prevent ID collisions, missing scenes, mismatched jobs, drafts, silence and invalid audio from partially changing the catalog.
 
-### new:recording-ingest-integrity
+### CUE-030
 check MUST distinguish missing selection, failed digest, failed decode and usable imported recording for each required job, exit nonzero on missing or damaged inputs and leave all originals intact. For absent audio, next offers the appropriate import command. Never silently substitute a different take.
 
 ## Modified
@@ -28,3 +30,21 @@ check MUST distinguish missing selection, failed digest, failed decode and usabl
 ## Removed
 
 ## Decisions
+
+- Take import and show expose `ref` as `take:ID`, `scene` as `scene:ID`, the bare `job`, `origin: "imported"`, the absolute incoming `source_path`, and the detected `format` (`wav` or `mp3`). They use the probe field names for technical measurements and leave provider, request, receipt, and cost fields absent or null. Invalid recordings reuse the probe diagnostics.
+
+- Listen accepts a project-scoped `take:ID` in the existing file argument position, with the same window and format options. Playback resolves the retained source by its take identity and reports the original byte digest and source frame interval.
+
+- The integrated strategy requires `performance` for the complete recording. The layered strategy requires `performance` and one recording for each `sfx`, `ambience`, and `music` cue. When both dialogue and sound jobs are missing in a scene, `next` offers `performance` first.
+
+- Check reports `scene` and a `jobs` array even when a scene's audio fails verification. Each entry has `job`, `status` (`missing_selection`, `failed_digest`, `failed_decode`, or `usable`), and `take` when a raw take is selected. If a stored file cannot decode and also differs from the recorded digest, report `failed_decode`.
+
+## Notes
+
+- `CGO_ENABLED=0 go test -count=1 -v ./packages/cue/evals -run '^Test_CUE_0(28|29|30)_'` compiled and failed all six new tests. Both audio fixtures passed standalone playback before `import take` returned `USAGE`. `check` also returned `USAGE`, and help lacked the new commands and take references.
+- `fireweed verify recording-ingest`, the CGO-disabled suite with CUE-028 through CUE-030 skipped, and the boundary hook passed with a writable Go build cache and `GOPROXY=off`. Fireweed reported existing case-count warnings for CUE-005, CUE-013, and CUE-018.
+- The existing dispatcher supplies the fail-first baseline. Dispatch and guidance can land in `packages/cue/internal/entry/run.go` and `help.go`, with take playback in `listen.go` and `playback_handles.go`. Durable storage, selection, and check can land in a new disposable file under `packages/cue/internal/project/` alongside `catalog.go` and `scene_status.go`, using audio inspection in `packages/cue/internal/media/probe.go`.
+## Provenance
+
+- evals 2026-12-22T10:02:03.744954Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=179 failing=10 passing=168
+
