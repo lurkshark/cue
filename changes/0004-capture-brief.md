@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T033013-2137c7edc7d86bde8dfecda5
 ---
 
 ## Motivation
@@ -12,16 +14,16 @@ Use cue.Run with the same project selection and JSON conventions as next. Begin 
 
 ## Added
 
-### new:brief
+### CUE-012
 `cue brief` with one or more pairs of --approach, --audience, --sound or --strategy and a value MUST save supplied fields together, preserving omitted fields and the story. A changed brief returns exit 0 with project and a new revision. `cue show brief` MUST reopen the current project, revision and a brief object with the saved strings under the flag names without dashes.
 
-### new:guide
+### CUE-013
 Until scripting, next MUST return the current project, revision and next_args for brief with placeholders for the current unanswered question. Ask for missing approach or audience at stage brief before asking for strategy. With both known and no strategy, stage strategy MUST explain in guidance that integrated keeps one performance together and layered allows independent sound changes. With all three answers, stage scene MUST guide the director to prepare a voice and script. Sound is optional.
 
-### new:brief-errors
+### CUE-014
 A blank answer, unknown flag or strategy other than integrated or layered MUST fail with nonzero exit and error.code INVALID_BRIEF, preserving the entire brief and revision.
 
-### new:bible
+### CUE-015
 `cue export brief PATH` MUST write readable Markdown at a new caller-relative path containing the project, revision, source:story and all saved answers, returning exit 0 without changing revision. An existing file MUST be preserved with nonzero exit and error.code OUTPUT_EXISTS.
 
 ## Modified
@@ -29,3 +31,7 @@ A blank answer, unknown flag or strategy other than integrated or layered MUST f
 ## Removed
 
 ## Decisions
+## Provenance
+
+- evals 2026-12-22T03:30:40.947459Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=15 failing=4 passing=11
+
