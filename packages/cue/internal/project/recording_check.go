@@ -8,8 +8,9 @@ import (
 )
 
 type RecordingCheck struct {
-	Scene string         `json:"scene"`
-	Jobs  []RecordingJob `json:"jobs"`
+	Scene  string           `json:"scene"`
+	Jobs   []RecordingJob   `json:"jobs"`
+	Review []ReviewCoverage `json:"-"`
 }
 
 type RecordingJob struct {
@@ -123,6 +124,11 @@ func (p *Project) CheckRecordings(id string) (Identity, RecordingCheck, error) {
 			}
 			entry.Take = take.Ref
 			takes[take.Ref] = take
+			coverage, err := tx.takeCoverage(take)
+			if err != nil {
+				return Identity{}, RecordingCheck{}, err
+			}
+			report.Review = append(report.Review, coverage)
 		}
 		report.Jobs = append(report.Jobs, entry)
 	}

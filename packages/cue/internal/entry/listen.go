@@ -31,6 +31,7 @@ type listenRequest struct {
 type listenResult struct {
 	*project.Identity
 	Digest           string   `json:"digest"`
+	Stage            string   `json:"stage,omitempty"`
 	SourceSampleRate int64    `json:"source_sample_rate"`
 	StartFrame       int64    `json:"start_frame"`
 	EndFrame         int64    `json:"end_frame"`

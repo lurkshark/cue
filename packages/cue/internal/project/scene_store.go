@@ -108,7 +108,7 @@ func (c *catalogTx) scenes() (active, retired []SceneStatus, err error) {
 			return nil, nil, err
 		}
 		scene.Ref = ScenePrefix + id
-		status, err := scene.status(strategy, selections[id])
+		status, err := c.sceneStatus(scene, strategy, selections[id])
 		if err != nil {
 			return nil, nil, err
 		}

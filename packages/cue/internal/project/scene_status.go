@@ -14,9 +14,10 @@ const (
 
 type SceneStatus struct {
 	SceneSummary
-	Readiness  string   `json:"readiness"`
-	Blockers   []string `json:"blockers"`
-	MissingJob string   `json:"-"`
+	Readiness  string           `json:"readiness"`
+	Blockers   []string         `json:"blockers"`
+	Review     []ReviewCoverage `json:"review"`
+	MissingJob string           `json:"-"`
 }
 
 func (p *Project) SceneStatus(id string) (Identity, SceneStatus, error) {
@@ -38,7 +39,7 @@ func (p *Project) SceneStatus(id string) (Identity, SceneStatus, error) {
 	if err != nil {
 		return Identity{}, SceneStatus{}, err
 	}
-	status, err := stored.status(strategy, selections[id])
+	status, err := tx.sceneStatus(stored, strategy, selections[id])
 	if err != nil {
 		return Identity{}, SceneStatus{}, err
 	}
@@ -46,8 +47,8 @@ func (p *Project) SceneStatus(id string) (Identity, SceneStatus, error) {
 	return identity, status, err
 }
 
-func (s storedScene) status(strategy string, selections map[string]string) (SceneStatus, error) {
-	status := SceneStatus{SceneSummary: s.SceneSummary}
+func (c *catalogTx) sceneStatus(s storedScene, strategy string, selections map[string]string) (SceneStatus, error) {
+	status := SceneStatus{SceneSummary: s.SceneSummary, Review: []ReviewCoverage{}}
 	if s.retired {
 		status.Readiness = SceneRetired
 		status.Blockers = []string{"Restore the scene to return it to active work."}
@@ -63,7 +64,9 @@ func (s storedScene) status(strategy string, selections map[string]string) (Scen
 		return SceneStatus{}, err
 	}
 	if scene.Draft {
-		return draftStatus(scene), nil
+		status := draftStatus(scene)
+		status.Review = []ReviewCoverage{}
+		return status, nil
 	}
 	jobs, err := recordingJobs(scene, strategy)
 	if err != nil {
@@ -74,7 +77,16 @@ func (s storedScene) status(strategy string, selections map[string]string) (Scen
 	status.Readiness = SceneRecorded
 	status.Blockers = []string{}
 	for _, job := range jobs {
-		if selections[job] != "" {
+		if selected := selections[job]; selected != "" {
+			take, err := c.take(selected)
+			if err != nil {
+				return SceneStatus{}, err
+			}
+			coverage, err := c.takeCoverage(take)
+			if err != nil {
+				return SceneStatus{}, err
+			}
+			status.Review = append(status.Review, coverage)
 			continue
 		}
 		if status.MissingJob == "" {

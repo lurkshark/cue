@@ -150,10 +150,6 @@ func (p *Project) ImportTake(path, sceneID, job, id string) (Identity, Take, err
 func (p *Project) RootPath() string { return filepath.Dir(p.metadata.Name()) }
 
 func (p *Project) ShowTake(ref string) (Identity, Take, error) {
-	id, ok := strings.CutPrefix(ref, TakePrefix)
-	if !ok || !validTakeID(id) {
-		return Identity{}, Take{}, fmt.Errorf("%w in %q", ErrTakeID, ref)
-	}
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
 		return Identity{}, Take{}, err
@@ -161,15 +157,24 @@ func (p *Project) ShowTake(ref string) (Identity, Take, error) {
 	if tx != nil {
 		defer tx.close()
 	}
-	take, err := tx.take(id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Identity{}, Take{}, fmt.Errorf("%w: %s", ErrTakeMissing, ref)
-	}
+	take, err := tx.requireTake(ref)
 	if err != nil {
 		return Identity{}, Take{}, err
 	}
 	identity, err := tx.identity(p.initial)
 	return identity, take, err
+}
+
+func (c *catalogTx) requireTake(ref string) (Take, error) {
+	id, ok := strings.CutPrefix(ref, TakePrefix)
+	if !ok || !validTakeID(id) {
+		return Take{}, fmt.Errorf("%w in %q", ErrTakeID, ref)
+	}
+	take, err := c.take(id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Take{}, fmt.Errorf("%w: %s", ErrTakeMissing, ref)
+	}
+	return take, err
 }
 
 func (c *catalogTx) take(id string) (Take, error) {

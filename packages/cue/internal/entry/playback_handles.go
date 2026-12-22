@@ -1,6 +1,7 @@
 package entry
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -76,20 +77,27 @@ func (h audioHandles) issue(req listenRequest, result listenResult) (any, *comma
 	}
 	result.AudioURL = ""
 	receipt := playbackReceipt{listenResult: result, Source: []byte(path), ExpiresAt: reply.ExpiresAt, TakeRef: takeRef}
+	if diagnostic := h.store(reply.Handle, receipt); diagnostic != nil {
+		return nil, diagnostic
+	}
+	return reply, nil
+}
+
+func (h audioHandles) store(handle string, receipt playbackReceipt) *commandError {
 	cache := h.cacheDir()
 	if cache == "" || os.MkdirAll(cache, 0o700) != nil {
-		return nil, handleStoreError()
+		return handleStoreError()
 	}
-	name := filepath.Join(cache, id+".json")
+	name := filepath.Join(cache, strings.TrimPrefix(handle, audioHandlePrefix)+".json")
 	file, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return nil, handleStoreError()
+		return handleStoreError()
 	}
 	if err := errors.Join(json.NewEncoder(file).Encode(receipt), file.Close()); err != nil {
 		os.Remove(name)
-		return nil, handleStoreError()
+		return handleStoreError()
 	}
-	return reply, nil
+	return nil
 }
 
 func (h audioHandles) cacheDir() string {
@@ -116,7 +124,7 @@ func (h audioHandles) cacheDir() string {
 }
 
 func (h audioHandles) lookup(ref string) (playbackReceipt, *commandError) {
-	invalid := &commandError{Code: "INVALID_AUDIO_HANDLE", Message: "The audio handle is invalid or unknown.", Hint: "Use the complete handle from cue listen or run cue listen on the source file again.", Subject: ref}
+	invalid := &commandError{Code: "INVALID_AUDIO_HANDLE", Message: "The audio handle is invalid or unknown.", Hint: "Use the complete handle from cue listen or cue review, or reopen the original audio for a fresh handle.", Subject: ref}
 	id := strings.TrimPrefix(ref, audioHandlePrefix)
 	if !audioHandleID.MatchString(id) {
 		return playbackReceipt{}, invalid
@@ -130,6 +138,7 @@ func (h audioHandles) lookup(ref string) (playbackReceipt, *commandError) {
 	if err != nil || json.Unmarshal(data, &receipt) != nil ||
 		!filepath.IsAbs(string(receipt.Source)) || len(receipt.Digest) != 64 ||
 		(receipt.TakeRef != "" && (receipt.Identity == nil || !strings.HasPrefix(receipt.TakeRef, project.TakePrefix))) ||
+		(receipt.Stage != "" && (receipt.Stage != project.RawReviewStage || receipt.TakeRef == "" || receipt.Channels != 1)) ||
 		receipt.SourceSampleRate <= 0 || receipt.StartFrame < 0 || receipt.EndFrame <= receipt.StartFrame ||
 		(receipt.SampleRate != media.StereoRate || receipt.Channels != 2) &&
 			(receipt.SampleRate != media.CompactRate || receipt.Channels != 1) {
@@ -139,6 +148,9 @@ func (h audioHandles) lookup(ref string) (playbackReceipt, *commandError) {
 		hint := "Run cue listen on the source file to obtain a new handle."
 		if receipt.TakeRef != "" {
 			hint = "Run cue listen on the original take reference in its project to obtain a new handle."
+		}
+		if receipt.Stage == project.RawReviewStage {
+			hint = "Reopen the page with cue review to obtain a new handle."
 		}
 		return playbackReceipt{}, &commandError{Code: "AUDIO_HANDLE_EXPIRED", Message: "The audio handle has expired.", Hint: hint, Subject: ref}
 	}
@@ -159,6 +171,10 @@ func (h audioHandles) show(ref string) (any, *commandError) {
 	if err != nil || digest != receipt.Digest {
 		return nil, receipt.staleSource(ref)
 	}
+	stage := receipt.Stage
+	if stage == "" {
+		stage = "source"
+	}
 	return struct {
 		*project.Identity
 		Handle       string `json:"handle"`
@@ -167,7 +183,7 @@ func (h audioHandles) show(ref string) (any, *commandError) {
 		TimeOriginMS int64  `json:"time_origin_ms"`
 		DurationMS   int64  `json:"duration_ms"`
 		ExpiresAt    int64  `json:"expires_at"`
-	}{receipt.Identity, ref, receipt.Digest, "source", media.FloorMS(receipt.StartFrame, receipt.SourceSampleRate), receipt.DurationMS, receipt.ExpiresAt}, nil
+	}{receipt.Identity, ref, receipt.Digest, stage, media.FloorMS(receipt.StartFrame, receipt.SourceSampleRate), receipt.DurationMS, receipt.ExpiresAt}, nil
 }
 
 func (h audioHandles) export(req listenRequest) (any, *commandError) {
@@ -182,18 +198,17 @@ func (h audioHandles) export(req listenRequest) (any, *commandError) {
 	if req.endMS > receipt.DurationMS {
 		return nil, handleRangeError(req.file)
 	}
-	file, label, diagnostic := receipt.openSource(req.file)
+	window, mix, diagnostic := receipt.playbackWindow(req.file)
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
-	defer file.Close()
-	window, err := media.ReadWindowFrom(file, label, func(int64) (int64, int64) {
-		return receipt.StartFrame, receipt.EndFrame
-	})
-	if err != nil || window.Digest != receipt.Digest || window.SampleRate != receipt.SourceSampleRate || window.Frames < receipt.EndFrame {
-		return nil, receipt.staleSource(req.file)
+	sourceFrames := receipt.EndFrame - receipt.StartFrame
+	frames := sourceFrames
+	if receipt.Stage == project.RawReviewStage {
+		frames = window.Frames
+		result.MixMethod = mix
+		mix = "mono" // The cached audio is already downmixed.
 	}
-	frames := receipt.EndFrame - receipt.StartFrame
 	fullEnd := window.OutputFrames(frames, result.SampleRate)
 	start, end := 0, fullEnd
 	if req.endMS != 0 {
@@ -205,15 +220,50 @@ func (h audioHandles) export(req listenRequest) (any, *commandError) {
 		}
 		sourceRate := result.SourceSampleRate
 		result.StartFrame += media.FrameAtMS(req.startMS, sourceRate)
-		result.EndFrame = receipt.StartFrame + min(frames, media.FrameAtMS(req.endMS, sourceRate))
+		result.EndFrame = receipt.StartFrame + min(sourceFrames, media.FrameAtMS(req.endMS, sourceRate))
 		result.DurationMS = media.DurationMS(int64(end-start), rate)
 	}
 	if start != 0 || end != fullEnd {
 		result.NextArgs = nil
 	}
 	result.Path = req.output
-	wav := window.WAVRange(frames, start, end, result.SampleRate, result.Channels, result.MixMethod)
+	wav := window.WAVRange(frames, start, end, result.SampleRate, result.Channels, mix)
 	return writeListenWAV(result, wav)
+}
+
+func (r playbackReceipt) playbackWindow(handle string) (media.Window, string, *commandError) {
+	if r.Stage == project.RawReviewStage {
+		p, take, diagnostic := r.resolveTake(handle)
+		if diagnostic != nil {
+			return media.Window{}, "", diagnostic
+		}
+		defer p.Close()
+		span := project.ReviewSpan{StartFrame: r.StartFrame, EndFrame: r.EndFrame}
+		wav, mix, err := p.PrepareReviewAudio(take, span)
+		if err != nil {
+			return media.Window{}, "", reviewError(take.Ref, err)
+		}
+		frames := ((r.EndFrame-r.StartFrame)*media.CompactRate + r.SourceSampleRate - 1) / r.SourceSampleRate
+		window, err := media.ReadWindowFrom(bytes.NewReader(wav), r.Label, func(int64) (int64, int64) {
+			return 0, frames
+		})
+		if err != nil || window.SampleRate != media.CompactRate || window.Channels != 1 || window.Frames != frames {
+			return media.Window{}, "", reviewError(take.Ref, project.ErrReviewCache)
+		}
+		return window, mix, nil
+	}
+	file, label, diagnostic := r.openSource(handle)
+	if diagnostic != nil {
+		return media.Window{}, "", diagnostic
+	}
+	defer file.Close()
+	window, err := media.ReadWindowFrom(file, label, func(int64) (int64, int64) {
+		return r.StartFrame, r.EndFrame
+	})
+	if err != nil || window.Digest != r.Digest || window.SampleRate != r.SourceSampleRate || window.Frames < r.EndFrame {
+		return media.Window{}, "", r.staleSource(handle)
+	}
+	return window, r.MixMethod, nil
 }
 
 func (r playbackReceipt) openSource(handle string) (*os.File, string, *commandError) {
@@ -225,20 +275,29 @@ func (r playbackReceipt) openSource(handle string) (*os.File, string, *commandEr
 		}
 		return file, path, nil
 	}
-	p, err := project.Resolve(path)
-	if err != nil {
-		return nil, "", r.staleSource(handle)
+	p, take, diagnostic := r.resolveTake(handle)
+	if diagnostic != nil {
+		return nil, "", diagnostic
 	}
 	defer p.Close()
-	id, take, err := p.ShowTake(r.TakeRef)
-	if err != nil || id.Project != r.Project || take.Digest != r.Digest {
-		return nil, "", r.staleSource(handle)
-	}
 	file, err := p.OpenTakeOriginal(take)
 	if err != nil {
 		return nil, "", r.staleSource(handle)
 	}
 	return file, take.Ref, nil
+}
+
+func (r playbackReceipt) resolveTake(handle string) (*project.Project, project.Take, *commandError) {
+	p, err := project.Resolve(string(r.Source))
+	if err != nil {
+		return nil, project.Take{}, r.staleSource(handle)
+	}
+	id, take, err := p.ShowTake(r.TakeRef)
+	if err != nil || id.Project != r.Project || take.Digest != r.Digest || take.SampleRate != r.SourceSampleRate {
+		p.Close()
+		return nil, project.Take{}, r.staleSource(handle)
+	}
+	return p, take, nil
 }
 
 func (r playbackReceipt) staleSource(ref string) *commandError {

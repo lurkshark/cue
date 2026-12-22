@@ -1,0 +1,129 @@
+package entry
+
+import (
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"strconv"
+
+	"github.com/lurkshark/cue/packages/cue/internal/media"
+	"github.com/lurkshark/cue/packages/cue/internal/project"
+)
+
+const (
+	reviewPageUsage      = "cue [--project DIR] review REF [--page N]"
+	reviewHeardUsage     = "cue [--project DIR] review REF --heard START_MS END_MS --sha HASH --note TEXT"
+	reviewExportGuidance = "Replace <path> in listen_args with a fresh WAV path. After listening, use cue review REF --heard START_MS END_MS --sha HASH --note TEXT to report the interval you heard. Use the page's digest for HASH."
+	firstReviewGuidance  = "For a possible defect, record the scene, time range, evidence, expectation, and what you observed. Compare a reversible edit, regeneration with revised direction, and acceptance where appropriate. Weigh quality, cost, continuity, and the risk of losing a good performance. Record the choice under the current editorial policy before acting. Approval requires a separate decision."
+)
+
+func review(p *project.Project, override string, args []string, handles audioHandles) (any, *commandError) {
+	ref := args[0]
+	number := int64(1)
+	switch {
+	case len(args) == 8 && args[1] == "--heard" && args[4] == "--sha" && args[6] == "--note":
+		start, startErr := strconv.ParseInt(args[2], 10, 64)
+		end, endErr := strconv.ParseInt(args[3], 10, 64)
+		if startErr != nil || endErr != nil {
+			return nil, reviewError(ref, project.ErrHeardRange)
+		}
+		id, observation, err := p.ReportHeard(ref, args[5], args[7], start, end)
+		if err != nil {
+			return nil, reviewError(ref, err)
+		}
+		return struct {
+			projectResult
+			project.ReviewObservation
+		}{projectResult{id, scopedArgs(override, "next")}, observation}, nil
+	case len(args) == 3 && args[1] == "--page":
+		var err error
+		number, err = strconv.ParseInt(args[2], 10, 64)
+		if err != nil || number < 1 {
+			return nil, reviewError(ref, project.ErrReviewPage)
+		}
+	case len(args) != 1:
+		return nil, &commandError{Code: "USAGE", Message: "Invalid review arguments.", Hint: "Run cue help review for the page and heard report forms."}
+	}
+	return openReviewPage(p, ref, number, handles)
+}
+
+func openReviewPage(p *project.Project, ref string, number int64, handles audioHandles) (any, *commandError) {
+	id, page, err := p.ReviewPage(ref, number)
+	if err != nil {
+		return nil, reviewError(ref, err)
+	}
+	_, mix, err := p.PrepareReviewAudio(page.Take, page.ReviewSpan)
+	if err != nil {
+		return nil, reviewError(ref, err)
+	}
+	rate := page.Take.SampleRate
+	result := listenResult{
+		Identity: &id, Digest: page.Take.Digest, Stage: project.RawReviewStage,
+		SourceSampleRate: rate, StartFrame: page.StartFrame, EndFrame: page.EndFrame,
+		DurationMS: media.DurationMS(page.EndFrame-page.StartFrame, rate),
+		Label:      fmt.Sprintf("%s raw review page %d", ref, number),
+		SampleRate: media.CompactRate, Channels: 1, MixMethod: mix,
+		Guidance: listenGuidance,
+	}
+	receipt := playbackReceipt{
+		listenResult: result, Source: []byte(p.RootPath()), TakeRef: ref,
+		ExpiresAt: handles.now().Add(audioHandleLifetime).UnixMilli(),
+	}
+	handle := audioHandlePrefix + rand.Text()
+	if diagnostic := handles.store(handle, receipt); diagnostic != nil {
+		return nil, diagnostic
+	}
+	var policy *project.EditorialPolicy
+	guidance := reviewExportGuidance
+	if number == 1 {
+		policy = &page.Policy
+		guidance += " " + firstReviewGuidance
+	}
+	if page.EndFrame < page.Take.Frames {
+		result.NextArgs = reviewPageArgs(p.RootPath(), ref, number+1)
+	}
+	result.Guidance = guidance
+	return struct {
+		listenResult
+		*project.EditorialPolicy
+		Ref        string   `json:"ref"`
+		Scene      string   `json:"scene"`
+		Page       int64    `json:"page"`
+		CueIDs     []string `json:"cue_ids"`
+		Handle     string   `json:"handle"`
+		ExpiresAt  int64    `json:"expires_at"`
+		ListenArgs []string `json:"listen_args"`
+	}{
+		result, policy, ref, page.Take.Scene, number, page.CueIDs, handle, receipt.ExpiresAt,
+		[]string{"listen", handle, "--out", "<path>"},
+	}, nil
+}
+
+func reviewPageArgs(override, ref string, page int64) []string {
+	return scopedArgs(override, "review", ref, "--page", strconv.FormatInt(page, 10))
+}
+
+func reviewError(ref string, err error) *commandError {
+	diagnostic := &commandError{Subject: ref, Message: err.Error()}
+	switch {
+	case errors.Is(err, project.ErrReviewPage):
+		diagnostic.Code = "INVALID_REVIEW_PAGE"
+		diagnostic.Hint = "Start with cue review REF and follow next_args to an available page."
+	case errors.Is(err, project.ErrHeardRange):
+		diagnostic.Code = "INVALID_HEARD_RANGE"
+		diagnostic.Hint = "Use whole milliseconds within the take duration with 0 <= START_MS < END_MS and at least one source frame."
+	case errors.Is(err, project.ErrHeardNote):
+		diagnostic.Code = "HEARD_NOTE_REQUIRED"
+		diagnostic.Hint = "Supply nonblank UTF-8 evidence of what you heard with --note TEXT."
+	case errors.Is(err, project.ErrReviewSource):
+		diagnostic.Code = "STALE_AUDIO_SOURCE"
+		diagnostic.Hint = "Reopen the intended take with cue review REF and use its digest for --sha. If the retained original is damaged, restore its bytes and run cue check."
+	case errors.Is(err, project.ErrReviewCache):
+		diagnostic.Code = "REVIEW_CACHE_FAILED"
+		diagnostic.Hint = "Check that project metadata storage is writable and retry cue review."
+	default:
+		diagnostic = projectError(err)
+		diagnostic.Subject = ref
+	}
+	return diagnostic
+}

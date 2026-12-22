@@ -98,7 +98,7 @@ func dispatch(args []string, handles audioHandles) (any, *commandError) {
 		return nil, diagnostic
 	}
 	defer p.Close()
-	return runProjectCommand(p, override, args)
+	return runProjectCommand(p, override, args, handles)
 }
 
 func resolveProject(override string) (*project.Project, *commandError) {
@@ -154,6 +154,8 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 2 || len(args) == 4 && args[1] == "brief" && args[2] == "--at" && args[3] != ""
 	case "context", "history", "check", "compare":
 		return len(args) == 2
+	case "review":
+		return len(args) >= 2
 	case "retire", "restore":
 		return len(args) == 6 && args[2] == "--base" && args[4] == "--reason"
 	case "answer":
@@ -165,7 +167,7 @@ func validProjectArgs(args []string) bool {
 	}
 }
 
-func runProjectCommand(p *project.Project, override string, args []string) (any, *commandError) {
+func runProjectCommand(p *project.Project, override string, args []string, handles audioHandles) (any, *commandError) {
 	next := scopedArgs(override, "next")
 	var result any
 	var err error
@@ -203,7 +205,9 @@ func runProjectCommand(p *project.Project, override string, args []string) (any,
 			project.SceneContext
 		}{projectResult{identity, next}, context}, contextErr
 	case "check":
-		return checkRecordings(p, args[1], next)
+		return checkRecordings(p, override, args[1])
+	case "review":
+		return review(p, override, args[1:], handles)
 	case "compare":
 		return compareVoice(p, override, args[1])
 	case "import":
@@ -220,6 +224,15 @@ func runProjectCommand(p *project.Project, override string, args []string) (any,
 			Path string `json:"path"`
 		}{projectResult{identity, next}, args[1], args[2]}, exportErr
 	case "history":
+		if strings.HasPrefix(args[1], project.TakePrefix) {
+			identity, observations, historyErr := p.TakeReviewHistory(args[1])
+			result, err = struct {
+				projectResult
+				Ref          string                      `json:"ref"`
+				Observations []project.ReviewObservation `json:"observations"`
+			}{projectResult{identity, next}, args[1], observations}, historyErr
+			break
+		}
 		identity, history, historyErr := p.BriefHistory(args[1])
 		result, err = struct {
 			projectResult
@@ -270,7 +283,7 @@ type takeResult struct {
 	project.Take
 }
 
-func checkRecordings(p *project.Project, scene string, next []string) (any, *commandError) {
+func checkRecordings(p *project.Project, override, scene string) (any, *commandError) {
 	identity, report, err := p.CheckRecordings(scene)
 	if err != nil {
 		return nil, projectError(err)
@@ -284,6 +297,15 @@ func checkRecordings(p *project.Project, scene string, next []string) (any, *com
 				Subject: report.Scene,
 			}
 			break
+		}
+	}
+	next := scopedArgs(override, "next")
+	if diagnostic == nil {
+		for _, recording := range report.Review {
+			if recording.Uncovered != nil {
+				next = reviewPageArgs(override, recording.Ref, recording.ResumePage())
+				break
+			}
 		}
 	}
 	return struct {
@@ -379,10 +401,11 @@ func show(p *project.Project, args, next []string) (any, error) {
 type intakeResult struct {
 	projectResult
 	project.EditorialPolicy
-	Stage         string `json:"stage"`
-	Question      string `json:"question,omitempty"`
-	Task          string `json:"task"`
-	PolicyOptions string `json:"policy_options"`
+	Stage         string              `json:"stage"`
+	Question      string              `json:"question,omitempty"`
+	Task          string              `json:"task"`
+	PolicyOptions string              `json:"policy_options"`
+	Uncovered     *project.ReviewSpan `json:"uncovered,omitempty"`
 }
 
 func nextIntake(override string, state project.Production) intakeResult {
@@ -424,10 +447,7 @@ func nextIntake(override string, state project.Production) intakeResult {
 					return result
 				}
 			}
-			scene := state.Scenes[0]
-			result.Stage = scene.Readiness
-			result.Task = "The director checks the selected recordings for " + scene.Ref + " before listening."
-			result.NextArgs = scopedArgs(override, "check", strings.TrimPrefix(scene.Ref, project.ScenePrefix))
+			nextRecordingReview(override, state.Scenes, &result)
 		}
 	default:
 		result.Stage = "brief"
@@ -446,6 +466,36 @@ func nextIntake(override string, state project.Production) intakeResult {
 		result.NextArgs = scopedArgs(override, "answer", question.Field, "<answer>")
 	}
 	return result
+}
+
+func nextRecordingReview(override string, scenes []project.SceneStatus, result *intakeResult) {
+	var started bool
+	var firstGap project.ReviewCoverage
+	var firstScene string
+	for _, scene := range scenes {
+		for _, recording := range scene.Review {
+			started = started || recording.CoveredFrames > 0
+			if firstGap.Uncovered == nil && recording.Uncovered != nil {
+				firstGap, firstScene = recording, scene.Ref
+			}
+		}
+	}
+	if !started {
+		scene := scenes[0]
+		result.Stage = scene.Readiness
+		result.Task = "The director checks the selected recordings for " + scene.Ref + " before listening."
+		result.NextArgs = scopedArgs(override, "check", strings.TrimPrefix(scene.Ref, project.ScenePrefix))
+		return
+	}
+	result.Stage = "review"
+	if firstGap.Uncovered == nil {
+		result.Task = "The selected recordings have complete reported coverage. The director reviews their listening evidence and the producer's approval remains a separate decision."
+		result.NextArgs = scopedArgs(override, "status")
+		return
+	}
+	result.Task = "The listener resumes review of " + firstGap.Ref + " in " + firstScene + " at the first uncovered interval."
+	result.Uncovered = firstGap.Uncovered
+	result.NextArgs = reviewPageArgs(override, firstGap.Ref, firstGap.ResumePage())
 }
 
 func nextDraft(override string, scene project.SceneStatus, hasVoices bool) (stage, task string, args []string) {

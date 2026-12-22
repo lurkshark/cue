@@ -48,7 +48,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"status", []string{"cue [--project DIR] status [SCENE]"},
-		"List imported sources and voices, active scenes in playback order, and retired scenes. Supply a bare scene ID to inspect its readiness and blockers.",
+		"List imported sources and voices, active scenes in playback order, and retired scenes. Supply a bare scene ID to inspect its readiness, blockers, and reported listening coverage for selected recordings.",
 		[]string{"cue status", "cue status 01"},
 	},
 	{
@@ -103,8 +103,13 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"check", []string{"cue [--project DIR] check SCENE"},
-		"Verify the selected take for every recording job in a ready scene. Supply the bare scene ID. The report identifies missing selections, digest failures, decode failures, and usable recordings.",
+		"Verify the selected take for every recording job in a ready scene. Supply the bare scene ID. The report identifies missing selections, digest failures, decode failures, and usable recordings. After a successful check, follow next_args to start or resume any unfinished review in the scene.",
 		[]string{"cue check 01"},
+	},
+	{
+		"review", []string{reviewPageUsage, reviewHeardUsage},
+		"Use a raw take:ID. Pages overlap and start at 1. Follow listen_args with a fresh WAV path and next_args for the next page. After listening, report the actual half-open interval in milliseconds with the page's digest and a nonblank note. Use cue history take:ID to recover observations. Approval requires a separate decision.",
+		[]string{"cue review take:local-01 --page 2", `cue review take:local-01 --heard 0 3500 --sha "$DIGEST" --note "The opening line is clear."`},
 	},
 	{
 		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID}", "cue [--project DIR] show brief --at REV", "cue show HANDLE"},
@@ -137,9 +142,9 @@ var helpEntries = []helpEntry{
 		[]string{"cue export brief bible.md", "cue export scene:01 opening.json"},
 	},
 	{
-		"history", []string{"cue [--project DIR] history brief"},
-		"List brief replacements in chronological order with their old and new brief revisions.",
-		[]string{"cue history brief"},
+		"history", []string{"cue [--project DIR] history brief", "cue [--project DIR] history take:ID"},
+		"List brief replacements with their old and new revisions, or read a take's listening observations. Both lists are in chronological order.",
+		[]string{"cue history brief", "cue history take:local-01"},
 	},
 	{
 		"retire", []string{"cue [--project DIR] retire scene:ID --base REV --reason TEXT"},
@@ -198,6 +203,7 @@ func rootHelp() any {
 			"Use cue status to see scene readiness and cue context to adapt and cast a scene from its brief and source. Use cue help import scene and cue help import voice for the JSON formats.",
 			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
+			"Use cue review to listen through a take in overlapping pages and report heard intervals. Use cue status for coverage and cue history take:ID for evidence.",
 			"Use cue export to make working copies for editing. Use cue help TOPIC for argument shapes and examples.",
 		},
 		Examples: []string{"cue init ./production", "cue --project ./production import source story.txt --id story", "cue --project ./production next"},

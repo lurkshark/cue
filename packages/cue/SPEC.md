@@ -107,6 +107,18 @@ Setting a generation reference MUST require explicit permission and a decodable 
 ### CUE-033
 At the current revision the producer MUST be able to withdraw generation permission without a replacement. Clear the active generation binding and record the reason. Preserve prior media, provenance and independent listening permissions. Reject stale attempts. Restoring eligibility requires fresh explicit permission. A withdrawn binding cannot fall back to another sample for generation.
 
+### CUE-034
+Review MUST offer overlapping ordered pages covering every frame including the last, with label, stage, source hash, coordinates, scene cue context and a continuation through the listening bridge. Reopening with identical audio and settings reuses verified preparation. Detect a corrupt cached page and recover from the original.
+
+### CUE-035
+Only an explicit valid heard report MUST add an observation with exact audio identity, interval, actor and note. Reject stale identity, blank evidence and invalid spans. history MUST recover reports separately from content edits. Fetching a page or recording a note cannot approve a take.
+
+### CUE-036
+status MUST show union coverage, never double-count overlaps and distinguish unknown, partial and complete. next MUST target the earliest uncovered interval when review is next. Coverage cannot transfer between different recordings or raw and edited stages.
+
+### CUE-037
+Before a defect is filed, the first review page MUST identify who may act under the current policy. Ask for scene, time, evidence, expectation and observation. Prompt the agent to compare editing, regeneration with revised direction and appropriate acceptance, weigh quality, cost, continuity and performance risk, then record a choice before acting. Playback alone grants no approval.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -224,3 +236,21 @@ At the current revision the producer MUST be able to withdraw generation permiss
 - voice-samples: Comparisons play the first 3500 ms of each retained local sample in compact mono, labeled with its attachment order and source filename. A voice with no listening samples returns an empty clips array.
 
 - voice-samples: Reattaching the same listening bytes to a voice keeps their original position and provenance. Repeating an active generation attachment with identical provenance reuses the project revision, while attaching after a withdrawal records a fresh grant.
+
+- review-pages: Raw review accepts a `take:ID`. Page numbers start at 1 and default to 1. Pages use the listening bridge's `digest`, `source_sample_rate`, `start_frame`, `end_frame`, and `duration_ms` fields, with `ref`, `stage: "raw"`, `scene`, `page`, a distinct `label`, and relevant `cue_ids`.
+
+- review-pages: A page receipt provides `listen_args` to export compact mono via an `audio:` handle and a fresh `<path>`. It provides `next_args` while another page exists.
+
+- review-pages: Take history exposes a chronological `observations` array. Each observation gives the take `ref`, `digest`, `stage`, `start_ms`, `end_ms`, `actor`, and verbatim `note`. Recording observations leaves the content revision intact.
+
+- review-pages: Scene status exposes a `review` array for selected recordings. Each entry identifies `ref`, `digest`, and `stage`, with a coverage `status` of `unknown`, `partial`, or `complete`, plus `covered_frames` and `total_frames` in the source clock.
+
+- review-pages: When directing the listener to unfinished review, `next` gives the first gap in `uncovered.start_frame` and `uncovered.end_frame`. Its `next_args` opens a review page containing the first uncovered frame, which may include preceding context.
+
+- review-pages: The first page uses the existing `policy` and `authority` fields to describe current discretion. It provides the review instructions in `guidance`.
+
+- review-pages: Pages cover up to 20 seconds with a 2-second overlap. Resume uses the first page containing the gap's opening frame.
+
+- review-pages: Before the selected recordings have heard evidence, `next` leads to the recording check. A successful check hands off to review for that scene, and once evidence exists `next` resumes the first unfinished selection in scene and job order.
+
+- review-pages: The CLI records the actor as `agent` for an explicit heard report. Timed cue IDs follow the page's source interval, untimed cues provide context for the performance, and an isolated recording identifies its own cue.
