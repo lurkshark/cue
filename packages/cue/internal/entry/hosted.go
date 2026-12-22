@@ -316,6 +316,9 @@ func scriptError(err error) *commandError {
 	case errors.Is(err, project.ErrSoundID), errors.Is(err, project.ErrSoundMissing),
 		errors.Is(err, project.ErrSoundConflict), errors.Is(err, project.ErrSoundRange), errors.Is(err, media.ErrSilentAudio):
 		diagnostic = projectError(err)
+	case errors.Is(err, media.ErrReelRangesRequired):
+		diagnostic = &commandError{Code: "REEL_RANGES_REQUIRED", Message: err.Error(),
+			Hint: "Pass explicit before_range=[start_ms, end_ms] and after_range=[start_ms, end_ms] on the respective audio values."}
 	case errors.Is(err, media.ErrAnalysisRange):
 		diagnostic = invalidAnalysisRange("Audio", err.Error())
 	case errors.Is(err, project.ErrInvalidTerm):

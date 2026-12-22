@@ -202,6 +202,12 @@ report(i.verify("pass", r["ref"], r["start_ms"], r["end_ms"], version=i.issue_ve
 			"review.windows(audio.silence(20))", "48 kHz frames and milliseconds", reviewMeasurement("windows", audioWindows)),
 		reviewMember("analyze", "analyze(audio: Audio, start_ms: int, end_ms: int)", "Measure a half-open interval on the supplied Audio value's clock.",
 			"review.analyze(audio.silence(20), 2, 15)", "milliseconds relative to the Audio value", reviewMeasurement("analyze", analyzeAudio)),
+		reviewAudioMember("reel", "reel(parts: list | Audio, sample: Audio | None = None, before_ms: int = 0, after_ms: int = 0, match_level: bool = False)",
+			"Build a stereo reel from Audio values or (label, Audio) pairs. With a dry sample, combine known render placements and approximate waveform matches.",
+			`review.reel([("First", audio.silence(20)), ("Second", audio.silence(30))])`, "milliseconds and 48 kHz reel frames", reviewReel),
+		reviewAudioMember("compare", "compare(before: Audio, after: Audio, around: string = omitted, before_range: list = omitted, after_range: list = omitted, before_ms: int = 0, after_ms: int = 0, match_level: bool = False)",
+			"Compare the placement with the same bare ID on each render, or compare explicit half-open ranges.",
+			"review.compare(audio.silence(20), audio.silence(30), before_range=[0, 20], after_range=[0, 30])", "milliseconds and 48 kHz reel frames", reviewCompare),
 		reviewMember("term_matches", "term_matches(term: string, scene: string = omitted, audio: Audio | None = None)",
 			"Find canonical occurrences and map available raw timing onto the supplied Audio value.",
 			`review.term_matches("lantern")`, "milliseconds and 48 kHz result frames", termMatches),
@@ -302,6 +308,12 @@ func queryMember(name, description string, read func(*object, string, string) (a
 func reviewMember(name, signature, description, example, units string, get func(*object) (starlark.Value, error)) member {
 	m := property(name, "dict", description, example, units, get)
 	m.Signature = signature
+	return m
+}
+
+func reviewAudioMember(name, signature, description, example, units string, get func(*object) (starlark.Value, error)) member {
+	m := reviewMember(name, signature, description, example, units, get)
+	m.Returns = "Audio"
 	return m
 }
 

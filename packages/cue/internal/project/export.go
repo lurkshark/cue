@@ -195,3 +195,41 @@ func openExportChild(parent *os.Root, name string) (*os.Root, error) {
 	}
 	return child, nil
 }
+
+// WriteReelDirectory creates a fresh directory and rolls it back if the WAV
+// cannot be written. The parent is resolved with the standard export rules.
+func WriteReelDirectory(path string, write func(io.Writer) error) (string, error) {
+	const wav = "reel.wav"
+	destination, err := filepath.Abs(filepath.Join(path, wav))
+	if err != nil {
+		return "", err
+	}
+
+	parent, name, err := openExportDestination(strings.TrimRight(path, string(filepath.Separator)))
+	if err != nil {
+		return "", err
+	}
+	defer parent.Close()
+	if err := parent.Mkdir(name, 0o755); err != nil {
+		return "", err
+	}
+	writeErr := func() error {
+		dir, err := openExportChild(parent, name)
+		if err != nil {
+			return err
+		}
+		defer dir.Close()
+		file, err := dir.OpenFile(wav, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(write(file), file.Close()); err != nil {
+			return errors.Join(err, dir.Remove(wav))
+		}
+		return nil
+	}()
+	if writeErr != nil {
+		return "", errors.Join(writeErr, parent.Remove(name))
+	}
+	return destination, nil
+}

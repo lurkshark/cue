@@ -20,6 +20,7 @@ type AudioTimeMap struct {
 }
 
 type AudioMetadata struct {
+	*ReelReport
 	Digest           string       `json:"digest"`
 	Stage            string       `json:"stage"`
 	SourceSampleRate int64        `json:"source_sample_rate"`
@@ -34,15 +35,17 @@ type AudioMetadata struct {
 
 // Audio owns or shares read-only interleaved stereo PCM16 on the working clock.
 type Audio struct {
-	pcm       []byte
-	source    audioInfo
-	sourceRef string
-	stage     string
-	origin    int64
-	gap       bool
-	spans     []AudioSpan // In the composed audio's original clock.
-	warnings  []CutWarning
-	clipped   []bool // Frames that lost headroom during processing.
+	pcm        []byte
+	source     audioInfo
+	sourceRef  string
+	stage      string
+	origin     int64
+	gap        bool
+	spans      []AudioSpan // In the composed audio's original clock.
+	warnings   []CutWarning
+	reelLayout *ReelLayout
+	reelReport *ReelReport
+	clipped    []bool // Frames that lost headroom during processing.
 }
 
 func (a Audio) Frames() int64 { return int64(len(a.pcm) / StereoFrameBytes) }
@@ -54,7 +57,8 @@ func (a Audio) SameSelection(b Audio) bool {
 
 func (a Audio) Metadata() AudioMetadata {
 	return AudioMetadata{
-		Digest: a.source.Digest, Stage: a.stage, SourceSampleRate: a.source.SampleRate,
+		ReelReport: a.reelReport,
+		Digest:     a.source.Digest, Stage: a.stage, SourceSampleRate: a.source.SampleRate,
 		SourceChannels: a.source.Channels, SourceFrames: a.source.Frames,
 		SampleRate: StereoRate, Channels: 2, Frames: a.Frames(),
 		TimeMap: AudioTimeMap{a.origin, a.origin + a.Frames()}, Warnings: a.warnings,
@@ -146,7 +150,7 @@ func (a Audio) selection(start, end int64) Audio {
 		a.clipped = a.clipped[start:end]
 	}
 	a.origin += start
-	a.warnings = nil
+	a.warnings, a.reelLayout, a.reelReport = nil, nil, nil
 	return a
 }
 
@@ -174,6 +178,7 @@ func fadeLevel(frame, frames, inFrames, outFrames int64) float64 {
 // scale applies a per-frame multiplier to both channels and saturates to PCM16.
 func (a Audio) scale(multiplier func(frame int64) float64, reserve func(int64) error, check func() error) (Audio, error) {
 	output := a
+	output.reelLayout, output.reelReport = nil, nil
 	output.pcm, output.stage, output.clipped = make([]byte, len(a.pcm)), "preview", nil
 	for frame := range a.Frames() {
 		if frame%4096 == 0 {
@@ -258,6 +263,7 @@ func (a Audio) SamePCM(b Audio, start, end int64) bool {
 // WithEditMap describes the exact PCM as a new, source-mapped audio value.
 // The supplied spans and warnings are immutable.
 func (a Audio) WithEditMap(stage, digest string, spans []AudioSpan, warnings []CutWarning) Audio {
+	a.reelLayout, a.reelReport = nil, nil
 	a.origin, a.stage, a.spans, a.warnings = 0, stage, spans, warnings
 	a.source = audioInfo{Digest: digest, SampleRate: StereoRate, Channels: 2, Frames: a.Frames()}
 	return a
@@ -291,3 +297,11 @@ func ReadStereoPCM(r io.Reader, frames int64, reserve func(int64) error, check f
 	}
 	return Audio{pcm: pcm, stage: "preview", source: audioInfo{SampleRate: StereoRate, Channels: 2, Frames: frames}}, nil
 }
+
+// WithReelLayout binds the occurrence metadata to this immutable render.
+func (a Audio) WithReelLayout(layout ReelLayout) Audio {
+	a.reelLayout = &layout
+	return a
+}
+
+func (a Audio) ReelLayout() *ReelLayout { return a.reelLayout }

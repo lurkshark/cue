@@ -56,6 +56,11 @@ var helpEntries = []helpEntry{
 		[]string{"cue analyze lift.wav 400 1700 --compare rehearsal.wav 200 1050", "cue analyze take:local-01 1200 1600"},
 	},
 	{
+		"reel", []string{sampleReelUsage, manualReelUsage},
+		"Compare recurring sounds or manually chosen excerpts in stereo with 180 ms gaps. Pass the manifest from the matching program render to locate known placements, including their room settings and reflections. Waveform matches are approximate. Add context in whole milliseconds before the onset and after the direct sound or reflection tail. Manual positions play in the supplied order. Use --match-level to match sample peaks while preserving stereo balance. Use --out with a fresh directory to save the whole reel as reel.wav.",
+		[]string{"cue reel master.wav bell.wav --program program.json --before-ms 100 --after-ms 350 --out bell-reel", "cue reel take.wav --at 200 --at 1200 --duration-ms 350 --match-level"},
+	},
+	{
 		"windows", []string{windowsUsage},
 		"Plan overlapping listening windows for a caller-relative or absolute WAV or MP3, or a retained take:ID. Pass only the returned plan array on stdin to cue listen --batch -. Choose one focus mode to find likely speech endings, audible events, sustained tones, sharp attacks, or matches to a local WAV or MP3 sample. Run a candidate's listen_args to audition it in context. Sound matches are ranked by similarity and weaker matches are marked uncertain.",
 		[]string{"cue windows rehearsal.wav", "cue windows take:local-01 --endings", "cue windows rehearsal.wav --sound bell.wav"},
@@ -366,7 +371,7 @@ func rootHelp() any {
 			"Use cue run --propose to save auditioned options, cue proposals to find them, and cue apply to select one with a reason.",
 			"Use cue verify to record an issue outcome after listening. Use cue history issue:ID to revisit its choices, checks, and supersession.",
 			"Use approval tokens from cue status with cue decide to record approvals, revision requests, and notes. Use cue history to read decisions and their attribution.",
-			"Use cue analyze to locate quiet spans, tones, and sharp attacks, then audition the relevant passage with cue listen.",
+			"Use cue analyze to locate quiet spans, tones, and sharp attacks, then audition the relevant passage with cue listen. Use cue reel to compare recurring sounds or manual excerpts.",
 			"Use cue windows to plan full listening coverage or find candidate excerpts for endings, effects, and sample matches.",
 			"Use cue import transcript to attach optional evidence. Use cue review take:ID --diff to find playback windows for discrepancies.",
 			"Use cue suggest to prepare a layered draft, cue mix-check to measure a mix, cue audition to hear draft joins or cue windows, and cue render or cue master to keep an exportable WAV.",

@@ -20,6 +20,7 @@ type reelClip struct {
 	window Window
 	frames int64
 	mix    string
+	gain   float64
 	start  int
 	end    int
 }
@@ -83,7 +84,9 @@ func (r Reel) WAVSize(frames int) int {
 
 func (r Reel) ClipWAV(span ReelSlice) []byte {
 	clip := r.clips[span.Clip]
-	return clip.window.WAVRange(clip.frames, span.Start-clip.start, span.End-clip.start, r.Rate, r.Channels, clip.mix)
+	wav := clip.window.WAVRange(clip.frames, span.Start-clip.start, span.End-clip.start, r.Rate, r.Channels, clip.mix)
+	scalePreviewPCM(wav[wavHeader:], clip.gain)
+	return wav
 }
 
 func (r Reel) WAV(start, end int) []byte {
@@ -97,7 +100,9 @@ func (r Reel) appendPCM(dst []byte, start, end int) []byte {
 	for _, span := range r.Slices(start, end) {
 		dst = append(dst, make([]byte, (span.Start-start)*bytesPerFrame)...)
 		clip := r.clips[span.Clip]
+		offset := len(dst)
 		dst = clip.window.appendPCM(dst, clip.frames, span.Start-clip.start, span.End-clip.start, r.Rate, r.Channels, clip.mix)
+		scalePreviewPCM(dst[offset:], clip.gain)
 		start = span.End
 	}
 	return append(dst, make([]byte, (end-start)*bytesPerFrame)...)
@@ -131,35 +136,59 @@ type PreviewLevels struct {
 
 // MatchGain peak-matches the full compact excerpt to -6 dBFS.
 func (r Reel) MatchGain(index int) float64 {
+	peak, _ := r.clipPeak(r.clips[index], func() error { return nil })
+	gain, _ := matchedGain(peak)
+	return gain
+}
+
+func (r Reel) clipPeak(clip reelClip, check func() error) (int, error) {
 	const blockFrames = 16384
-	clip := r.clips[index]
-	pcm := make([]byte, 0, blockFrames*2*r.Channels)
+	pcm := make([]byte, 0, min(blockFrames, clip.end-clip.start)*2*r.Channels)
 	peak := 0
 	for start := 0; start < clip.end-clip.start; start += blockFrames {
+		if err := check(); err != nil {
+			return 0, err
+		}
 		end := min(start+blockFrames, clip.end-clip.start)
 		pcm = clip.window.appendPCM(pcm[:0], clip.frames, start, end, r.Rate, r.Channels, clip.mix)
 		peak = max(peak, pcmPeak(pcm))
 	}
+	return peak, nil
+}
+
+func matchedGain(peak int) (float64, *PreviewLevels) {
+	levels := &PreviewLevels{}
 	if peak == 0 {
-		return 1
+		return 1, levels
 	}
-	return 32768 * math.Pow(10, -6.0/20) / float64(peak)
+	gain := 32768 * math.Pow(10, -6.0/20) / float64(peak)
+	levels.GainDB = 20 * math.Log10(gain)
+	headroom := 20 * math.Log10(32768/math.Round(float64(peak)*gain))
+	levels.HeadroomDB = &headroom
+	return gain, levels
 }
 
 // ApplyPreviewGain changes only a newly rendered WAV and measures its sample peak.
 func ApplyPreviewGain(wav []byte, gain float64) *PreviewLevels {
 	pcm := wav[wavHeader:]
-	for offset := 0; offset < len(pcm); offset += 2 {
-		sample := int16(binary.LittleEndian.Uint16(pcm[offset:]))
-		scaled := int16(math.Round(float64(sample) * gain))
-		binary.LittleEndian.PutUint16(pcm[offset:], uint16(scaled))
-	}
+	scalePreviewPCM(pcm, gain)
 	levels := &PreviewLevels{GainDB: 20 * math.Log10(gain)}
 	if peak := pcmPeak(pcm); peak != 0 {
 		headroom := 20 * math.Log10(32768/float64(peak))
 		levels.HeadroomDB = &headroom
 	}
 	return levels
+}
+
+func scalePreviewPCM(pcm []byte, gain float64) {
+	if gain == 0 || gain == 1 {
+		return
+	}
+	for offset := 0; offset < len(pcm); offset += 2 {
+		sample := int16(binary.LittleEndian.Uint16(pcm[offset:]))
+		scaled := int16(math.Round(float64(sample) * gain))
+		binary.LittleEndian.PutUint16(pcm[offset:], uint16(scaled))
+	}
 }
 
 func pcmPeak(pcm []byte) int {

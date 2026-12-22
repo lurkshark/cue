@@ -80,6 +80,8 @@ func dispatch(args []string, in io.Reader, handles audioHandles) (any, *commandE
 		return inspectScript(override, args, in, reportPages(handles))
 	case "treat":
 		return treat(args[1:])
+	case "reel":
+		return recurringReel(args[1:])
 	case "audition":
 		return auditionScene(override, args[1:], handles)
 	}

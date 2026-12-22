@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: impl
+phase: applied
 run: 20261222T213733-1cfe8315760a0ad1b154cd21
 ---
 
@@ -41,6 +41,9 @@ For a searchable sample and verified manifest, one reel MUST merge exact placeme
 - `reel --out DIR` returns the exported WAV in `path` and uses `AUDIO_OUTPUT_EXISTS` for an occupied destination. An inconsistent supplied manifest uses `INVALID_REEL_MANIFEST` with the manifest path as its subject.
 - When the full dry sample cannot fit anywhere in the program, the similarity scan is unavailable even if a trimmed placement is known. Put `SIMILARITY_UNAVAILABLE` and an actionable hint in `diagnostics` alongside the exact excerpts.
 
+- Context defaults to zero on both sides and clips at the source boundaries. The incoming chapter supplies the scene clock for waveform matches that begin in a transition.
+- Level matching uses the louder stereo sample peak per excerpt and targets −6 dBFS. Reports give the applied gain and measured headroom. Inline command playback uses the existing 1 MiB reel limit, with a fresh directory export for larger reels.
+
 ## Notes
 
 - The public `cue.RunWith` fixture uses two offline stereo chapters and extracts a signal from the second chapter's retained take. The existing `cue windows --sound` verifies a strong waveform hit beyond the foyer placement's direct span, at the separate reflection onset. It also verifies the masked raw fixture produces one uncertain hit.
@@ -49,12 +52,15 @@ For a searchable sample and verified manifest, one reel MUST merge exact placeme
 - Implementation can extend the writable dispatcher and help in `packages/cue/internal/entry/run.go` and `help.go`, with a reel handler alongside `reel.go` and `batch.go`. The writable `internal/hosted/review.go` and `registry.go`, `internal/project/program*.go` and `placements.go`, and `internal/media/reel.go` and `sound_search.go` provide the relevant hosted, manifest, and signal paths. The current facade supplies runtime fail-first diagnostics without a stub.
 - Replaced the word-boundary check for the absolute manifest path with exact JSON subject equality in all three rejection cases. Retained the code and absent-destination assertions.
 
+- The first implementation run returned all three expected paths but the matcher rejected the leading slash. The corrected eval still failed on the missing reel command before implementation. An independent re-audit checked the exact manifest paths before the original implementation was restored for verification.
+
 ## Provenance
 
 - evals 2026-12-22T21:47:08.868376Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=891 failing=17 passing=874
 - audit 2026-12-22T22:00:28.576305Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-22T22:02:13.085248Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=891 failing=17 passing=874
 - audit 2026-12-22T22:02:36.28668Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-22T22:03:42.388095Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=891 failing=0 passing=891
 
 ## Audit
 

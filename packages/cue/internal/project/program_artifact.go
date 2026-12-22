@@ -78,9 +78,9 @@ func (s *programSpool) prepare(view *Inspection, plan ProgramPlan) error {
 	}
 	s.manifest.Chapters = timeline.chapters
 	s.manifest.Transitions = append([]ProgramOverlap{}, timeline.transitions...)
-	s.manifest.Placements = make([]PlacementInfo, 0, len(timeline.placements))
-	for _, placement := range timeline.placements {
-		s.manifest.Placements = append(s.manifest.Placements, placement.PlacementInfo)
+	s.manifest.Placements, err = manifestPlacements(timeline.placements, func(int64) error { return nil })
+	if err != nil {
+		return err
 	}
 	s.manifest.Frames = timeline.frames
 	s.manifest.DurationMS = media.DurationMS(timeline.frames, media.StereoRate)

@@ -1,6 +1,7 @@
 package media
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/binary"
 	"io"
@@ -16,8 +17,9 @@ const (
 
 type SoundMatch struct {
 	AnalysisSpan
-	Score     float64
-	Uncertain bool
+	StartFrame, EndFrame int64
+	Score                float64
+	Uncertain            bool
 }
 
 type SoundSearch struct {
@@ -35,8 +37,17 @@ func ReadSoundSample(path string) (SoundSample, error) {
 	if err != nil {
 		return SoundSample{}, err
 	}
+	return soundSample(window, func() error { return nil })
+}
+
+func soundSample(window Window, check func() error) (SoundSample, error) {
 	var energy [2]float64
 	for frame := range window.Frames {
+		if frame%8192 == 0 {
+			if err := check(); err != nil {
+				return SoundSample{}, err
+			}
+		}
 		for channel := range window.Channels {
 			value := float64(window.sample(frame, channel))
 			energy[channel] += value * value
@@ -57,7 +68,7 @@ func (s SoundSample) Search(source io.Reader, label string) (SoundSearch, error)
 	info, _, err := readAudio(source, label, func(input io.Reader, rate int64, channels, pcmChannels int) (int64, error) {
 		search := newSoundCorrelator(s, rate)
 		frames, err := search.scan(input, channels, pcmChannels)
-		matches = search.matches(rate)
+		matches = search.matches(rate, nil)
 		return frames, err
 	})
 	return SoundSearch{audioInfo: info, Matches: matches}, err
@@ -76,6 +87,7 @@ type soundCorrelator struct {
 	peaks                     []soundPeak
 	previous                  soundPeak
 	rising                    bool
+	reserve                   func(int64) error
 }
 
 func newSoundCorrelator(sample SoundSample, rate int64) soundCorrelator {
@@ -134,13 +146,15 @@ func (s *soundCorrelator) scan(input io.Reader, channels, pcmChannels int) (int6
 			}
 			first := frames - int64(kept/frameBytes)
 			for i, score := range block {
-				s.addScore(soundPeak{first + int64(i), score})
+				if err := s.addScore(soundPeak{first + int64(i), score}); err != nil {
+					return 0, err
+				}
 			}
 		}
 		frames += int64(read / frameBytes)
 		if err != nil {
-			s.addScore(soundPeak{}) // Flush a peak at the last possible start.
-			return frames, nil
+			// Flush a peak at the last possible start.
+			return frames, s.addScore(soundPeak{})
 		}
 		copy(pcm[:overlap], pcm[len(pcm)-overlap:])
 	}
@@ -193,21 +207,27 @@ func (s *soundCorrelator) scoreBlock(pcm []byte, frameBytes, channel int, scores
 	}
 }
 
-func (s *soundCorrelator) addScore(next soundPeak) {
+func (s *soundCorrelator) addScore(next soundPeak) error {
 	switch {
 	case next.score > s.previous.score:
 		s.rising = true
 		s.previous = next
 	case next.score < s.previous.score:
 		if s.rising && s.previous.score >= minSoundScore {
+			if s.reserve != nil {
+				if err := s.reserve(192); err != nil {
+					return err
+				}
+			}
 			s.peaks = append(s.peaks, s.previous)
 		}
 		s.rising = false
 		s.previous = next
 	}
+	return nil
 }
 
-func (s *soundCorrelator) matches(rate int64) []SoundMatch {
+func (s *soundCorrelator) matches(rate int64, excluded func(int64, int64) bool) []SoundMatch {
 	slices.SortFunc(s.peaks, func(a, b soundPeak) int {
 		if order := cmp.Compare(b.score, a.score); order != 0 {
 			return order
@@ -220,6 +240,9 @@ func (s *soundCorrelator) matches(rate int64) []SoundMatch {
 	accepted := make(map[int64]int64)
 	var matches []SoundMatch
 	for _, peak := range s.peaks {
+		if excluded != nil && excluded(peak.frame, peak.frame+int64(s.length)) {
+			continue
+		}
 		bucket := peak.frame / separation
 		left, haveLeft := accepted[bucket-1]
 		right, haveRight := accepted[bucket+1]
@@ -229,8 +252,78 @@ func (s *soundCorrelator) matches(rate int64) []SoundMatch {
 		accepted[bucket] = peak.frame
 		matches = append(matches, SoundMatch{
 			AnalysisSpan: AnalysisSpan{FloorMS(peak.frame, rate), DurationMS(peak.frame+int64(s.length), rate)},
-			Score:        peak.score, Uncertain: !s.centered || peak.score < confidentSoundScore,
+			StartFrame:   peak.frame, EndFrame: peak.frame + int64(s.length),
+			Score: peak.score, Uncertain: !s.centered || peak.score < confidentSoundScore,
 		})
 	}
 	return matches
 }
+
+const reelSimilarityMaxFFT = 1 << 21
+
+func ReelSampleFits(sampleFrames, sampleRate, targetFrames, targetRate int64) bool {
+	length := outputFrames(sampleFrames, sampleRate, targetRate)
+	return length > 0 && length <= min(targetFrames, reelSimilarityMaxFFT/2)
+}
+
+func (s SoundSample) reelMatches(input io.Reader, target audioInfo, pcmChannels int, excluded func(int64, int64) bool,
+	reserve func(int64) error, check func() error) ([]SoundMatch, int64, error) {
+	if !ReelSampleFits(s.window.Frames, s.window.SampleRate, target.Frames, target.SampleRate) {
+		return nil, 0, ErrSimilarityUnavailable
+	}
+	length := s.window.OutputFrames(s.window.Frames, int(target.SampleRate))
+	size := max(8192, 1<<bits.Len(uint(2*length-1)))
+	// Roots, two spectra, scan PCM and scores total at most 52 bytes per bin.
+	if err := reserve(int64(size) * 52); err != nil {
+		return nil, 0, err
+	}
+	search := newSoundCorrelator(s, target.SampleRate)
+	search.reserve = reserve
+	frames, err := search.scan(checkedReader{input, check}, target.Channels, pcmChannels)
+	if err != nil {
+		return nil, 0, err
+	}
+	if err := check(); err != nil {
+		return nil, 0, err
+	}
+	return search.matches(target.SampleRate, excluded), frames, nil
+}
+
+func (s SoundSample) SearchReel(source io.Reader, label string, target ProbeResult, excluded func(int64, int64) bool) ([]SoundMatch, error) {
+	var matches []SoundMatch
+	available := int64(160 << 20)
+	reserve := func(size int64) error {
+		available -= size
+		if available < 0 {
+			return ErrSimilarityUnavailable
+		}
+		return nil
+	}
+	info, _, err := readAudio(source, label, func(input io.Reader, rate int64, channels, pcmChannels int) (int64, error) {
+		if rate != target.SampleRate || channels != target.Channels {
+			return 0, ErrReelSourceChanged
+		}
+		var frames int64
+		var err error
+		matches, frames, err = s.reelMatches(input, target.audioInfo, pcmChannels, excluded, reserve, func() error { return nil })
+		return frames, err
+	})
+	if err == nil && (info.Digest != target.Digest || info.Frames != target.Frames) {
+		err = ErrReelSourceChanged
+	}
+	return matches, err
+}
+
+func (a Audio) SearchReel(sample Audio, excluded func(int64, int64) bool, reserve func(int64) error, check func() error) ([]SoundMatch, error) {
+	if !ReelSampleFits(sample.Frames(), StereoRate, a.Frames(), StereoRate) {
+		return nil, ErrSimilarityUnavailable
+	}
+	dry, err := soundSample(sample.reelWindow(), check)
+	if err != nil {
+		return nil, err
+	}
+	matches, _, err := dry.reelMatches(bytes.NewReader(a.pcm), a.reelWindow().audioInfo, 2, excluded, reserve, check)
+	return matches, err
+}
+
+func (s SoundSample) Digest() string { return s.window.Digest }

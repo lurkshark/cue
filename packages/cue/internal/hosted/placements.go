@@ -280,6 +280,13 @@ func placementMixAudio(o *object, stage bool) (media.Audio, error) {
 		if err != nil {
 			return media.Audio{}, err
 		}
+		if len(resolved) != 0 {
+			layout, err := project.PlacementReelLayout(o.id, mix.Frames(), resolved, o.host.debitScratch)
+			if err != nil {
+				return media.Audio{}, err
+			}
+			mix = mix.WithReelLayout(layout)
+		}
 		cached = placementRender{items, resolved, performance, mix, envelopes}
 		if o.host.placementRenders == nil {
 			o.host.placementRenders = make(map[string]placementRender)

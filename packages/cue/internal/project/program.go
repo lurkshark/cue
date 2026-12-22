@@ -15,17 +15,17 @@ var (
 )
 
 type ProgramManifest struct {
-	Digest        string           `json:"digest"`
-	InputRevision string           `json:"input_revision"`
-	Format        string           `json:"format"`
-	SampleRate    int              `json:"sample_rate"`
-	Channels      int              `json:"channels"`
-	Frames        int64            `json:"frames"`
-	DurationMS    int64            `json:"duration_ms"`
-	Peak          float64          `json:"peak"`
-	Chapters      []ProgramChapter `json:"chapters"`
-	Transitions   []ProgramOverlap `json:"transitions"`
-	Placements    []PlacementInfo  `json:"placements"`
+	Digest        string             `json:"digest"`
+	InputRevision string             `json:"input_revision"`
+	Format        string             `json:"format"`
+	SampleRate    int                `json:"sample_rate"`
+	Channels      int                `json:"channels"`
+	Frames        int64              `json:"frames"`
+	DurationMS    int64              `json:"duration_ms"`
+	Peak          float64            `json:"peak"`
+	Chapters      []ProgramChapter   `json:"chapters"`
+	Transitions   []ProgramOverlap   `json:"transitions"`
+	Placements    []ProgramPlacement `json:"placements"`
 }
 
 type ProgramOverlap struct {
@@ -36,13 +36,14 @@ type ProgramOverlap struct {
 }
 
 type ProgramChapter struct {
-	Scene          string  `json:"scene"`
-	SceneRevision  string  `json:"scene_revision"`
-	DryDigest      string  `json:"dry_digest"`
-	RenderedDigest string  `json:"rendered_digest"`
-	StartFrame     int64   `json:"start_frame"`
-	EndFrame       int64   `json:"end_frame"`
-	Peak           float64 `json:"peak"`
+	Scene          string             `json:"scene"`
+	SceneRevision  string             `json:"scene_revision"`
+	DryDigest      string             `json:"dry_digest"`
+	RenderedDigest string             `json:"rendered_digest"`
+	StartFrame     int64              `json:"start_frame"`
+	EndFrame       int64              `json:"end_frame"`
+	Peak           float64            `json:"peak"`
+	Placements     []ProgramPlacement `json:"placements,omitempty"`
 	inputs         string
 }
 
@@ -59,6 +60,7 @@ type programAudioOptions struct {
 	measureDry bool
 	priorClock bool
 	capture    func(programScene, ProgramChapter, media.Audio) error
+	placements func([]Placement) error
 	track      func(programMediaInput)
 }
 
@@ -100,6 +102,12 @@ func (v *Inspection) walkProgram(plan ProgramPlan, options programAudioOptions,
 			return 0, err
 		}
 		sceneOptions := options
+		var placements []ProgramPlacement
+		sceneOptions.placements = func(items []Placement) error {
+			var err error
+			placements, err = manifestPlacements(items, sceneOptions.reserve)
+			return err
+		}
 		var inputs [][2]string
 		if options.measureDry {
 			sceneOptions.track = func(input programMediaInput) {
@@ -145,7 +153,7 @@ func (v *Inspection) walkProgram(plan ProgramPlan, options programAudioOptions,
 			return 0, err
 		}
 		report := ProgramChapter{Scene: chapter.scene.Ref, SceneRevision: chapter.scene.Revision,
-			DryDigest: dryDigest, StartFrame: start, EndFrame: position}
+			DryDigest: dryDigest, StartFrame: start, EndFrame: position, Placements: placements}
 		if options.measureDry {
 			report.inputs = fingerprint(view.strategy, inputs)
 		}
@@ -217,7 +225,12 @@ func (t programTimeline) inputFingerprint(plan ProgramPlan) string {
 	for _, chapter := range t.chapters {
 		inputs = append(inputs, chapter.inputs)
 	}
-	return fingerprint(plan, inputs, t.chapters, t.transitions, t.placements)
+	chapters := make([]ProgramChapter, len(t.chapters))
+	copy(chapters, t.chapters)
+	for i := range chapters {
+		chapters[i].Placements = nil
+	}
+	return fingerprint(plan, inputs, chapters, t.transitions, t.placements)
 }
 
 func (v *Inspection) inspectProgramTimeline(plan ProgramPlan, options programAudioOptions, visit func(programScene, ProgramChapter, media.Audio) error) (programTimeline, error) {
@@ -250,8 +263,20 @@ func (v *Inspection) ProgramAudio(explicit *ProgramPlan, load MixAudioLoader, re
 	if err != nil {
 		return media.Audio{}, err
 	}
-	audio, _, err := v.composeProgram(plan, programAudioOptions{load: load, reserve: reserve, check: check})
-	return audio, err
+	audio, timeline, err := v.composeProgram(plan, programAudioOptions{load: load, reserve: reserve, check: check})
+	if err != nil {
+		return media.Audio{}, err
+	}
+	placements, err := manifestPlacements(timeline.placements, reserve)
+	if err != nil {
+		return media.Audio{}, err
+	}
+	manifest := ProgramManifest{Chapters: timeline.chapters, Placements: placements}
+	layout, err := manifest.reelLayout(reserve)
+	if err != nil {
+		return media.Audio{}, err
+	}
+	return audio.WithReelLayout(layout), nil
 }
 
 func (v *Inspection) composeProgram(plan ProgramPlan, options programAudioOptions) (media.Audio, programTimeline, error) {
@@ -373,6 +398,11 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy string, st
 	}
 	if err := RequireResolvedPlacements(resolved); err != nil {
 		return media.Audio{}, "", err
+	}
+	if options.placements != nil && len(resolved) != 0 {
+		if err := options.placements(resolved); err != nil {
+			return media.Audio{}, "", err
+		}
 	}
 	dry, staged := v.StagedPerformance(id)
 	var frames int64

@@ -401,6 +401,15 @@ Expose an independent editable value of the active program. Reorder chapters onc
 ### CUE-131
 Require dry pins for timed overrides. Include each active scene exactly once. Reject retired, duplicate or omitted chapters, stale bindings and impossible transitions. Flag overrides orphaned by retirement and offer remapping. Committed changes MUST invalidate only dependent assembly reviews. Unrelated recording and scene selections MUST survive. Resolve program anchors after gap changes. Direct assembly changes MUST check all affected repairs, including timing moves across chapters, before committing.
 
+### CUE-132
+A matching assembly manifest MUST locate exact occurrences by dry asset identity, with scene and program offsets, applied treatment and requested context. Verify the master digest and chapter bounds. On raw media offer similarity matches explicitly marked approximate. Reject inconsistent supplied manifests.
+
+### CUE-133
+Manual positions and labeled audio selections MUST produce the same indexed stereo comparison path. Optional level matching reports gains, preserves relative channels and prevents overload. Hosted before/after comparisons align by placement identity in both manifests or ask for ranges when unresolved. Export only to new destinations.
+
+### CUE-134
+For a searchable sample and verified manifest, one reel MUST merge exact placements with approximate waveform matches elsewhere in the program in chronological order. Prefer known placements and suppress approximate hits overlapping their direct spans or tails. Label provenance, times and uncertain matches. If similarity search is unavailable, retain verified placements with a diagnostic. Use the same behavior from hosted code.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1000,3 +1009,19 @@ Require dry pins for timed overrides. Include each active scene exactly once. Re
 - assembly-direction: `cue show program` adds a `stale` flag to the saved render based on its assembly inputs. A render stays exportable after its inputs change. Direct assembly changes use the existing `project.link_repair(id, version)` diagnostics and validate moved issue intervals against the old and new chapter clocks.
 
 - assembly-direction: The active order preserves the saved relative order of surviving chapters. A restored chapter resumes its saved position when the edit still includes that position, and newly active chapters without a saved position follow in source order.
+
+- recurring-reel: Sample reels accept `--before-ms N` and `--after-ms N` for half-open context windows around an occurrence, including a known reflection tail before adding the trailing context. Hosted calls use `before_ms=` and `after_ms=`.
+
+- recurring-reel: Receipts provide an `occurrences` array in excerpt order with `method` set to `manifest` or `similarity`, program-clock `start_frame`, `direct_end_frame`, and `end_frame`, and `scene` and `scene_start_frame` when mapped to a chapter. Known occurrences include `placement`, `dry_digest`, and room settings in `treatment`, and waveform occurrences include `uncertain`.
+
+- recurring-reel: `review.reel` accepts a list of audio values or `(label, audio)` pairs, with optional `match_level=`, or a rendered program Audio and a dry sample Audio for occurrence search. Both `review.reel` and `review.compare` return listenable Audio whose report includes the shared reel `index` and any occurrence or diagnostic metadata.
+
+- recurring-reel: `review.compare(before, after, around=ID)` resolves the same bare ID independently on each render, and explicit `before_range=[start_ms, end_ms]` and `after_range=[start_ms, end_ms]` select manual ranges. An unresolved placement uses `REEL_RANGES_REQUIRED` with the placement ID as its subject.
+
+- recurring-reel: `reel --out DIR` returns the exported WAV in `path` and uses `AUDIO_OUTPUT_EXISTS` for an occupied destination. An inconsistent supplied manifest uses `INVALID_REEL_MANIFEST` with the manifest path as its subject.
+
+- recurring-reel: When the full dry sample cannot fit anywhere in the program, the similarity scan is unavailable even if a trimmed placement is known. Put `SIMILARITY_UNAVAILABLE` and an actionable hint in `diagnostics` alongside the exact excerpts.
+
+- recurring-reel: Context defaults to zero on both sides and clips at the source boundaries. The incoming chapter supplies the scene clock for waveform matches that begin in a transition.
+
+- recurring-reel: Level matching uses the louder stereo sample peak per excerpt and targets −6 dBFS. Reports give the applied gain and measured headroom. Inline command playback uses the existing 1 MiB reel limit, with a fresh directory export for larger reels.
