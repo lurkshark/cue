@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T181120-dce39ad20884303ce77a0760
 ---
 
@@ -37,7 +37,11 @@ List, listen, inspect and export by stable ID across sessions. Hosted creation M
 - `CGO_ENABLED=0 GOPROXY=off go test -count=1 ./packages/cue/evals -run 'Test_CUE_(107|108)_' -v` built the evals and exercised the retained facade with synthetic PCM and offline transport. CUE-107 reached `cue sound` and returned `USAGE` after the caller-path and superseded-take fixtures initialized. CUE-108 reached the hosted runtime and returned `SCRIPT_FAILED` at `project.add_sound`, which is absent. The CLI help and API topic queries also reached their public lookup paths and reported the missing entries.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify sound-library` passed the evals phase with 693 passing cases, two skips, and 14 expected failures across CUE-107 and CUE-108, including parents of failed subtests. Existing B02 warnings remain for CUE-005, CUE-013, CUE-018, and CUE-060.
 - Implementation can add sound command routing and help in `packages/cue/internal/entry/run.go`, `listen.go`, and `help.go`, and use the media window and WAV code in `packages/cue/internal/media/`. The retained media and export helpers in `packages/cue/internal/project/media_store.go` and `export.go` can support durable bytes. The hosted boundary is in `packages/cue/internal/hosted/registry.go` and `audio.go`, with staging and transactional persistence in `packages/cue/internal/project/working_copy.go` and `run_commit.go`. These files are implementation-writable. The public facade built without a stub.
+## Audit
+
+No findings; checked CUE-107, CUE-108
 ## Provenance
 
 - evals 2026-12-22T18:16:42.786064Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=709 failing=14 passing=693
+- audit 2026-12-22T18:17:32.088503Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
