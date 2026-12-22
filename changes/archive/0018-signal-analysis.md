@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261222T115355-d136558371ae44b38b8f72c2
 ---
 
@@ -38,6 +38,10 @@ Cue MUST identify dominant sustained tones in time order with frequency, range a
 
 - Invalid time bounds return `INVALID_ANALYSIS_RANGE` with the affected file or take as `error.subject`. Validate the syntax and order of both ranges before opening either source.
 
+- Quiet and attack estimates use 10 ms RMS blocks from the louder channel, with quiet below −50 dBFS. An attack candidate rises by at least 12 dB over the preceding 30 ms, reaches at least −40 dBFS, and is grouped with candidates within 60 ms of its onset.
+
+- Tone estimates use the louder channel in each approximately 40 ms Hann-windowed spectrum. A tone needs at least 75 percent of the spectral energy near the dominant peak and consistent pitch over approximately 80 ms.
+
 ## Notes
 
 - The focused offline Go run compiled and reached the public facade. Both CUE-048 and CUE-049 failed because the current dispatcher returned `USAGE` for `analyze`. The existing suite passed with the new evals excluded. `fireweed verify signal-analysis` passed in the evals phase with the existing case-count warnings for CUE-005, CUE-013, and CUE-018.
@@ -45,6 +49,13 @@ Cue MUST identify dominant sustained tones in time order with frequency, range a
 - The 180-second sparse WAV eval checks the requested absolute frame bounds and tone timing, with an allocation allowance below the source PCM size. The allowance catches full-file buffering. A streaming scan can stay within that allowance, so the implementation review still needs to check that bounded WAV analysis avoids decoding out-of-window frames.
 
 - The retained facade already compiles without a stub. Both IDs can be implemented in disposable files under `packages/cue/internal/media/` and `packages/cue/internal/entry/`. The entry package owns dispatch and help, and `packages/cue/internal/project/recording.go` and `reel_sources.go` provide the existing take lookup and opening paths.
+
+- The offline public evals passed for both IDs, including the shifted signals and 1950 Hz late-window allocation check. The Point Orra WAV measured approximately 879.88 Hz followed by 439.71 Hz. A CLI smoke test also analyzed the entire MP3 fixture and located its second tone in a bounded comparison.
+
+- Bounded WAV analysis seeks past the PCM during RIFF inspection and decodes only a section reader over the selected frames. Retained takes also stream their raw bytes through digest verification. Bounded MP3 analysis scans compressed frame headers for duration, then decodes the lead-in and selected interval because decoder state depends on prior frames.
+
+- Full offline `fireweed verify signal-analysis` passed in implementation with the same three preexisting case-count warnings.
+
 ## Audit
 
 No findings; checked CUE-048, CUE-049
@@ -52,4 +63,5 @@ No findings; checked CUE-048, CUE-049
 
 - evals 2026-12-22T11:59:41.890666Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=298 failing=19 passing=276
 - audit 2026-12-22T12:00:09.02169Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-22T12:07:20.931176Z agent=codex fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=298 failing=0 passing=295
 

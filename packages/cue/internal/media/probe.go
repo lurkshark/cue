@@ -94,9 +94,7 @@ func readAudio(source io.Reader, label string, consume consumePCM) (audioInfo, s
 	case bytes.HasPrefix(signature, []byte("RIFF")):
 		format = "wav"
 		result, err = readWAV(input, consume)
-	case bytes.HasPrefix(signature, []byte("ID3")),
-		len(signature) >= 2 && signature[0] == 0xff && signature[1]&0xe0 == 0xe0,
-		strings.EqualFold(filepath.Ext(label), ".mp3"):
+	case isMP3(signature, label):
 		format = "mp3"
 		result, err = readMP3(input, consume)
 	default:
@@ -113,6 +111,12 @@ func readAudio(source io.Reader, label string, consume consumePCM) (audioInfo, s
 	result.DurationMS = DurationMS(result.Frames, result.SampleRate)
 	result.Digest = fmt.Sprintf("%x", digest.Sum(nil))
 	return result, format, nil
+}
+
+func isMP3(signature []byte, label string) bool {
+	return bytes.HasPrefix(signature, []byte("ID3")) ||
+		len(signature) >= 2 && signature[0] == 0xff && signature[1]&0xe0 == 0xe0 ||
+		strings.EqualFold(filepath.Ext(label), ".mp3")
 }
 
 type pcmMeasurement struct {

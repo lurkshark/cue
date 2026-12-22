@@ -149,6 +149,12 @@ Find every occurrence from canonical text independently of transcript spelling, 
 ### CUE-047
 A playback request MUST produce a labeled, paged reel or a fresh WAV of available instances, expose skipped instances and guide manual timing for the rest. With no playable matches return the list and recovery instructions. Neither playback nor matching text marks a reading correct.
 
+### CUE-048
+Cue MUST return the actual measured interval, channel and mono peaks, RMS and bounded quiet spans in the source clock. Compare two unequal ranges side by side. On silence return finite values or explicit absence. Reject invalid ranges before analysis. A bounded window late in a long master MUST work independently of whole-file analysis limits and retain absolute timestamps.
+
+### CUE-049
+Cue MUST identify dominant sustained tones in time order with frequency, range and concentration, separating the 880 and 440 Hz example within 3 percent. Suppress invented tones on silence. Report sharp attack candidates with time and rise, grouping a single ringing hit. Distinguish candidates from confirmed sound identity.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -336,3 +342,15 @@ A playback request MUST produce a labeled, paged reel or a fresh WAV of availabl
 - term-reels: Estimate each occurrence from the transcript words aligned to that phrase's position, including substitutions. An occurrence with no usable aligned frames remains untimed.
 
 - term-reels: Compact term reel pages cover at most 10 seconds, using the same duration cap as voice comparisons.
+
+- signal-analysis: The primary analysis is returned at the top level. `--compare` adds a second measurement with the same fields under `compare`, and a measurement of a retained take includes its `ref`.
+
+- signal-analysis: Measurements use the listening bridge's `source_sample_rate`, `start_frame`, and `end_frame` and its half-open source frame boundaries. `channel_peaks` is in source channel order, while `downmixed_peak` and `rms` use the equal-weight mono mix of the original frames. Levels are linear relative to full scale, and silence allows zero or an explicit null.
+
+- signal-analysis: `quiet_spans` and `tones` report half-open `start_ms` and `end_ms` in the source clock. Tones include `frequency_hz` and `concentration` on a scale of zero to one. `attack_candidates` gives `time_ms` and `rise_db`, with guidance to listen before identifying the sound.
+
+- signal-analysis: Invalid time bounds return `INVALID_ANALYSIS_RANGE` with the affected file or take as `error.subject`. Validate the syntax and order of both ranges before opening either source.
+
+- signal-analysis: Quiet and attack estimates use 10 ms RMS blocks from the louder channel, with quiet below −50 dBFS. An attack candidate rises by at least 12 dB over the preceding 30 ms, reaches at least −40 dBFS, and is grouped with candidates within 60 ms of its onset.
+
+- signal-analysis: Tone estimates use the louder channel in each approximately 40 ms Hann-windowed spectrum. A tone needs at least 75 percent of the spectral energy near the dominant peak and consistent pitch over approximately 80 ms.

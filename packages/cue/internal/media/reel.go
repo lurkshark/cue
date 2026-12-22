@@ -172,7 +172,7 @@ func pcmPeak(pcm []byte) int {
 }
 
 // WindowAtMS converts a validated half-open time range to a nonempty source window.
-func (w Window) WindowAtMS(startMS, endMS int64) (start, end int64, valid bool) {
+func (w audioInfo) WindowAtMS(startMS, endMS int64) (start, end int64, valid bool) {
 	start = FrameAtMS(startMS, w.SampleRate)
 	end = min(w.Frames, FrameAtMS(endMS, w.SampleRate))
 	return start, end, startMS >= 0 && endMS <= w.DurationMS && start < end

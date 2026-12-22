@@ -45,6 +45,11 @@ var helpEntries = []helpEntry{
 			"cue listen --batch rehearsals.json --out reel.wav"},
 	},
 	{
+		"analyze", []string{analyzeUsage},
+		"Measure channel peaks, mono peak and RMS, quiet spans, sustained tones, and attack candidates in a WAV, MP3, or retained take:ID. Omit the bounds to measure the entire source. Explicit ranges use whole milliseconds, with the start included and the end excluded. Supply --compare with its own source and optional bounds to compare two windows. Quiet spans mark blocks where every channel is below -50 dBFS RMS. Times use the original source clock. Listen to the surrounding audio before identifying a sound.",
+		[]string{"cue analyze lift.wav 400 1700 --compare rehearsal.wav 200 1050", "cue analyze take:local-01 1200 1600"},
+	},
+	{
 		"next", []string{"cue [--project DIR] next"},
 		"Resume from the committed project. The task explains who acts and why. Run next_args as arguments to cue after replacing any indicated placeholders.",
 		[]string{"cue --project ./production next"},
@@ -223,6 +228,7 @@ func rootHelp() any {
 			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue review to listen through a take in overlapping pages and report heard intervals. Use cue status for coverage and cue history take:ID for evidence.",
+			"Use cue analyze to locate quiet spans, tones, and sharp attacks, then audition the relevant passage with cue listen.",
 			"Use cue import transcript to attach optional evidence. Use cue review take:ID --diff to find playback windows for discrepancies.",
 			"Use cue export to make working copies for editing. Use cue help TOPIC for argument shapes and examples.",
 		},

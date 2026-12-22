@@ -7,6 +7,21 @@ import (
 )
 
 func readWAV(input io.Reader, consume consumePCM) (audioInfo, error) {
+	return readWAVChunks(input, func(chunk *io.LimitedReader, rate int64, channels int) (int64, error) {
+		frames, err := consume(chunk, rate, channels, channels)
+		if chunk.N != 0 && (err == nil || err == ErrPartialFrame) {
+			return 0, ErrTruncatedPCM
+		}
+		return frames, err
+	}, func(size int64) error {
+		_, err := io.CopyN(io.Discard, input, size)
+		return err
+	})
+}
+
+// readWAVChunks checks the RIFF structure. The caller can consume or seek past
+// a chunk body and must check that skipped bytes exist.
+func readWAVChunks(input io.Reader, data func(*io.LimitedReader, int64, int) (int64, error), skip func(int64) error) (audioInfo, error) {
 	var header [12]byte
 	if _, err := io.ReadFull(input, header[:]); err != nil {
 		return audioInfo{}, wavReadError(err)
@@ -47,16 +62,13 @@ func readWAV(input io.Reader, consume consumePCM) (audioInfo, error) {
 			if result.Channels == 0 || dataSeen {
 				return audioInfo{}, fmt.Errorf("%w: expected a WAV format chunk followed by one data chunk", ErrDecode)
 			}
-			frames, err := consume(chunk, result.SampleRate, result.Channels, result.Channels)
-			if chunk.N != 0 && (err == nil || err == ErrPartialFrame) {
-				return audioInfo{}, ErrTruncatedPCM
-			}
+			frames, err := data(chunk, result.SampleRate, result.Channels)
 			if err != nil {
 				return audioInfo{}, err
 			}
 			result.Frames, dataSeen = frames, true
 		}
-		if _, err := io.CopyN(io.Discard, input, chunk.N+padding); err != nil {
+		if err := skip(chunk.N + padding); err != nil {
 			return audioInfo{}, wavReadError(err)
 		}
 	}

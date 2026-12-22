@@ -8,7 +8,11 @@ import (
 	"github.com/hajimehoshi/go-mp3"
 )
 
-func readMP3(input *bufio.Reader, consume consumePCM) (result audioInfo, err error) {
+func readMP3(input *bufio.Reader, consume consumePCM) (audioInfo, error) {
+	return decodeMP3(input, consume, true)
+}
+
+func decodeMP3(input *bufio.Reader, consume consumePCM, whole bool) (result audioInfo, err error) {
 	if err := skipID3v2(input); err != nil {
 		return audioInfo{}, fmt.Errorf("%w: %v", ErrDecode, err)
 	}
@@ -28,7 +32,7 @@ func readMP3(input *bufio.Reader, consume consumePCM) (result audioInfo, err err
 	if err != nil {
 		return audioInfo{}, fmt.Errorf("%w: MP3: %v", ErrDecode, err)
 	}
-	if frames != stream.expectedFrames {
+	if whole && frames != stream.expectedFrames {
 		return audioInfo{}, fmt.Errorf("%w: MP3 decoder stopped before the end of the audio", ErrDecode)
 	}
 	return audioInfo{SampleRate: rate, Channels: stream.channels, Frames: frames}, nil
