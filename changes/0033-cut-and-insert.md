@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T152603-5faab50aac007fbbd0d26c70
 ---
 
@@ -37,7 +37,11 @@ An interior insertion MUST add material length minus twice its overlap and prese
 - Implementation can add the Starlark bindings and API descriptions under `packages/cue/internal/hosted/`, using `audio.go` and `registry.go`. Exact PCM splicing, source mapping and quieter-boundary detection can live beside `packages/cue/internal/media/audio_value.go`. These paths are implementation-writable. The retained facade builds with the existing script diagnostics, so no stub is needed.
 - `CGO_ENABLED=0 GOPROXY=off go test -count=1 ./packages/cue/evals -run '^Test_CUE_08[45]_'` compiled and reached the hosted runtime. CUE-084 failed with `SCRIPT_FAILED` for missing `audio.join` and `audio.join_frames`. CUE-085 failed with `SCRIPT_FAILED` for missing `Audio.insert`, `Audio.replace`, and `Audio.remove`.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify cut-and-insert` passed the evals phase and accepted fail-first evidence for both IDs. It reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, and CUE-060. `CGO_ENABLED=0 GOPROXY=off go test -count=1 ./... -skip '^Test_CUE_08[45]_'` passed.
+## Audit
+
+No findings; checked CUE-084, CUE-085
 ## Provenance
 
 - evals 2026-12-22T15:32:12.715642Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=588 failing=8 passing=576
+- audit 2026-12-22T15:32:39.238974Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
