@@ -155,6 +155,12 @@ review edit MUST include verify_args for `cue verify ID --revision REV --heard S
 ### CUE-049
 verify MUST reject wrong active ID or revision as STALE_PROJECT, empty or out-of-bounds output range as INVALID_RANGE, blank note or unknown result as INVALID_VERIFICATION. Preserve next and checks on failure. A later brief change MUST return verification to pending while keeping historical checks. Verification MUST leave raw coverage unchanged. Help MUST distinguish listening before verification from approval.
 
+### CUE-050
+`cue run --apply FILE [--room WAV] --revision REV --key KEY --reason TEXT` MUST directly install one option at the current issue revision, with the same receipt fields, edit playback, frozen evidence and undo as apply. Save no competing proposals. Identical retries (including stdin) MUST return the original receipt even after undo. Reusing a key with different script bytes, room bytes, revision or reason returns KEY_CONFLICT without changes.
+
+### CUE-051
+Direct application MUST reject a stale revision with STALE_PROJECT, consultative policy with PRODUCER_REQUIRED, blank reason with INVALID_REASON, and multiple options, blank key or late script error with INVALID_RECIPE. Leave project and media unchanged on these failures. Help MUST explain direct application and the retry key.
+
 ## Decisions
 
 - import-source: Retrying an import of the same bytes at the same ID returns the existing receipt without advancing the revision.

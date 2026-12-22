@@ -28,6 +28,7 @@ type project struct {
 	Receipts  []receipt         `json:"receipts,omitempty"`
 	Reversals []reversal        `json:"reversals,omitempty"`
 	Checks    []verification    `json:"checks,omitempty"`
+	Direct    []directKey       `json:"direct,omitempty"`
 	snapshot  [32]byte
 	marker    string
 }
@@ -146,6 +147,11 @@ func (p *project) valid() bool {
 	}
 	if !p.validOptions() || !p.validChoices() {
 		return false
+	}
+	for _, k := range p.Direct {
+		if !meaningful(k.Key) || p.receiptFor(k.ID) == nil {
+			return false
+		}
 	}
 	if p.Issue != nil && (!p.Issue.valid(p) || p.Issue.Observation.Revision != p.Revision) {
 		return false

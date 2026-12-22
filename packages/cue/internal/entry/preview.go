@@ -86,22 +86,14 @@ func (p *project) rawSource() (*wave.Source, *diagnostic) {
 	return w, nil
 }
 
-func (p *project) prepare(src []byte, room string) (*batch, wave.Sources, *diagnostic) {
+func (p *project) prepare(src []byte, bed *wave.Source) (*batch, wave.Sources, *diagnostic) {
 	raw, d := p.rawSource()
 	if d != nil {
 		return nil, nil, d
 	}
 	b := &batch{Project: p.ID, Revision: p.Revision, IssueID: p.Issue.ID, Take: raw.Digest, Script: hash(src)}
 	sources := wave.Sources{"take": raw}
-	if room != "" {
-		f, d := openAudio(room)
-		if d != nil {
-			return nil, nil, d
-		}
-		bed, d := readSource(f)
-		if d != nil {
-			return nil, nil, d
-		}
+	if bed != nil {
 		sources["room"] = bed
 		b.Room = bed.Digest
 	}
@@ -138,7 +130,11 @@ func (p *project) runRecipe(args []string, in io.Reader) (any, *diagnostic) {
 	if d != nil {
 		return nil, d
 	}
-	b, sources, d := p.prepare(src, room)
+	bed, d := loadRoom(room)
+	if d != nil {
+		return nil, d
+	}
+	b, sources, d := p.prepare(src, bed)
 	if d != nil {
 		return nil, d
 	}

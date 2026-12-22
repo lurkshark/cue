@@ -64,6 +64,8 @@ func execute(args []string, in io.Reader) (any, *diagnostic) {
 		return p.apply(args[1], args[3], args[5])
 	case len(args) == 6 && args[0] == "undo" && args[2] == "--revision" && args[4] == "--reason":
 		return p.undo(args[1], args[3], args[5])
+	case len(args) > 1 && args[0] == "run" && args[1] == "--apply":
+		return p.direct(args[2:], in)
 	case args[0] == "run":
 		return p.runRecipe(args[1:], in)
 	case len(args) == 8 && args[0] == "issue" && args[2] == "--revision" && args[4] == "--expect" && args[6] == "--compare":
@@ -111,4 +113,4 @@ Check a recording with cue probe FILE. Use cue import take FILE for one mono or 
 
 The saved script is fixed. Note discrepancies in a listening report. If a WAV is too large for playback, request shorter frame ranges with review and continue at the exclusive end.
 
-` + issueHelp + "\n\n" + recipeHelp + "\n\n" + proposeHelp + "\n\n" + choiceHelp + "\n\n" + verifyHelp
+` + issueHelp + "\n\n" + recipeHelp + "\n\n" + proposeHelp + "\n\n" + choiceHelp + "\n\n" + verifyHelp + "\n\n" + directHelp
