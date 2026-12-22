@@ -1,5 +1,4 @@
 ---
-blocked: 'audit verification failed after 2 attempts: malformed audit submission: - CUE-113: "When a placement replaces or masks disputed audio, require the same affected-issue check on commit."'
 module: cue
 phase: audit
 run: 20261222T184021-83a46c5c360c11d5466fa8ab
