@@ -3,9 +3,9 @@ package entry
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
@@ -15,8 +15,10 @@ const (
 	initUsage   = "cue init PATH"
 	nextUsage   = "cue [--project DIR] next"
 	importUsage = "cue [--project DIR] import source PATH --id ID"
-	showUsage   = "cue [--project DIR] show source:ID"
+	showUsage   = "cue [--project DIR] show {source:ID|brief|scene:ID}"
 	statusUsage = "cue [--project DIR] status"
+	answerUsage = "cue [--project DIR] answer KEY VALUE ... [--reason TEXT]"
+	setupUsage  = "cue [--project DIR] setup [--preview]"
 )
 
 type commandError struct {
@@ -102,65 +104,143 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 5 && args[1] == "source" && args[3] == "--id"
 	case "show":
 		return len(args) == 2
+	case "answer":
+		return len(args) >= 3 && len(args)%2 == 1
+	case "setup":
+		return len(args) == 1 || len(args) == 2 && args[1] == "--preview"
 	default:
 		return false
 	}
 }
 
 func runProjectCommand(p *project.Project, override string, args []string) (any, *commandError) {
+	next := scopedArgs(override, "next")
 	var result any
 	var err error
 	switch args[0] {
 	case "next":
-		identity, sources, readErr := p.Sources()
-		result, err = nextIntake(override, identity, sources), readErr
+		state, readErr := p.Production()
+		result, err = nextIntake(override, state), readErr
 	case "status":
-		identity, sources, readErr := p.Sources()
+		state, readErr := p.Production()
 		result, err = struct {
 			projectResult
 			Sources []project.SourceSummary `json:"sources"`
-		}{projectResult{identity, scopedArgs(override, "next")}, sources}, readErr
+			Scenes  []project.Scene         `json:"scenes"`
+		}{projectResult{state.Identity, next}, state.Sources, state.Scenes}, readErr
 	case "import":
 		identity, source, importErr := p.ImportSource(args[2], args[4])
 		result, err = struct {
 			projectResult
 			project.SourceSummary
-		}{projectResult{identity, scopedArgs(override, "next")}, source}, importErr
+		}{projectResult{identity, next}, source}, importErr
 	case "show":
-		identity, source, readErr := p.ShowSource(args[1])
+		result, err = show(p, args[1], next)
+	case "answer":
+		answers, reason := parseAnswers(args[1:])
+		state, answerErr := p.Answer(answers, reason)
 		result, err = struct {
 			projectResult
-			project.Source
-		}{projectResult{identity, scopedArgs(override, "next")}, source}, readErr
+			Answers   map[string]string  `json:"answers"`
+			Remaining []project.Question `json:"remaining"`
+		}{projectResult{state.Identity, next}, state.Interview.Answers, state.Interview.Remaining(state.FirstSource())}, answerErr
+	case "setup":
+		if len(args) == 2 {
+			state, readErr := p.Production()
+			result, err = struct {
+				projectResult
+				Text      string             `json:"text"`
+				Remaining []project.Question `json:"remaining"`
+			}{projectResult{state.Identity, next}, state.Bible(), state.Interview.Remaining(state.FirstSource())}, readErr
+		} else {
+			identity, setupErr := p.Setup()
+			result, err = projectResult{identity, next}, setupErr
+		}
 	}
 	if err != nil {
-		return nil, sourceError(err)
+		return nil, projectError(err)
 	}
 	return result, nil
 }
 
-type intakeResult struct {
-	projectResult
-	Stage    string `json:"stage"`
-	Question string `json:"question,omitempty"`
-	Task     string `json:"task"`
+func parseAnswers(args []string) ([]project.Answer, string) {
+	var reason string
+	if len(args) > 2 && args[len(args)-2] == "--reason" {
+		reason = args[len(args)-1]
+		args = args[:len(args)-2]
+	}
+	answers := make([]project.Answer, 0, len(args)/2)
+	for index := 0; index < len(args); index += 2 {
+		answers = append(answers, project.Answer{Field: args[index], Value: args[index+1]})
+	}
+	return answers, reason
 }
 
-func nextIntake(override string, identity project.Identity, sources []project.SourceSummary) intakeResult {
-	if len(sources) == 0 {
-		return intakeResult{
-			projectResult: projectResult{identity, scopedArgs(override, "import", "source", "<path>", "--id", "<id>")},
-			Stage:         "source",
-			Task:          "Import a story to begin intake. Replace <path> with the story file path and <id> with a source ID.",
+func show(p *project.Project, ref string, next []string) (any, error) {
+	switch {
+	case ref == "brief":
+		identity, brief, err := p.ShowBrief()
+		return struct {
+			projectResult
+			project.Brief
+		}{projectResult{identity, next}, brief}, err
+	case strings.HasPrefix(ref, "scene:"):
+		identity, scene, err := p.ShowScene(ref)
+		return struct {
+			projectResult
+			project.Scene
+		}{projectResult{identity, next}, scene}, err
+	default:
+		identity, source, err := p.ShowSource(ref)
+		return struct {
+			projectResult
+			project.Source
+		}{projectResult{identity, next}, source}, err
+	}
+}
+
+type intakeResult struct {
+	projectResult
+	project.EditorialPolicy
+	Stage         string `json:"stage"`
+	Question      string `json:"question,omitempty"`
+	Task          string `json:"task"`
+	PolicyOptions string `json:"policy_options"`
+}
+
+func nextIntake(override string, state project.Production) intakeResult {
+	result := intakeResult{
+		projectResult:   projectResult{Identity: state.Identity},
+		EditorialPolicy: state.Interview.Policy(),
+		PolicyOptions:   "Delegated is the default. To switch among delegated, consultative, and autonomous, use cue answer editorial_policy <mode> --reason <rationale> with the producer's mode and rationale.",
+	}
+	source := state.FirstSource()
+	switch {
+	case source == "":
+		result.Stage = "source"
+		result.Task = "Import a story to begin intake. Replace <path> with the story file path and <id> with a source ID."
+		result.NextArgs = scopedArgs(override, "import", "source", "<path>", "--id", "<id>")
+	case len(state.Scenes) > 0:
+		result.Stage = "adaptation"
+		result.Task = "Open the draft and use the frozen brief to begin adapting the story into an opening scene."
+		result.NextArgs = scopedArgs(override, "show", project.OpeningRef)
+	default:
+		result.Stage = "brief"
+		remaining := state.Interview.Remaining(source)
+		if len(remaining) == 0 {
+			result.Task = "Run setup to freeze the production bible and create the opening draft. Use cue setup --preview to review the bible first."
+			result.NextArgs = scopedArgs(override, "setup")
+			break
 		}
+		question := remaining[0]
+		result.Question = question.Question
+		result.Task = "Discuss the adaptation intent in the producer conversation and replace <answer> with the producer's answer."
+		if question.Field == "strategy" {
+			result.Task = "integrated-scene@1 records the full scene as one performance, so changing one element may require a new recording. layered-scene@1 keeps dialogue, effects, and ambience separate for independent edits and requires assembling the mix. Replace <answer> with the chosen strategy."
+		}
+		result.NextArgs = scopedArgs(override, "answer", question.Field, "<answer>")
 	}
-	ref := sources[0].Ref
-	return intakeResult{
-		projectResult: projectResult{identity, scopedArgs(override, "show", ref)},
-		Stage:         "brief",
-		Question:      fmt.Sprintf("What working title should the audio adaptation of %s have?", ref),
-		Task:          "Share a working title in the producer conversation and describe what the adaptation should preserve or change before choosing a model.",
-	}
+	return result
 }
 
 func scopedArgs(override string, args ...string) []string {
@@ -170,7 +250,7 @@ func scopedArgs(override string, args ...string) []string {
 	return append([]string{"--project", override}, args...)
 }
 
-func sourceError(err error) *commandError {
+func projectError(err error) *commandError {
 	message := err.Error()
 	switch {
 	case errors.Is(err, project.ErrSourceID):
@@ -187,6 +267,14 @@ func sourceError(err error) *commandError {
 		return &commandError{"INVALID_SOURCE_UTF8", message, "Resave the source file in UTF-8 and retry the import."}
 	case errors.Is(err, project.ErrSourceEmpty):
 		return &commandError{"EMPTY_SOURCE", message, "Supply a file with nonempty story text."}
+	case errors.Is(err, project.ErrInvalidAnswers):
+		return &commandError{"INVALID_ANSWERS", message, "Run cue setup --preview for unanswered questions. Supply each field once with a nonblank answer and use --reason for a policy change."}
+	case errors.Is(err, project.ErrSetupIncomplete):
+		return &commandError{"SETUP_INCOMPLETE", message, "Run cue next for the next intake step or cue setup --preview to review the remaining questions."}
+	case errors.Is(err, project.ErrBriefMissing):
+		return &commandError{"BRIEF_NOT_FOUND", message, "Run cue setup --preview to review the interview, then run cue setup once intake is complete."}
+	case errors.Is(err, project.ErrSceneMissing):
+		return &commandError{"SCENE_NOT_FOUND", message, "Run cue status to find scene references or cue setup to create the opening draft."}
 	default:
 		return &commandError{"SOURCE_CATALOG_FAILED", message, "Check access to the project metadata and retry. If the catalog is damaged, restore it from a backup."}
 	}
@@ -200,7 +288,7 @@ func help(args []string) (any, *commandError) {
 	if len(args) > 0 && args[0] == "help" {
 		args = args[1:]
 	}
-	usage := []string{initUsage, nextUsage, importUsage, showUsage, statusUsage}
+	usage := []string{initUsage, nextUsage, importUsage, showUsage, statusUsage, answerUsage, setupUsage}
 	switch {
 	case len(args) == 0:
 	case len(args) == 1 && isHelp(args[0]):
@@ -214,6 +302,10 @@ func help(args []string) (any, *commandError) {
 		usage = []string{showUsage}
 	case len(args) == 1 && args[0] == "status":
 		usage = []string{statusUsage}
+	case len(args) == 1 && args[0] == "answer":
+		usage = []string{answerUsage}
+	case len(args) == 1 && args[0] == "setup":
+		usage = []string{setupUsage}
 	default:
 		return nil, usageError()
 	}

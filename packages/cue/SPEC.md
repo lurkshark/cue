@@ -26,6 +26,15 @@ status MUST list source summaries in import order without bodies. A byte-identic
 ### CUE-006
 next with a source and no answers MUST lead with the first creative question, naming the source, and explain how to supply adaptation intent before choosing any model. The same project scope rules as next apply to every project command.
 
+### CUE-007
+answer MUST commit any valid subset atomically and return known fields and remaining questions. Reject unknown fields, duplicates and blank answers together. next MUST ask for the earliest missing required field, respect revisions of answers and offer integrated and layered strategy tradeoffs after creative intent.
+
+### CUE-008
+A missing editorial_policy MUST resolve to delegated. Offer consultative and autonomous explicitly. Changing mode, including after setup, requires a recorded producer choice and rationale via --reason TEXT. Reject invalid modes or missing rationale and show prior policy and current authority on reopen. A policy change preserves authored work.
+
+### CUE-009
+Preview MUST expose a readable Markdown bible and missing answers without persisting it. With all fields except optional policy answered, setup MUST freeze the preview as a versioned brief and create exactly one addressable opening draft 01 tied to the first source. Refuse incomplete setup, preserve authored content on repeat, and direct next to adaptation.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -35,3 +44,13 @@ next with a source and no answers MUST lead with the first creative question, na
 - story-catalog: Source digests use lowercase SHA-256 over the original bytes. Import returns `ref` and `digest`, show returns `text` and `digest`, and status exposes a `sources` array with a `ref` for each summary.
 
 - story-catalog: When several sources are available, `next` starts with the first imported source and asks for a working title for its adaptation. It directs the caller to share adaptation intent in the producer conversation.
+
+- producer-interview: Ask required questions in the order listed in Interface. `answer` returns an `answers` object keyed by field, and `answer` and `setup --preview` expose unresolved required questions in `remaining` as objects with `field` and `question`.
+
+- producer-interview: `next` reports the effective mode in `policy` and its practical scope in `authority`. After a change it also reports the immediately preceding mode in `prior_policy` and the producer's rationale in `reason`.
+
+- producer-interview: `setup --preview` and `show brief` return Markdown in `text`. `show brief` exposes the frozen brief's version in `brief_revision`, and the opening draft is discoverable in `status.scenes` by `ref` and readable with `show scene:01`, which exposes its `ref`, `source`, and `draft` status.
+
+- producer-interview: Answers may be recorded before the first source import. Repeating the same answers reuses the current content revision.
+
+- producer-interview: Subsequent creative answers appear in previews. The original frozen Markdown remains available through `show brief` and `next` reports the live policy.

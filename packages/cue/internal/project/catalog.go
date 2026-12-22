@@ -1,0 +1,107 @@
+package project
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+)
+
+type catalogMode int
+
+const (
+	catalogRead catalogMode = iota
+	catalogWrite
+	catalogCreate
+)
+
+const productionSchema = `
+CREATE TABLE IF NOT EXISTS content_revisions (
+	position INTEGER PRIMARY KEY,
+	revision TEXT NOT NULL UNIQUE,
+	interview TEXT
+) STRICT;
+CREATE TABLE IF NOT EXISTS brief (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	revision TEXT NOT NULL,
+	body TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS scenes (
+	id TEXT PRIMARY KEY,
+	source_id TEXT NOT NULL REFERENCES sources(id),
+	draft INTEGER NOT NULL CHECK (draft IN (0, 1))
+) STRICT;`
+
+type catalogTx struct {
+	*sql.Tx
+	db         *sql.DB
+	hasSources bool
+	versioned  bool
+}
+
+func (p *Project) beginCatalog(mode catalogMode) (*catalogTx, error) {
+	db, err := p.openCatalog(mode)
+	if db == nil || err != nil {
+		return nil, err
+	}
+	tx, err := db.BeginTx(context.Background(), nil)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	c := &catalogTx{Tx: tx, db: db}
+	err = c.QueryRow(`SELECT
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sources'),
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'content_revisions')`).
+		Scan(&c.hasSources, &c.versioned)
+	if err != nil {
+		c.close()
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *catalogTx) close() {
+	c.Rollback()
+	c.db.Close()
+}
+
+func (c *catalogTx) ensureSchema() error {
+	if !c.hasSources {
+		if _, err := c.Exec(sourceSchema); err != nil {
+			return err
+		}
+		c.hasSources = true
+	}
+	if !c.versioned {
+		if _, err := c.Exec(productionSchema); err != nil {
+			return err
+		}
+		c.versioned = true
+	}
+	return nil
+}
+
+func (c *catalogTx) identity(initial Identity) (Identity, error) {
+	id := initial
+	if c.versioned {
+		err := c.QueryRow(`SELECT revision FROM content_revisions ORDER BY position DESC LIMIT 1`).Scan(&id.Revision)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return id, err
+		}
+	}
+	// Older catalogs kept the current content revision on the last source.
+	if c.hasSources {
+		err := c.QueryRow(`SELECT revision FROM sources ORDER BY position DESC LIMIT 1`).Scan(&id.Revision)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return id, err
+		}
+	}
+	return id, nil
+}
+
+func (c *catalogTx) recordRevision(id *Identity, interview *string) error {
+	id.Revision = "revision_" + rand.Text()
+	_, err := c.Exec(`INSERT INTO content_revisions (revision, interview) VALUES (?, ?)`, id.Revision, interview)
+	return err
+}

@@ -2,8 +2,6 @@ package project
 
 import (
 	"bytes"
-	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"errors"
@@ -60,18 +58,13 @@ func (p *Project) ImportSource(path, id string) (Identity, SourceSummary, error)
 	if err != nil {
 		return Identity{}, SourceSummary{}, err
 	}
-	db, err := p.openCatalog(true)
+	tx, err := p.beginCatalog(catalogCreate)
 	if err != nil {
 		return Identity{}, SourceSummary{}, err
 	}
-	defer db.Close()
 	// An immediate transaction serializes the lookup and insert across processes.
-	tx, err := db.BeginTx(context.Background(), nil)
-	if err != nil {
-		return Identity{}, SourceSummary{}, err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(sourceSchema); err != nil {
+	defer tx.close()
+	if err := tx.ensureSchema(); err != nil {
 		return Identity{}, SourceSummary{}, err
 	}
 	identity := p.initial
@@ -89,7 +82,9 @@ func (p *Project) ImportSource(path, id string) (Identity, SourceSummary, error)
 		return Identity{}, SourceSummary{}, err
 	}
 
-	identity.Revision = "revision_" + rand.Text()
+	if err := tx.recordRevision(&identity, nil); err != nil {
+		return Identity{}, SourceSummary{}, err
+	}
 	summary.Digest = fmt.Sprintf("%x", sha256.Sum256(body))
 	if _, err := tx.Exec(`INSERT INTO sources (id, revision, digest, body) VALUES (?, ?, ?, ?)`,
 		id, identity.Revision, summary.Digest, body); err != nil {
@@ -106,66 +101,53 @@ func (p *Project) ShowSource(ref string) (Identity, Source, error) {
 	if !ok || !sourceID.MatchString(id) {
 		return Identity{}, Source{}, fmt.Errorf("%w in reference %q", ErrSourceID, ref)
 	}
-	db, err := p.readCatalog()
+	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
 		return Identity{}, Source{}, err
 	}
 	missing := fmt.Errorf("%w: %s", ErrSourceMissing, ref)
-	if db == nil {
+	if tx == nil {
 		return Identity{}, Source{}, missing
 	}
-	defer db.Close()
-	identity := p.initial
+	defer tx.close()
+	if !tx.hasSources {
+		return Identity{}, Source{}, missing
+	}
 	source := Source{SourceSummary: SourceSummary{Ref: ref}}
-	err = db.QueryRow(`SELECT (SELECT revision FROM sources ORDER BY position DESC LIMIT 1),
-		digest, body FROM sources WHERE id = ?`, id).Scan(&identity.Revision, &source.Digest, &source.Text)
+	err = tx.QueryRow(`SELECT digest, body FROM sources WHERE id = ?`, id).Scan(&source.Digest, &source.Text)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Identity{}, Source{}, missing
 	}
+	if err != nil {
+		return Identity{}, Source{}, err
+	}
+	identity, err := tx.identity(p.initial)
 	return identity, source, err
 }
 
-func (p *Project) Sources() (Identity, []SourceSummary, error) {
-	identity := p.initial
+func (c *catalogTx) sources() ([]SourceSummary, error) {
 	sources := []SourceSummary{}
-	db, err := p.readCatalog()
-	if db == nil || err != nil {
-		return identity, sources, err
+	if !c.hasSources {
+		return sources, nil
 	}
-	defer db.Close()
-	rows, err := db.Query(`SELECT id, revision, digest FROM sources ORDER BY position`)
+	rows, err := c.Query(`SELECT id, digest FROM sources ORDER BY position`)
 	if err != nil {
-		return Identity{}, nil, err
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id string
 		var summary SourceSummary
-		if err := rows.Scan(&id, &identity.Revision, &summary.Digest); err != nil {
-			return Identity{}, nil, err
+		if err := rows.Scan(&id, &summary.Digest); err != nil {
+			return nil, err
 		}
 		summary.Ref = sourcePrefix + id
 		sources = append(sources, summary)
 	}
-	return identity, sources, rows.Err()
+	return sources, rows.Err()
 }
 
-func (p *Project) readCatalog() (*sql.DB, error) {
-	db, err := p.openCatalog(false)
-	if db == nil || err != nil {
-		return nil, err
-	}
-	// The file can be visible before the first import transaction commits its schema.
-	var exists bool
-	err = db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sources')`).Scan(&exists)
-	if err != nil || !exists {
-		db.Close()
-		return nil, err
-	}
-	return db, nil
-}
-
-func (p *Project) openCatalog(write bool) (*sql.DB, error) {
+func (p *Project) openCatalog(access catalogMode) (*sql.DB, error) {
 	exists := false
 	for _, name := range []string{catalogName, catalogName + "-journal", catalogName + "-wal", catalogName + "-shm"} {
 		info, err := p.metadata.Lstat(name)
@@ -179,18 +161,22 @@ func (p *Project) openCatalog(write bool) (*sql.DB, error) {
 		}
 		exists = exists || name == catalogName
 	}
-	if !exists && !write {
+	if !exists && access != catalogCreate {
 		return nil, nil
 	}
 	mode := "rw"
-	if write {
+	if access == catalogCreate {
 		mode = "rwc"
 	}
 	path := filepath.ToSlash(filepath.Join(p.metadata.Name(), catalogName))
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
-	dsn := url.URL{Scheme: "file", Path: path, RawQuery: "mode=" + mode + "&_txlock=immediate&_pragma=busy_timeout(5000)"}
+	query := "mode=" + mode + "&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
+	if access != catalogRead {
+		query += "&_txlock=immediate"
+	}
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: query}
 	return sql.Open("sqlite", dsn.String())
 }
 
