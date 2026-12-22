@@ -299,8 +299,16 @@ func assertStereoReelPage(t *testing.T, view batchReelView, page, start, end int
 		if first >= last {
 			continue
 		}
-		sourceOrigin := entry.SourceStartFrame - entry.ReelStartFrame
-		entry.SourceStartFrame, entry.SourceEndFrame = first+sourceOrigin, last+sourceOrigin
+		// Keep the original excerpt's exact endpoints, including fractional EOF.
+		// Only page cuts need conversion from the reel to the source clock.
+		sourceFrame := func(frame int) int {
+			if frame == entry.ReelEndFrame {
+				return entry.SourceEndFrame
+			}
+			offset := int64(frame-entry.ReelStartFrame) * int64(entry.SourceSampleRate)
+			return entry.SourceStartFrame + int((offset+reelRate-1)/reelRate)
+		}
+		entry.SourceStartFrame, entry.SourceEndFrame = sourceFrame(first), sourceFrame(last)
 		entry.ReelStartFrame, entry.ReelEndFrame = first, last
 		want = append(want, entry)
 	}
