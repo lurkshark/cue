@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T101132-176c80c5c8a62cb9ec669a69
 ---
 
@@ -46,7 +46,11 @@ At the current revision the producer MUST be able to withdraw generation permiss
 - `CGO_ENABLED=0 go test -count=1 -v ./packages/cue/evals -run '^Test_CUE_0(31|32|33)_'` compiled and failed all four new tests. `reference` returned `USAGE` for listening and generation attachments, including the listening setup for CUE-033. `show voice:ID` lacked the generation eligibility field, and help lacked both command topics. The 24,048 ms synthetic MP3 fixture passed the standalone stereo playback check before the generation attachment failed.
 - The CGO-disabled suite with CUE-031 through CUE-033 skipped, `fireweed verify voice-samples`, and `go run .fireweed/hooks.go boundaries` passed using a writable temporary `GOCACHE` and `GOPROXY=off`. Fireweed reported existing case-count warnings for CUE-005, CUE-013, and CUE-018.
 - The current dispatcher supplies the fail-first behavior. Implementation can add dispatch and guidance in `packages/cue/internal/entry/run.go` and `help.go`, with a new disposable command file alongside `listen.go`. Storage and withdrawal can use a new disposable file alongside `packages/cue/internal/project/catalog.go` and `voice.go`. Whole-take WAV conversion can reuse and extend `packages/cue/internal/media/listen.go` and `probe.go`.
+## Audit
+
+No findings; checked CUE-031, CUE-032, CUE-033
 ## Provenance
 
 - evals 2026-12-22T10:17:02.499017Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=196 failing=4 passing=191
+- audit 2026-12-22T10:17:30.346859Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
