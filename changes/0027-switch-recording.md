@@ -1,5 +1,4 @@
 ---
-blocked: 'audit verification failed after 2 attempts: malformed audit submission: - CUE-069: "Reject missing scripts" lacks an assertion that restore fails and preserves both saved names when the destination script is unavailable. `Test_CUE_069_RestoreRequiresSavedNames` checks only unknown names.'
 module: cue
 phase: audit
 run: 20261222T134728-545ebd8671e69ff7907ab679
