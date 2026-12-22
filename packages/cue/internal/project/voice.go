@@ -122,33 +122,48 @@ func checkVoiceBase(base, current string) error {
 	return nil
 }
 
-func (p *Project) ShowVoice(ref string) (Identity, Voice, error) {
+func (p *Project) ShowVoice(ref string) (Identity, VoiceDetails, error) {
 	id, ok := strings.CutPrefix(ref, VoicePrefix)
 	if !ok || !catalogID.MatchString(id) {
-		return Identity{}, Voice{}, fmt.Errorf("%w in reference %q", ErrVoiceID, ref)
+		return Identity{}, VoiceDetails{}, fmt.Errorf("%w in reference %q", ErrVoiceID, ref)
 	}
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
-		return Identity{}, Voice{}, err
+		return Identity{}, VoiceDetails{}, err
 	}
-	missing := fmt.Errorf("%w: %s", ErrVoiceMissing, ref)
-	if tx == nil {
-		return Identity{}, Voice{}, missing
+	if tx != nil {
+		defer tx.close()
 	}
-	defer tx.close()
-	voice, err := tx.voice(id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Identity{}, Voice{}, missing
-	}
+	voice, err := tx.requireVoice(id)
 	if err != nil {
-		return Identity{}, Voice{}, err
+		return Identity{}, VoiceDetails{}, err
+	}
+	details := VoiceDetails{Voice: voice}
+	details.GenerationReference, err = tx.activeGenerationReference(id)
+	if err != nil {
+		return Identity{}, VoiceDetails{}, err
+	}
+	details.GenerationWithdrawals, err = tx.generationWithdrawals(id)
+	if err != nil {
+		return Identity{}, VoiceDetails{}, err
 	}
 	identity, err := tx.identity(p.initial)
-	return identity, voice, err
+	return identity, details, err
+}
+
+func (c *catalogTx) requireVoice(id string) (Voice, error) {
+	if !catalogID.MatchString(id) {
+		return Voice{}, fmt.Errorf("%w %q", ErrVoiceID, id)
+	}
+	voice, err := c.voice(id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Voice{}, fmt.Errorf("%w: %s%s", ErrVoiceMissing, VoicePrefix, id)
+	}
+	return voice, err
 }
 
 func (c *catalogTx) voice(id string) (Voice, error) {
-	if !c.hasVoices {
+	if c == nil || !c.hasVoices {
 		return Voice{}, sql.ErrNoRows
 	}
 	voice := Voice{VoiceSummary: VoiceSummary{Ref: VoicePrefix + id}}

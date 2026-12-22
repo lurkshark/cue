@@ -85,14 +85,31 @@ var helpEntries = []helpEntry{
 		[]string{"cue import take recordings/opening.wav --scene 01 --job performance --id local-01"},
 	},
 	{
+		"reference", []string{
+			"cue [--project DIR] reference FILE --voice ID --purpose listening|generation [--permit-generation]",
+			"cue [--project DIR] reference --voice ID --withdraw-generation --base REV --reason TEXT",
+		},
+		"Attach a caller-relative or absolute WAV or MP3 to a voice. Use listening for local comparison. Use generation with explicit --permit-generation to make the whole take eligible for external use. To withdraw that permission, substitute the current project revision from cue show voice:ID for r42.",
+		[]string{
+			"cue reference rehearsal.wav --voice narrator --purpose listening",
+			"cue reference approved.wav --voice narrator --purpose generation --permit-generation",
+			`cue reference --voice narrator --withdraw-generation --base r42 --reason "The producer withdrew permission"`,
+		},
+	},
+	{
+		"compare", []string{"cue [--project DIR] compare VOICE"},
+		"Play the opening of each local listening sample in attachment order. Use a voice ID or voice:ID. Each clip gives its source digest and a playable WAV.",
+		[]string{"cue compare narrator"},
+	},
+	{
 		"check", []string{"cue [--project DIR] check SCENE"},
 		"Verify the selected take for every recording job in a ready scene. Supply the bare scene ID. The report identifies missing selections, digest failures, decode failures, and usable recordings.",
 		[]string{"cue check 01"},
 	},
 	{
 		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID}", "cue [--project DIR] show brief --at REV", "cue show HANDLE"},
-		"Read the committed source, voice card, brief, scene, or take metadata. Use cue history brief to find a brief revision to substitute for r42. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry.",
-		[]string{"cue show scene:01", "cue show take:local-01", "cue show brief --at r42", `cue show "$HANDLE"`},
+		"Read the committed source, voice card, brief, scene, or take metadata. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief to find a brief revision to substitute for r42. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry.",
+		[]string{"cue show scene:01", "cue show voice:narrator", "cue show take:local-01", "cue show brief --at r42", `cue show "$HANDLE"`},
 	},
 	{
 		"answer", []string{"cue [--project DIR] answer KEY VALUE ... [--reason TEXT]"},
@@ -179,6 +196,7 @@ func rootHelp() any {
 		Workflow: []string{
 			"Start with cue init and cue import source. Use cue next to work through the producer interview, then cue setup --preview and cue setup to review and freeze the brief.",
 			"Use cue status to see scene readiness and cue context to adapt and cast a scene from its brief and source. Use cue help import scene and cue help import voice for the JSON formats.",
+			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue export to make working copies for editing. Use cue help TOPIC for argument shapes and examples.",
 		},

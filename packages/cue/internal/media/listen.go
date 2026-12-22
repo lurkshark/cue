@@ -119,27 +119,34 @@ func (w Window) WAV(frames int64, rate, channels int, mix string) []byte {
 // resampling origin, including when the selected range ends before the window.
 func (w Window) WAVRange(frames int64, start, end, rate, channels int, mix string) []byte {
 	wav := make([]byte, wavHeader, wavHeader+(end-start)*2*channels)
+	writeWAVHeader(wav, int64(end-start)*int64(2*channels), rate, channels)
+	return w.appendPCM(wav, frames, start, end, rate, channels, mix)
+}
+
+func writeWAVHeader(wav []byte, dataSize int64, rate, channels int) {
 	copy(wav, "RIFF\x00\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00")
-	binary.LittleEndian.PutUint32(wav[4:], uint32(cap(wav)-8))
+	binary.LittleEndian.PutUint32(wav[4:], uint32(wavHeader-8+dataSize))
 	binary.LittleEndian.PutUint16(wav[22:], uint16(channels))
 	binary.LittleEndian.PutUint32(wav[24:], uint32(rate))
 	binary.LittleEndian.PutUint32(wav[28:], uint32(rate*2*channels))
 	binary.LittleEndian.PutUint16(wav[32:], uint16(2*channels))
 	binary.LittleEndian.PutUint16(wav[34:], 16)
 	copy(wav[36:], "data")
-	binary.LittleEndian.PutUint32(wav[40:], uint32(cap(wav)-wavHeader))
+	binary.LittleEndian.PutUint32(wav[40:], uint32(dataSize))
+}
 
+func (w Window) appendPCM(dst []byte, frames int64, start, end, rate, channels int, mix string) []byte {
 	if int64(rate) == w.SampleRate && channels == w.pcmChannels && (mix == "" || mix == "mono") {
-		return append(wav, w.pcm[start*2*channels:end*2*channels]...)
+		return append(dst, w.pcm[start*2*channels:end*2*channels]...)
 	}
 	for i := start; i < end; i++ {
 		for channel := range channels {
 			sample := w.resample(int64(i), frames, int64(rate), channel, mix)
 			pcm := int16(math.Round(sample))
-			wav = binary.LittleEndian.AppendUint16(wav, uint16(pcm))
+			dst = binary.LittleEndian.AppendUint16(dst, uint16(pcm))
 		}
 	}
-	return wav
+	return dst
 }
 
 func (w Window) sample(frame int64, channel int) int {

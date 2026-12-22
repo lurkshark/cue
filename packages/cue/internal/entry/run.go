@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
@@ -70,6 +71,18 @@ func dispatch(args []string, handles audioHandles) (any, *commandError) {
 	}
 	if args[0] == "listen" {
 		return listen(args[1:], override, handles)
+	}
+	if args[0] == "reference" {
+		request, diagnostic := parseReference(args[1:])
+		if diagnostic != nil {
+			return nil, diagnostic
+		}
+		p, diagnostic := resolveProject(override)
+		if diagnostic != nil {
+			return nil, diagnostic
+		}
+		defer p.Close()
+		return reference(p, override, request)
 	}
 	if args[0] == "show" && len(args) > 1 && strings.HasPrefix(args[1], audioHandlePrefix) {
 		if len(args) != 2 {
@@ -139,7 +152,7 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 3
 	case "show":
 		return len(args) == 2 || len(args) == 4 && args[1] == "brief" && args[2] == "--at" && args[3] != ""
-	case "context", "history", "check":
+	case "context", "history", "check", "compare":
 		return len(args) == 2
 	case "retire", "restore":
 		return len(args) == 6 && args[2] == "--base" && args[4] == "--reason"
@@ -191,9 +204,11 @@ func runProjectCommand(p *project.Project, override string, args []string) (any,
 		}{projectResult{identity, next}, context}, contextErr
 	case "check":
 		return checkRecordings(p, args[1], next)
+	case "compare":
+		return compareVoice(p, override, args[1])
 	case "import":
 		result, err = importFile(p, args, next)
-		var inputErr *project.RecordingInputError
+		var inputErr *project.AudioInputError
 		if errors.As(err, &inputErr) {
 			return nil, audioError(args[2], inputErr.Err)
 		}
@@ -350,7 +365,7 @@ func show(p *project.Project, args, next []string) (any, error) {
 		identity, voice, err := p.ShowVoice(ref)
 		return struct {
 			projectResult
-			project.Voice
+			project.VoiceDetails
 		}{projectResult{identity, next}, voice}, err
 	default:
 		identity, source, err := p.ShowSource(ref)
@@ -527,8 +542,8 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "INVALID_RECORDING_JOB", Message: message, Hint: "Use performance for the performance or dialogue recording. In a layered scene, use a distinct sound cue ID for each isolated recording."}
 	case errors.Is(err, project.ErrSceneDraft):
 		return &commandError{Code: "SCENE_DRAFT", Message: message, Hint: "Use cue status SCENE to see what the draft needs, then mark the scene ready."}
-	case errors.Is(err, project.ErrSilentAudio):
-		return &commandError{Code: "SILENT_AUDIO", Message: message, Hint: "Choose a WAV or MP3 containing a signal. Use cue probe to check its peak."}
+	case errors.Is(err, media.ErrSilentAudio):
+		return &commandError{Code: "SILENT_AUDIO", Message: media.ErrSilentAudio.Error(), Hint: "Choose a WAV or MP3 containing a signal. Use cue probe to check its peak."}
 	case errors.Is(err, project.ErrTakeStore):
 		return &commandError{Code: "RECORDING_STORE_FAILED", Message: message, Hint: "Check project storage permissions and restore any damaged original from an intact copy before retrying."}
 	case errors.Is(err, project.ErrVoiceID):
@@ -543,6 +558,14 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "VOICE_BASE_REQUIRED", Message: message, Hint: "Run cue show voice:ID and pass its project revision with --base REV."}
 	case errors.Is(err, project.ErrStaleVoice):
 		return &commandError{Code: "STALE_VOICE_BASE", Message: message, Hint: "Run cue status for the current revision and review the existing card before retrying with --base REV."}
+	case errors.Is(err, project.ErrStaleReference):
+		return &commandError{Code: "STALE_REFERENCE_BASE", Message: message, Hint: "Run cue show voice:ID to review the active reference and get the current project revision for --base REV."}
+	case errors.Is(err, project.ErrReferenceReason):
+		return &commandError{Code: "REFERENCE_REASON_REQUIRED", Message: message, Hint: "Use --reason TEXT to record the producer's reason for withdrawing permission."}
+	case errors.Is(err, project.ErrNoGenerationBinding):
+		return &commandError{Code: "NO_GENERATION_REFERENCE", Message: message, Hint: "Run cue show voice:ID to inspect the voice's current eligibility and withdrawal history."}
+	case errors.Is(err, project.ErrVoiceSampleStore):
+		return &commandError{Code: "VOICE_SAMPLE_STORE_FAILED", Message: message, Hint: "Check project storage permissions and restore damaged retained media from an intact backup."}
 	default:
 		return &commandError{Code: "SOURCE_CATALOG_FAILED", Message: message, Hint: "Check access to the project metadata and retry. If the catalog is damaged, restore it from a backup."}
 	}

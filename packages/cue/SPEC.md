@@ -98,6 +98,15 @@ The first valid recording of a job MUST become its raw selection. A second ID MU
 ### CUE-030
 check MUST distinguish missing selection, failed digest, failed decode and usable imported recording for each required job, exit nonzero on missing or damaged inputs and leave all originals intact. For absent audio, next offers the appropriate import command. Never silently substitute a different take.
 
+### CUE-031
+A voice MUST accept multiple ordered local listening samples without changing generation settings and return labeled playable comparisons with source digests. Include provider voice IDs and character notes only as metadata.
+
+### CUE-032
+Setting a generation reference MUST require explicit permission and a decodable nonsilent sample. Store an immutable WAV derived from the whole take with provenance, duration and digest. A rejected replacement preserves the earlier reference. Show exactly which reference is eligible to leave the project.
+
+### CUE-033
+At the current revision the producer MUST be able to withdraw generation permission without a replacement. Clear the active generation binding and record the reason. Preserve prior media, provenance and independent listening permissions. Reject stale attempts. Restoring eligibility requires fresh explicit permission. A withdrawn binding cannot fall back to another sample for generation.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -203,3 +212,15 @@ check MUST distinguish missing selection, failed digest, failed decode and usabl
 - recording-ingest: Recording jobs use the strategy frozen by setup. A layered sound cue named `performance` must be renamed to give the dialogue and the isolated sound distinct job IDs.
 
 - recording-ingest: An unavailable or unreadable original reports `failed_digest`. After every active recording job has a selection, `next` offers `check` for the first scene in playback order.
+
+- voice-samples: `compare VOICE` returns `ref`, the card's `character` and `fish_id` when present, and an ordered `clips` array. Each short listening clip has a distinct `label`, the incoming file's `source_digest`, and a playable WAV `audio_url`.
+
+- voice-samples: `show voice:ID` reports a single nullable `generation_reference`. An eligible reference reports the absolute incoming `source_path`, original-byte `source_digest`, stored WAV `digest`, and `duration_ms` rounded up from the whole take. The stored attachment uses 48 kHz stereo PCM16 and a repeat attachment of the same bytes produces the same WAV digest.
+
+- voice-samples: `show voice:ID` exposes recorded withdrawals in `generation_withdrawals` with the resulting project `revision`, producer `reason`, and previous attachment metadata in `reference`. Sample permissions advance the project revision when changed and preserve the voice card's document revision.
+
+- voice-samples: An attachment without `--permit-generation` for generation returns `GENERATION_PERMISSION_REQUIRED`. Withdrawal at an outdated project revision returns `STALE_REFERENCE_BASE`. Audio decode errors reuse probe diagnostics and silence returns `SILENT_AUDIO`.
+
+- voice-samples: Comparisons play the first 3500 ms of each retained local sample in compact mono, labeled with its attachment order and source filename. A voice with no listening samples returns an empty clips array.
+
+- voice-samples: Reattaching the same listening bytes to a voice keeps their original position and provenance. Repeating an active generation attachment with identical provenance reuses the project revision, while attaching after a withdrawal records a fresh grant.
