@@ -193,26 +193,6 @@ func (p *Project) ReportHeard(ref, digest, note string, startMS, endMS int64) (I
 	return identity, observation, tx.Commit()
 }
 
-func (p *Project) TakeReviewHistory(ref string) (Identity, []ReviewObservation, error) {
-	tx, err := p.beginCatalog(catalogRead)
-	if err != nil {
-		return Identity{}, nil, err
-	}
-	if tx != nil {
-		defer tx.close()
-	}
-	take, err := tx.requireTake(ref)
-	if err != nil {
-		return Identity{}, nil, err
-	}
-	identity, err := tx.identity(p.initial)
-	if err != nil {
-		return Identity{}, nil, err
-	}
-	history, err := tx.reviewHistory(take)
-	return identity, history, err
-}
-
 func (c *catalogTx) reviewHistory(take Take) ([]ReviewObservation, error) {
 	history := []ReviewObservation{}
 	if !c.hasReviewObservations {

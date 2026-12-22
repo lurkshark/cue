@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261222T123149-b0dbe022b3cabf00cdf591ee
 ---
 
@@ -43,6 +43,16 @@ A changed line MUST retire coverage of the affected script, dependent selection 
 
 - Script and scene decisions expose the document version as `scene_revision`. Pass that value to `cue show scene:ID --at REV` to recover the document tied to the decision.
 
+- Project status also lists alternate takes. Scene status lists selected takes, including a retained selection whose job was removed from the script.
+
+- Scene approval checks the upstream verdicts when it commits. Upstream events leave the scene token valid while the scene's underlying inputs stay the same.
+
+- Take approval covers the verified original and the script inputs for its recording job. A layered sound take follows its own cue when dialogue changes. A fresh decision can accept retained audio for the current inputs, and heard reports remain attached to their original audio.
+
+- A voice decision covers its card, listening samples, and latest generation permission event. Changing listening samples can stale voice and scene approvals while preserving take approvals.
+
+- Decision events report commit order in `position` and the supplied clock time in Unix milliseconds in `recorded_at`. `next` opens history for the earliest current revision request in active work.
+
 ## Notes
 
 - The focused public-facade run compiled and failed all seven new evals. For CUE-054, status lacks decision tokens and help does not recognize `decide`. For CUE-055, project-wide `history` returns `USAGE` after successful playback and a heard report. For CUE-056, status lacks the approval entries needed to start the line-edit and listening-sample scenarios.
@@ -50,6 +60,10 @@ A changed line MUST retire coverage of the affected script, dependent selection 
 - The existing Go suite passed with CUE-054 through CUE-056 excluded. The boundary hook and `fireweed verify review-ledger` passed. Verification ran with CGO disabled and `GOPROXY=off`. Fireweed reported existing case-count warnings for CUE-005, CUE-013, and CUE-018.
 
 - CUE-054 and CUE-055 can use implementation-writable `packages/cue/internal/entry/run.go` and `help.go` for dispatch, status, history, and resume, with a disposable ledger file beside `packages/cue/internal/project/catalog.go` for the transaction and event storage. CUE-056 can use the versioned documents and selection inputs in `scene_store.go`, `recording.go`, and `voice_samples.go`, with the existing media checks in `recording_check.go`. The public facade compiled without a stub.
+
+- All seven review-ledger evals passed through the public facade. Full `fireweed verify review-ledger` passed with CGO disabled, `GOPROXY=off`, and temporary Go and playback caches. Fireweed reported the existing case-count warnings for CUE-005, CUE-013, and CUE-018.
+
+- A layered CLI smoke test reused a scene token after upstream approvals and a note, rejected reuse after the scene decision, and checked that a line edit staled the dependent approvals while the isolated sound approval stayed current. The retained performance played after the edit, and status showed the stale sound selection after its cue was removed.
 ## Audit
 
 No findings; checked CUE-054, CUE-055, CUE-056
@@ -57,4 +71,5 @@ No findings; checked CUE-054, CUE-055, CUE-056
 
 - evals 2026-12-22T12:37:26.183022Z agent=codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=340 failing=7 passing=330
 - audit 2026-12-22T12:37:54.081506Z agent=codex fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-22T12:47:12.118458Z agent=codex fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=340 failing=0 passing=337
 

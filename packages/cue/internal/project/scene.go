@@ -21,6 +21,7 @@ var (
 	ErrSceneRetired  = errors.New("scene is retired")
 	ErrSceneActive   = errors.New("scene is already active")
 	ErrSceneReason   = errors.New("scene membership change requires a reason")
+	ErrSceneRevision = errors.New("scene document revision was not found")
 )
 
 type SceneProblem struct {
@@ -162,7 +163,7 @@ func (p *Project) writeScene(id, base string, doc sceneInput, script *string) (I
 	return identity, summary, tx.Commit()
 }
 
-func (p *Project) ShowScene(ref string) (Identity, Scene, error) {
+func (p *Project) ShowScene(ref, at string) (Identity, Scene, error) {
 	id, err := sceneID(ref)
 	if err != nil {
 		return Identity{}, Scene{}, err
@@ -174,7 +175,7 @@ func (p *Project) ShowScene(ref string) (Identity, Scene, error) {
 	if tx != nil {
 		defer tx.close()
 	}
-	stored, err := tx.scene(id)
+	stored, err := tx.sceneAt(id, at)
 	if err != nil {
 		return Identity{}, Scene{}, err
 	}

@@ -40,7 +40,7 @@ func (p *Project) exportDocumentBody(ref string) (Identity, []byte, error) {
 		id, brief, err := p.ShowBrief("")
 		return id, []byte(brief.Text), err
 	case strings.HasPrefix(ref, ScenePrefix):
-		id, scene, err := p.ShowScene(ref)
+		id, scene, err := p.ShowScene(ref, "")
 		if err != nil {
 			return Identity{}, nil, err
 		}

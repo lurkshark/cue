@@ -123,8 +123,9 @@ func (c *catalogTx) scenes() (active, retired []SceneStatus, err error) {
 
 type storedScene struct {
 	SceneSummary
-	script  sql.NullString
-	retired bool
+	script   sql.NullString
+	retired  bool
+	revision string
 }
 
 func (c *catalogTx) activeSceneDocuments(includeDrafts bool) ([]Scene, error) {
@@ -162,17 +163,38 @@ func (c *catalogTx) scene(id string) (storedScene, error) {
 	case c == nil:
 		err = sql.ErrNoRows
 	case c.hasSceneBook:
-		err = c.QueryRow(`SELECT source, draft, script, retired FROM current_scenes WHERE id = ?`, id).
-			Scan(&scene.Source, &scene.Draft, &scene.script, &scene.retired)
+		err = c.QueryRow(`SELECT source, draft, script, retired, (
+			SELECT revision FROM scene_documents WHERE scene_id = s.id ORDER BY position DESC LIMIT 1
+		) FROM current_scenes AS s WHERE id = ?`, id).
+			Scan(&scene.Source, &scene.Draft, &scene.script, &scene.retired, &scene.revision)
 	case c.legacyScenes:
-		err = c.QueryRow(`SELECT 'source:' || source_id, draft FROM scenes WHERE id = ?`, id).
-			Scan(&scene.Source, &scene.Draft)
+		err = c.QueryRow(`SELECT 'source:' || s.source_id, s.draft, b.revision
+			FROM scenes AS s CROSS JOIN brief AS b WHERE s.id = ?`, id).
+			Scan(&scene.Source, &scene.Draft, &scene.revision)
 	default:
 		err = sql.ErrNoRows
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return storedScene{}, sceneProblem(ErrSceneMissing, ref, "no scene has this reference")
 	}
+	return scene, err
+}
+
+func (c *catalogTx) sceneAt(id, revision string) (storedScene, error) {
+	scene, err := c.scene(id)
+	if err != nil || revision == "" || scene.revision == revision {
+		return scene, err
+	}
+	if !c.hasSceneBook {
+		return storedScene{}, sceneProblem(ErrSceneRevision, scene.Ref, "no document at "+revision)
+	}
+	err = c.QueryRow(`SELECT COALESCE('source:' || source_id, ''), draft, script
+		FROM scene_documents WHERE scene_id = ? AND revision = ?`, id, revision).
+		Scan(&scene.Source, &scene.Draft, &scene.script)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = sceneProblem(ErrSceneRevision, scene.Ref, "no document at "+revision)
+	}
+	scene.revision = revision
 	return scene, err
 }
 

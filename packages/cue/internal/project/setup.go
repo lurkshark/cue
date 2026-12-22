@@ -15,12 +15,14 @@ var (
 
 type Production struct {
 	Identity
-	Sources       []SourceSummary
-	Scenes        []SceneStatus
-	RetiredScenes []SceneStatus
-	Voices        []VoiceSummary
-	Interview     Interview
-	HasBrief      bool
+	Sources         []SourceSummary
+	Scenes          []SceneStatus
+	RetiredScenes   []SceneStatus
+	Voices          []VoiceSummary
+	Interview       Interview
+	HasBrief        bool
+	Approvals       []ApprovalStatus
+	RevisionRequest string
 }
 
 func (p Production) FirstSource() string {
@@ -35,22 +37,48 @@ type Brief struct {
 	Text          string `json:"text"`
 }
 
-func (p *Project) Production() (Production, error) {
+type ProductionView int
+
+const (
+	ProductionPreview ProductionView = iota
+	ProductionStatus
+	ProductionResume
+)
+
+func (p *Project) Production(mode ProductionView) (Production, error) {
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
 		return Production{}, err
 	}
-	if tx == nil {
-		return Production{
-			Identity: p.initial, Sources: []SourceSummary{}, Voices: []VoiceSummary{},
-			Scenes: []SceneStatus{}, RetiredScenes: []SceneStatus{},
-		}, nil
+	if tx != nil {
+		defer tx.close()
 	}
-	defer tx.close()
-	return tx.production(p.initial)
+	state, err := tx.production(p.initial)
+	if err != nil || mode == ProductionPreview {
+		return state, err
+	}
+	if mode == ProductionResume && (tx == nil || !tx.hasDecisions) {
+		return state, nil
+	}
+	view, err := p.approvalView(tx)
+	if err != nil {
+		return state, err
+	}
+	if mode == ProductionResume {
+		state.RevisionRequest, err = view.firstRevisionRequest()
+	} else {
+		state.Approvals, err = view.projectStatuses(state)
+	}
+	return state, err
 }
 
 func (c *catalogTx) production(initial Identity) (Production, error) {
+	if c == nil {
+		return Production{
+			Identity: initial, Sources: []SourceSummary{}, Voices: []VoiceSummary{},
+			Scenes: []SceneStatus{}, RetiredScenes: []SceneStatus{},
+		}, nil
+	}
 	var state Production
 	var err error
 	if state.Identity, err = c.identity(initial); err != nil {

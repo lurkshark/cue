@@ -159,8 +159,10 @@ func validProjectArgs(args []string) bool {
 	switch args[0] {
 	case "next":
 		return len(args) == 1
-	case "status":
+	case "status", "history":
 		return len(args) <= 2
+	case "decide":
+		return len(args) >= 4
 	case "import":
 		if len(args) >= 2 && args[1] == "take" {
 			return len(args) == 9 && args[3] == "--scene" && args[5] == "--job" && args[7] == "--id" && args[2] != ""
@@ -181,8 +183,8 @@ func validProjectArgs(args []string) bool {
 	case "add-scene", "export":
 		return len(args) == 3
 	case "show":
-		return len(args) == 2 || len(args) == 4 && args[1] == "brief" && args[2] == "--at" && args[3] != ""
-	case "context", "history", "check":
+		return len(args) == 2 || len(args) == 4 && (args[1] == "brief" || strings.HasPrefix(args[1], project.ScenePrefix)) && args[2] == "--at" && args[3] != ""
+	case "context", "check":
 		return len(args) == 2
 	case "review":
 		return len(args) >= 2
@@ -203,7 +205,7 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 	var err error
 	switch args[0] {
 	case "next":
-		state, readErr := p.Production()
+		state, readErr := p.Production(project.ProductionResume)
 		result, err = nextIntake(override, state), readErr
 	case "status":
 		if len(args) == 2 {
@@ -214,14 +216,17 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			}{projectResult{identity, next}, status}, statusErr
 			break
 		}
-		state, readErr := p.Production()
+		state, readErr := p.Production(project.ProductionStatus)
 		result, err = struct {
 			projectResult
-			Sources       []project.SourceSummary `json:"sources"`
-			Scenes        []project.SceneStatus   `json:"scenes"`
-			RetiredScenes []project.SceneStatus   `json:"retired_scenes"`
-			Voices        []project.VoiceSummary  `json:"voices"`
-		}{projectResult{state.Identity, next}, state.Sources, state.Scenes, state.RetiredScenes, state.Voices}, readErr
+			Sources       []project.SourceSummary  `json:"sources"`
+			Scenes        []project.SceneStatus    `json:"scenes"`
+			RetiredScenes []project.SceneStatus    `json:"retired_scenes"`
+			Voices        []project.VoiceSummary   `json:"voices"`
+			Approvals     []project.ApprovalStatus `json:"approvals"`
+		}{projectResult{state.Identity, next}, state.Sources, state.Scenes, state.RetiredScenes, state.Voices, state.Approvals}, readErr
+	case "decide":
+		return decide(p, override, args[1:], handles.now)
 	case "add-scene":
 		identity, scene, sceneErr := p.AddScene(args[1], args[2])
 		result, err = sceneResult{projectResult{identity, next}, scene}, sceneErr
@@ -252,21 +257,27 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			Path string `json:"path"`
 		}{projectResult{identity, next}, args[1], args[2]}, exportErr
 	case "history":
-		if strings.HasPrefix(args[1], project.TakePrefix) {
-			identity, observations, historyErr := p.TakeReviewHistory(args[1])
+		if len(args) == 2 && args[1] == "brief" {
+			identity, history, historyErr := p.BriefHistory(args[1])
 			result, err = struct {
 				projectResult
-				Ref          string                      `json:"ref"`
-				Observations []project.ReviewObservation `json:"observations"`
-			}{projectResult{identity, next}, args[1], observations}, historyErr
+				Ref     string                     `json:"ref"`
+				History []project.BriefReplacement `json:"history"`
+			}{projectResult{identity, next}, args[1], history}, historyErr
 			break
 		}
-		identity, history, historyErr := p.BriefHistory(args[1])
+		var target string
+		if len(args) == 2 {
+			target = args[1]
+			if target == "" {
+				return nil, usageError()
+			}
+		}
+		history, historyErr := p.DecisionHistory(target)
 		result, err = struct {
-			projectResult
-			Ref     string                     `json:"ref"`
-			History []project.BriefReplacement `json:"history"`
-		}{projectResult{identity, next}, args[1], history}, historyErr
+			project.DecisionHistory
+			NextArgs []string `json:"next_args"`
+		}{history, next}, historyErr
 	case "show":
 		result, err = show(p, args, next)
 	case "answer":
@@ -279,7 +290,7 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		}{projectResult{state.Identity, next}, state.Interview.Answers, state.Interview.Remaining(state.FirstSource())}, answerErr
 	case "setup":
 		if len(args) == 2 {
-			state, readErr := p.Production()
+			state, readErr := p.Production(project.ProductionPreview)
 			result, err = struct {
 				projectResult
 				Text      string             `json:"text"`
@@ -397,6 +408,10 @@ func parseAnswers(args []string) ([]project.Answer, string) {
 
 func show(p *project.Project, args, next []string) (any, error) {
 	ref := args[1]
+	var at string
+	if len(args) == 4 {
+		at = args[3]
+	}
 	switch {
 	case strings.HasPrefix(ref, project.AlignmentPrefix):
 		identity, alignment, err := p.ShowAlignment(ref)
@@ -408,17 +423,13 @@ func show(p *project.Project, args, next []string) (any, error) {
 		identity, take, err := p.ShowTake(ref)
 		return takeResult{projectResult{identity, next}, take}, err
 	case ref == "brief":
-		var at string
-		if len(args) == 4 {
-			at = args[3]
-		}
 		identity, brief, err := p.ShowBrief(at)
 		return struct {
 			projectResult
 			project.Brief
 		}{projectResult{identity, next}, brief}, err
 	case strings.HasPrefix(ref, project.ScenePrefix):
-		identity, scene, err := p.ShowScene(ref)
+		identity, scene, err := p.ShowScene(ref, at)
 		return struct {
 			projectResult
 			project.Scene
@@ -453,6 +464,12 @@ func nextIntake(override string, state project.Production) intakeResult {
 		projectResult:   projectResult{Identity: state.Identity},
 		EditorialPolicy: state.Interview.Policy(),
 		PolicyOptions:   "Delegated is the default. To switch among delegated, consultative, and autonomous, use cue answer editorial_policy <mode> --reason <rationale> with the producer's mode and rationale.",
+	}
+	if target := state.RevisionRequest; target != "" {
+		result.Stage = project.ApprovalRevisionRequested
+		result.Task = "The director reviews the recorded revision request for " + target + " and its rationale."
+		result.NextArgs = scopedArgs(override, "history", target)
+		return result
 	}
 	source := state.FirstSource()
 	switch {
@@ -604,6 +621,10 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "INVALID_EXPORT_PATH", Message: message, Hint: "Choose a fresh file in an existing writable directory outside project metadata and use its direct path."}
 	case errors.Is(err, project.ErrSceneMissing):
 		return &commandError{Code: "SCENE_NOT_FOUND", Message: message, Hint: "Run cue status to find scene references or cue setup to create the opening draft."}
+	case errors.Is(err, project.ErrSceneRevision):
+		return &commandError{Code: "SCENE_REVISION_NOT_FOUND", Message: message, Hint: "Use scene_revision from cue history script:ID or cue history scene:ID."}
+	case errors.Is(err, project.ErrDecisionTarget):
+		return &commandError{Code: "INVALID_DECISION_TARGET", Message: message, Hint: "Run cue status for script, voice, take, and scene targets."}
 	case errors.Is(err, project.ErrSceneID):
 		return &commandError{Code: "INVALID_SCENE_ID", Message: message, Hint: "Use an ID starting with an ASCII letter or digit, followed by letters, digits, underscores or hyphens. Use scene:ID with show, retire, or restore."}
 	case errors.Is(err, project.ErrSceneConflict):

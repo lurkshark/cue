@@ -18,6 +18,7 @@ type SceneStatus struct {
 	Blockers   []string         `json:"blockers"`
 	Review     []ReviewCoverage `json:"review"`
 	MissingJob string           `json:"-"`
+	Approvals  []ApprovalStatus `json:"approvals,omitempty"`
 }
 
 func (p *Project) SceneStatus(id string) (Identity, SceneStatus, error) {
@@ -44,6 +45,18 @@ func (p *Project) SceneStatus(id string) (Identity, SceneStatus, error) {
 		return Identity{}, SceneStatus{}, err
 	}
 	identity, err := tx.identity(p.initial)
+	if err != nil {
+		return Identity{}, SceneStatus{}, err
+	}
+	view, err := p.approvalView(tx)
+	if err != nil {
+		return Identity{}, SceneStatus{}, err
+	}
+	targets, err := view.sceneTargets(id)
+	if err != nil {
+		return Identity{}, SceneStatus{}, err
+	}
+	status.Approvals, err = view.statusesFor(targets)
 	return identity, status, err
 }
 

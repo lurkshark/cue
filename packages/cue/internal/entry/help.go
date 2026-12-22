@@ -61,7 +61,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"status", []string{"cue [--project DIR] status [SCENE]"},
-		"List imported sources and voices, active scenes in playback order, and retired scenes. Supply a bare scene ID to inspect its readiness, blockers, and reported listening coverage for selected recordings.",
+		"List imported sources and voices, active scenes in playback order, and retired scenes. See each review target's approval state, blockers, and current decision token. Supply a bare scene ID to focus on its script, used voices, selected takes, and scene, with readiness and reported listening coverage.",
 		[]string{"cue status", "cue status 01"},
 	},
 	{
@@ -132,9 +132,9 @@ var helpEntries = []helpEntry{
 			"cue review 01 --timing", "cue review 01 --timing bell greeting --sound-ms 1400 --line-ms 1920"},
 	},
 	{
-		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|alignment:ID}", "cue [--project DIR] show brief --at REV", "cue show HANDLE"},
-		"Read the committed source, voice card, brief, scene, or take metadata. Pass the alignment reference from cue import transcript to see the original segments, cue matches, and unmatched words. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief to find a brief revision to substitute for r42. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry.",
-		[]string{"cue show scene:01", "cue show voice:narrator", "cue show take:local-01", "cue show brief --at r42", `cue show "$ALIGNMENT"`, `cue show "$HANDLE"`},
+		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|alignment:ID}", "cue [--project DIR] show brief --at REV", "cue [--project DIR] show scene:ID --at REV", "cue show HANDLE"},
+		"Read the committed source, voice card, brief, scene, or take metadata. Pass the alignment reference from cue import transcript to see the original segments, cue matches, and unmatched words. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief for brief revisions. Use the scene_revision from a script or scene decision in cue history for a historical scene document. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry.",
+		[]string{"cue show scene:01", `cue show scene:01 --at "$SCENE_REVISION"`, "cue show voice:narrator", "cue show take:local-01", "cue show brief --at r42", `cue show "$ALIGNMENT"`, `cue show "$HANDLE"`},
 	},
 	{
 		"answer", []string{"cue [--project DIR] answer KEY VALUE ... [--reason TEXT]"},
@@ -171,9 +171,14 @@ var helpEntries = []helpEntry{
 		[]string{"cue export brief bible.md", "cue export scene:01 opening.json"},
 	},
 	{
-		"history", []string{"cue [--project DIR] history brief", "cue [--project DIR] history take:ID"},
-		"List brief replacements with their old and new revisions, or read a take's listening observations. Both lists are in chronological order.",
-		[]string{"cue history brief", "cue history take:local-01"},
+		"decide", []string{decideUsage},
+		"Review a script:ID, voice:ID, take:ID, or scene:ID and use its current token from cue status. Approve the current inputs, request a revision, or add a note. A note preserves the current verdict and refreshes the token. A scene requires approvals of its script, used voices, and usable selected takes. Use --actor agent for your own decision or --actor producer to record an agent-reported producer choice.",
+		[]string{`cue decide script:01 "$TOKEN" approve --reason "The producer accepted the wording" --actor producer`},
+	},
+	{
+		"history", []string{"cue [--project DIR] history [TARGET]", "cue [--project DIR] history brief", "cue [--project DIR] history take:ID"},
+		"Read decision events in commit order for the project or one script:ID, voice:ID, take:ID, or scene:ID. Use a take reference to also read its listening observations. Use history brief for brief replacements and their old and new revisions.",
+		[]string{"cue history", "cue history script:01", "cue history brief", "cue history take:local-01"},
 	},
 	{
 		"retire", []string{"cue [--project DIR] retire scene:ID --base REV --reason TEXT"},
@@ -234,6 +239,7 @@ func rootHelp() any {
 			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue review to listen through a take in overlapping pages and report heard intervals. Use cue status for coverage and cue history take:ID for evidence.",
+			"Use approval tokens from cue status with cue decide to record approvals, revision requests, and notes. Use cue history to read decisions and their attribution.",
 			"Use cue analyze to locate quiet spans, tones, and sharp attacks, then audition the relevant passage with cue listen.",
 			"Use cue windows to plan full listening coverage or find candidate excerpts for endings, effects, and sample matches.",
 			"Use cue import transcript to attach optional evidence. Use cue review take:ID --diff to find playback windows for discrepancies.",

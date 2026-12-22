@@ -167,6 +167,15 @@ Cue MUST list sound IDs, planned starts and surrounding dialogue IDs. For a sele
 ### CUE-053
 Manual offsets MUST override the respective estimate independently. Return a batch-playable plan covering both events even when far apart, with labels and line text. Reject wrong cue kinds and out-of-range times. Preserve all editorial state.
 
+### CUE-054
+Expose independent revision tokens, blockers and pending, approved, revision-requested and stale states. An approval MUST bind only its target and current inputs. Reject approval of an incomplete or damaged target. Require upstream readiness for component scene approval. Bind each token to the target, current inputs and latest event for that target. Atomically reject an intervening decision or note even on unchanged content. Events elsewhere leave it valid.
+
+### CUE-055
+Persist actor, attribution source, target, token, action, rationale and chronology. A note MUST leave an earlier approval in force. A revision request MUST surface on resume. Distinguish an agent reporting a producer choice from authenticated human approval. Reject stale tokens, missing reasons and identity claims outside authority.
+
+### CUE-056
+A changed line MUST retire coverage of the affected script, dependent selection and scene without changing unaffected voice decisions or other scenes. Changing listening-only evidence may warrant review but MUST preserve matched audio. Prior versions and their decisions stay inspectable.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -394,3 +403,23 @@ Manual offsets MUST override the respective estimate independently. Return a bat
 - timing-check: Playback excerpts include up to 500 ms before and 2,500 ms after each available position, clipped to the recording. Return the excerpts in source order and merge windows that touch or overlap.
 
 - timing-check: A pair with one available position offers playback for that position. If the selected recording fails validation, return the existing stale audio diagnostic with its take reference.
+
+- review-ledger: Project and scene status expose an `approvals` array with `target`, `token`, `state`, and `blockers` for each target. Scene status includes the script, used voices, selected take targets including stale selections, and the scene itself. The revision-requested state is encoded as `revision_requested`.
+
+- review-ledger: A scene needs current script, used voice, and required selected take approvals, with all required recordings usable. Listening reports can be recorded before or after approval.
+
+- review-ledger: The CLI accepts `--actor agent` for the agent's own action and `--actor producer` to report the producer's choice. History records `attribution_source` as `agent` or `agent_reported` respectively. The CLI has no authenticated human identity input.
+
+- review-ledger: `history [TARGET]` returns decision events in commit order in `decisions`, with the accepted token and the supplied rationale in `reason`. Decisions preserve the project content revision, and a stale token returns `STALE_DECISION_TOKEN` with the target in `error.subject`.
+
+- review-ledger: Script and scene decisions expose the document version as `scene_revision`. Pass that value to `cue show scene:ID --at REV` to recover the document tied to the decision.
+
+- review-ledger: Project status also lists alternate takes. Scene status lists selected takes, including a retained selection whose job was removed from the script.
+
+- review-ledger: Scene approval checks the upstream verdicts when it commits. Upstream events leave the scene token valid while the scene's underlying inputs stay the same.
+
+- review-ledger: Take approval covers the verified original and the script inputs for its recording job. A layered sound take follows its own cue when dialogue changes. A fresh decision can accept retained audio for the current inputs, and heard reports remain attached to their original audio.
+
+- review-ledger: A voice decision covers its card, listening samples, and latest generation permission event. Changing listening samples can stale voice and scene approvals while preserving take approvals.
+
+- review-ledger: Decision events report commit order in `position` and the supplied clock time in Unix milliseconds in `recorded_at`. `next` opens history for the earliest current revision request in active work.

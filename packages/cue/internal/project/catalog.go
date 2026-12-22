@@ -40,6 +40,7 @@ type catalogTx struct {
 	hasVoiceSamples       bool
 	hasReviewObservations bool
 	hasAlignments         bool
+	hasDecisions          bool
 }
 
 func (p *Project) beginCatalog(mode catalogMode) (*catalogTx, error) {
@@ -63,8 +64,9 @@ func (p *Project) beginCatalog(mode catalogMode) (*catalogTx, error) {
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'recording_takes'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'voice_listening_samples'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'review_observations'),
-		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'transcript_alignments')`).
-		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasVoiceSamples, &c.hasReviewObservations, &c.hasAlignments)
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'transcript_alignments'),
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'review_decisions')`).
+		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasVoiceSamples, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions)
 	if err != nil {
 		c.close()
 		return nil, err
@@ -95,6 +97,9 @@ func (c *catalogTx) ensureSchema() error {
 
 func (c *catalogTx) identity(initial Identity) (Identity, error) {
 	id := initial
+	if c == nil {
+		return id, nil
+	}
 	if c.versioned {
 		err := c.QueryRow(`SELECT revision FROM content_revisions ORDER BY position DESC LIMIT 1`).Scan(&id.Revision)
 		if !errors.Is(err, sql.ErrNoRows) {
