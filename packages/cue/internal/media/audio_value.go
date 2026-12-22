@@ -245,6 +245,11 @@ func (a Audio) WriteWAV(w io.Writer) error {
 	return err
 }
 
+func (a Audio) WritePCM(w io.Writer) error {
+	_, err := w.Write(a.pcm)
+	return err
+}
+
 func (a Audio) SamePCM(b Audio, start, end int64) bool {
 	return start >= 0 && end <= min(a.Frames(), b.Frames()) &&
 		bytes.Equal(a.pcm[start*StereoFrameBytes:end*StereoFrameBytes], b.pcm[start*StereoFrameBytes:end*StereoFrameBytes])

@@ -247,7 +247,12 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 2 || len(args) == 4 && (args[1] == "brief" || strings.HasPrefix(args[1], project.ScenePrefix)) && args[2] == "--at" && args[3] != ""
 	case "context", "check":
 		return len(args) == 2
+	case "program":
+		return validProgramArgs(args[1:])
 	case "mix-check", "suggest", "render", "master":
+		if args[0] == "render" && len(args) > 1 && args[1] == "program" {
+			return validProgramPath(args[2:])
+		}
 		return validMixArgs(args)
 	case "review":
 		return len(args) >= 2
@@ -340,8 +345,14 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		}{projectResult{identity, next}, context}, contextErr
 	case "check":
 		return checkRecordings(p, override, args[1])
+	case "program":
+		result, err = programCommand(p, override, args[1:])
 	case "mix-check", "suggest", "render", "master":
-		result, err = runMixCommand(p, override, args)
+		if args[0] == "render" && args[1] == "program" {
+			result, err = programCommand(p, override, args[2:])
+		} else {
+			result, err = runMixCommand(p, override, args)
+		}
 	case "takes":
 		return takes(p, args[1], args[2:])
 	case "sound":
@@ -410,6 +421,11 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			NextArgs []string `json:"next_args"`
 		}{history, next}, historyErr
 	case "show":
+		if args[1] == "program" {
+			identity, render, showErr := p.ShowProgram()
+			result, err = programRenderResult(identity, render, override), showErr
+			break
+		}
 		if strings.HasPrefix(args[1], reportPagePrefix) {
 			return reportPages(handles).show(p, args[1], hosted.EffectiveLimits(handles.getenv("CUE_HOST_LIMITS")))
 		}
@@ -929,6 +945,14 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "RECORDING_CHECK_FAILED", Message: message, Hint: "Run cue next for the recording import command."}
 	case errors.Is(err, project.ErrMixStrategy):
 		return &commandError{Code: "INVALID_RECORDING_JOB", Message: message, Hint: "Use cue check to inspect the recording jobs for this scene."}
+	case errors.Is(err, project.ErrInvalidProgramPlan):
+		return &commandError{Code: "INVALID_PROGRAM_PLAN", Message: message, Hint: "Use nonnegative whole milliseconds for gap_ms and each gap_before_ms entry. Run cue help program for usage."}
+	case errors.Is(err, project.ErrProgramEmpty):
+		return &commandError{Code: "PROGRAM_EMPTY", Message: message, Hint: "Add or restore a scene before assembling the program."}
+	case errors.Is(err, project.ErrProgramTooLarge):
+		return &commandError{Code: "PROGRAM_TOO_LARGE", Message: message, Hint: "Shorten the gaps or assemble fewer scenes to fit a stereo RIFF WAV."}
+	case errors.Is(err, project.ErrProgramMissing):
+		return &commandError{Code: "RENDER_NOT_FOUND", Message: message, Hint: "Run cue program to assemble the current active scenes."}
 	case errors.Is(err, project.ErrMixArtifactMissing):
 		return &commandError{Code: "RENDER_NOT_FOUND", Message: message, Hint: "Use a ref returned by cue render or cue master in this project."}
 	case errors.Is(err, project.ErrMixArtifactStore):

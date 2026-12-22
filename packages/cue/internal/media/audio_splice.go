@@ -100,10 +100,11 @@ func (a Audio) sourceSpans(yield func(AudioSpan) bool) {
 	}
 }
 
-// JoinPart starts Overlap frames before the end of the previous part.
+// JoinPart starts after Gap silent frames or Overlap frames before the prior end.
 type JoinPart struct {
 	Audio   Audio
 	Overlap int64
+	Gap     int64
 }
 
 // JoinAudio renders an immutable splice, charging retained PCM and provenance
@@ -118,9 +119,12 @@ func JoinAudio(parts []JoinPart, reserve func(int64) error, check func() error) 
 		if part.Overlap < 0 || part.Overlap > available || part.Overlap > length {
 			return Audio{}, fmt.Errorf("overlap before part %d exceeds the available frames or is negative", i+1)
 		}
+		if part.Gap < 0 || part.Gap > MaxStereoWAVFrames-frames || part.Gap != 0 && part.Overlap != 0 {
+			return Audio{}, fmt.Errorf("invalid gap before part %d", i+1)
+		}
 		available = length - part.Overlap
-		frames += available
-		if frames > (math.MaxUint32-(wavHeader-8))/StereoFrameBytes {
+		frames += part.Gap + available
+		if frames > MaxStereoWAVFrames {
 			return Audio{}, errors.New("joined audio exceeds the WAV frame limit")
 		}
 	}
@@ -133,13 +137,19 @@ func JoinAudio(parts []JoinPart, reserve func(int64) error, check func() error) 
 	}
 	var end int64
 	for _, part := range parts {
-		start := end - part.Overlap
+		// Include spare capacity from growing the span slice.
+		const spanScratchBytes = 160
+		start := end + part.Gap - part.Overlap
+		if part.Gap > 0 {
+			if err := reserve(spanScratchBytes); err != nil {
+				return Audio{}, err
+			}
+			result.spans = append(result.spans, AudioSpan{ResultStart: end, ResultEnd: start})
+		}
 		if err := result.splicePCM(part.Audio, start, part.Overlap, reserve, check); err != nil {
 			return Audio{}, err
 		}
 		for span := range part.Audio.sourceSpans {
-			// Include spare capacity from growing the span slice.
-			const spanScratchBytes = 160
 			if err := reserve(spanScratchBytes); err != nil {
 				return Audio{}, err
 			}

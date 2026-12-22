@@ -40,6 +40,8 @@ var families = []family{
 		}),
 		revision("project.revision"),
 		property("scenes", "list[Scene]", "Active scenes in playback order, including drafts.", "project.scenes", "", projectScenes),
+		withPrerequisite(property("program", "Program", "Assemble active scene mixes in playback order.",
+			"project.program.render()", "", projectProgram), programPrerequisite),
 		lookup("scene", "id", "Scene", "Find a scene by bare catalog ID, including a retired scene.",
 			"project.scene(project.scenes[0].id) if project.scenes else None", "", projectScene),
 		lookup("voice", "id", "Voice", "Find a voice card by bare catalog ID.",
@@ -255,6 +257,11 @@ report(i.verify("pass", r["ref"], r["start_ms"], r["end_ms"], version=i.issue_ve
 			`project.scene("01").edit.audio`, "48 kHz working frames", editAudio), "Select an integrated performance in scene 01."),
 		withPrerequisite(property("duration_ms", "int", "Read this version's duration rounded up to a whole millisecond.",
 			`project.scene("01").edit.duration_ms`, "milliseconds", editDuration), "Select an integrated performance in scene 01."),
+	}},
+	{"Program", []member{
+		withPrerequisite(audioOperation("render", "render(*, gap_ms: int = 0, gap_before_ms: dict = {})",
+			"Return the stereo program as immutable audio. The default gap applies between chapters and a bare scene ID override applies before its chapter.",
+			`project.program.render(gap_ms=120)`, "whole milliseconds and 48 kHz working frames", renderProgram), programPrerequisite),
 	}},
 	{"SceneMix", []member{
 		sceneMixRenderMember(),

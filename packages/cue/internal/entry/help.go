@@ -168,9 +168,14 @@ var helpEntries = []helpEntry{
 		[]string{"cue audition 01 rhythm.json", "cue audition 01 rhythm.json reply", "cue audition 01 layered.json", "cue audition 01 layered.json ring --hold-ms 120"},
 	},
 	{
-		"render", []string{"cue [--project DIR] render SCENE [DRAFT]", "cue [--project DIR] render SCENE DRAFT --stems", renderLinesUsage},
-		"Keep an exportable 48 kHz stereo WAV and mix manifest for the scene. Supply an integrated or layered draft to create a separate preview. Run cue help mix-check for the draft fields and examples. With no draft, render the active mix or integrated performance. Add --stems to a layered draft to retain aligned dialogue, effects, ambience, music, unscored, and master WAVs. Export each with its ref under stems. Use cue export with the returned ref to save a copy. Use --lines outside a project to render a finished line plan with draft set to false. Run cue check --lines PLAN to inspect it first. Line rendering writes a 24 kHz mono PCM16 WAV to a fresh path and refuses overloads.",
-		[]string{"cue render 01", "cue render 01 rhythm.json", "cue render 01 layered.json --stems", "cue render --lines lines.json --out readings.wav"},
+		"program", []string{"cue [--project DIR] program [--check] [PLAN]"},
+		"Assemble verified active scene mixes in playback order. Use --check to return the WAV digest, peak, duration, and half-open chapter frame ranges without saving a render. An optional caller-relative or absolute JSON plan sets gap_ms between chapters and gap_before_ms overrides keyed by bare scene ID. Gaps use nonnegative whole milliseconds. The default is zero, and only an explicit override inserts silence before the first chapter. Render to keep exportable 48 kHz stereo WAVs for the program and each chapter. Use cue show program to recall the latest render and its saved input revision.",
+		[]string{"cue program --check", "cue program transitions.json", `Plan JSON {"gap_ms": 160, "gap_before_ms": {"01": 50, "02": 0}}`},
+	},
+	{
+		"render", []string{"cue [--project DIR] render SCENE [DRAFT]", "cue [--project DIR] render SCENE DRAFT --stems", "cue [--project DIR] render program [PLAN]", renderLinesUsage},
+		"Keep an exportable 48 kHz stereo WAV and mix manifest for the scene. Supply an integrated or layered draft to create a separate preview. Run cue help mix-check for the draft fields and examples. With no draft, render the active mix or integrated performance. Add --stems to a layered draft to retain aligned dialogue, effects, ambience, music, unscored, and master WAVs. Export each with its ref under stems. Use cue export with the returned ref to save a copy. Use render program to assemble the active scene mixes. Run cue help program for plan fields. Use --lines outside a project to render a finished line plan with draft set to false. Run cue check --lines PLAN to inspect it first. Line rendering writes a 24 kHz mono PCM16 WAV to a fresh path and refuses overloads.",
+		[]string{"cue render 01", "cue render 01 rhythm.json", "cue render 01 layered.json --stems", "cue render program transitions.json", "cue render --lines lines.json --out readings.wav"},
 	},
 	{
 		"master", []string{"cue [--project DIR] master SCENE"},
@@ -228,9 +233,9 @@ var helpEntries = []helpEntry{
 		[]string{"cue sounds", "cue show sound:bell", "cue listen sound:bell", "cue export sound:bell bell.wav"},
 	},
 	{
-		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|edit:ID|alignment:ID|sound:ID}", "cue [--project DIR] show brief --at REV", "cue [--project DIR] show scene:ID --at REV", "cue [--project DIR] show HANDLE", "cue [--project DIR] show PAGE", "cue [--project DIR] show PROPOSAL"},
-		"Read the committed source, voice card, brief, scene, take, or sound metadata. Pass an edit:ID from cue takes SCENE to read its digest, frame count, and timing map on the 48 kHz edit clock. Pass the alignment reference from cue import transcript to see the original segments, cue matches, and unmatched words. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief for brief revisions. Use the scene_revision from a script or scene decision in cue history for a historical scene document. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry. Open hosted audition handles in their originating project. Pass a returned page: continuation in the originating project to read the next part of a hosted report. Pass a saved proposal ID to inspect its captured operations, impact, repair decisions, playback windows, and siblings.",
-		[]string{"cue show scene:01", `cue show scene:01 --at "$SCENE_REVISION"`, "cue show voice:narrator", "cue show take:local-01", `cue show "$EDIT_REF"`, "cue show brief --at r42", `cue show "$ALIGNMENT"`, `cue show "$HANDLE"`, `cue show "$PROPOSAL"`},
+		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|edit:ID|alignment:ID|sound:ID|program}", "cue [--project DIR] show brief --at REV", "cue [--project DIR] show scene:ID --at REV", "cue [--project DIR] show HANDLE", "cue [--project DIR] show PAGE", "cue [--project DIR] show PROPOSAL"},
+		"Read the committed source, voice card, brief, scene, take, or sound metadata. Use cue show program to recover the latest program render and its input revision. Pass an edit:ID from cue takes SCENE to read its digest, frame count, and timing map on the 48 kHz edit clock. Pass the alignment reference from cue import transcript to see the original segments, cue matches, and unmatched words. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief for brief revisions. Use the scene_revision from a script or scene decision in cue history for a historical scene document. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry. Open hosted audition handles in their originating project. Pass a returned page: continuation in the originating project to read the next part of a hosted report. Pass a saved proposal ID to inspect its captured operations, impact, repair decisions, playback windows, and siblings.",
+		[]string{"cue show scene:01", `cue show scene:01 --at "$SCENE_REVISION"`, "cue show voice:narrator", "cue show take:local-01", `cue show "$EDIT_REF"`, "cue show brief --at r42", "cue show program", `cue show "$ALIGNMENT"`, `cue show "$HANDLE"`, `cue show "$PROPOSAL"`},
 	},
 	{
 		"answer", []string{"cue [--project DIR] answer KEY VALUE ... [--reason TEXT]"},
@@ -365,6 +370,7 @@ func rootHelp() any {
 			"Use cue windows to plan full listening coverage or find candidate excerpts for endings, effects, and sample matches.",
 			"Use cue import transcript to attach optional evidence. Use cue review take:ID --diff to find playback windows for discrepancies.",
 			"Use cue suggest to prepare a layered draft, cue mix-check to measure a mix, cue audition to hear draft joins or cue windows, and cue render or cue master to keep an exportable WAV.",
+			"Use cue program --check to inspect the assembled timeline and cue program to save the master and chapters.",
 			"Use cue check --lines --source FILE to prepare standalone line readings, cue check --lines PLAN to measure them, and cue render --lines PLAN --out FILE to save a listening copy.",
 			"Use cue export to make working copies for editing. Use cue help TOPIC for argument shapes and examples.",
 		},

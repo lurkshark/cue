@@ -389,6 +389,12 @@ Without timing evidence Cue MUST report candidate silences and ambiguous associa
 ### CUE-127
 Audition MUST isolate a requested cue in context or return ordered windows for all cues. Each refinement creates a separate draft. Change only the requested input when refining a boundary, hold, offset or level. Preview frames MUST match the corresponding full draft render. Resizing an inserted effect or offset MUST recompute the gap and move downstream speech once. Preserve independent fixed pauses. Level changes cannot shift speech.
 
+### CUE-128
+Assemble integrated and layered editions from verified active scene renders in playback order. Accept default gap_ms and per-scene gap_before_ms with zero initial default. Resolve order, leading silence, extensions and end-exclusive chapter frames. Program durations MUST be able to exceed a single-scene audition limit. Use only active scenes. Retiring a chapter leaves prior masters, takes and decisions inspectable. On restoration revalidate dependencies before reuse. An empty roster cannot render.
+
+### CUE-129
+Check MUST return deterministic complete-program digest, duration, chapter IDs, dry and rendered digests, input revisions, frame ranges and peaks without registering a delivery. Rendering MUST provide a lossless stereo master and individual chapters. Corresponding PCM ranges MUST match. Reject gaps referencing unknown scenes and oversize RIFF before publishing output.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -962,3 +968,15 @@ Audition MUST isolate a requested cue in context or return ordered windows for a
 - gap-suggestions: Generated cuts require one locally quiet interval between the neighboring line estimates, within 750 ms of the preceding line end. Effects without a unique cut stay unplaced, and their suggestions include the selected sound digest when one is available.
 
 - gap-suggestions: New music defaults to the end of the dry dialogue timeline. Explicitly timed script pauses are included where their quiet cuts fit the supplied template.
+
+- program-timeline: `cue program [--check] [PLAN]` and `cue render program [PLAN]` accept optional caller-relative or absolute JSON with `gap_ms` and `gap_before_ms`, a map from bare scene IDs to whole milliseconds. The same fields are keyword arguments to `project.program.render()`, which returns an Audio value for hosted inspection and audition.
+
+- program-timeline: An omitted gap is zero before the first chapter and uses `gap_ms` between chapters. An explicit override, including zero, takes precedence for its chapter.
+
+- program-timeline: Check returns the manifest at the top level. It includes the complete WAV byte `digest`, `input_revision`, format, extent, peak, and ordered `chapters` with `scene`, `scene_revision`, `dry_digest`, `rendered_digest`, `start_frame`, `end_frame` and `peak`. The dry digest covers the edited dialogue timeline before added sound and mix processing, and peaks use linear full scale from encoded PCM.
+
+- program-timeline: Render returns the exportable master `ref` and `digest`, the check data under `manifest`, and exportable `chapter_artifacts` keyed by bare scene ID. `cue show program` recalls the latest successful CLI program render and its saved input revision.
+
+- program-timeline: Use `SCENE_NOT_FOUND` with the supplied scene ID for an unknown override, `PROGRAM_EMPTY` with subject `program` for an empty roster, and `PROGRAM_TOO_LARGE` with subject `program` for a RIFF size overflow. Reuse the existing source verification diagnostics for stale scene inputs.
+
+- program-timeline: An override for a known retired scene has no effect while that scene is retired. Invalid gap values and malformed plans use `INVALID_PROGRAM_PLAN`. Showing a program before its first saved render uses `RENDER_NOT_FOUND`.

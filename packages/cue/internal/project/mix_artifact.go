@@ -117,9 +117,33 @@ func (p *Project) SaveSceneMix(mix SceneMix, stage MixStage) (MixArtifacts, erro
 	if err != nil {
 		return MixArtifacts{}, err
 	}
-	tx, err := p.beginCatalog(catalogWrite)
+	err = p.publishMixArtifacts(staged, mix.SourceDigest, func(tx *catalogTx) error {
+		return tx.recordMixArtifacts(refs, stage, manifest)
+	})
 	if err != nil {
 		return MixArtifacts{}, err
+	}
+	return result, nil
+}
+
+func (tx *catalogTx) recordMixArtifacts(refs []MixArtifactRef, stage MixStage, manifest []byte) error {
+	if _, err := tx.Exec(mixArtifactSchema); err != nil {
+		return err
+	}
+	for _, ref := range refs {
+		id := strings.TrimPrefix(ref.Ref, MixArtifactPrefix)
+		if _, err := tx.Exec(`INSERT INTO mix_artifacts (id, digest, stage, manifest) VALUES (?, ?, ?, ?)
+			ON CONFLICT (id) DO NOTHING`, id, ref.Digest, stage, string(manifest)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *Project) publishMixArtifacts(staged map[string]string, originalDigest string, record func(*catalogTx) error) error {
+	tx, err := p.beginCatalog(catalogWrite)
+	if err != nil {
+		return err
 	}
 	defer tx.close()
 	var published []string
@@ -131,35 +155,28 @@ func (p *Project) SaveSceneMix(mix SceneMix, stage MixStage) (MixArtifacts, erro
 			}
 		}
 	}()
-	if _, err := tx.Exec(mixArtifactSchema); err != nil {
-		return MixArtifacts{}, err
-	}
-	for _, ref := range refs {
-		id := strings.TrimPrefix(ref.Ref, MixArtifactPrefix)
-		if _, err := tx.Exec(`INSERT INTO mix_artifacts (id, digest, stage, manifest) VALUES (?, ?, ?, ?)
-			ON CONFLICT (id) DO NOTHING`, id, ref.Digest, stage, string(manifest)); err != nil {
-			return MixArtifacts{}, err
-		}
+	if err := record(tx); err != nil {
+		return err
 	}
 	for temp, digest := range staged {
 		// An uncut PCM16 render may share its original's immutable bytes.
-		if digest == mix.SourceDigest && p.verifyMedia(recordingMediaName(digest, "wav"), digest) == nil {
+		if digest == originalDigest && p.verifyMedia(recordingMediaName(digest, "wav"), digest) == nil {
 			continue
 		}
 		name := mixWAVName(digest)
 		created, err := p.linkMedia(temp, name, digest)
 		if err != nil {
-			return MixArtifacts{}, fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+			return fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
 		}
 		if created {
 			published = append(published, name)
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return MixArtifacts{}, err
+		return err
 	}
 	committed = true
-	return result, nil
+	return nil
 }
 
 func mixWAVName(digest string) string { return "mix-" + digest + ".wav" }

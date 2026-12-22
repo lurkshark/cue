@@ -6,6 +6,21 @@ import (
 	"io"
 )
 
+// WriteStereoWAV writes a canonical header and exactly frames of PCM16.
+func WriteStereoWAV(w io.Writer, frames int64, pcm io.Reader) error {
+	if frames < 0 || frames > MaxStereoWAVFrames {
+		return ErrWAVTooLarge
+	}
+	var header [wavHeader]byte
+	size := frames * StereoFrameBytes
+	writeWAVHeader(header[:], size, StereoRate, 2)
+	if _, err := w.Write(header[:]); err != nil {
+		return err
+	}
+	_, err := io.CopyN(w, pcm, size)
+	return err
+}
+
 func readWAV(input io.Reader, consume consumePCM) (audioInfo, error) {
 	return readWAVChunks(input, func(chunk *io.LimitedReader, rate int64, channels int) (int64, error) {
 		frames, err := consume(chunk, rate, channels, channels)

@@ -174,6 +174,9 @@ func (v *Inspection) LayeredMixAudio(id string, load MixAudioLoader, check func(
 	if err != nil {
 		return media.Audio{}, true, err
 	}
+	if mix == nil {
+		return media.Audio{}, true, sceneProblem(ErrReviewSource, scene.Ref, "restore the committed layered mix")
+	}
 	audio, err := load(mix.ref, mix.reviewSource().ProbeResult, func() (media.Audio, error) {
 		return v.project.readLayeredMix(mix, check)
 	})
