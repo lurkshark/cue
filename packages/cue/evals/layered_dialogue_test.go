@@ -75,12 +75,13 @@ type layeredReport struct {
 	} `json:"speech_spans"`
 	ActiveSpeechSpans []layeredActivitySpan `json:"active_speech_spans"`
 	Layers            map[string]struct {
-		Digest           string `json:"source_digest"`
-		SourceStartFrame int    `json:"source_start_frame"`
-		SourceEndFrame   int    `json:"source_end_frame"`
-		StartFrame       int    `json:"start_frame"`
-		DirectEndFrame   int    `json:"direct_end_frame"`
-		EndFrame         int    `json:"end_frame"`
+		Digest           string   `json:"source_digest"`
+		GainDB           *float64 `json:"gain_db"`
+		SourceStartFrame int      `json:"source_start_frame"`
+		SourceEndFrame   int      `json:"source_end_frame"`
+		StartFrame       int      `json:"start_frame"`
+		DirectEndFrame   int      `json:"direct_end_frame"`
+		EndFrame         int      `json:"end_frame"`
 	} `json:"layers"`
 }
 
