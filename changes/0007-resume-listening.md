@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T033554-50160cf63ea4ea265381b0c6
 ---
 
 ## Motivation
@@ -12,13 +14,13 @@ Use cue.Run after take import. One take is immutable. The review response suppli
 
 ## Added
 
-### new:note
+### CUE-022
 `cue review take:performance --heard START END --note TEXT --revision REV` from review note_args MUST record the listener's nonblank observation at the current revision without changing it. Return exit 0 with project, revision and source sha256. Reopened next MUST include that identity and last_note with start_frame, end_frame and text for the latest report on this revision. Earlier revisions give no coverage.
 
-### new:resume
+### CUE-023
 For reported ranges next MUST return heard_frames counting the union once, coverage partial and review next_args starting at the earliest uncovered frame, ending at the next covered frame, ten seconds or EOF, whichever comes first. With full coverage return coverage complete, no next_args and guidance distinguishing coverage from approval. Retrieval MUST leave reported progress unchanged.
 
-### new:reject-note
+### CUE-024
 A stale revision MUST return STALE_PROJECT. Negative, nonnumeric, reversed, empty or out-of-bounds intervals return INVALID_RANGE. Whitespace-only text returns INVALID_NOTE. All three diagnostics MUST be in error.code with nonzero exit and preserve next.
 
 ## Modified
@@ -26,3 +28,7 @@ A stale revision MUST return STALE_PROJECT. Negative, nonnumeric, reversed, empt
 ## Removed
 
 ## Decisions
+## Provenance
+
+- evals 2026-12-22T03:36:22.745463Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=24 failing=3 passing=21
+
