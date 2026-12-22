@@ -80,22 +80,31 @@ func (p *Project) FindTerm(term string) (Identity, []GlossaryMatch, error) {
 	}
 	matches := []GlossaryMatch{}
 	for _, scene := range scenes {
-		lines := slices.DeleteFunc(slices.Clone(scene.Cues), func(cue Cue) bool { return cue.Kind != "dialogue" })
+		lines := scene.dialogueCues()
 		for i, line := range lines {
-			if !containsGlossaryPhrase(projectSpeech(line.Text).text, term) {
-				continue
+			for range glossaryPhraseStarts(projectSpeech(line.Text).text, term) {
+				matches = append(matches, glossaryMatch(scene.Ref, lines, i))
+				break
 			}
-			match := GlossaryMatch{GlossaryLine: GlossaryLine{scene.Ref, line.ID, line.Voice}, Text: line.Text}
-			if i > 0 {
-				match.Before = lines[i-1].Text
-			}
-			if i+1 < len(lines) {
-				match.After = lines[i+1].Text
-			}
-			matches = append(matches, match)
 		}
 	}
 	return identity, matches, nil
+}
+
+func (s Scene) dialogueCues() []Cue {
+	return slices.DeleteFunc(slices.Clone(s.Cues), func(cue Cue) bool { return cue.Kind != "dialogue" })
+}
+
+func glossaryMatch(ref string, lines []Cue, i int) GlossaryMatch {
+	line := lines[i]
+	match := GlossaryMatch{GlossaryLine: GlossaryLine{ref, line.ID, line.Voice}, Text: line.Text}
+	if i > 0 {
+		match.Before = lines[i-1].Text
+	}
+	if i+1 < len(lines) {
+		match.After = lines[i+1].Text
+	}
+	return match
 }
 
 func (p *Project) glossaryScenes() (Identity, []Scene, error) {

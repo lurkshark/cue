@@ -137,7 +137,12 @@ func alignmentScores(script, heard []alignmentWord, editCost int64, reverse bool
 }
 
 func (a *Alignment) matchWords(take Take) {
-	var script, heard []alignmentWord
+	pairs, script, heard := a.alignedWords()
+	a.estimateCueTimes(take, pairs)
+	a.recordDifferences(take, pairs, script, heard)
+}
+
+func (a Alignment) alignedWords() (pairs []wordPair, script, heard []alignmentWord) {
 	for i, match := range a.Matches {
 		script = append(script, transcriptWords(match.ScriptText, i)...)
 	}
@@ -153,7 +158,6 @@ func (a *Alignment) matchWords(take Take) {
 		}
 		heard = append(heard, words...)
 	}
-	var pairs []wordPair
 	// A common prefix can be fixed before solving the remaining edit path.
 	common := 0
 	for common < min(len(script), len(heard)) && script[common].key == heard[common].key {
@@ -161,8 +165,7 @@ func (a *Alignment) matchWords(take Take) {
 		common++
 	}
 	alignWords(&pairs, script[common:], heard[common:], int64(min(len(script), len(heard)))+1)
-	a.estimateCueTimes(take, pairs)
-	a.recordDifferences(take, pairs, script, heard)
+	return pairs, script, heard
 }
 
 func (a *Alignment) estimateCueTimes(take Take, pairs []wordPair) {

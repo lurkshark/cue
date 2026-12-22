@@ -310,6 +310,14 @@ func (p *Project) ReviewTranscript(ref string) (Identity, Alignment, error) {
 }
 
 func buildAlignment(take Take, scene Scene, id, body string) (Alignment, error) {
+	alignment, err := loadAlignment(take, scene, id, body)
+	if err == nil && id != "" {
+		alignment.matchWords(take)
+	}
+	return alignment, err
+}
+
+func loadAlignment(take Take, scene Scene, id, body string) (Alignment, error) {
 	alignment := Alignment{Take: take.Ref, AudioSHA256: take.Digest, Matches: []TranscriptMatch{},
 		UnmatchedText: []string{}, Differences: []TranscriptDifference{}}
 	for _, cue := range scene.Cues {
@@ -330,6 +338,5 @@ func buildAlignment(take Take, scene Scene, id, body string) (Alignment, error) 
 		return Alignment{}, sceneProblem(ErrTranscriptDigest, take.Ref, "the stored transcript has a different audio identity")
 	}
 	alignment.Ref, alignment.Segments = AlignmentPrefix+id, input.Segments
-	alignment.matchWords(take)
 	return alignment, nil
 }

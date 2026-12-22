@@ -106,9 +106,9 @@ var helpEntries = []helpEntry{
 		},
 	},
 	{
-		"compare", []string{compareUsage},
-		"Use a voice ID or voice:ID. Hear local listening samples in attachment order, followed by a representative excerpt from each active speaking scene with usable timing. A voice without listening samples can preview its current authorized generation reference locally. Transcript estimates favor sustained speech with little overlap. Pass scene and cue selectors to replace the automatic selection. Add explicit half-open millisecond bounds to use a manual range. Skipped scenes and unresolved cues appear separately. Follow next_args or reopen a page with the same query and --page N. Use --level-match to match preview sample peaks and report gain and headroom. Upload permission requires its own explicit grant.",
-		[]string{"cue compare narrator", "cue compare narrator 01:first:700:2550 02:reply --level-match"},
+		"compare", []string{compareUsage, compareTermUsage},
+		"Use a voice ID or voice:ID. Hear local listening samples in attachment order, followed by a representative excerpt from each active speaking scene with usable timing. A voice without listening samples can preview its current authorized generation reference locally. Transcript estimates favor sustained speech with little overlap. Pass scene and cue selectors to replace the automatic selection. Add explicit half-open millisecond bounds to use a manual range. Skipped scenes and unresolved cues appear separately. Follow next_args or reopen a page with the same query and --page N. Use --level-match to match preview sample peaks and report gain and headroom. Upload permission requires its own explicit grant. Use --term with a case-sensitive whole phrase to compare its readings across active dialogue. Inspect skipped takes with cue review or cue listen. For a cue with one occurrence, use --at with a half-open range in the selected raw take's milliseconds to supply or replace its timing. Term reels play in compact mono pages and --out saves the complete stereo WAV to a fresh path.",
+		[]string{"cue compare narrator", "cue compare narrator 01:first:700:2550 02:reply --level-match", `cue compare --term "night watch" --at 01:first:700:2550 --out readings.wav`},
 	},
 	{
 		"check", []string{"cue [--project DIR] check SCENE"},

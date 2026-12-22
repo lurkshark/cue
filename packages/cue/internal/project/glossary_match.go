@@ -2,6 +2,7 @@ package project
 
 import (
 	"fmt"
+	"iter"
 	"slices"
 	"sort"
 	"strings"
@@ -35,20 +36,21 @@ func glossaryBoundary(text string, offset int) bool {
 	return true
 }
 
-func containsGlossaryPhrase(text, term string) bool {
-	for from := 0; from < len(text); {
-		offset := strings.Index(text[from:], term)
-		if offset < 0 {
-			break
+func glossaryPhraseStarts(text, term string) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		for from := 0; from < len(text); {
+			offset := strings.Index(text[from:], term)
+			if offset < 0 {
+				return
+			}
+			start := from + offset
+			if glossaryBoundary(text, start) && glossaryBoundary(text, start+len(term)) && !yield(start) {
+				return
+			}
+			_, size := utf8.DecodeRuneInString(text[start:])
+			from = start + size
 		}
-		start := from + offset
-		if glossaryBoundary(text, start) && glossaryBoundary(text, start+len(term)) {
-			return true
-		}
-		_, size := utf8.DecodeRuneInString(text[start:])
-		from = start + size
 	}
-	return false
 }
 
 type tagGap struct {

@@ -143,6 +143,12 @@ Inventory MUST suggest people, places, named things and unusual terms across ord
 ### CUE-045
 Setting or removing a reading MUST first preview affected scenes, speakers and before/after lines. Explicit apply at a current base MUST persist case-sensitive longest whole-phrase substitutions in spoken text only. Preserve script spelling and punctuation and reject invalid markup, conflicts and stale application. Both operations are previews by default. Show any blocked substitutions and never partially apply a batch.
 
+### CUE-046
+Find every occurrence from canonical text independently of transcript spelling, returning ordered scene, cue, voice, context, identity, timing source and untimed entries. Manual per-cue ranges MUST override transcript estimates. Reject ambiguous or unrelated manual selections.
+
+### CUE-047
+A playback request MUST produce a labeled, paged reel or a fresh WAV of available instances, expose skipped instances and guide manual timing for the rest. With no playable matches return the list and recovery instructions. Neither playback nor matching text marks a reading correct.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -318,3 +324,15 @@ Setting or removing a reading MUST first preview affected scenes, speakers and b
 - reading-glossary: Inventory uses capitalization, name particles, word length, and Unicode spelling as local heuristics over active dialogue, including drafts. Exact lookup matches case and uses Unicode letters, numbers, marks, connectors, and internal apostrophes to find whole phrases.
 
 - reading-glossary: Substitution scans each line from left to right and uses the longest match at a given position. Inserted readings are used verbatim in a single pass. Setting an identical reading or removing an absent entry reuses the current revision.
+
+- term-reels: Term comparison uses the glossary's case-sensitive whole-phrase lookup over active canonical dialogue, including drafts. The ordered `matches` array uses the glossary's scene, cue, voice, text, before, and after fields plus a one-based `occurrence` within each cue.
+
+- term-reels: A match with a selected raw performance identifies it using `ref`, `source_digest`, and `stage`. Timing uses `estimated`, `explicit`, or `untimed`, with `start_ms` and `end_ms` for timed matches. A manual selector must identify a cue with exactly one occurrence and may be supplied once per cue.
+
+- term-reels: Term comparison uses the batch reel response fields, 180 ms gaps, compact mono pages within the 1 MiB transport limit, and a complete stereo WAV for `--out`. Labels identify the scene, cue, and speaker.
+
+- term-reels: `skipped` identifies each omitted scene, cue, and occurrence with a reason. Guidance explains how to inspect the audio and retry with `--at`. If every match is skipped, the result still includes the matches and guidance, and an export request creates no file.
+
+- term-reels: Estimate each occurrence from the transcript words aligned to that phrase's position, including substitutions. An occurrence with no usable aligned frames remains untimed.
+
+- term-reels: Compact term reel pages cover at most 10 seconds, using the same duration cap as voice comparisons.
