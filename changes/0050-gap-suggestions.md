@@ -21,7 +21,7 @@ Cue MUST produce a new editable draft from ordered cues, selected recordings and
 Without timing evidence Cue MUST report candidate silences and ambiguous associations honestly. Honor supplied manual timing overrides, reject stale templates, preserve the previous draft and avoid committing suggestions as verified anchors.
 
 ### new:gap-suggestions-refine
-Audition MUST isolate a requested cue in context or return ordered windows for all cues. Each refinement creates a separate draft. Moving a boundary and changing hold, offset or level MUST affect the intended parameter only. Preview frames MUST match the corresponding full draft render.
+Audition MUST isolate a requested cue in context or return ordered windows for all cues. Each refinement creates a separate draft. Change only the requested input when refining a boundary, hold, offset or level. Preview frames MUST match the corresponding full draft render. Resizing an inserted effect or offset MUST recompute the gap and move downstream speech once. Preserve independent fixed pauses. Level changes cannot shift speech.
 
 ## Modified
 

@@ -15,7 +15,7 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 5, 7.
 ## Added
 
 ### new:listening-bridge-interval
-listen MUST decode valid half-open windows, return source identity, actual frame interval, duration and label. --out writes a new playable WAV, never overwrites. Reject invalid bounds and conflicting flags without a partial file. Preserve exact samples from a 48 kHz stereo PCM16 master in stereo mode.
+listen MUST decode valid half-open windows, return source identity, actual frame interval, duration and label. --out writes a new playable WAV, never overwrites. Reject invalid bounds and conflicting flags without a partial file. Preserve exact samples from a 48 kHz stereo PCM16 master in stereo mode. Include a brief reminder to choose a remedy under the applicable policy before correcting a defect. Playback grants no approval. Standalone listening requires no project.
 
 ### new:listening-bridge-compact
 Default compact playback MUST return a bounded 16 kHz mono PCM WAV audio_url up to 20 seconds with declared mix method. If averaging cancels an active stereo signal use a stronger channel and disclose it. Preserve a quiet ending rather than normalizing it away.

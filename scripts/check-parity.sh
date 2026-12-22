@@ -31,7 +31,9 @@ clauses() {
 }
 clauses "$work/original" > "$work/required"
 clauses packages/cue/SPEC.md > "$work/active"
-test "$(grep -c '^### CUE-[0-9]' packages/cue/SPEC.md)" -ge 198 || fail "Missing active spec IDs."
+required_count=$(grep -c '^### new:' "$work/original")
+test "$required_count" -gt 0 || fail "No requirements on $base."
+test "$(grep -c '^### CUE-[0-9]' packages/cue/SPEC.md)" -ge "$required_count" || fail "Missing active spec IDs."
 comm -23 "$work/required" "$work/active" > "$work/missing"
 if test -s "$work/missing"; then
     head -3 "$work/missing" >&2

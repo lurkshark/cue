@@ -21,7 +21,7 @@ Build an ordered reel with 180 ms separating clips, return an index mapping each
 Large inline comparisons MUST page within transport limits with actual offsets and exact next_args. Split long clips without loss, preserve order and never duplicate the source tail. A complete export uses stereo and reports its path. Reject conflicting export and page options.
 
 ### new:batch-reels-speakers
-Voice comparison MUST include listening references followed by selected performance excerpts for that voice, using confirmed spans or explicit selection when a take contains multiple speakers. Return unresolved lines separately. Offer level matching with per-clip gain and headroom. Leave original audio unchanged.
+Voice comparison MUST include listening references followed by selected performance excerpts for that voice, using explicit ranges first, then confirmed spans. Without listening references, include the current authorized generation sample locally when available. Never infer upload permission from a comparison. Return unresolved lines separately. Offer level matching with per-clip gain and headroom. Leave original audio unchanged.
 
 ## Modified
 

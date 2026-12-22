@@ -1,6 +1,6 @@
 # Cue
 
-Cue helps an agent turn a story into a radio drama. The [design](cue-design.md) describes the experience. The [Fireweed queue](changes/) defines the rebuild in 86 ordered changes with 198 testable requirements. This branch starts with a Go command boundary, a disposable stub and [original audio fixtures](testdata/radio/README.md). The initial binary deliberately exits with status 2.
+Cue helps an agent turn a story into a radio drama. The [design](cue-design.md) describes the experience. The [Fireweed queue](changes/) defines the rebuild in 86 ordered changes with 212 testable requirements. This branch starts with a Go command boundary, a disposable stub and [original audio fixtures](testdata/radio/README.md). The initial binary deliberately exits with status 2.
 
 ## Goal for the coding agent
 
@@ -29,12 +29,12 @@ fireweed status
 
 | Changes | What the director can demonstrate |
 | --- | --- |
-| 0001–0007 | Discover a nested project, resume intake, edit the bible and write scenes with a narrator or cast. |
-| 0008–0020 | Ingest recordings, distinguish voice reference permissions, hear a bounded page, check words, tones and timing. |
+| 0001–0007 | Discover a nested project, resume intake, edit the bible, write scenes with a narrator or cast and retire or restore scenes. |
+| 0008–0020 | Ingest recordings, manage voice permissions, hear a bounded page, compare speakers and check words, tones and timing. |
 | 0021–0027 | Explain stale decisions, choose a remedy under policy, keep and compare alternate takes. |
 | 0028–0041 | Combine Starlark selections, fix Point Orra’s descending signal, audition alternatives and commit the exact choice after restart. |
 | 0042–0057 | Reuse sounds across rooms, time and duck layers, render stems, revise a stereo program and register a delivery. |
-| 0058–0064 | Reuse pinned recipes and treatments, keep revisions independent and reproduce cold audio with a warm cache. |
+| 0058–0064 | Reuse pinned recipes and treatments, carry pending choices into independent revisions and reproduce cold audio with a warm cache. |
 | 0065–0073 | Direct integrated Seed and layered Drama productions, compare request fingerprints, forecast a script, audition voices and terms. |
 | 0074–0083 | Exercise OpenRouter and queued fal delivery, local limits, cost reconciliation, recovery and deliberate retakes through fake transports. |
 | 0084–0086 | Resume with embedded help alone, independently verify the master and distinguish technical success from creative approval. |
