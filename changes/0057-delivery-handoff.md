@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T230416-87bbc6678267ec055c09cf66
 ---
 
 ## Motivation
@@ -14,13 +16,13 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 6–9.
 
 ## Added
 
-### new:delivery-handoff-playback
+### CUE-141
 Cue MUST lead with the current playable delivery, first listen action, pending decisions, open issues, verified fixes and reusable recordings even when script approvals are pending. If edited, report the last playable version as stale with affected chapters and reasons. If damaged, identify the failure and offer an intact alternative or rebuild. No implicit render.
 
-### new:delivery-handoff-acceptance
+### CUE-142
 Cue MUST record a human program decision against exact revision and media identity. A change creates a new unapproved target while preserving the older decision. Neither program acceptance nor verification may change component approvals. Support reopening a prior decision with a reason.
 
-### new:delivery-handoff-clocks
+### CUE-143
 Delivery review MUST page through the complete long master and transitions. Term playback MUST use confirmed output mappings or explicit current chapter offsets. Never silently transfer source ranges through deletions. Preserve listening coverage by exact stage and identity.
 
 ## Modified
@@ -28,3 +30,23 @@ Delivery review MUST page through the complete long master and transitions. Term
 ## Removed
 
 ## Decisions
+
+- `next` and `status` expose the saved master under `delivery` with `ref`, `digest`, `input_revision`, `duration_ms`, `stale` and runnable `listen_args`. The `next_args` field opens the first listen action in `next`.
+- An unpublished committed master has a delivery review and decision reference without a publication event.
+- The handoff keeps `approvals`, `open_issues` and `issue_outcomes` in their existing shapes and reports available named takes under `reusable_recordings` using their catalog fields.
+- A stale delivery gives scene references and reasons in `affected_chapters`. A failed media check reports the delivery reference, code and recovery hint in `delivery_diagnostic`.
+- Program decisions use the existing token and rationale conventions. `--actor producer` records the producer's reported choice with `agent_reported` attribution. `revise` reopens the decision, and `history delivery:ID` records the delivery's `input_revision` and WAV `digest` on each event.
+- Delivery review uses stage `delivery` on the `program` clock and the existing compact pages with intersecting transitions in program frames. Project status includes delivery listening coverage in `review`, and `history delivery:ID` retains heard intervals under `observations`.
+- `compare --term TEXT --delivery` uses the current saved delivery, and reel index source frames are absolute on the master. An intact confirmed line mapping is eligible for playback and a partially removed mapping needs fresh offsets.
+- `--at SCENE:CUE:START_MS:END_MS` takes current chapter-local bounds. An explicit range outside its chapter returns `INVALID_TERM_SELECTOR` for the affected cue.
+
+## Notes
+
+- The public-boundary evals use synthetic PCM, the injected clock and offline transport. They cover a pending script handoff with an open issue and a verified repair, stale and corrupt master recovery, producer decisions and reopening, separate decisions for identical WAV bytes, long review with a transition and fractional tail, and confirmed, deleted and manual term timing.
+- `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(141|142|143)_' -count=1` compiled and all six new evals failed at runtime. CUE-141 reached the absent playable handoff and corruption diagnostic. CUE-142 reached the absent approval target and `INVALID_DECISION_TARGET` for a registered delivery. CUE-143 reached `INVALID_TAKE_ID` for delivery review and `USAGE` for `--delivery`.
+- `CGO_ENABLED=0 GOPROXY=off fireweed verify delivery-handoff` passed the evals phase. It reported existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060 and CUE-117.
+- Implementation can extend the writable `packages/cue/internal/entry/run.go`, `decide.go`, `review.go`, `compare_term.go` and `help.go`. Project integration can use the writable `packages/cue/internal/project/delivery.go`, `program_artifact.go`, `review_ledger.go`, `review.go`, `review_audio.go` and `term_comparison.go` for existing retained media, transactions, review and reel paths. The public facade compiles without a stub.
+## Provenance
+
+- evals 2026-12-22T23:15:47.310485Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=932 failing=9 passing=923
+
