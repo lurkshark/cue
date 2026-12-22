@@ -43,6 +43,20 @@ type layeredLayer struct {
 	GainDB        float64        `json:"gain_db,omitempty"`
 	Pan           float64        `json:"pan,omitempty"`
 	Acoustics     map[string]any `json:"acoustics,omitempty"`
+	Until         *layeredEnd    `json:"until,omitempty"`
+	CrossfadeMS   int            `json:"crossfade_ms,omitempty"`
+	DuckDB        *float64       `json:"duck_db,omitempty"`
+}
+
+type layeredEnd struct {
+	Anchor string `json:"anchor,omitempty"`
+	Gap    string `json:"gap,omitempty"`
+	After  string `json:"after,omitempty"`
+}
+
+type layeredActivitySpan struct {
+	StartFrame int `json:"start_frame"`
+	EndFrame   int `json:"end_frame"`
 }
 
 type layeredReport struct {
@@ -59,7 +73,8 @@ type layeredReport struct {
 		StartFrame int    `json:"start_frame"`
 		EndFrame   int    `json:"end_frame"`
 	} `json:"speech_spans"`
-	Layers map[string]struct {
+	ActiveSpeechSpans []layeredActivitySpan `json:"active_speech_spans"`
+	Layers            map[string]struct {
 		Digest           string `json:"source_digest"`
 		SourceStartFrame int    `json:"source_start_frame"`
 		SourceEndFrame   int    `json:"source_end_frame"`

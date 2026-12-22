@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T200147-d5862dd1fa2eb08b72d9a08f
 ---
 
 ## Motivation
@@ -14,10 +16,10 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 6–9.
 
 ## Added
 
-### new:beds-and-ducking-bed
+### CUE-121
 Cue MUST repeat ambience to an explicit end anchor, using equal-power overlap and trimming the final repetition to the requested frame. Require enough source for both edges, at least three fade lengths. Reject an empty loop, an end before start and unsupported negative fade.
 
-### new:beds-and-ducking-duck
+### CUE-122
 A negative duck_db MUST lower only the configured layer during speech, with 20 ms detection windows, merged short breaks below 500 ms, an anticipatory ramp up to 120 ms and recovery over 400 ms. Expose active spans. Preserve levels when disabled and avoid treating an empty tail as speech.
 
 ## Modified
@@ -25,3 +27,17 @@ A negative duck_db MUST lower only the configured layer during speech, with 20 m
 ## Removed
 
 ## Decisions
+
+- A layer's `until` object uses the existing anchor selectors `anchor`, `gap`, or `after` to give an exclusive chapter end frame. Omitted or zero `crossfade_ms` joins repetitions without overlap.
+- Detect activity in the compiled dry dialogue on chapter-aligned windows. Report merged intervals as `active_speech_spans` with half-open `start_frame` and `end_frame`, alongside the confirmed cue times in `speech_spans`.
+- Use the full 120 ms anticipation when the chapter contains that much audio before the detected onset. An omitted or zero `duck_db` preserves the layer's configured level.
+
+## Notes
+
+- `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(121|122)_' -count=1 -v` compiled and ran through `cue.RunWith` using synthetic stereo PCM and a transport that rejects HTTP. CUE-121 failed on valid finish and gap loops because the current draft parser rejects `until`. CUE-122's control mix with ducking omitted matched the expected WAV samples, and the zero and negative settings failed because the parser rejects `duck_db`. The invalid-loop cases already return the expected code and subject at the parser.
+- `CGO_ENABLED=0 GOPROXY=off fireweed verify beds-and-ducking` passed the evals phase. It reported existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117. `git diff --check` passed.
+- Implementation can extend the writable draft parser in `packages/cue/internal/project/mix_draft.go`, anchor resolution and reporting in `packages/cue/internal/project/layered_mix.go`, and DSP in `packages/cue/internal/media/dialogue_mix.go`, `audio_splice.go`, and `treatment.go`. The retained facade already builds.
+## Provenance
+
+- evals 2026-12-22T20:07:33.728972Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=833 failing=6 passing=827
+
