@@ -123,11 +123,18 @@ type layeredGapDraft struct {
 
 type layeredSoundDraft struct {
 	digest                 string
-	anchor, gap, after     *string
+	start                  layeredAnchor
+	until                  *layeredAnchor
 	offsetMS               int64
 	trimStartMS, trimEndMS int64
+	crossfadeMS            int64
+	duckDB                 float64
 	normalizePeak          *float64
 	treatment              media.Treatment
+}
+
+type layeredAnchor struct {
+	anchor, gap, after *string
 }
 
 func readLayeredDraft(path string) (layeredDraft, error) {
@@ -188,16 +195,26 @@ func readLayeredDraft(path string) (layeredDraft, error) {
 
 func readLayeredSound(raw json.RawMessage) (layeredSoundDraft, error) {
 	var layer layeredSoundDraft
-	var acoustics json.RawMessage
+	var acoustics, until json.RawMessage
 	err := decodeMixFields(raw, map[string]any{
-		"audio_sha256": &layer.digest, "anchor": &layer.anchor, "gap": &layer.gap, "after": &layer.after,
+		"audio_sha256": &layer.digest, "anchor": &layer.start.anchor, "gap": &layer.start.gap, "after": &layer.start.after,
 		"offset_ms": &layer.offsetMS, "trim_start_ms": &layer.trimStartMS, "trim_end_ms": &layer.trimEndMS,
+		"until": &until, "crossfade_ms": &layer.crossfadeMS, "duck_db": &layer.duckDB,
 		"normalize_peak": &layer.normalizePeak,
 		"fade_in_ms":     &layer.treatment.FadeInMS, "fade_out_ms": &layer.treatment.FadeOutMS,
 		"gain_db": &layer.treatment.GainDB, "pan": &layer.treatment.Pan, "acoustics": &acoustics,
 	})
 	if err == nil && acoustics != nil {
 		layer.treatment.Acoustics, err = DecodeAcoustics(acoustics)
+	}
+	if err == nil && until != nil {
+		layer.until = &layeredAnchor{}
+		err = decodeMixFields(until, map[string]any{
+			"anchor": &layer.until.anchor, "gap": &layer.until.gap, "after": &layer.until.after,
+		})
+		if err != nil {
+			err = fmt.Errorf("until: %w", err)
+		}
 	}
 	if err == nil && layer.digest == "" {
 		err = fmt.Errorf("supply audio_sha256 for the selected recording")

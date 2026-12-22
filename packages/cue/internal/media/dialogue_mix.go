@@ -13,6 +13,18 @@ type DialogueGapSpan struct {
 	EndFrame    int64  `json:"end_frame"`
 }
 
+type SpeechActivitySpan struct {
+	StartFrame int64 `json:"start_frame"`
+	EndFrame   int64 `json:"end_frame"`
+}
+
+const (
+	speechWindow = 20 * (StereoRate / 1000)
+	speechBreak  = 500 * (StereoRate / 1000)
+	duckAttack   = 120 * (StereoRate / 1000)
+	duckRelease  = 400 * (StereoRate / 1000)
+)
+
 // DialogueTimeline keeps the split dialogue and its linear boundary fades
 // together. Fades are applied during summation at full precision.
 type DialogueTimeline struct {
@@ -101,6 +113,67 @@ func CompileDialogue(source Audio, leadFrames int64, gaps []DialogueGap, reserve
 
 func (d DialogueTimeline) Frames() int64 { return d.audio.Frames() }
 
-func (d DialogueTimeline) Mix(layers []PositionedTreatment, tailFrames int64, reserve func(int64) error, check func() error) (Audio, MixLevels, error) {
-	return mixPlacements(d.audio, layers, d.fades, tailFrames, reserve, check)
+// ActiveSpeech measures the audible dry dialogue on chapter-aligned windows.
+func (d DialogueTimeline) ActiveSpeech(reserve func(int64) error, check func() error) ([]SpeechActivitySpan, error) {
+	spans := []SpeechActivitySpan{}
+	fades := d.fades
+	const threshold = quietThreshold * pcmFullScale
+	for start := int64(0); start < d.Frames(); start += speechWindow {
+		if err := check(); err != nil {
+			return nil, err
+		}
+		end := min(start+speechWindow, d.Frames())
+		var leftEnergy, rightEnergy float64
+		for frame := start; frame < end; frame++ {
+			left, right, _ := d.audio.stereoSample(frame)
+			gain := envelopeGainAt(frame, &fades)
+			left, right = left*gain, right*gain
+			leftEnergy += left * left
+			rightEnergy += right * right
+		}
+		if max(leftEnergy, rightEnergy) < threshold*threshold*float64(end-start) {
+			continue
+		}
+		if n := len(spans); n > 0 && start-spans[n-1].EndFrame < speechBreak {
+			spans[n-1].EndFrame = end
+			continue
+		}
+		if err := reserve(32); err != nil {
+			return nil, err
+		}
+		spans = append(spans, SpeechActivitySpan{start, end})
+	}
+	return spans, nil
+}
+
+type duckingEnvelope struct {
+	spans       []SpeechActivitySpan
+	previousEnd int64
+	target      float64
+}
+
+func (d *duckingEnvelope) gainAt(frame int64) float64 {
+	for len(d.spans) > 0 && frame >= d.spans[0].EndFrame {
+		d.previousEnd, d.spans = d.spans[0].EndFrame, d.spans[1:]
+	}
+	var amount float64
+	if d.previousEnd > 0 && frame < d.previousEnd+duckRelease {
+		amount = 1 - float64(frame-d.previousEnd)/duckRelease
+	}
+	if len(d.spans) != 0 {
+		onset := d.spans[0].StartFrame
+		if frame >= onset {
+			return d.target
+		}
+		attackStart := max(0, onset-duckAttack)
+		if frame > attackStart {
+			// When ramps meet in a short break, keep the stronger attenuation.
+			amount = max(amount, float64(frame-attackStart)/float64(onset-attackStart))
+		}
+	}
+	return 1 - amount + d.target*amount
+}
+
+func (d DialogueTimeline) Mix(layers []PositionedTreatment, speech []SpeechActivitySpan, tailFrames int64, reserve func(int64) error, check func() error) (Audio, MixLevels, error) {
+	return mixPlacements(d.audio, layers, d.fades, speech, tailFrames, reserve, check)
 }

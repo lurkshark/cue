@@ -13,10 +13,11 @@ import (
 )
 
 type LayeredMixReport struct {
-	Clock       string                      `json:"clock"`
-	Gaps        []media.DialogueGapSpan     `json:"gaps"`
-	SpeechSpans []layeredSpeechSpan         `json:"speech_spans"`
-	Layers      map[string]layeredSoundSpan `json:"layers"`
+	Clock             string                      `json:"clock"`
+	Gaps              []media.DialogueGapSpan     `json:"gaps"`
+	SpeechSpans       []layeredSpeechSpan         `json:"speech_spans"`
+	ActiveSpeechSpans []media.SpeechActivitySpan  `json:"active_speech_spans"`
+	Layers            map[string]layeredSoundSpan `json:"layers"`
 }
 
 type layeredSpeechSpan struct {
@@ -45,7 +46,6 @@ type preparedLayeredSound struct {
 	placement media.PositionedTreatment
 	span      layeredSoundSpan
 	offset    int64
-	extent    int64
 }
 
 type insertPosition struct {
@@ -133,29 +133,52 @@ func (p *Project) prepareLayeredMix(tx *catalogTx, stored storedScene, take Take
 	lastSound := timeline.Frames()
 	for _, id := range ids {
 		layer := layers[id]
+		placement := layer.placement
 		insert, isInsert := inserts[id]
 		var start int64
 		if isInsert {
 			start = timeline.Gaps[insert.gap].StartFrame + insert.offset
 		} else {
-			start, err = layer.resolveStart(timeline.Frames(), gapStarts, speechEnds)
+			start, err = layer.draft.start.resolve(timeline.Frames(), gapStarts, speechEnds)
 			if err != nil {
 				return layeredMix{}, sceneProblem(ErrInvalidMixDraft, id, err.Error())
 			}
+			start += layer.offset
+			if start < 0 || start > timeline.Frames() {
+				return layeredMix{}, sceneProblem(ErrInvalidMixDraft, id, "the layer must start between chapter zero and dry dialogue end")
+			}
 		}
-		if start > media.MaxStereoWAVFrames-layer.extent {
+		if layer.draft.until != nil {
+			end, err := layer.draft.until.resolve(timeline.Frames(), gapStarts, speechEnds)
+			if err != nil {
+				return layeredMix{}, sceneProblem(ErrInvalidMixDraft, id, "until: "+err.Error())
+			}
+			overlap := media.FrameAtMS(layer.draft.crossfadeMS, media.StereoRate)
+			if err := placement.SetLoop(end-start, overlap); err != nil {
+				return layeredMix{}, sceneProblem(ErrInvalidMixDraft, id, err.Error())
+			}
+		}
+		extent, err := placement.Treatment.Extent(placement.Frames())
+		if err != nil {
+			return layeredMix{}, sceneProblem(ErrInvalidMixDraft, id, err.Error())
+		}
+		if start > media.MaxStereoWAVFrames-extent {
 			return layeredMix{}, sceneProblem(ErrInvalidMixDraft, id, "the layer and its reflections exceed the WAV size limit")
 		}
-		layer.placement.StartFrame = start
-		layer.span.Start, layer.span.DirectEnd, layer.span.End = start, start+layer.placement.Frames(), start+layer.extent
+		placement.StartFrame = start
+		layer.span.Start, layer.span.DirectEnd, layer.span.End = start, start+placement.Frames(), start+extent
 		report.Layers[id] = layer.span
-		placements = append(placements, layer.placement)
+		placements = append(placements, placement)
 		lastSound = max(lastSound, layer.span.End)
 	}
 	if tailFrames > media.MaxStereoWAVFrames-lastSound {
 		return layeredMix{}, sceneProblem(ErrInvalidMixDraft, path, "tail_ms exceeds the remaining WAV size limit")
 	}
-	audio, levels, err := timeline.Mix(placements, tailFrames, reserve, check)
+	report.ActiveSpeechSpans, err = timeline.ActiveSpeech(reserve, check)
+	if err != nil {
+		return layeredMix{}, err
+	}
+	audio, levels, err := timeline.Mix(placements, report.ActiveSpeechSpans, tailFrames, reserve, check)
 	return layeredMix{report: report, audio: audio, levels: levels}, err
 }
 
@@ -203,6 +226,12 @@ func (p *Project) prepareLayeredSound(tx *catalogTx, cue string, draft layeredSo
 	if draft.offsetMS < -maxOffset || draft.offsetMS > maxOffset {
 		return invalid("offset_ms exceeds the WAV size limit")
 	}
+	if draft.crossfadeMS < 0 || draft.crossfadeMS > 0 && draft.until == nil {
+		return invalid("use a nonnegative crossfade_ms and supply until for a loop crossfade")
+	}
+	if draft.duckDB > 0 {
+		return invalid("duck_db must be zero or negative")
+	}
 	// Keep enough numeric headroom for filters, pan, all returns, and the final sum.
 	maxGain := math.MaxFloat64 / (32768 * 16 * float64(1+media.MaxReflections) * float64(count+1))
 	if math.Pow(10, draft.treatment.GainDB/20) > maxGain {
@@ -232,10 +261,6 @@ func (p *Project) prepareLayeredSound(tx *catalogTx, cue string, draft layeredSo
 	if err != nil {
 		return invalid(err.Error())
 	}
-	extent, err := draft.treatment.Extent(clip.Frames())
-	if err != nil {
-		return invalid(err.Error())
-	}
 	gain := 1.0
 	if draft.normalizePeak != nil {
 		gain, err = clip.PeakNormalization(*draft.normalizePeak, tx.ctx.Err)
@@ -244,8 +269,8 @@ func (p *Project) prepareLayeredSound(tx *catalogTx, cue string, draft layeredSo
 		}
 	}
 	return preparedLayeredSound{
-		draft: draft, offset: draft.offsetMS * (media.StereoRate / 1000), extent: extent,
-		placement: media.PositionedTreatment{Audio: clip, Name: cue, Treatment: draft.treatment, InputGain: gain},
+		draft: draft, offset: draft.offsetMS * (media.StereoRate / 1000),
+		placement: media.PositionedTreatment{Audio: clip, Name: cue, Treatment: draft.treatment, InputGain: gain, DuckDB: draft.duckDB},
 		span:      layeredSoundSpan{SourceDigest: take.Digest, SourceStart: start, SourceEnd: end},
 	}, nil
 }
@@ -287,7 +312,10 @@ func planLayeredGaps(drafts []layeredGapDraft, take Take, speech []layeredSpeech
 				if !ok || repeated {
 					return nil, nil, sceneProblem(ErrInvalidMixDraft, cue, "give each inserted cue a layer and list it only once")
 				}
-				if layer.offset < 0 || layer.draft.anchor != nil || layer.draft.gap != nil || layer.draft.after != nil {
+				if layer.draft.until != nil {
+					return nil, nil, sceneProblem(ErrInvalidMixDraft, cue, "use until on a standalone layer")
+				}
+				if layer.offset < 0 || layer.draft.start != (layeredAnchor{}) {
 					return nil, nil, sceneProblem(ErrInvalidMixDraft, cue, "inserted layers use a nonnegative offset_ms within the effects list")
 				}
 				if layer.offset+layer.placement.Frames() > media.MaxStereoWAVFrames-gap.Frames {
@@ -322,9 +350,9 @@ func rebaseDialogueFrame(frame, lead int64, gaps []media.DialogueGapSpan, atStar
 	return frame + previous.EndFrame - previous.SourceFrame
 }
 
-func (s preparedLayeredSound) resolveStart(finish int64, gaps, speechEnds map[string]int64) (int64, error) {
+func (a layeredAnchor) resolve(finish int64, gaps, speechEnds map[string]int64) (int64, error) {
 	var count int
-	for _, selector := range []*string{s.draft.anchor, s.draft.gap, s.draft.after} {
+	for _, selector := range []*string{a.anchor, a.gap, a.after} {
 		if selector != nil {
 			count++
 		}
@@ -332,31 +360,27 @@ func (s preparedLayeredSound) resolveStart(finish int64, gaps, speechEnds map[st
 	if count != 1 {
 		return 0, errors.New("choose exactly one of anchor, gap, or after")
 	}
-	var start int64
-	var found bool
 	switch {
-	case s.draft.gap != nil:
-		start, found = gaps[*s.draft.gap]
+	case a.gap != nil:
+		frame, found := gaps[*a.gap]
 		if !found {
-			return 0, fmt.Errorf("unknown gap %q", *s.draft.gap)
+			return 0, fmt.Errorf("unknown gap %q", *a.gap)
 		}
-	case s.draft.after != nil:
-		start, found = speechEnds[*s.draft.after]
+		return frame, nil
+	case a.after != nil:
+		frame, found := speechEnds[*a.after]
 		if !found {
-			return 0, fmt.Errorf("confirm dialogue cue %q on the selected take with cue mark", *s.draft.after)
+			return 0, fmt.Errorf("confirm dialogue cue %q on the selected take with cue mark", *a.after)
 		}
+		return frame, nil
 	default:
-		switch *s.draft.anchor {
+		switch *a.anchor {
 		case "start":
+			return 0, nil
 		case "finish":
-			start = finish
+			return finish, nil
 		default:
 			return 0, errors.New("anchor must be start or finish")
 		}
 	}
-	start += s.offset
-	if start < 0 || start > finish {
-		return 0, errors.New("the layer must start between chapter zero and dry dialogue end")
-	}
-	return start, nil
 }

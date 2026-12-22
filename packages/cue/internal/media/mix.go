@@ -276,6 +276,37 @@ type PositionedTreatment struct {
 	Name                      string
 	Treatment                 Treatment
 	InputGain                 float64 // Zero is the default unity gain.
+	DuckDB                    float64
+	loop                      audioLoop
+}
+
+func (p *PositionedTreatment) SetLoop(frames, overlap int64) error {
+	loop, err := newAudioLoop(p.Audio.Frames(), frames, overlap)
+	if err != nil {
+		return err
+	}
+	p.loop = loop
+	return nil
+}
+
+func (p PositionedTreatment) Frames() int64 {
+	if p.loop.frames != 0 {
+		return p.loop.frames
+	}
+	return p.Audio.Frames()
+}
+
+func (p PositionedTreatment) sourceParts(yield func(int64, Audio) bool) {
+	if p.loop.frames == 0 {
+		yield(0, p.Audio)
+		return
+	}
+	for start := int64(0); start <= p.loop.lastStart; start += p.loop.stride {
+		length := min(p.Audio.Frames(), p.loop.frames-start)
+		if !yield(start, p.Audio.selection(0, length)) {
+			return
+		}
+	}
 }
 
 // GainEnvelope operates in the finished dry signal's working frame clock.
@@ -287,10 +318,10 @@ type GainEnvelope struct {
 // MixPlacements accumulates the performance and every treatment at full
 // precision. Only the final sum is rounded and checked for PCM16 headroom.
 func MixPlacements(base Audio, placements []PositionedTreatment, envelopes []GainEnvelope, reserve func(int64) error, check func() error) (Audio, MixLevels, error) {
-	return mixPlacements(base, placements, envelopes, 0, reserve, check)
+	return mixPlacements(base, placements, envelopes, nil, 0, reserve, check)
 }
 
-func mixPlacements(base Audio, placements []PositionedTreatment, envelopes []GainEnvelope, tailFrames int64, reserve func(int64) error, check func() error) (Audio, MixLevels, error) {
+func mixPlacements(base Audio, placements []PositionedTreatment, envelopes []GainEnvelope, speech []SpeechActivitySpan, tailFrames int64, reserve func(int64) error, check func() error) (Audio, MixLevels, error) {
 	var levels MixLevels
 	var end int64
 	start := int64(MaxStereoWAVFrames)
@@ -348,19 +379,36 @@ func mixPlacements(base Audio, placements []PositionedTreatment, envelopes []Gai
 		return Audio{}, levels, err
 	}
 	for i, p := range placements {
-		if err := p.treatedFrames(p.Treatment, p.InputGain, extents[i], reserve, check, func(frame int64, left, right float64, _ bool) error {
-			dst := &sum[p.StartFrame-start+frame]
+		duck := duckingEnvelope{spans: speech}
+		if p.DuckDB < 0 {
+			duck.target = math.Pow(10, p.DuckDB/20)
+		}
+		if err := p.treatedFrames(extents[i], reserve, check, func(frame int64, left, right float64, _ bool) error {
+			chapterFrame := p.StartFrame + frame
+			dst := &sum[chapterFrame-start]
+			if p.DuckDB < 0 {
+				gain := duck.gainAt(chapterFrame)
+				left, right = left*gain, right*gain
+			}
 			dst[0] += left
 			dst[1] += right
 			return nil
 		}); err != nil {
 			return Audio{}, levels, err
 		}
-		if err := appendSpans(p.Audio, p.StartFrame, p.Name); err != nil {
+		recordParts := func(delay int64) error {
+			for offset, source := range p.sourceParts {
+				if err := appendSpans(source, p.StartFrame+delay+offset, p.Name); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		if err := recordParts(0); err != nil {
 			return Audio{}, levels, err
 		}
 		for _, reflection := range p.Treatment.Acoustics.Reflections {
-			if err := appendSpans(p.Audio, p.StartFrame+FrameAtMS(reflection.DelayMS, StereoRate), p.Name); err != nil {
+			if err := recordParts(FrameAtMS(reflection.DelayMS, StereoRate)); err != nil {
 				return Audio{}, levels, err
 			}
 		}
@@ -374,15 +422,7 @@ func mixPlacements(base Audio, placements []PositionedTreatment, envelopes []Gai
 				return Audio{}, levels, err
 			}
 		}
-		if len(envelopes) != 0 && frame >= envelopes[0].End {
-			envelopes = envelopes[1:]
-		}
-		gain := 1.0
-		if len(envelopes) != 0 && frame >= envelopes[0].Start {
-			e := envelopes[0]
-			fade := fadeLevel(frame-e.Start, e.End-e.Start, e.FadeIn, e.FadeOut)
-			gain = 1 - fade + e.Target*fade
-		}
+		gain := envelopeGainAt(frame, &envelopes)
 		offset := frame * StereoFrameBytes
 		stereo := [2]float64{float64(pcm16(out.pcm[offset:])) * gain, float64(pcm16(out.pcm[offset+2:])) * gain}
 		if start <= frame && frame < end {
@@ -410,4 +450,16 @@ func mixPlacements(base Audio, placements []PositionedTreatment, envelopes []Gai
 	}
 	digest, err := out.WAVDigest(check)
 	return out.WithEditMap("mix", digest, spans, nil), levels, err
+}
+
+func envelopeGainAt(frame int64, envelopes *[]GainEnvelope) float64 {
+	for len(*envelopes) != 0 && frame >= (*envelopes)[0].End {
+		*envelopes = (*envelopes)[1:]
+	}
+	if len(*envelopes) == 0 || frame < (*envelopes)[0].Start {
+		return 1
+	}
+	e := (*envelopes)[0]
+	fade := fadeLevel(frame-e.Start, e.End-e.Start, e.FadeIn, e.FadeOut)
+	return 1 - fade + e.Target*fade
 }

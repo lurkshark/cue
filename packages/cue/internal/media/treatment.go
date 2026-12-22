@@ -121,7 +121,8 @@ func (a Audio) Treat(s Treatment, reserve func(int64) error, check func() error)
 			return Audio{}, err
 		}
 	}
-	err = a.treatedFrames(s, 1, outFrames, reserve, check, func(frame int64, left, right float64, clipped bool) error {
+	input := PositionedTreatment{Audio: a, Treatment: s}
+	err = input.treatedFrames(outFrames, reserve, check, func(frame int64, left, right float64, clipped bool) error {
 		if clipped || max(math.Abs(left), math.Abs(right)) > 32768 {
 			if err := out.markClipped(frame, reserve); err != nil {
 				return err
@@ -139,10 +140,15 @@ func (a Audio) encodeTreatmentFrame(frame int64, left, right float64) {
 	binary.LittleEndian.PutUint16(pcm[2:], treatmentPCM(right))
 }
 
+func (a Audio) stereoSample(frame int64) (left, right float64, clipped bool) {
+	offset := frame * StereoFrameBytes
+	return float64(pcm16(a.pcm[offset:])), float64(pcm16(a.pcm[offset+2:])), a.clipped != nil && a.clipped[frame]
+}
+
 // Each return reads the same filtered input and writes once into a bounded
 // delay line. Callers can sum the unencoded samples on their output clock.
-func (a Audio) treatedFrames(s Treatment, inputGain float64, outFrames int64, reserve func(int64) error, check func() error, emit func(int64, float64, float64, bool) error) error {
-	frames := a.Frames()
+func (p PositionedTreatment) treatedFrames(outFrames int64, reserve func(int64) error, check func() error, emit func(int64, float64, float64, bool) error) error {
+	frames, s, inputGain := p.Frames(), p.Treatment, p.InputGain
 	if inputGain == 0 {
 		inputGain = 1
 	}
@@ -172,6 +178,10 @@ func (a Audio) treatedFrames(s Treatment, inputGain float64, outFrames int64, re
 	// The same gain feeds every linear stage. Carry it separately through
 	// those stages so very large gains cannot overflow filter or delay state.
 	gain := math.Pow(10, s.GainDB/20)
+	sampleAt := p.Audio.stereoSample
+	if p.loop.frames != 0 {
+		sampleAt = func(frame int64) (float64, float64, bool) { return p.loop.sample(p.Audio, frame) }
+	}
 	for frame := range outFrames {
 		if frame%4096 == 0 {
 			if err := check(); err != nil {
@@ -184,12 +194,12 @@ func (a Audio) treatedFrames(s Treatment, inputGain float64, outFrames int64, re
 			mixed, wet[index] = wet[index], treatmentFrame{}
 		}
 		if frame < frames {
-			offset := frame * StereoFrameBytes
 			fade := inputGain * fadeLevel(frame, frames, fadeIn, fadeOut)
-			left := filters[0].apply(float64(pcm16(a.pcm[offset:])) * fade)
-			right := filters[1].apply(float64(pcm16(a.pcm[offset+2:])) * fade)
+			left, right, clipped := sampleAt(frame)
+			left = filters[0].apply(left * fade)
+			right = filters[1].apply(right * fade)
 			mid := (left + right) * 0.5
-			clipped := fade != 0 && a.clipped != nil && a.clipped[frame]
+			clipped = fade != 0 && clipped
 			for i := range acoustics.Reflections {
 				r := &returns[i]
 				dst := &wet[(frame+r.delay)%int64(len(wet))]

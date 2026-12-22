@@ -209,6 +209,38 @@ func overlapWeights(frame, overlap int64) (incoming, outgoing float64) {
 	return math.Sincos(position * math.Pi / 2)
 }
 
+// audioLoop describes a repeated selection without allocating additional PCM.
+type audioLoop struct {
+	frames, stride, overlap, lastStart int64
+}
+
+func newAudioLoop(sourceFrames, frames, overlap int64) (audioLoop, error) {
+	if sourceFrames <= 0 || frames <= 0 {
+		return audioLoop{}, errors.New("a loop requires nonempty source and an end after its start")
+	}
+	if overlap < 0 || overlap > sourceFrames/3 {
+		return audioLoop{}, errors.New("crossfade_ms must be nonnegative and the source must contain at least three fade lengths")
+	}
+	stride := sourceFrames - overlap
+	// Start a new repetition only if the preceding one cannot reach the end.
+	lastStart := (max(0, frames-sourceFrames) + stride - 1) / stride * stride
+	return audioLoop{frames: frames, stride: stride, overlap: overlap, lastStart: lastStart}, nil
+}
+
+func (l audioLoop) sample(a Audio, frame int64) (left, right float64, clipped bool) {
+	start := min(frame/l.stride*l.stride, l.lastStart)
+	local := frame - start
+	left, right, clipped = a.stereoSample(local)
+	if start > 0 && local < l.overlap {
+		incoming, outgoing := overlapWeights(local, l.overlap)
+		priorLeft, priorRight, priorClipped := a.stereoSample(local + l.stride)
+		left = priorLeft*outgoing + left*incoming
+		right = priorRight*outgoing + right*incoming
+		clipped = clipped && incoming != 0 || priorClipped && outgoing != 0
+	}
+	return left, right, clipped
+}
+
 func pcm16(pcm []byte) int16 { return int16(binary.LittleEndian.Uint16(pcm)) }
 
 func (a Audio) Insert(at int64, material Audio, overlap int64, reserve func(int64) error, check func() error) (Audio, error) {

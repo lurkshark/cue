@@ -368,6 +368,12 @@ Cue MUST resolve isolated selected effects, ambience and imported music by cue a
 ### CUE-120
 An effect insert MUST advance the next line by each ordered offset and trimmed direct duration plus the final hold, which defaults to zero. Recalculate from source frames after every trim. Place subsequent effects relative to the preceding direct end. Reflections may overlap later speech and extend the render without delaying dialogue. Reject invalid or repeated effect IDs, negative insert offsets and nonquiet cuts.
 
+### CUE-121
+Cue MUST repeat ambience to an explicit end anchor, using equal-power overlap and trimming the final repetition to the requested frame. Require enough source for both edges, at least three fade lengths. Reject an empty loop, an end before start and unsupported negative fade.
+
+### CUE-122
+A negative duck_db MUST lower only the configured layer during speech, with 20 ms detection windows, merged short breaks below 500 ms, an anticipatory ramp up to 120 ms and recovery over 400 ms. Expose active spans. Preserve levels when disabled and avoid treating an empty tail as speech.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -909,3 +915,13 @@ An effect insert MUST advance the next line by each ordered offset and trimmed d
 - layered-dialogue: A gap on a confirmed line's start shifts that line, and a gap on its end follows the line. Tail silence follows the later of dry dialogue end and the final treated layer frame.
 
 - layered-dialogue: An omitted gap or layer collection is empty. Normalize a nonsilent trimmed signal to a target above zero and at most one.
+
+- beds-and-ducking: A layer's `until` object uses the existing anchor selectors `anchor`, `gap`, or `after` to give an exclusive chapter end frame. Omitted or zero `crossfade_ms` joins repetitions without overlap.
+
+- beds-and-ducking: Detect activity in the compiled dry dialogue on chapter-aligned windows. Report merged intervals as `active_speech_spans` with half-open `start_frame` and `end_frame`, alongside the confirmed cue times in `speech_spans`.
+
+- beds-and-ducking: Use the full 120 ms anticipation when the chapter contains that much audio before the detected onset. An omitted or zero `duck_db` preserves the layer's configured level.
+
+- beds-and-ducking: A positive `crossfade_ms` requires a standalone `until` loop. Normalize from the trimmed source and apply treatment across the looped direct span, with reflections retaining their ordinary decay after the endpoint.
+
+- beds-and-ducking: A window is active at −50 dBFS RMS or above in either dry dialogue channel after boundary fades. Ducking ramps linearly in amplitude over the treated layer, using the stronger attenuation when ramps meet, and positive `duck_db` is invalid.
