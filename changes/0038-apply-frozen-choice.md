@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261222T165406-7cdff72edd9a446faea4ee8d
 ---
 
 ## Motivation
@@ -16,13 +18,13 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 4, 6, 8
 
 ## Added
 
-### new:apply-frozen-choice-choose
+### CUE-098
 Apply MUST validate project, base revision, exact inputs, renderer, policy, decisions, caller and expiry, then commit the chosen saved operations once and issue a durable receipt without reevaluating scripts. Corresponding full-render frames MUST equal the stereo audition. Keep the source and link the chosen comparison. Recompute affected issues on apply. A new overlapping defect, changed evidence or superseded remedy blocks a saved option even with unchanged audio.
 
-### new:apply-frozen-choice-conflict
+### CUE-099
 Reject expired, foreign, stale, altered or unauthorized choices and siblings of a committed choice with explicit reason and fresh-preview guidance. Competing writers can commit only one alternative. A listening note alone MUST NOT invalidate an otherwise applicable plan. A note advances the decision token without changing the underlying approval or proposal applicability.
 
-### new:apply-frozen-choice-receipt
+### CUE-100
 A repeated successful apply MUST return that specific historical receipt without reactivating it after newer work. next MUST expose pending choices or the affected verification window after selection. Reject verifying a discarded alternative as the chosen repair.
 
 ## Modified
@@ -30,3 +32,17 @@ A repeated successful apply MUST return that specific historical receipt without
 ## Removed
 
 ## Decisions
+
+- Apply returns a `receipt` with the existing run receipt fields and a `proposal` field for the selected comparison member. `cue history PROPOSAL_ID` returns the same receipt under `receipt` alongside the current project identity and revision.
+- The CLI records the apply actor as `agent`. A producer's required remedy choice follows the existing `cue decide issue:ID --actor producer` convention.
+
+## Notes
+
+- `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_09[89]_|^Test_CUE_100_' -count=1` built and reached the public facade. All eight new evals have runtime fail-first evidence across CUE-098–100. Valid `cue apply` calls return `USAGE`, and `cue next` returns the raw issue excerpt without exposing pending choices.
+- The evals use separate processes, offline transports and synthetic PCM. They cover the changed recipe and fresh cache, exact stereo frames, source and frozen WAV damage, expiry, foreign projects, content and policy changes, new overlapping and shifted issues, changed evidence, supersession, listening notes, competing writers, receipt retries and verification of the selected edit.
+- `CGO_ENABLED=0 GOPROXY=off fireweed verify apply-frozen-choice` passed the evals phase. It reported existing B02 case-count warnings for CUE-005, CUE-013, CUE-018 and CUE-060. `CGO_ENABLED=0 GOPROXY=off go test -count=1 ./... -skip '^Test_CUE_09[89]_|^Test_CUE_100_'` passed the existing suite.
+- Implementation can use the writable command dispatch, help, history and handoff paths in `packages/cue/internal/entry/run.go`, `help.go`, `proposals.go` and `issues.go`. The writable catalog transaction, repair validation and verification paths are in `packages/cue/internal/project/proposals.go`, `run_commit.go`, `repair.go` and `issue_verification.go`. The retained facade supplies the fail-first diagnostic, so no stub is needed.
+## Provenance
+
+- evals 2026-12-22T17:02:59.920251Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=660 failing=18 passing=640
+
