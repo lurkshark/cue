@@ -69,6 +69,9 @@ type verificationWindow struct {
 }
 
 func issueWithPlayback(root, projectID string, issue project.Issue) issuePlayback {
+	if issue.UnavailableEvidence == issue.Ref {
+		return issuePlayback{Issue: issue}
+	}
 	return issuePlayback{issue, cliargs.IssuePlayback(issue.Ref, issue.StartMS, issue.EndMS, projectID, root)}
 }
 
@@ -85,6 +88,9 @@ func issueDetail(root string, identity project.Identity, issue project.Issue, po
 		next = scopedArgs(root, "history", project.IssuePrefix+issue.ID)
 	case issue.Resolution != nil:
 		step := selectedIssueStep(root, playback)
+		guidance, next = step.Task, step.NextArgs
+	case issue.UnavailableEvidence != "":
+		step := unavailableAudioStep(root, issue.Scene, issue.UnavailableEvidence)
 		guidance, next = step.Task, step.NextArgs
 	default:
 		guidance = issueGuidance(issue, policy.Policy)
@@ -121,11 +127,11 @@ func issueGuidance(issue project.Issue, policy string) string {
 }
 
 func selectedIssueStep(root string, issue issuePlayback) productionStep {
-	step := productionStep{Stage: "issue", NextArgs: issue.ListenArgs}
+	step := productionStep{Stage: "issue", Scene: issue.Scene, MediaStage: issue.Stage,
+		Clock: project.ReviewClock(issue.Stage), NextArgs: issue.ListenArgs}
 	subject := " for issue " + issue.ID + " in " + issue.Scene
-	if issue.EvidenceUnavailable {
-		step.Task = "Restore the exact retained audio" + subject + " and retry playback before resuming the selected remedy. For different audio, file a fresh report and record a new decision against its evidence."
-		return step
+	if issue.UnavailableEvidence != "" {
+		return unavailableAudioStep(root, issue.Scene, issue.UnavailableEvidence)
 	}
 	switch issue.Resolution.Action {
 	case "edit":
@@ -143,6 +149,15 @@ func selectedIssueStep(root string, issue issuePlayback) productionStep {
 				step.VerificationWindow.Issue = issue.ID
 				step.VerificationWindow.Version = issue.IssueVersion
 			}
+			step.MediaStage = project.EditReviewStage
+			switch {
+			case strings.HasPrefix(issue.RepairRef, project.MixArtifactPrefix):
+				step.MediaStage = project.ProgramReviewStage
+			case strings.HasPrefix(issue.RepairRef, project.PlacementMixPrefix):
+				step.MediaStage = project.MixReviewStage
+			}
+			step.Clock = project.ReviewClock(step.MediaStage)
+			step.SampleRate = media.StereoRate
 			step.NextArgs = scopedArgs(root, "listen", issue.RepairRef, strconv.FormatInt(start, 10), strconv.FormatInt(end, 10), "--compact")
 			step.Task = "Recheck the changed passage" + subject + " on the " + location + ", then use cue verify " +
 				issue.ID + " " + issue.IssueVersion + " pass|fail " + issue.RepairRef +
@@ -160,7 +175,7 @@ func selectedIssueStep(root string, issue issuePlayback) productionStep {
 
 func regenerationStep(root string, issue issuePlayback) productionStep {
 	scene := strings.TrimPrefix(issue.Scene, project.ScenePrefix)
-	step := productionStep{Stage: "issue", NextArgs: scopedArgs(root, "context", scene),
+	step := productionStep{Stage: "issue", Scene: issue.Scene, NextArgs: scopedArgs(root, "context", scene),
 		Task: "Draft revised direction for issue " + issue.ID + " using the evidence and scene context. Any purchase requires separate authorization."}
 	task := issue.Regeneration
 	if task == nil {
@@ -206,11 +221,11 @@ func regenerationStep(root string, issue issuePlayback) productionStep {
 		step.NextArgs = scopedArgs(root, "takes", scene)
 		step.Task += keep
 	case task.Grant != "":
-		step.NextArgs = scopedArgs(root, "submit", task.Quote, "--grant", task.Grant)
-		step.Task = "Review the revised quote and its separate authorization before submitting the retake."
+		step.NextArgs = scopedArgs(root, "show", task.Quote)
+		step.Task = "Review the revised quote and its separate authorization before ordering the retake."
 	case task.RequestDigest != "":
-		step.NextArgs = scopedArgs(root, "estimate", scene)
-		step.Task = "Review the quote for the revised request and obtain separate producer spending authorization."
+		step.NextArgs = scopedArgs(root, "plan", scene)
+		step.Task = "Inspect the revised recording plan, then use cue estimate for a fresh quote and obtain separate producer spending authorization."
 	}
 	if issue.Resolution.Policy == "delegated" && issue.Resolution.Actor == "agent" {
 		step.Task += " The producer must confirm regeneration with cue decide issue:" + issue.ID +
@@ -364,38 +379,6 @@ type openIssue struct {
 	Remedies       []project.IssueRemedy            `json:"remedies"`
 	Recommendation string                           `json:"recommendation"`
 	Tradeoffs      map[string]project.IssueTradeoff `json:"tradeoffs"`
-}
-
-func nextWithIssues(override, root string, state project.Production) intakeResult {
-	result := nextIntake(override, state)
-	result.IssueOutcomes = state.IssueOutcomes
-	result.PendingChoices = state.PendingChoices
-	if len(state.PendingChoices) != 0 && len(state.OpenIssues) == 0 &&
-		(state.SelectedIssue == nil || state.SelectedIssue.Resolution.Action == "edit") {
-		planned := result.productionStep
-		result.PlannedWork = &planned
-		result.productionStep = productionStep{
-			Stage: "proposal", NextArgs: scopedArgs(root, "proposals"),
-			Task: "Compare the saved auditions, then use cue apply PROPOSAL --reason TEXT to select an option and record why.",
-		}
-		return result
-	}
-	if len(state.OpenIssues) == 0 && state.SelectedIssue == nil {
-		return result
-	}
-	planned := result.productionStep
-	result.PlannedWork = &planned
-	if len(state.OpenIssues) == 0 {
-		result.productionStep = selectedIssueStep(root, issueWithPlayback(root, state.Project, *state.SelectedIssue))
-		result.Regeneration = state.SelectedIssue.Regeneration
-		return result
-	}
-	result.OpenIssues = openIssueSummaries(state.OpenIssues)
-	issue := state.OpenIssues[0]
-	result.productionStep = productionStep{
-		Stage: "issue", Task: issueGuidance(issue, result.Policy), NextArgs: scopedArgs(root, "issues", issue.ID),
-	}
-	return result
 }
 
 func openIssueSummaries(issues []project.Issue) []openIssue {

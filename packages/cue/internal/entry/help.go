@@ -70,12 +70,12 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"next", []string{"cue [--project DIR] next"},
-		"Resume by listening to the saved program master when one exists. Cue flags changed chapters on a stale delivery and offers recovery if the master is damaged. The task explains who acts and why. Run next_args as arguments to cue after replacing any indicated placeholders. A pending issue leads to its evidence and remedy choices under the current editorial policy. A selected remedy leads to its follow-up task. The ordinary production step appears in planned_work. Current passing checks appear in issue_outcomes. When there is billing activity, billing shows the budget, jobs, and recovery commands for outstanding charges.",
-		[]string{"cue --project ./production next"},
+		"Resume one action at a time. Cue leads with outstanding charges and interrupted orders, then producer authority, comparisons or verification, production work, and approvals. A playable master stays available in delivery.listen_args, with changed chapters identified when the delivery is stale. Run next_args as arguments to cue after replacing any indicated placeholders. A read action includes its project and expected revision. Keep those arguments together and rerun cue next if the revision conflicts. Use cue status for the full roster and billing ledger, cue context SCENE for missing inputs and decisions, and cue review REF to resume listening on the indicated clock. Follow learn for help with the current action.",
+		[]string{"cue next", "cue --project ./production next"},
 	},
 	{
 		"status", []string{"cue [--project DIR] status [SCENE]"},
-		"List imported sources and voices, active scenes in playback order, and retired scenes. See each review target's approval state, blockers, and current decision token. Project status includes saved delivery playback and listening coverage. Supply a scene ID or scene:ID to focus on its script, used voices, selected takes, and scene, with readiness and reported listening coverage.",
+		"List imported sources and voices, active scenes in playback order, and retired scenes. See each active review target's approval state, blockers, and current decision token. Project status includes saved delivery playback, listening coverage, and billing activity, including charges for retired scenes. Supply a scene ID or scene:ID to focus on its readiness, reviews, and decisions.",
 		[]string{"cue status", "cue status 01"},
 	},
 	{
@@ -391,7 +391,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"context", []string{"cue [--project DIR] context ID"},
-		"Read the scene's brief, cited source text, script, used voice cards, strategy guidance, and adapter direction guide. Supply the bare scene ID.",
+		"Read a scene's brief, cited source, script, used voices, strategy guidance, missing inputs, related decisions, and billing activity. Review frames use the reported clock and rate. Raw recordings use the original source clock and source_sample_rate. Use learn for help with the scene's current work. Supply a bare scene ID or scene:ID.",
 		[]string{"cue context 01"},
 	},
 	{

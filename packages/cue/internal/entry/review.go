@@ -99,7 +99,7 @@ func openReviewPage(p *project.Project, ref string, number int64, handles audioH
 	}
 	rate := page.Source.SampleRate
 	result := listenResult{
-		Identity: &id, Digest: page.Source.Digest, Stage: page.Source.Stage,
+		Identity: &id, Digest: page.Source.Digest, Stage: page.Source.Stage, Clock: project.ReviewClock(page.Source.Stage),
 		SourceSampleRate: rate, StartFrame: page.StartFrame, EndFrame: page.EndFrame,
 		DurationMS: media.DurationMS(page.EndFrame-page.StartFrame, rate),
 		Label:      fmt.Sprintf("%s %s review page %d", ref, page.Source.Stage, number),
@@ -107,7 +107,6 @@ func openReviewPage(p *project.Project, ref string, number int64, handles audioH
 		Guidance: listenGuidance, IssueReport: newIssueReport(p.RootPath(), page.Source.Scene, page.Source.Ref, page.Source.Digest),
 	}
 	if page.Source.Stage == project.DeliveryReviewStage {
-		result.Clock = project.ProgramReviewStage
 		result.IssueReport = newIssueReport(p.RootPath(), "", "", "")
 	}
 	receipt := playbackReceipt{
@@ -120,7 +119,7 @@ func openReviewPage(p *project.Project, ref string, number int64, handles audioH
 	}
 	var policy *project.EditorialPolicy
 	guidance := reviewExportGuidance
-	if page.TimeMap != nil || result.Clock != "" {
+	if page.TimeMap != nil || page.Source.Stage == project.DeliveryReviewStage {
 		guidance += " Use absolute milliseconds on the cited audio's timeline for heard reports."
 	}
 	if number == 1 {

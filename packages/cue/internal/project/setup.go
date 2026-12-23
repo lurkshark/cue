@@ -25,9 +25,10 @@ type Production struct {
 	Approvals          []ApprovalStatus
 	RevisionRequest    string
 	OpenIssues         []Issue
-	SelectedIssue      *Issue
+	SelectedIssues     []Issue
 	IssueOutcomes      []IssueOutcome
 	PendingChoices     []ProposalSummary
+	ObsoleteChoices    bool
 	Delivery           *DeliveryHandoff
 	DeliveryDiagnostic error
 	DeliveryReview     []ReviewCoverage
@@ -92,17 +93,26 @@ func (p *Project) production(mode ProductionView, now time.Time) (Production, er
 			}
 		}
 	}
-	if err := p.resumeIssues(tx, &state, now); err != nil {
+	if err := p.resumeIssues(tx, &state, mode, now); err != nil {
 		return state, err
 	}
-	if mode == ProductionResume && (state.SelectedIssue == nil || state.SelectedIssue.RepairRef == "") {
+	if mode == ProductionResume {
 		proposals, err := p.proposalsAt(tx, state.Identity, "", now)
 		if err != nil {
 			return state, err
 		}
 		for _, proposal := range proposals {
+			if !proposal.hasActiveScenes(state.Scenes) {
+				continue
+			}
 			if proposal.Applicability == "applicable" {
 				state.PendingChoices = append(state.PendingChoices, proposal.ProposalSummary)
+			} else if !state.ObsoleteChoices {
+				selected, err := tx.selectedProposal(state.Project, proposal.ComparisonID)
+				if err != nil {
+					return state, err
+				}
+				state.ObsoleteChoices = selected == ""
 			}
 		}
 	}
@@ -110,13 +120,13 @@ func (p *Project) production(mode ProductionView, now time.Time) (Production, er
 	if err != nil {
 		return state, err
 	}
+	if state.Budget, err = tx.spendBudget(); err != nil {
+		return state, err
+	}
+	if state.SpendAttempts, err = tx.spendAttempts(); err != nil {
+		return state, err
+	}
 	if mode == ProductionResume {
-		if state.Budget, err = tx.spendBudget(); err != nil {
-			return state, err
-		}
-		if state.SpendAttempts, err = tx.spendAttempts(); err != nil {
-			return state, err
-		}
 		state.RevisionRequest, err = view.firstRevisionRequest()
 		if err != nil {
 			return state, err
@@ -124,17 +134,15 @@ func (p *Project) production(mode ProductionView, now time.Time) (Production, er
 		if err := p.resumeRecordingRecovery(tx, &state); err != nil {
 			return state, err
 		}
+		for i := range state.Scenes {
+			if err := p.checkSceneReviewMedia(tx, &state.Scenes[i]); err != nil {
+				return state, err
+			}
+		}
 	}
-	if mode == ProductionStatus {
-		state.Approvals, err = view.projectStatuses(state)
-	}
+	state.Approvals, err = view.projectStatuses(state)
 	if err == nil {
 		err = p.loadDeliveryHandoff(tx, &state)
-	}
-	if err == nil && mode == ProductionResume && (state.Delivery != nil || state.DeliveryDiagnostic != nil) {
-		component, readErr := view.projectStatuses(state)
-		state.Approvals = append(component, state.Approvals...)
-		err = readErr
 	}
 	return state, err
 }

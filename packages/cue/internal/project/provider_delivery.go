@@ -285,30 +285,24 @@ func (tx *catalogTx) verifyFinalizedDelivery(attempt SpendAttempt, take Take, sc
 }
 
 func (p *Project) resumeRecordingRecovery(tx *catalogTx, state *Production) error {
-	if !tx.hasSpendSubmissions || state.RevisionRequest != "" {
+	if !tx.hasSpendSubmissions {
 		return nil
-	}
-	for _, scene := range state.Scenes {
-		if scene.Draft {
-			return nil
-		}
 	}
 	for i := range state.Scenes {
 		scene := &state.Scenes[i]
-		if scene.Readiness == SceneNeedsRecordingJobs {
-			return nil
-		}
 		if scene.MissingJob == "" {
 			continue
 		}
 		view := Inspection{Identity: state.Identity, project: p, tx: tx}
 		attempt, err := view.pendingProviderRecording(strings.TrimPrefix(scene.Ref, ScenePrefix), scene.MissingJob)
+		if err != nil {
+			return err
+		}
 		if attempt.Status == "queued" {
 			scene.QueuedJob = attempt.Ref
 		} else {
 			scene.RecoveryJob = attempt.Ref
 		}
-		return err
 	}
 	return nil
 }
@@ -332,7 +326,10 @@ func (v *Inspection) pendingProviderRecording(sceneID, job string) (SpendAttempt
 			continue
 		}
 		attempt, err := scanSpendAttempt(v.tx.QueryRow(v.tx.spendAttemptQuery()+pending+
-			` AND s.provider = ? AND s.request_digest = ? ORDER BY a.position LIMIT 1`, v.Project, request.Via, request.RequestDigest))
+			` AND s.provider = ? AND s.request_digest = ? AND EXISTS (
+				SELECT 1 FROM recording_quotes q JOIN current_scenes c ON c.id = q.scene_id
+				WHERE q.id = a.quote_id AND q.project_id = a.project_id AND NOT c.retired)
+				ORDER BY a.position LIMIT 1`, v.Project, request.Via, request.RequestDigest))
 		if errors.Is(err, sql.ErrNoRows) {
 			return SpendAttempt{}, nil
 		}

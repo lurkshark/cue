@@ -166,7 +166,7 @@ func (c *catalogTx) reopenSelectedIssues() error {
 	return err
 }
 
-func (p *Project) resumeIssues(tx *catalogTx, state *Production, now time.Time) error {
+func (p *Project) resumeIssues(tx *catalogTx, state *Production, mode ProductionView, now time.Time) error {
 	issues, err := tx.issues("", true)
 	if err != nil {
 		return err
@@ -182,13 +182,21 @@ func (p *Project) resumeIssues(tx *catalogTx, state *Production, now time.Time) 
 			state.IssueOutcomes = append(state.IssueOutcomes, IssueOutcome{issue.ID, summary})
 		case issue.Resolution == nil:
 			state.OpenIssues = append(state.OpenIssues, issue)
-		case state.SelectedIssue == nil:
-			state.SelectedIssue = &issue
+		default:
+			state.SelectedIssues = append(state.SelectedIssues, issue)
 		}
 	}
-	if issue := state.SelectedIssue; issue != nil && len(state.OpenIssues) == 0 {
-		// Only the selected remedy that can lead resume needs its source checked.
-		return p.checkSelectedIssueEvidence(tx, issue, now)
+	if mode == ProductionResume {
+		for i := range state.OpenIssues {
+			if err := p.checkSelectedIssueEvidence(tx, &state.OpenIssues[i], now); err != nil {
+				return err
+			}
+		}
+		for i := range state.SelectedIssues {
+			if err := p.checkSelectedIssueEvidence(tx, &state.SelectedIssues[i], now); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -197,14 +205,19 @@ func (p *Project) checkSelectedIssueEvidence(tx *catalogTx, issue *Issue, now ti
 	if err := p.inspectRegeneration(tx, issue, now); err != nil {
 		return err
 	}
-	if issue.Resolution != nil && issue.Verification == nil {
-		issue.EvidenceUnavailable = p.verifyIssueEvidence(tx, issue.Scene, issue.issueInput) != nil
-		if issue.Resolution.Action == "edit" {
+	if issue.Verification == nil {
+		if p.verifyIssueEvidence(tx, issue.Scene, issue.issueInput) != nil {
+			issue.UnavailableEvidence = issue.Ref
+		}
+		if issue.Resolution != nil && issue.Resolution.Action == "edit" {
 			result, window, err := tx.currentRepairSource(*issue)
 			if err != nil {
 				return err
 			}
 			if result.Ref != "" {
+				if issue.UnavailableEvidence == "" && p.verifyReviewSource(result) != nil {
+					issue.UnavailableEvidence = result.Ref
+				}
 				issue.RepairRef = result.Ref
 				issue.RepairWindow = window
 				issue.RepairDurationMS = result.DurationMS

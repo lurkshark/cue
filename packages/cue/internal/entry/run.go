@@ -1,10 +1,12 @@
 package entry
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -73,6 +75,9 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 	}
 	if len(args) == 3 && args[0] == "import" && isHelp(args[2]) {
 		return help(args[:2])
+	}
+	if len(args) >= 4 && args[len(args)-3] == "--expect" && resumeReadCommand(args[:len(args)-3]) {
+		return dispatchResumeRead(override, args, in, handles, transport)
 	}
 	switch args[0] {
 	case "prices":
@@ -207,6 +212,55 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 	}
 	defer p.Close()
 	return runProjectCommand(p, override, args, handles)
+}
+
+func dispatchResumeRead(root string, args []string, in io.Reader, handles audioHandles, transport http.RoundTripper) (any, *commandError) {
+	want := project.Identity{Project: args[len(args)-2], Revision: args[len(args)-1]}
+	read := args[:len(args)-3]
+	conflict := func(message string) *commandError {
+		return &commandError{Code: "STALE_RESUME_REVISION", Subject: want.Revision, Message: message,
+			Hint: "Open the original project or run cue next again to get an action for its current revision."}
+	}
+	check := func() *commandError {
+		p, diagnostic := resolveProject(root)
+		if diagnostic != nil {
+			return conflict("The project for this saved resume action is unavailable.")
+		}
+		defer p.Close()
+		view, err := p.Inspect(context.Background())
+		if err != nil {
+			return projectError(err)
+		}
+		defer view.Close()
+		if view.Identity != want {
+			return conflict("The project or content revision changed since this action was suggested.")
+		}
+		return nil
+	}
+	if diagnostic := check(); diagnostic != nil {
+		return nil, diagnostic
+	}
+	result, diagnostic := dispatch(scopedArgs(root, read...), in, handles, transport)
+	if conflict := check(); conflict != nil {
+		return nil, conflict
+	}
+	return result, diagnostic
+}
+
+func resumeReadCommand(args []string) bool {
+	switch args[0] {
+	case "review":
+		return len(args) == 2 || len(args) == 4 && args[2] == "--page"
+	case "listen", "takes":
+		return !slices.Contains(args, "--out") && (args[0] == "listen" && len(args) > 1 && project.IsRetainedPlaybackRef(args[1]) ||
+			args[0] == "takes" && (len(args) == 2 || len(args) > 2 && args[2] == "--compare"))
+	case "check":
+		return len(args) == 2 && args[1] != "--lines"
+	case "context", "history", "issues", "plan", "proposals", "show", "status":
+		return true
+	default:
+		return false
+	}
 }
 
 func resolveProject(override string) (*project.Project, *commandError) {
@@ -387,35 +441,7 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		if readErr != nil {
 			return nil, projectError(readErr)
 		}
-		result := nextWithIssues(override, p.RootPath(), state)
-		result.deliveryHandoff = productionDelivery(p.RootPath(), state)
-		result.Approvals = state.Approvals
-		if state.Budget.LimitMicros != 0 || len(state.SpendAttempts) != 0 {
-			result.Billing = &billingHandoff{state.Budget, cliargs.BillingJobs(p.RootPath(), state.SpendAttempts)}
-		}
-		programCheck := result.VerificationWindow != nil && result.VerificationWindow.Clock == project.ProgramReviewStage
-		replacementReview := result.Regeneration != nil && result.Regeneration.ReplacementTake != ""
-		if !programCheck && !replacementReview && (result.Delivery != nil || result.DeliveryDiagnostic != nil) {
-			if result.PlannedWork == nil {
-				planned := result.productionStep
-				result.PlannedWork = &planned
-			}
-			switch {
-			case result.Delivery == nil:
-				result.productionStep = productionStep{Stage: "delivery",
-					Task:     "The saved master is damaged. Restore its exact WAV or rebuild the program explicitly.",
-					NextArgs: scopedArgs(p.RootPath(), "render", "program")}
-			case result.Delivery.Stale:
-				result.productionStep = productionStep{Stage: "delivery",
-					Task:     "Listen to the last playable master and review the affected chapters before preparing a new delivery.",
-					NextArgs: result.Delivery.ListenArgs}
-			default:
-				result.productionStep = productionStep{Stage: "delivery",
-					Task:     "Listen to the saved master, then review the pending decisions and editorial work.",
-					NextArgs: result.Delivery.ListenArgs}
-			}
-		}
-		return result, nil
+		return resumeProduction(override, p.RootPath(), state), nil
 	case "status":
 		if len(args) == 2 {
 			identity, status, statusErr := p.SceneStatus(strings.TrimPrefix(args[1], project.ScenePrefix))
@@ -435,9 +461,11 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			Approvals     []project.ApprovalStatus `json:"approvals"`
 			OpenIssues    []openIssue              `json:"open_issues,omitempty"`
 			IssueOutcomes []project.IssueOutcome   `json:"issue_outcomes,omitempty"`
+			Billing       *billingHandoff          `json:"billing,omitempty"`
 			deliveryHandoff
 		}{projectResult{state.Identity, next}, state.Sources, state.Scenes, state.RetiredScenes, state.Voices, state.Approvals,
-			openIssueSummaries(state.OpenIssues), state.IssueOutcomes, productionDelivery(p.RootPath(), state)}, readErr
+			openIssueSummaries(state.OpenIssues), state.IssueOutcomes, productionBilling(p.RootPath(), state.Budget, state.SpendAttempts),
+			productionDelivery(p.RootPath(), state)}, readErr
 	case "decide":
 		if id, ok := strings.CutPrefix(args[1], project.IssuePrefix); ok {
 			return decideIssue(p, id, args[2:], handles.now())
@@ -478,11 +506,14 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		identity, scene, sceneErr := p.SetSceneRetired(args[1], args[3], args[5], args[0] == "retire")
 		result, err = sceneResult{projectResult{identity, next}, scene}, sceneErr
 	case "context":
-		identity, context, contextErr := p.SceneContext(args[1])
+		identity, context, contextErr := p.SceneContext(strings.TrimPrefix(args[1], project.ScenePrefix))
 		result, err = struct {
 			projectResult
 			project.SceneContext
-		}{projectResult{identity, next}, context}, contextErr
+			Billing *billingHandoff `json:"billing,omitempty"`
+			Learn   []string        `json:"learn"`
+		}{projectResult{identity, next}, context, productionBilling(p.RootPath(), context.Budget, context.SpendAttempts),
+			sceneContextHelp(context)}, contextErr
 	case "check":
 		return checkRecordings(p, override, args[1])
 	case "program":
@@ -869,14 +900,19 @@ type intakeResult struct {
 	project.EditorialPolicy
 	productionStep
 	deliveryHandoff
-	Approvals      []project.ApprovalStatus  `json:"approvals,omitempty"`
-	PolicyOptions  string                    `json:"policy_options"`
-	OpenIssues     []openIssue               `json:"open_issues,omitempty"`
-	PlannedWork    *productionStep           `json:"planned_work,omitempty"`
-	IssueOutcomes  []project.IssueOutcome    `json:"issue_outcomes,omitempty"`
-	PendingChoices []project.ProposalSummary `json:"pending_choices,omitempty"`
-	Regeneration   *project.Regeneration     `json:"regeneration,omitempty"`
-	Billing        *billingHandoff           `json:"billing,omitempty"`
+	Approvals       []project.ApprovalStatus  `json:"approvals,omitempty"`
+	PolicyOptions   string                    `json:"policy_options"`
+	OpenIssues      []openIssue               `json:"open_issues,omitempty"`
+	PlannedWork     *productionStep           `json:"planned_work,omitempty"`
+	IssueOutcomes   []project.IssueOutcome    `json:"issue_outcomes,omitempty"`
+	PendingChoices  []project.ProposalSummary `json:"pending_choices,omitempty"`
+	Regeneration    *project.Regeneration     `json:"regeneration,omitempty"`
+	Billing         *billingHandoff           `json:"billing,omitempty"`
+	Actor           string                    `json:"actor"`
+	Reason          string                    `json:"reason"`
+	OpenCategories  []string                  `json:"open_categories"`
+	Learn           []string                  `json:"learn"`
+	PreviewRecovery string                    `json:"preview_recovery,omitempty"`
 }
 
 type billingHandoff struct {
@@ -887,6 +923,11 @@ type billingHandoff struct {
 type productionStep struct {
 	Strategies         []project.StrategySummary `json:"strategies,omitempty"`
 	Stage              string                    `json:"stage"`
+	Scene              string                    `json:"scene,omitempty"`
+	MediaStage         string                    `json:"media_stage,omitempty"`
+	Clock              string                    `json:"clock,omitempty"`
+	SourceSampleRate   int64                     `json:"source_sample_rate,omitempty"`
+	SampleRate         int64                     `json:"sample_rate,omitempty"`
 	Question           string                    `json:"question,omitempty"`
 	Task               string                    `json:"task"`
 	NextArgs           []string                  `json:"next_args"`
@@ -900,12 +941,6 @@ func nextIntake(override string, state project.Production) intakeResult {
 		EditorialPolicy: state.Interview.Policy(),
 		PolicyOptions:   "Delegated is the default. To switch among delegated, consultative, and autonomous, use cue answer editorial_policy <mode> --reason <rationale> with the producer's mode and rationale.",
 	}
-	if target := state.RevisionRequest; target != "" {
-		result.Stage = project.ApprovalRevisionRequested
-		result.Task = "The director reviews the recorded revision request for " + target + " and its rationale."
-		result.NextArgs = scopedArgs(override, "history", target)
-		return result
-	}
 	source := state.FirstSource()
 	switch {
 	case source == "":
@@ -916,6 +951,7 @@ func nextIntake(override string, state project.Production) intakeResult {
 		result.Stage = "adaptation"
 		for _, scene := range state.Scenes {
 			if scene.Draft {
+				result.Scene = scene.Ref
 				result.Stage, result.Task, result.NextArgs = nextDraft(override, scene, len(state.Voices) > 0)
 				return result
 			}
@@ -927,12 +963,14 @@ func nextIntake(override string, state project.Production) intakeResult {
 			for _, scene := range state.Scenes {
 				id := strings.TrimPrefix(scene.Ref, project.ScenePrefix)
 				if scene.Readiness == project.SceneNeedsRecordingJobs {
+					result.Scene = scene.Ref
 					result.Stage = scene.Readiness
 					result.Task = "The director needs to give the sound cue a distinct job ID in " + scene.Ref + ". " + strings.Join(scene.Blockers, " ") + " Replace <path> with a fresh JSON file path and export the scene for editing."
 					result.NextArgs = scopedArgs(override, "export", scene.Ref, "<path>")
 					return result
 				}
 				if scene.MissingJob != "" {
+					result.Scene = scene.Ref
 					result.Stage = scene.Readiness
 					if scene.QueuedJob != "" {
 						result.Task = "The director checks the queued fal recording for " + scene.Ref + " job " + scene.MissingJob + ". Poll the retained job to see whether its audio is available."
@@ -977,6 +1015,11 @@ func nextRecordingReview(override string, scenes []project.SceneStatus, result *
 	var firstScene string
 	for _, scene := range scenes {
 		for _, recording := range scene.Review {
+			if recording.Unavailable {
+				result.productionStep = unavailableAudioStep(override, scene.Ref, recording.Ref)
+				result.setReviewClock(recording)
+				return
+			}
 			started = started || recording.CoveredFrames > 0
 			if firstGap.Uncovered == nil && recording.Uncovered != nil {
 				firstGap, firstScene = recording, scene.Ref
@@ -985,6 +1028,7 @@ func nextRecordingReview(override string, scenes []project.SceneStatus, result *
 	}
 	if !started {
 		scene := scenes[0]
+		result.Scene = scene.Ref
 		result.Stage = scene.Readiness
 		result.Task = "The director checks the selected recordings for " + scene.Ref + " before listening."
 		result.NextArgs = scopedArgs(override, "check", strings.TrimPrefix(scene.Ref, project.ScenePrefix))
@@ -997,8 +1041,15 @@ func nextRecordingReview(override string, scenes []project.SceneStatus, result *
 		return
 	}
 	result.Task = "The listener resumes review of " + firstGap.Ref + " in " + firstScene + " at the first uncovered interval."
+	result.Scene = firstScene
+	result.setReviewClock(firstGap)
 	result.Uncovered = firstGap.Uncovered
 	result.NextArgs = reviewPageArgs(override, firstGap.Ref, firstGap.ResumePage())
+}
+
+func (step *productionStep) setReviewClock(coverage project.ReviewCoverage) {
+	step.MediaStage, step.Clock = coverage.Stage, coverage.Clock
+	step.SourceSampleRate, step.SampleRate = coverage.SourceSampleRate, coverage.SampleRate
 }
 
 func nextDraft(override string, scene project.SceneStatus, hasVoices bool) (stage, task string, args []string) {

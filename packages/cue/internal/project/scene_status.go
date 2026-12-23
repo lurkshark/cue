@@ -55,12 +55,27 @@ func (v *Inspection) SceneStatus(id string) (SceneStatus, error) {
 	if err != nil {
 		return SceneStatus{}, err
 	}
+	if scene.Retired {
+		return status, nil
+	}
 	targets, err := view.sceneTargets(id)
 	if err != nil {
 		return SceneStatus{}, err
 	}
 	status.Approvals, err = view.statusesFor(targets)
 	return status, err
+}
+
+func (p *Project) checkSceneReviewMedia(tx *catalogTx, scene *SceneStatus) error {
+	for i := range scene.Review {
+		coverage := &scene.Review[i]
+		source, err := tx.reviewSource(coverage.Ref)
+		if err != nil {
+			return err
+		}
+		coverage.Unavailable = p.verifyReviewSource(source) != nil
+	}
+	return nil
 }
 
 func (v *Inspection) sceneStatus(scene Scene, view *approvalView) (SceneStatus, error) {
@@ -126,7 +141,7 @@ func (c *catalogTx) recordingSceneStatus(scene Scene, strategy Strategy, selecti
 				frames := staged.audio.Frames()
 				status.Review = append(status.Review, raw, ReviewCoverage{
 					Digest: staged.audio.Metadata().Digest, Stage: "preview", Status: "unknown",
-					TotalFrames: frames, Uncovered: &ReviewSpan{0, frames}, sampleRate: media.StereoRate,
+					TotalFrames: frames, Uncovered: &ReviewSpan{0, frames}, Clock: "preview", SampleRate: media.StereoRate,
 				})
 			} else {
 				status.Review, err = c.appendSelectionCoverage(status.Review, take, strategy)

@@ -626,6 +626,12 @@ A regeneration task MUST link prior recording, issue, decision version, revised 
 ### CUE-206
 On replacement arrival next MUST offer both actual takes and an explicit comparison action with independent windows. Allow keeping either after review. Require verification against the adopted recording or a documented acceptance decision. Display the confirmed incremental cost and preserve discarded media for extraction.
 
+### CUE-207
+When actions compete, Cue MUST preserve any playable delivery link and prioritize unresolved purchase exposure, pending editorial authority, applicable choice or verification, incomplete production work, then remaining approvals. Return actionable next_args, rationale, actor and a compact indication of the other open categories. Never conceal a current delivery behind a script approval.
+
+### CUE-208
+Expose the relevant scene, current media stage and time units, missing inputs, related decisions, cost exposure and targeted help topics. Replaying a suggested read-only action in a new process MUST target that same project revision or identify the conflict. Missing assets or obsolete previews MUST yield recovery actions without automatic purchase. Skip retired work and its reviews while surfacing any outstanding financial exposure. Preserve old deliveries and identify outdated membership.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1547,3 +1553,11 @@ On replacement arrival next MUST offer both actual takes and an explicit compari
 - replacement-loop: Cue binds a new grant to the active regeneration choice when the grant is issued. Under delegated policy, the producer can confirm an agent's preparatory choice at its current version while retaining the original request as the baseline.
 
 - replacement-loop: The comparison previews up to 3,500 ms of the cited passage. The replacement excerpt starts at the corresponding elapsed time when it fits and moves earlier as needed on a shorter recording.
+
+- operational-resume: `next` returns `actor`, `reason`, and a compact `open_categories` array. Use `billing`, `editorial`, `choice`, `verification`, `production`, and `approvals` for outstanding categories. Choice and verification share a priority.
+
+- operational-resume: `context SCENE` uses `missing_inputs` to identify the affected cue and required field. Its `review` entries carry the media stage, clock, and sample rate for frame coordinates. Raw recordings use `clock: "source"` and `source_sample_rate`. Related reviews use the existing `approvals` shape.
+
+- operational-resume: Targeted help appears in `learn` as help topics or complete `cue help` commands. Project `status` and a scene's `context` use the existing `billing` shape when applicable. A retired scene's attempts remain visible in project billing.
+
+- operational-resume: Read-only resume actions carry an absolute project directory and `--expect PROJECT REVISION`. A mismatch returns `STALE_RESUME_REVISION`. Delivery playback links use retained delivery references so earlier masters stay addressable across content revisions.

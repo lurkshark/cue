@@ -69,7 +69,7 @@ type Issue struct {
 	PriorResolutions    []IssueResolution  `json:"prior_resolutions,omitempty"`
 	Verification        *IssueVerification `json:"verification,omitempty"`
 	SupersededBy        string             `json:"superseded_by,omitempty"`
-	EvidenceUnavailable bool               `json:"-"`
+	UnavailableEvidence string             `json:"-"`
 	RepairRef           string             `json:"-"`
 	RepairWindow        ReviewSpan         `json:"-"`
 	RepairDurationMS    int64              `json:"-"`

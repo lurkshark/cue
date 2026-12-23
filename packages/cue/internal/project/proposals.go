@@ -98,6 +98,15 @@ type proposalRecord struct {
 	KnownIssues  []string `json:"known_issues"`
 }
 
+func (r proposalRecord) hasActiveScenes(scenes []SceneStatus) bool {
+	for _, dependency := range r.Dependencies {
+		if !slices.ContainsFunc(scenes, func(scene SceneStatus) bool { return scene.Ref == dependency.Source.Scene }) {
+			return false
+		}
+	}
+	return r.Source.Scene == "" || slices.ContainsFunc(scenes, func(scene SceneStatus) bool { return scene.Ref == r.Source.Scene })
+}
+
 func (r proposalRecord) checksum() string {
 	r.Checksum = ""
 	return fingerprint(r)

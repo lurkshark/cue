@@ -14,13 +14,19 @@ type Pronunciation struct {
 type SceneContext struct {
 	SceneSummary
 	SceneScript
-	Brief          Brief           `json:"brief"`
-	SourceText     string          `json:"source_text"`
-	Voices         []Voice         `json:"voices"`
-	Pronunciations []Pronunciation `json:"pronunciations"`
-	Strategy       string          `json:"strategy"`
-	Guidance       string          `json:"guidance"`
-	DirectionGuide string          `json:"direction_guide"`
+	Brief          Brief            `json:"brief"`
+	SourceText     string           `json:"source_text"`
+	Voices         []Voice          `json:"voices"`
+	Pronunciations []Pronunciation  `json:"pronunciations"`
+	Strategy       string           `json:"strategy"`
+	Guidance       string           `json:"guidance"`
+	DirectionGuide string           `json:"direction_guide"`
+	Readiness      string           `json:"readiness"`
+	MissingInputs  []string         `json:"missing_inputs"`
+	Review         []ReviewCoverage `json:"review"`
+	Approvals      []ApprovalStatus `json:"approvals"`
+	Budget         SpendBudget      `json:"-"`
+	SpendAttempts  []SpendAttempt   `json:"-"`
 }
 
 func (p *Project) SceneContext(id string) (Identity, SceneContext, error) {
@@ -76,6 +82,31 @@ func (p *Project) SceneContext(id string) (Identity, SceneContext, error) {
 	view.Guidance = strategy.Guidance
 	view.DirectionGuide = strategy.directionGuide()
 	identity, err := tx.identity(p.initial)
+	if err != nil {
+		return identity, view, err
+	}
+	inspection := Inspection{Identity: identity, tx: tx, project: p}
+	status, err := inspection.SceneStatus(id)
+	if err != nil {
+		return identity, view, err
+	}
+	if err := p.checkSceneReviewMedia(tx, &status); err != nil {
+		return identity, view, err
+	}
+	view.Readiness, view.Review, view.Approvals = status.Readiness, status.Review, status.Approvals
+	view.MissingInputs = []string{}
+	if !scene.Retired {
+		view.MissingInputs = append(view.MissingInputs, status.Blockers...)
+		for _, review := range status.Review {
+			if review.Unavailable {
+				view.MissingInputs = append(view.MissingInputs, "Restore the exact retained audio for "+review.Ref+".")
+			}
+		}
+	}
+	if view.Budget, err = tx.spendBudget(); err != nil {
+		return identity, view, err
+	}
+	view.SpendAttempts, err = tx.sceneSpendAttempts(id)
 	return identity, view, err
 }
 

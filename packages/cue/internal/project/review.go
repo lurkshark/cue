@@ -384,18 +384,34 @@ func (c *catalogTx) reviewHistory(source ReviewSource) ([]ReviewObservation, err
 }
 
 type ReviewCoverage struct {
-	Ref           string      `json:"ref"`
-	Digest        string      `json:"digest"`
-	Stage         string      `json:"stage"`
-	Status        string      `json:"status"`
-	CoveredFrames int64       `json:"covered_frames"`
-	TotalFrames   int64       `json:"total_frames"`
-	Uncovered     *ReviewSpan `json:"-"`
-	sampleRate    int64
+	Ref              string      `json:"ref"`
+	Digest           string      `json:"digest"`
+	Stage            string      `json:"stage"`
+	Status           string      `json:"status"`
+	CoveredFrames    int64       `json:"covered_frames"`
+	TotalFrames      int64       `json:"total_frames"`
+	Clock            string      `json:"clock"`
+	SourceSampleRate int64       `json:"source_sample_rate,omitempty"`
+	SampleRate       int64       `json:"sample_rate,omitempty"`
+	Unavailable      bool        `json:"unavailable,omitempty"`
+	Uncovered        *ReviewSpan `json:"-"`
 }
 
 func (r ReviewCoverage) ResumePage() int64 {
-	return reviewPageFor(r.Uncovered.StartFrame, r.sampleRate)
+	return reviewPageFor(r.Uncovered.StartFrame, max(r.SourceSampleRate, r.SampleRate))
+}
+
+func ReviewClock(stage string) string {
+	switch stage {
+	case RawReviewStage:
+		return "source"
+	case DeliveryReviewStage, ProgramReviewStage:
+		return ProgramReviewStage
+	case MixReviewStage:
+		return "chapter"
+	default:
+		return stage
+	}
 }
 
 func (c *catalogTx) takeCoverage(take Take) (ReviewCoverage, error) {
@@ -422,7 +438,12 @@ func (c *catalogTx) appendSelectionCoverage(list []ReviewCoverage, take Take, st
 func (c *catalogTx) reviewCoverage(source ReviewSource) (ReviewCoverage, error) {
 	coverage := ReviewCoverage{
 		Ref: source.Ref, Digest: source.Digest, Stage: source.Stage, Status: "unknown",
-		TotalFrames: source.Frames, sampleRate: source.SampleRate,
+		TotalFrames: source.Frames, Clock: ReviewClock(source.Stage),
+	}
+	if source.Stage == RawReviewStage {
+		coverage.SourceSampleRate = source.SampleRate
+	} else {
+		coverage.SampleRate = source.SampleRate
 	}
 	var coveredEnd int64
 	if c.hasReviewObservations {

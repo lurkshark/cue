@@ -369,27 +369,30 @@ func (v *approvalView) projectStatuses(state Production) ([]ApprovalStatus, erro
 	for _, voice := range state.Voices {
 		targets = append(targets, voice.Ref)
 	}
-	for _, group := range [][]SceneStatus{state.Scenes, state.RetiredScenes} {
-		for _, scene := range group {
-			related, err := v.sceneTargets(strings.TrimPrefix(scene.Ref, ScenePrefix))
-			if err != nil {
-				return nil, err
-			}
-			targets = append(targets, related...)
+	active := make(map[string]bool, len(state.Scenes))
+	for _, scene := range state.Scenes {
+		id := strings.TrimPrefix(scene.Ref, ScenePrefix)
+		active[id] = true
+		related, err := v.sceneTargets(id)
+		if err != nil {
+			return nil, err
 		}
+		targets = append(targets, related...)
 	}
 	if v.tx != nil && v.tx.hasRecordings {
-		rows, err := v.tx.Query(`SELECT id FROM recording_takes WHERE job NOT GLOB ? ORDER BY rowid`, JobPrefix+"*")
+		rows, err := v.tx.Query(`SELECT id, scene_id FROM recording_takes WHERE job NOT GLOB ? ORDER BY rowid`, JobPrefix+"*")
 		if err != nil {
 			return nil, err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
+			var id, scene string
+			if err := rows.Scan(&id, &scene); err != nil {
 				return nil, err
 			}
-			targets = append(targets, TakePrefix+id)
+			if active[scene] {
+				targets = append(targets, TakePrefix+id)
+			}
 		}
 		if err := rows.Err(); err != nil {
 			return nil, err

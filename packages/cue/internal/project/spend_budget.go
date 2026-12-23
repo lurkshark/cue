@@ -173,11 +173,23 @@ func (p *Project) SpendAttempts() (Identity, []SpendAttempt, error) {
 }
 
 func (tx *catalogTx) spendAttempts() ([]SpendAttempt, error) {
+	return tx.readSpendAttempts("", nil)
+}
+
+func (tx *catalogTx) sceneSpendAttempts(id string) ([]SpendAttempt, error) {
+	if !tx.hasRecordingQuotes {
+		return nil, nil
+	}
+	return tx.readSpendAttempts(` AND a.quote_id IN (
+		SELECT id FROM recording_quotes WHERE project_id = a.project_id AND scene_id = ?)`, []any{id})
+}
+
+func (tx *catalogTx) readSpendAttempts(filter string, args []any) ([]SpendAttempt, error) {
 	attempts := []SpendAttempt{}
 	if tx == nil || !tx.hasSpendLedger {
 		return attempts, nil
 	}
-	rows, err := tx.Query(tx.spendAttemptQuery()+` WHERE a.project_id = ? ORDER BY a.position`, tx.projectID)
+	rows, err := tx.Query(tx.spendAttemptQuery()+` WHERE a.project_id = ?`+filter+` ORDER BY a.position`, append([]any{tx.projectID}, args...)...)
 	if err != nil {
 		return nil, err
 	}
