@@ -20,11 +20,12 @@ const (
 
 type SceneStatus struct {
 	SceneSummary
-	Readiness  string           `json:"readiness"`
-	Blockers   []string         `json:"blockers"`
-	Review     []ReviewCoverage `json:"review"`
-	MissingJob string           `json:"-"`
-	Approvals  []ApprovalStatus `json:"approvals,omitempty"`
+	Readiness   string           `json:"readiness"`
+	Blockers    []string         `json:"blockers"`
+	Review      []ReviewCoverage `json:"review"`
+	MissingJob  string           `json:"-"`
+	RecoveryJob string           `json:"-"`
+	Approvals   []ApprovalStatus `json:"approvals,omitempty"`
 }
 
 func (p *Project) SceneStatus(id string) (Identity, SceneStatus, error) {

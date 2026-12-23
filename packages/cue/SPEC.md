@@ -590,6 +590,15 @@ Before the transport observes a request, other invocations MUST see an attempt a
 ### CUE-194
 Identical concurrent submissions and repeated commands after restart MUST reuse an existing receipt or return the pending attempt, never another POST or hold. Check cache before requiring new spending. A known damaged delivery requires recovery. Repeated intent cannot silently regenerate it.
 
+### CUE-195
+On ambiguous timeout, transport error or invalid delivery, Cue MUST retain the attempt and hold as uncertain, expose recovery instructions and block duplicate submissions. Distinguish provider HTTP rejection evidence from connection failure. Do not assume a zero charge or retry an ambiguous POST.
+
+### CUE-196
+If local receipt and bytes are complete but ready status was interrupted, recover MUST validate the saved request, digest, decode and all recorded provider identifiers before atomically marking ready without a network call. Reject missing, partial or mismatched evidence and keep the hold. Repeating recovery is idempotent.
+
+### CUE-197
+When the response never supplied a generation ID, a complete verified local delivery tied to that attempt MUST recover as playable with billing unresolved. Keep the hold and block resubmission. Distinguish this from an ID removed from a receipt or conflicting with the attempt. Reject inconsistent records without changing the hold. Never invent an identifier.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1469,3 +1478,9 @@ Identical concurrent submissions and repeated commands after restart MUST reuse 
 - reservation-races: Replaying a retained provider job requires a quote and its matching project-local grant. The replay uses the live project revision and the original job fields, including a retained failed status, even after the quote or grant deadline.
 
 - reservation-races: A damaged provider delivery returns `RECORDING_RECOVERY_REQUIRED` with the retained job as its subject. A new order blocked by unsettled costs without holds returns `UNRESERVED_PROVIDER_COST` and points to the budget and job ledger.
+
+- interrupted-orders: `cue jobs` exposes an ambiguous delivery as `status: "uncertain"`. Failed exchanges retain the submission diagnostic in `failure_code` and the observed response code in `http_status` when a response exists. When an interrupted order is the next recording task, `cue next` offers `recover JOB` in `next_args`.
+
+- interrupted-orders: Successful `cue recover JOB` returns the retained job detail as `cue show JOB` does. An incomplete or inconsistent delivery returns `RECORDING_RECOVERY_REQUIRED` with the job reference as the subject and a corrective hint.
+
+- interrupted-orders: An observed HTTP 4xx or 5xx records a failed exchange and leaves its hold pending. The recording handoff matches interrupted attempts by the current request fingerprint of the next missing job.

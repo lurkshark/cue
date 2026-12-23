@@ -113,6 +113,9 @@ func (p *Project) production(mode ProductionView, now time.Time) (Production, er
 		if err != nil {
 			return state, err
 		}
+		if err := p.resumeRecordingRecovery(tx, &state); err != nil {
+			return state, err
+		}
 	}
 	if mode == ProductionStatus {
 		state.Approvals, err = view.projectStatuses(state)

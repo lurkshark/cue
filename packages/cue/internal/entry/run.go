@@ -188,6 +188,9 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 		if args[0] == "apply" {
 			return nil, &commandError{Code: "USAGE", Message: "Apply requires a proposal ID and a reason.", Hint: applyUsage}
 		}
+		if args[0] == "recover" {
+			return nil, &commandError{Code: "USAGE", Message: "Recover requires one provider job reference.", Hint: recoverUsage}
+		}
 		return nil, usageError()
 	}
 	p, diagnostic := resolveProject(override)
@@ -229,6 +232,8 @@ func validProjectArgs(args []string) bool {
 	switch args[0] {
 	case "next", "proposals", "sounds", "jobs":
 		return len(args) == 1
+	case "recover":
+		return len(args) == 2 && strings.HasPrefix(args[1], project.JobPrefix)
 	case "budget":
 		return len(args) == 1 || len(args) == 3 && args[1] == "--set"
 	case "cache":
@@ -348,6 +353,12 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		return budgetCommand(p, override, args[1:])
 	case "jobs":
 		return spendJobsCommand(p, override)
+	case "recover":
+		identity, attempt, recoverErr := p.RecoverOpenRouter(args[1])
+		if recoverErr != nil {
+			return nil, projectCommandError(recoverErr)
+		}
+		return providerJobDetail(p.RootPath(), identity, attempt, next), nil
 	case "cast":
 		return castCommand(p, override, args[1], args[2], args[3], handles.now())
 	case "test-line":
@@ -770,13 +781,7 @@ func show(p *project.Project, args, next []string) (any, error) {
 		return takeResult{projectResult{identity, next}, take}, err
 	case strings.HasPrefix(ref, project.JobPrefix):
 		identity, job, err := p.ShowSpendAttempt(ref)
-		if job.Take != "" {
-			next = scopedArgs(p.RootPath(), "listen", job.Take)
-		}
-		return struct {
-			projectResult
-			project.SpendAttempt
-		}{projectResult{identity, next}, job}, err
+		return providerJobDetail(p.RootPath(), identity, job, next), err
 	case strings.HasPrefix(ref, project.EditPrefix):
 		identity, edit, err := p.ShowPerformanceEdit(ref)
 		return struct {
@@ -906,6 +911,11 @@ func nextIntake(override string, state project.Production) intakeResult {
 				}
 				if scene.MissingJob != "" {
 					result.Stage = scene.Readiness
+					if scene.RecoveryJob != "" {
+						result.Task = "The director checks the interrupted order for " + scene.Ref + " job " + scene.MissingJob + ". Run recovery against the retained local evidence and keep the hold pending provider reconciliation."
+						result.NextArgs = scopedArgs(override, "recover", scene.RecoveryJob)
+						return result
+					}
 					result.Task = "The director needs a recording for " + scene.Ref + " job " + scene.MissingJob + ". Replace <path> with a WAV or MP3 file path and <id> with an unused take ID."
 					result.NextArgs = scopedArgs(override, "import", "take", "<path>", "--scene", id, "--job", scene.MissingJob, "--id", "<id>")
 					return result
@@ -1173,7 +1183,7 @@ func projectError(err error) *commandError {
 	case errors.Is(err, project.ErrSubmissionReuse):
 		return &commandError{Code: "RECORDING_ALREADY_AVAILABLE", Message: message, Hint: "Use cue listen with the matching take."}
 	case errors.Is(err, project.ErrSubmissionRecovery):
-		return &commandError{Code: "RECORDING_RECOVERY_REQUIRED", Message: message, Hint: "Restore the retained original from an intact copy, then retry the same submission."}
+		return &commandError{Code: "RECORDING_RECOVERY_REQUIRED", Message: message, Hint: "Restore the original receipt and MP3 from an intact copy, then retry cue recover JOB. If the delivery is unavailable, inspect cue jobs and reconcile the retained hold with the provider."}
 	case errors.Is(err, project.ErrSubmissionAudio):
 		return &commandError{Code: "OPENROUTER_INVALID_AUDIO", Message: message, Hint: "Inspect the job with cue show and reconcile its budget hold before ordering again."}
 	case errors.Is(err, project.ErrGrantReservation):

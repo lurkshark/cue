@@ -1,18 +1,13 @@
 package project
 
 import (
-	"bytes"
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"strings"
 	"time"
-
-	"github.com/lurkshark/cue/packages/cue/internal/media"
 )
 
 var (
@@ -40,14 +35,6 @@ CREATE TABLE IF NOT EXISTS spend_submissions (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS spend_submissions_by_request ON spend_submissions(request_digest);`
 
-const providerRecordingSchema = `
-CREATE TABLE provider_recording_takes (
-	take_id TEXT PRIMARY KEY REFERENCES recording_takes(id),
-	scene_revision TEXT NOT NULL,
-	provider TEXT NOT NULL,
-	job_ref TEXT NOT NULL UNIQUE
-) STRICT;`
-
 // OpenRouterSubmission returns a retained attempt or a new durable reservation.
 // Only a new reservation carries a body to send.
 type OpenRouterSubmission struct {
@@ -59,13 +46,18 @@ type OpenRouterSubmission struct {
 }
 
 func (tx *catalogTx) ensureSpendSubmissionSchema() error {
-	if tx.hasSpendSubmissions {
-		return nil
+	if !tx.hasSpendSubmissions {
+		if _, err := tx.Exec(spendSubmissionSchema); err != nil {
+			return err
+		}
+		tx.hasSpendSubmissions = true
 	}
-	if _, err := tx.Exec(spendSubmissionSchema); err != nil {
-		return err
+	if !tx.hasSpendDelivery {
+		if _, err := tx.Exec(spendDeliverySchema); err != nil {
+			return err
+		}
+		tx.hasSpendDelivery = true
 	}
-	tx.hasSpendSubmissions = true
 	return nil
 }
 
@@ -208,7 +200,7 @@ func (v *Inspection) replaySubmission(quote RecordingQuote, grantID string) (Spe
 		return SpendAttempt{}, err
 	}
 	if err != nil || take.ProviderJob != attempt.Ref || take.Provider != attempt.Provider || v.project.verifyOriginal(take) != nil {
-		return SpendAttempt{}, sceneProblem(ErrSubmissionRecovery, attempt.Ref, "inspect the retained job and restore the original bytes for "+attempt.Take)
+		return SpendAttempt{}, sceneProblem(ErrSubmissionRecovery, attempt.Ref, "restore the original bytes for "+attempt.Take+" and run cue recover "+attempt.Ref)
 	}
 	return attempt, nil
 }
@@ -227,7 +219,7 @@ func (v *Inspection) checkSubmissionReuse(quote RecordingQuote) error {
 	return nil
 }
 
-func (p *Project) FailOpenRouter(ref string, generationID *string) error {
+func (p *Project) FailOpenRouter(ref, code string, httpStatus *int, generationID *string, rejected bool) error {
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
 		return err
@@ -236,107 +228,23 @@ func (p *Project) FailOpenRouter(ref string, generationID *string) error {
 		return ErrJobMissing
 	}
 	defer tx.close()
-	if err := tx.finishSubmission(ref, "failed", "", generationID); err != nil {
+	attempt, err := tx.spendAttempt(ref)
+	if err != nil || attempt.Status == "ready" {
+		return err
+	}
+	// A rejection has an explicit HTTP outcome. For ambiguous exchanges,
+	// the reservation and failure together describe an uncertain delivery.
+	if rejected {
+		if _, err := tx.Exec(`UPDATE spend_submissions SET status = 'failed' WHERE ref = ?`, ref); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`UPDATE spend_submissions SET generation_id = ? WHERE ref = ?`, generationID, ref); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO spend_submission_failures (ref, failure_code, http_status) VALUES (?, ?, ?)`,
+		ref, code, httpStatus); err != nil {
 		return err
 	}
 	return tx.Commit()
-}
-
-func (tx *catalogTx) finishSubmission(ref, status, take string, generationID *string) error {
-	if !tx.hasSpendSubmissions {
-		return ErrJobMissing
-	}
-	result, err := tx.Exec(`UPDATE spend_submissions SET status = ?, take = NULLIF(?, ''), generation_id = ?
-		WHERE ref = ? AND status = 'reserved' AND ref IN (SELECT ref FROM spend_attempts WHERE project_id = ?)`,
-		status, take, generationID, ref, tx.projectID)
-	if err != nil {
-		return err
-	}
-	updated, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if updated != 1 {
-		return sceneProblem(ErrJobMissing, ref, "use a reserved provider attempt from this project")
-	}
-	return nil
-}
-
-func (p *Project) AcceptOpenRouter(sub OpenRouterSubmission, data []byte, generationID *string) (Identity, SpendAttempt, error) {
-	facts, err := media.Inspect(bytes.NewReader(data), "OpenRouter speech.mp3")
-	if err != nil || facts.Format != "mp3" || facts.Peak == 0 {
-		return Identity{}, SpendAttempt{}, sceneProblem(ErrSubmissionAudio, sub.Ref, "inspect the attempt and reconcile its hold")
-	}
-	stage := "recording-stage-" + rand.Text()
-	if err := p.stageMedia(stage, func(file *os.File) error {
-		_, err := io.Copy(file, bytes.NewReader(data))
-		return err
-	}); err != nil {
-		return Identity{}, SpendAttempt{}, ErrSubmissionDelivery
-	}
-	defer p.metadata.Remove(stage)
-	return p.retainOpenRouter(sub, stage, facts, generationID)
-}
-
-func (p *Project) retainOpenRouter(sub OpenRouterSubmission, stage string, facts media.ProbeResult, generationID *string) (Identity, SpendAttempt, error) {
-	tx, err := p.beginCatalog(catalogWrite)
-	if err != nil {
-		return Identity{}, SpendAttempt{}, err
-	}
-	if tx == nil {
-		return Identity{}, SpendAttempt{}, ErrJobMissing
-	}
-	defer tx.close()
-	identity, err := tx.identity(p.initial)
-	if err != nil {
-		return Identity{}, SpendAttempt{}, err
-	}
-	quote, attempt := sub.quote, sub.SpendAttempt
-	takeID := strings.TrimPrefix(sub.Ref, JobPrefix)
-	take := Take{Ref: TakePrefix + takeID, Scene: ScenePrefix + quote.sceneID,
-		Job: sub.Job, Format: facts.Format, ProbeResult: facts}
-	selectTake := quote.request.audition == nil
-	if !selectTake {
-		take.Job = sub.Ref
-	} else if sub.Revision != identity.Revision {
-		// The POST authorized a frozen request. A later edit can affect
-		// selection eligibility without affecting the historical delivery.
-		view := Inspection{Identity: identity, project: p, tx: tx}
-		selectTake, err = view.matchesQuoteRequest(quote.sceneID, quote.request, quote.summary, CompileOptions{})
-		if err != nil {
-			return Identity{}, SpendAttempt{}, err
-		}
-	}
-	if err := tx.insertTake(&identity, &take); err != nil {
-		return Identity{}, SpendAttempt{}, err
-	}
-	if !tx.hasProviderRecordings {
-		if _, err := tx.Exec(providerRecordingSchema); err != nil {
-			return Identity{}, SpendAttempt{}, err
-		}
-	}
-	if _, err := tx.Exec(`INSERT INTO provider_recording_takes (take_id, scene_revision, provider, job_ref)
-		VALUES (?, ?, ?, ?)`, takeID, sub.sceneRevision, sub.Provider, sub.Ref); err != nil {
-		return Identity{}, SpendAttempt{}, err
-	}
-	receipt := RecordingReceipt{Provider: sub.Provider, AudioSHA256: facts.Digest}
-	if _, err := tx.bindRecordingReceipt(take, quote.request, receipt, quote.request); err != nil {
-		return Identity{}, SpendAttempt{}, err
-	}
-	if selectTake {
-		if err := tx.selectFirstRecording(quote.sceneID, sub.Job, takeID); err != nil {
-			return Identity{}, SpendAttempt{}, err
-		}
-	}
-	if err := tx.finishSubmission(sub.Ref, "ready", take.Ref, generationID); err != nil {
-		return Identity{}, SpendAttempt{}, err
-	}
-	if err := p.publishMedia(stage, take.originalName(), take.Digest); err != nil {
-		return Identity{}, SpendAttempt{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return Identity{}, SpendAttempt{}, err
-	}
-	attempt.Status, attempt.Take, attempt.GenerationID = "ready", take.Ref, generationID
-	return identity, attempt, nil
 }

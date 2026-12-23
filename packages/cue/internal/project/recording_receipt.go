@@ -40,6 +40,10 @@ type compiledRequestInputs struct {
 	Audition *AuditionSource `json:",omitempty"`
 }
 
+func (request CompiledRequest) receiptInputs() compiledRequestInputs {
+	return compiledRequestInputs{Request: request, Route: request.route, Audition: request.audition}
+}
+
 func (p *Project) ImportRecordingReceipt(path, takeID string) (Identity, RecordingReceipt, error) {
 	ref := TakePrefix + strings.TrimPrefix(takeID, TakePrefix)
 	invalid := func(reason string) (Identity, RecordingReceipt, error) {

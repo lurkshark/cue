@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261223T074209-2553c28faefd8b43a12da1de
 ---
 
@@ -35,6 +35,7 @@ When the response never supplied a generation ID, a complete verified local deli
 
 - `cue jobs` exposes an ambiguous delivery as `status: "uncertain"`. Failed exchanges retain the submission diagnostic in `failure_code` and the observed response code in `http_status` when a response exists. When an interrupted order is the next recording task, `cue next` offers `recover JOB` in `next_args`.
 - Successful `cue recover JOB` returns the retained job detail as `cue show JOB` does. An incomplete or inconsistent delivery returns `RECORDING_RECOVERY_REQUIRED` with the job reference as the subject and a corrective hint.
+- An observed HTTP 4xx or 5xx records a failed exchange and leaves its hold pending. The recording handoff matches interrupted attempts by the current request fingerprint of the next missing job.
 
 ## Notes
 
@@ -44,6 +45,8 @@ When the response never supplied a generation ID, a complete verified local deli
 - A public `probe` confirmed that the digest-mismatch fixture with an added ID3v1 tag is a different, decodable, nonsilent MP3. The earlier CUE-148, CUE-179, CUE-180, CUE-193, and CUE-194 evals passed with CGO disabled and the Go module proxy off.
 - The implementation can extend `packages/cue/internal/project/openrouter_submission.go`, `spend_budget.go`, and `recording_receipt.go` for durable delivery evidence, ledger state, and local validation. `packages/cue/internal/entry/openrouter_submit.go`, `run.go`, and `help.go` are writable for the recovery action, diagnostics, and handoff. The retained facade already injects transports.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify interrupted-orders` passed the evals phase with 1,255 passing cases, one existing skip, and 21 expected fail-first results across CUE-195–197. Fireweed reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
+- The implementation durably saves the original MP3, the delivery receipt, and the attempt's observed generation ID before finalizing the take and ready status. The stopped-process fixture recovered the same playable take after reopening, including when the response omitted the ID. Missing or conflicting evidence left the hold intact, and recovery and both grant replays made zero further provider calls.
+- The targeted offline Go run passed CUE-148, CUE-179–180, and CUE-190–197. `CGO_ENABLED=0 GOPROXY=off fireweed verify interrupted-orders` passed the implementation phase with 1,276 passing cases, including all 21 assigned cases, and one existing CUE-188 skip. The same five existing B02 case-count warnings remained.
 ## Audit
 
 No findings; checked CUE-195, CUE-196, CUE-197
@@ -51,4 +54,5 @@ No findings; checked CUE-195, CUE-196, CUE-197
 
 - evals 2026-12-23T07:56:22.782243Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1277 failing=21 passing=1255
 - audit 2026-12-23T07:56:50.346311Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-23T08:07:36.251919Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1277 failing=0 passing=1276
 

@@ -341,13 +341,18 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"submit", []string{submitUsage},
-		"Submit an OpenRouter quote with its spending grant. Cue returns a matching retained attempt or verified delivery. New purchases require OPENROUTER_API_KEY, current request inputs and generation permission, applicable producer authorization, available funds, and no unsettled provider costs without holds. Use cue show JOB to inspect the attempt and cue budget to inspect its hold.",
+		"Submit an OpenRouter quote with its spending grant. Cue returns a matching retained attempt or verified delivery. New purchases require OPENROUTER_API_KEY, current request inputs and generation permission, applicable producer authorization, available funds, and no unsettled provider costs without holds. Follow next_args to recover an interrupted order or use cue budget to inspect its hold.",
 		[]string{"cue submit q_19cs --grant g_6k"},
 	},
 	{
 		"jobs", []string{"cue [--project DIR] jobs"},
-		"List provider attempts in this project in recorded order. Use cue show JOB to inspect the attempt, hold, and generation ID. A ready attempt links its verified recording in take.",
+		"List provider attempts in this project in recorded order. Use cue show JOB to inspect the attempt, hold, and generation ID. A ready attempt links its verified recording in take. An uncertain attempt retains its failure code and any observed HTTP status.",
 		[]string{"cue jobs", "cue show job:j_28"},
+	},
+	{
+		"recover", []string{recoverUsage},
+		"Verify a provider job's saved request, receipt and audio offline. A complete delivery becomes playable and keeps its hold pending billing reconciliation. If recovery needs missing or damaged evidence, inspect the retained job and restore its exact local evidence or reconcile the hold with the provider.",
+		[]string{"cue recover job:j_28"},
 	},
 	{
 		"prices", []string{pricesUsage},
@@ -490,7 +495,7 @@ func rootHelp() any {
 			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",
 			"Use cue plan to identify a ready scene's recording jobs, cue prompts to inspect their inputs, and cue compile to export them locally. Use cue estimate SCENE to prepare offline recording quotes.",
 			"Use cue budget to inspect or set the project spending limit, cue grant to record the producer's authorization for an exact quote, and cue jobs to inspect provider attempts.",
-			"Use cue submit QUOTE --grant ID to order an authorized OpenRouter recording. Open the retained job with cue show to find its take.",
+			"Use cue submit QUOTE --grant ID to order an authorized OpenRouter recording. Open the retained job with cue show to find its take. Use cue recover JOB to finish an interrupted delivery from saved evidence.",
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue takes to find earlier recordings, keep a performance with its script, and compare excerpts.",
 			"Use cue sound to save a reusable recording or excerpt and cue sounds to find it in a later session.",
