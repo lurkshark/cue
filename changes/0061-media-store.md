@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261223T005800-5d3f0c8b0bf40a89e51b73d6
 ---
 
@@ -40,7 +40,11 @@ Export exactly a listed verified object by its recorded path without overwriting
 - `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(152|153)_' -count=1 -v` compiled and produced three expected fail-first results. All three reached `cue storage` and got `USAGE` because that command is not dispatched. The detached fixture had already replayed its local evidence and checked the original deadlines before reaching storage verification.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify media-store` passed the evals phase. It reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
 - The public facade builds with its existing dispatch fallback. Implementation can extend `packages/cue/internal/entry/run.go` and `help.go` for the command, `packages/cue/internal/project/save_copy.go` and `save_evidence.go` for family enrollment, and the writable project media and export code for verification and recovery. The retained interface needs no stub.
+## Audit
+
+No findings; checked CUE-152, CUE-153
 ## Provenance
 
 - evals 2026-12-23T01:06:10.57929Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1004 failing=3 passing=999
+- audit 2026-12-23T01:06:38.627725Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
