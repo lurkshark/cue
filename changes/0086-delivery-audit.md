@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261223T105520-d9287df6eb878b9c1415cfaf
 ---
 
 ## Motivation
@@ -17,10 +19,10 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 1, 3, 7
 
 ## Added
 
-### new:delivery-audit-proof
+### CUE-211
 Produce a compact verification report of chapter and master hashes, exact frames, selected take provenance, reused requests, unresolved issues, heard versus uncovered intervals, approval scope, holds and confirmed charges. A cold check MUST independently reproduce the selected output without modifying content, spending, decisions or selected versions. Report the policy and decision used for each repair and distinguish recovered audio with missing billing identity from settled work.
 
-### new:delivery-audit-diagnose
+### CUE-212
 A missing chapter, altered source, obsolete selection, stale approval and outstanding hold MUST be distinguishable with affected targets and recovery actions. A technically intact but artistically unapproved or incompletely reviewed delivery MUST remain identifiable as such. Do not equate an intact file with a human verdict.
 
 ## Modified
@@ -28,3 +30,18 @@ A missing chapter, altered source, obsolete selection, stale approval and outsta
 ## Removed
 
 ## Decisions
+
+- Audit the saved delivery selected by the handoff. Return its verification in `master`, with `status: verified` for intact bytes, and ordered `chapters` with manifest bounds, hashes, `artifact_digest` and `selected_takes` in job order using the recording and request-match fields from take inspection and scene checks.
+- Only `--cold` adds `cold` with the recomputed digest, frames and chapters using the saved mastering settings and current committed inputs. Report `reproduced` for an exact match even if a saved output is missing, and expose the actual new digest and frames if the selection has changed.
+- Use `review` with half-open `heard` and `uncovered` frame intervals, `approvals` with the attributed decision when present, `open_issues` for unresolved evidence and `repairs` with the applicable resolution, prior choices and verification. Pending approval and partial review are independent of technical findings.
+- Report `billing.budget` and `billing.jobs` using the ledger fields, adding `billing_state` to distinguish `missing_generation_id` from `settled`. Each finding in `findings` identifies its target and recovery hint, using `MISSING_CHAPTER` for the chapter artifact, `ALTERED_SOURCE` for the take, `OBSOLETE_SELECTION` for the scene, `STALE_APPROVAL` for the decision target and `OUTSTANDING_HOLD` for the job.
+
+## Notes
+
+- Both public journeys and the independent damage and stale-selection cases reach the new command. The existing implementation rejects ordinary and cold audit arguments with USAGE for CUE-211 and CUE-212.
+- The imported journey measures 440 Hz followed by 880 Hz and reuses both notes across two rooms. The paid fixture counts three simulated submissions and two billing lookups, including a subprocess interruption with a retained response and no generation ID.
+- Implementation can extend packages/cue/internal/entry/run.go, program.go and help.go and add packages/cue/internal/project/delivery_audit.go. The retained interface already accepts the command arguments.
+## Provenance
+
+- evals 2026-12-23T15:39:31.155283Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1381 failing=12 passing=1369
+

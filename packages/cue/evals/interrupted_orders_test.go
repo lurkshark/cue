@@ -195,7 +195,17 @@ func stopOrderBeforeReady(t *testing.T, relay []byte, generationID string) stopp
 	requireOK(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	f := stoppedOrderFixture{host: host, db: db, current: current, orders: orders, relay: relay, generationID: generationID}
-	_, err = db.Exec(`CREATE TRIGGER eval_stop_before_ready BEFORE UPDATE OF status ON spend_submissions
+	interruptOrderAtReady(t, host, db, orders[0], relay, generationID, "")
+
+	f.job = interruptedJob(t, f.reopen(t, "jobs"), current, orders[0])
+	assertInterruptedBudget(t, f.reopen(t, "budget"), current, orders[0])
+	assertInterruptedUnplayable(t, f.reopen(t, "check", "01"), current)
+	return f
+}
+
+func interruptOrderAtReady(t *testing.T, host *quoteHost, db *sql.DB, order reservationOrder, relay []byte, generationID, capture string) {
+	t.Helper()
+	_, err := db.Exec(`CREATE TRIGGER eval_stop_before_ready BEFORE UPDATE OF status ON spend_submissions
 		WHEN NEW.status = 'ready' BEGIN SELECT cue_eval_stop_before_ready(); END`)
 	requireOK(t, err)
 
@@ -207,8 +217,11 @@ func stopOrderBeforeReady(t *testing.T, relay []byte, generationID string) stopp
 	defer cancel()
 	args := []string{"--cue-interrupted-submit", host.playback.cache, strconv.FormatInt(host.at.UnixMilli(), 10), responsePath, generationID, "--project", host.root}
 	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, binary, append(args, orders[0].args()...)...)
+	cmd := exec.CommandContext(ctx, binary, append(args, order.args()...)...)
 	cmd.Stderr = &stderr
+	if capture != "" {
+		cmd.Env = append(cmd.Environ(), "CUE_EVAL_INTERRUPTED_BODY="+capture)
+	}
 	stdout, err := cmd.Output()
 	_, dropErr := db.Exec(`DROP TRIGGER eval_stop_before_ready`)
 	requireOK(t, dropErr)
@@ -216,11 +229,6 @@ func stopOrderBeforeReady(t *testing.T, relay []byte, generationID string) stopp
 	if !errors.As(err, &exit) || exit.ExitCode() != stoppedOrderExit || string(stdout) != "POST\n" {
 		t.Fatalf("expected one POST and an abrupt exit at the ready update, got stdout %q, stderr %q, err %v", stdout, stderr.String(), err)
 	}
-
-	f.job = interruptedJob(t, f.reopen(t, "jobs"), current, orders[0])
-	assertInterruptedBudget(t, f.reopen(t, "budget"), current, orders[0])
-	assertInterruptedUnplayable(t, f.reopen(t, "check", "01"), current)
-	return f
 }
 
 func (f stoppedOrderFixture) checkDurableDelivery(t *testing.T) bool {
@@ -265,8 +273,18 @@ func runInterruptedSubmitProcess(args []string) {
 		return nil, nil
 	})
 	transport := priceTransport(func(req *http.Request) (*http.Response, error) {
-		if req.Method != http.MethodPost || req.URL.String() != "https://openrouter.ai/api/v1/audio/speech" {
+		if req.Method != http.MethodPost || req.URL.String() != "https://openrouter.ai/api/v1/audio/speech" ||
+			req.Header.Get("Authorization") != "Bearer "+quoteEvalOpenRouterKey {
 			return nil, errors.New("unexpected exchange in interrupted submission")
+		}
+		if capture := os.Getenv("CUE_EVAL_INTERRUPTED_BODY"); capture != "" {
+			body, err := io.ReadAll(req.Body)
+			if err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(capture, body, 0o600); err != nil {
+				return nil, err
+			}
 		}
 		fmt.Fprintln(os.Stdout, "POST")
 		return openRouterAudioResponse(relay, args[3]), nil
