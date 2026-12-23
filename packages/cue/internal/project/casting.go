@@ -10,6 +10,8 @@ import (
 const (
 	seedAudition = "seed-audition"
 	auditionJob  = "audition"
+	seedLineTest = "seed-line-test"
+	lineTestJob  = "test-line"
 	JobPrefix    = "job:"
 )
 
@@ -27,6 +29,8 @@ type AuditionSource struct {
 	Cue       string
 	Direction string
 	Voice     string
+	Canonical string `json:",omitempty"`
+	Term      string `json:",omitempty"`
 }
 
 func (v *Inspection) CompileAudition(sceneID string, source AuditionSource) (CompiledRequest, error) {
@@ -68,9 +72,29 @@ func (v *Inspection) CompileAudition(sceneID string, source AuditionSource) (Com
 		return fail("choose a line that reads as 1–25 spoken words after pronunciation. For a reference, choose a varied 6–20 word line")
 	}
 
+	route, err := v.auditionRoute(seedAudition)
+	if err != nil {
+		return CompiledRequest{}, err
+	}
+	source.Canonical = scene.Cues[i].Text
+	prompt := fmt.Sprintf("Create one dry reading in a new original voice. Use no music, effects, or ambience. Speak only the dialogue below, once.\nVoice direction: %s\nDialogue: %s", direction, line)
+	guidance := "Generated duration can vary. A generation reference must be 2–30 seconds. Prefer a varied 6–20 word line."
+	if words < 6 {
+		guidance = "This short line risks a take under 2 seconds. Choose a varied 6–20 word line before buying an audition for a reference."
+	} else if words > 20 {
+		guidance = "A slow reading risks exceeding the 30-second reference limit. Choose a varied 6–20 word line before buying."
+	}
+	request := CompiledRequest{
+		Prompt: prompt, References: []CompiledReference{}, audition: &source,
+		durationMS: int64(words)*500 + 1000, guidance: guidance,
+	}
+	return request.withIdentity(auditionJob, route), nil
+}
+
+func (v *Inspection) auditionRoute(adapter string) (strategyRoute, error) {
 	strategy, err := v.compileStrategy()
 	if err != nil && !errors.Is(err, ErrBriefMissing) {
-		return CompiledRequest{}, err
+		return strategyRoute{}, err
 	}
 	route := strategy.Performance
 	if route.Adapter != seedScene {
@@ -84,17 +108,6 @@ func (v *Inspection) CompileAudition(sceneID string, source AuditionSource) (Com
 			}
 		}
 	}
-	route.Adapter, route.Template = seedAudition, ""
-	prompt := fmt.Sprintf("Create one dry reading in a new original voice. Use no music, effects, or ambience. Speak only the dialogue below, once.\nVoice direction: %s\nDialogue: %s", direction, line)
-	guidance := "Generated duration can vary. A generation reference must be 2–30 seconds. Prefer a varied 6–20 word line."
-	if words < 6 {
-		guidance = "This short line risks a take under 2 seconds. Choose a varied 6–20 word line before buying an audition for a reference."
-	} else if words > 20 {
-		guidance = "A slow reading risks exceeding the 30-second reference limit. Choose a varied 6–20 word line before buying."
-	}
-	request := CompiledRequest{
-		Prompt: prompt, References: []CompiledReference{}, audition: &source,
-		durationMS: int64(words)*500 + 1000, guidance: guidance,
-	}
-	return request.withIdentity(auditionJob, route), nil
+	route.Adapter, route.Template = adapter, ""
+	return route, nil
 }

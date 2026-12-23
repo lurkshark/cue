@@ -14,6 +14,7 @@ const (
 )
 
 type RecordingQuoteSummary struct {
+	*LineTestSummary
 	Job            string             `json:"job"`
 	Model          string             `json:"model"`
 	Provider       string             `json:"provider"`
@@ -206,8 +207,15 @@ func (v *Inspection) checkQuoteReuse(id string, request CompiledRequest, selecte
 
 func (v *Inspection) matchesQuoteRequest(id string, frozen CompiledRequest, quoted RecordingQuoteSummary, options CompileOptions) (bool, error) {
 	if frozen.audition != nil {
-		request, err := v.CompileAudition(id, *frozen.audition)
-		if errors.Is(err, ErrAuditionLine) || errors.Is(err, ErrVoiceMissing) || errors.Is(err, ErrSceneMissing) ||
+		var request CompiledRequest
+		var err error
+		if frozen.route.Adapter == seedLineTest {
+			request, _, err = v.compileLineTest(id, frozen.audition.Cue, frozen.audition.Term, options)
+		} else {
+			request, err = v.CompileAudition(id, *frozen.audition)
+		}
+		if isCompileBlocker(err) || errors.Is(err, ErrAuditionLine) || errors.Is(err, ErrTestTermMissing) ||
+			errors.Is(err, ErrTestTermAmbiguous) || errors.Is(err, ErrSceneMissing) ||
 			errors.Is(err, ErrSceneRetired) || errors.Is(err, ErrBriefMissing) {
 			return false, nil
 		}

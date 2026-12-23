@@ -229,8 +229,15 @@ func (c *catalogTx) currentTranscript(take Take) (id, body string, err error) {
 	if err != nil {
 		return "", "", err
 	}
+	return c.transcriptAt(take, scene.revision)
+}
+
+func (c *catalogTx) transcriptAt(take Take, revision string) (id, body string, err error) {
+	if !c.hasAlignments {
+		return "", "", nil
+	}
 	err = c.QueryRow(`SELECT id, body FROM transcript_alignments WHERE take_id = ? AND scene_revision = ?
-		ORDER BY position DESC LIMIT 1`, strings.TrimPrefix(take.Ref, TakePrefix), scene.revision).Scan(&id, &body)
+		ORDER BY position DESC LIMIT 1`, strings.TrimPrefix(take.Ref, TakePrefix), revision).Scan(&id, &body)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
@@ -281,43 +288,57 @@ func (p *Project) ShowAlignment(ref string) (Identity, Alignment, error) {
 	return identity, alignment, err
 }
 
-func (p *Project) ReviewTranscript(ref string) (Identity, Alignment, error) {
+type TranscriptReview struct {
+	Identity
+	Alignment
+	PronunciationChecks []PronunciationCheck
+}
+
+func (p *Project) ReviewTranscript(ref string) (TranscriptReview, error) {
+	var review TranscriptReview
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
-		return Identity{}, Alignment{}, err
+		return review, err
 	}
 	if tx != nil {
 		defer tx.close()
 	}
 	take, err := tx.requireTake(ref)
 	if err != nil {
-		return Identity{}, Alignment{}, err
+		return review, err
 	}
 	var scene Scene
 	var id, body string
 	if take.Job == performanceJob {
 		stored, err := tx.scene(strings.TrimPrefix(take.Scene, ScenePrefix))
 		if err != nil {
-			return Identity{}, Alignment{}, err
+			return review, err
 		}
 		scene, err = stored.document()
 		if err != nil {
-			return Identity{}, Alignment{}, err
+			return review, err
 		}
-		id, body, err = tx.currentTranscript(take)
+		id, body, err = tx.transcriptAt(take, stored.revision)
 		if err != nil {
-			return Identity{}, Alignment{}, err
+			return review, err
 		}
 	}
-	identity, err := tx.identity(p.initial)
+	review.Identity, err = tx.identity(p.initial)
 	if err != nil {
-		return Identity{}, Alignment{}, err
+		return review, err
+	}
+	if scene.Ref != "" {
+		view := Inspection{Identity: review.Identity, tx: tx, project: p}
+		review.PronunciationChecks, err = view.PronunciationChecks(scene.Ref)
+		if err != nil {
+			return review, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
-		return Identity{}, Alignment{}, err
+		return review, err
 	}
-	alignment, err := buildAlignment(take, scene, id, body)
-	return identity, alignment, err
+	review.Alignment, err = buildAlignment(take, scene, id, body)
+	return review, err
 }
 
 func buildAlignment(take Take, scene Scene, id, body string) (Alignment, error) {

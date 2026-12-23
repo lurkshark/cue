@@ -33,12 +33,13 @@ type ReviewSpan struct {
 
 type ReviewPage struct {
 	ReviewSpan
-	Page        int64             `json:"page"`
-	CueIDs      []string          `json:"cue_ids"`
-	Transitions []ProgramOverlap  `json:"transitions,omitempty"`
-	TimeMap     *media.MixTimeMap `json:"time_map,omitempty"`
-	Source      ReviewSource      `json:"-"`
-	Policy      EditorialPolicy   `json:"-"`
+	Page                int64                `json:"page"`
+	CueIDs              []string             `json:"cue_ids"`
+	Transitions         []ProgramOverlap     `json:"transitions,omitempty"`
+	TimeMap             *media.MixTimeMap    `json:"time_map,omitempty"`
+	Source              ReviewSource         `json:"-"`
+	Policy              EditorialPolicy      `json:"-"`
+	PronunciationChecks []PronunciationCheck `json:"pronunciation_checks,omitempty"`
 }
 
 type ReviewSource struct {
@@ -193,6 +194,10 @@ func (p *Project) ReviewPage(ref string, number int64) (Identity, ReviewPage, er
 		page.Policy = interview.Policy()
 	}
 	identity, err := tx.identity(p.initial)
+	if err == nil && source.Scene != "" && (source.take == nil || source.take.Job == performanceJob) {
+		view := Inspection{Identity: identity, tx: tx, project: p}
+		page.PronunciationChecks, err = view.PronunciationChecks(source.Scene)
+	}
 	return identity, page, err
 }
 

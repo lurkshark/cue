@@ -1,14 +1,18 @@
 package project
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/lurkshark/cue/packages/cue/internal/media"
 )
 
 var ErrRecordingQuoteMissing = errors.New("recording quote was not found in this project")
@@ -41,6 +45,37 @@ func (q RecordingQuote) AuditionRequest() *CompiledRequest {
 
 func (q RecordingQuote) AuditionSource() AuditionSource { return *q.request.audition }
 
+func (q RecordingQuote) IsLineTest() bool { return q.request.route.Adapter == seedLineTest }
+
+// A receipt needs the exact bytes pinned at quote time, even if the active
+// reference was later replaced or its permission withdrawn.
+func (p *Project) QuoteReceiptRequest(quote RecordingQuote) (*CompiledRequest, error) {
+	frozen := quote.AuditionRequest()
+	if frozen == nil || !quote.IsLineTest() {
+		return frozen, nil
+	}
+	request := *frozen
+	request.References = slices.Clone(frozen.References)
+	for i := range request.References {
+		ref := &request.References[i]
+		filename := (GenerationReference{Digest: ref.Digest}).filename()
+		file, err := p.openStoredMedia(filename)
+		if err != nil {
+			return nil, sceneProblem(ErrInvalidGenerationReference, ref.Voice, err.Error())
+		}
+		ref.Data, err = io.ReadAll(file)
+		file.Close()
+		if err != nil {
+			return nil, sceneProblem(ErrInvalidGenerationReference, ref.Voice, err.Error())
+		}
+		digest, err := media.Digest(bytes.NewReader(ref.Data))
+		if err != nil || digest != ref.Digest {
+			return nil, sceneProblem(ErrInvalidGenerationReference, ref.Voice, "the recorded reference WAV does not match its frozen digest")
+		}
+	}
+	return &request, nil
+}
+
 func (q RecordingQuote) Summary() RecordingQuoteSummary { return q.summary }
 
 func (q RecordingQuote) RetainedBytes() int {
@@ -50,7 +85,7 @@ func (q RecordingQuote) RetainedBytes() int {
 	// Include per-record and per-reference metadata alongside the model text.
 	size := 1024 + len(q.request.References)*256 + len(q.request.Prompt) + len(q.request.route.Template)
 	if source := q.request.audition; source != nil {
-		size += len(source.Cue) + len(source.Direction) + len(source.Voice)
+		size += len(source.Cue) + len(source.Direction) + len(source.Voice) + len(source.Canonical) + len(source.Term)
 	}
 	for _, turn := range q.request.Turns {
 		size += 32 + len(turn.Voice) + len(turn.Text)
@@ -119,7 +154,7 @@ func (tx *catalogTx) writeRecordingQuotes(quotes []RecordingQuote) error {
 }
 
 func (tx *catalogTx) recordingQuote(id, projectID string) (RecordingQuote, error) {
-	missing := sceneProblem(ErrRecordingQuoteMissing, id, "use a quote issued in this project or run cue estimate SCENE or cue cast")
+	missing := sceneProblem(ErrRecordingQuoteMissing, id, "use a quote issued in this project or run cue estimate SCENE, cue cast, or cue test-line")
 	var quote RecordingQuote
 	if tx == nil || !tx.hasRecordingQuotes {
 		return quote, missing
@@ -150,8 +185,9 @@ func (tx *catalogTx) recordingQuote(id, projectID string) (RecordingQuote, error
 		!slices.Equal(row.References, request.referenceSummaries()) {
 		return quote, errors.New("stored recording quote does not match its frozen request")
 	}
-	if (request.route.Adapter == seedAudition) != (request.audition != nil) ||
-		request.audition != nil && (request.Job != auditionJob || len(request.Turns) != 0 || len(request.References) != 0) {
+	sample := request.route.Adapter == seedAudition || request.route.Adapter == seedLineTest
+	if sample != (request.audition != nil) || sample && !request.validAuditionInputs(request.route.Adapter, request.audition) ||
+		quote.IsLineTest() != (row.LineTestSummary != nil) {
 		return quote, errors.New("stored audition quote has inconsistent inputs")
 	}
 	return quote, nil
@@ -164,7 +200,9 @@ func (v *Inspection) InspectRecordingQuote(id string, now time.Time) (RecordingQ
 	}
 	row := &quote.summary
 	refresh := "run the scene estimate again"
-	if quote.request.audition != nil {
+	if quote.IsLineTest() {
+		refresh = "prepare a new quote with cue test-line"
+	} else if quote.request.audition != nil {
 		refresh = "prepare a new quote with cue cast or production.audition"
 	}
 	if now.UnixMilli() >= *row.ExpiresAt {

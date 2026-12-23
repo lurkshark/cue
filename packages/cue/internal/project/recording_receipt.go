@@ -189,11 +189,24 @@ func (c *catalogTx) recordingReceiptHistory(takeID string) ([]RecordingReceipt, 
 func (inputs compiledRequestInputs) verifies(receipt RecordingReceipt, take Take) bool {
 	request, route := inputs.Request, inputs.Route
 	jobMatches := request.Job == take.Job
-	if route.Adapter == seedAudition {
-		jobMatches = request.Job == auditionJob && take.isAudition() && inputs.Audition != nil &&
-			len(request.References) == 0 && len(request.Turns) == 0
+	if route.Adapter == seedAudition || route.Adapter == seedLineTest {
+		jobMatches = take.isAudition() && request.validAuditionInputs(route.Adapter, inputs.Audition)
 	}
 	return jobMatches && request.Via == route.Via && request.Model == route.Model &&
 		request.Via == receipt.Provider && request.RequestDigest == receipt.RequestDigest &&
 		request.digest(route) == receipt.RequestDigest && receipt.AudioSHA256 == take.Digest
+}
+
+func (request CompiledRequest) validAuditionInputs(adapter string, source *AuditionSource) bool {
+	if source == nil || len(request.Turns) != 0 {
+		return false
+	}
+	if adapter == seedAudition {
+		return request.Job == auditionJob && len(request.References) == 0
+	}
+	if request.Job != lineTestJob || len(request.References) != 1 {
+		return false
+	}
+	ref := request.References[0]
+	return source.Voice != "" && ref.Voice == source.Voice && ref.Slot == seedSlot(1) && validMediaDigest(ref.Digest)
 }

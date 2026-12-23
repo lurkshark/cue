@@ -42,6 +42,8 @@ func (r CompiledRequest) withIdentity(job string, route strategyRoute) CompiledR
 
 func (r CompiledRequest) digest(route strategyRoute) string {
 	switch route.Adapter {
+	case seedLineTest:
+		return fingerprint(seedLineTest, r.Via, route.Supplier, r.Model, r.Prompt, r.referenceSummaries())
 	case seedScene:
 		digests := make([]string, 0, len(r.References))
 		for _, ref := range r.References {

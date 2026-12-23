@@ -24,53 +24,101 @@ type TermMatch struct {
 	ResultWindows []ReviewSpan `json:"result_windows,omitempty"`
 }
 
-func (p *Project) CompareTerm(term string, selectors []ComparisonSelector) (Identity, []TermMatch, error) {
+type TermComparison struct {
+	Identity
+	TermVariants
+	Source  ReviewSource
+	Matches []TermMatch
+}
+
+func (p *Project) CompareTerm(term string, selectors []ComparisonSelector, takeRef string) (TermComparison, error) {
+	var result TermComparison
 	if !glossaryTextValid(term) {
-		return Identity{}, nil, ErrInvalidTerm
+		return result, ErrInvalidTerm
 	}
 	manual := make(map[ComparisonLine]TranscriptRange, len(selectors))
 	for _, selector := range selectors {
 		line := selector.ComparisonLine
 		if _, exists := manual[line]; exists {
-			return Identity{}, nil, sceneProblem(ErrTermSelector, line.Scene+":"+line.Cue, "supply --at once per cue")
+			return result, sceneProblem(ErrTermSelector, line.Scene+":"+line.Cue, "supply --at once per cue")
 		}
 		manual[line] = TranscriptRange{selector.StartMS, selector.EndMS}
 	}
-
-	identity := p.initial
-	matches := []TermMatch{}
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
-		return identity, nil, err
+		return result, err
 	}
 	if tx != nil {
 		defer tx.close()
-		identity, err = tx.identity(identity)
-		if err != nil {
-			return identity, nil, err
-		}
-		scenes, err := tx.activeSceneDocuments(true)
-		if err != nil {
-			return identity, nil, err
-		}
-		selections, err := tx.rawSelections()
-		if err != nil {
-			return identity, nil, err
-		}
-		for _, scene := range scenes {
-			takeID := selections[strings.TrimPrefix(scene.Ref, ScenePrefix)][performanceJob]
-			matches, err = tx.appendTermMatches(matches, scene, term, takeID, manual, true)
-			if err != nil {
-				return identity, nil, err
-			}
-		}
+	}
+	result.Identity, err = tx.identity(p.initial)
+	if err != nil {
+		return result, err
+	}
+	result.Matches, err = tx.rawTermMatches(term, takeRef, manual)
+	if err != nil {
+		return result, err
 	}
 	for _, selector := range selectors {
 		if _, unused := manual[selector.ComparisonLine]; unused {
-			return identity, nil, sceneProblem(ErrTermSelector, selector.Scene+":"+selector.Cue, "the active cue has no occurrence of the requested term")
+			return result, sceneProblem(ErrTermSelector, selector.Scene+":"+selector.Cue, "the selected script has no occurrence of the requested term in this cue")
 		}
 	}
-	return identity, matches, nil
+	err = tx.classifyTermComparison(term, &result)
+	return result, err
+}
+
+func (tx *catalogTx) rawTermMatches(term, takeRef string, manual map[ComparisonLine]TranscriptRange) ([]TermMatch, error) {
+	matches := []TermMatch{}
+	if takeRef != "" {
+		take, err := tx.requireTake(takeRef)
+		if err != nil {
+			return nil, err
+		}
+		if take.Job != performanceJob {
+			return nil, sceneProblem(ErrTermSelector, takeRef, "choose a retained performance take")
+		}
+		scene, err := tx.pronunciationTakeScene(take)
+		if err != nil {
+			return nil, err
+		}
+		return tx.appendTermMatches(matches, scene.Scene, term, strings.TrimPrefix(take.Ref, TakePrefix), manual, scene.Revision, true)
+	}
+	if tx == nil {
+		return matches, nil
+	}
+	scenes, err := tx.activeSceneDocuments(true)
+	if err != nil {
+		return nil, err
+	}
+	selections, err := tx.rawSelections()
+	if err != nil {
+		return nil, err
+	}
+	for _, scene := range scenes {
+		takeID := selections[strings.TrimPrefix(scene.Ref, ScenePrefix)][performanceJob]
+		matches, err = tx.appendTermMatches(matches, scene, term, takeID, manual, "", true)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return matches, nil
+}
+
+func (tx *catalogTx) classifyTermComparison(term string, result *TermComparison) error {
+	variants, err := tx.termVariants(term)
+	if err != nil {
+		return err
+	}
+	seen := make(map[GlossaryLine]bool)
+	for _, match := range result.Matches {
+		if !seen[match.GlossaryLine] {
+			variants.addUnreviewed(match.GlossaryLine)
+			seen[match.GlossaryLine] = true
+		}
+	}
+	result.TermVariants = variants
+	return nil
 }
 
 func (v *Inspection) TermMatches(term, sceneRef string) ([]TermMatch, error) {
@@ -92,7 +140,7 @@ func (v *Inspection) TermMatches(term, sceneRef string) ([]TermMatch, error) {
 	for _, scene := range scenes {
 		id := strings.TrimPrefix(scene.Ref, ScenePrefix)
 		stagedDocument := v.edits != nil && v.edits.scenes[id].Ref != ""
-		matches, err = v.tx.appendTermMatches(matches, scene.Scene, term, selections[id][performanceJob], nil, !stagedDocument)
+		matches, err = v.tx.appendTermMatches(matches, scene.Scene, term, selections[id][performanceJob], nil, scene.Revision, !stagedDocument)
 		if err != nil {
 			return nil, err
 		}
@@ -100,7 +148,7 @@ func (v *Inspection) TermMatches(term, sceneRef string) ([]TermMatch, error) {
 	return matches, nil
 }
 
-func (c *catalogTx) appendTermMatches(matches []TermMatch, scene Scene, term, takeID string, manual map[ComparisonLine]TranscriptRange, useAlignment bool) ([]TermMatch, error) {
+func (c *catalogTx) appendTermMatches(matches []TermMatch, scene Scene, term, takeID string, manual map[ComparisonLine]TranscriptRange, sceneRevision string, useAlignment bool) ([]TermMatch, error) {
 	lines := scene.dialogueCues()
 	speech := make([]string, len(lines))
 	for i, line := range lines {
@@ -134,9 +182,22 @@ func (c *catalogTx) appendTermMatches(matches []TermMatch, scene Scene, term, ta
 				return nil, sceneProblem(ErrComparisonRange, subject, "check the duration of "+take.Ref)
 			}
 			delete(manual, key)
-		} else if useAlignment && take.Ref != "" && aligned == nil {
+		}
+		var confirmed *TakeMark
+		if !explicit && useAlignment && take.Ref != "" && len(starts) == 1 && sceneRevision != "" {
+			// A focused comparison can use a confirmed whole line if the
+			// term has only one occurrence within that line.
+			mark, err := c.takeMark(take, line.ID)
+			if err != nil {
+				return nil, err
+			}
+			if mark != nil && mark.Digest == take.Digest && mark.StartMS < mark.EndMS {
+				confirmed = mark
+			}
+		}
+		if !explicit && confirmed == nil && useAlignment && take.Ref != "" && aligned == nil {
 			var err error
-			aligned, err = c.termAlignment(take, scene, speech)
+			aligned, err = c.termAlignment(take, scene, speech, sceneRevision)
 			if err != nil {
 				return nil, err
 			}
@@ -148,9 +209,13 @@ func (c *catalogTx) appendTermMatches(matches []TermMatch, scene Scene, term, ta
 		for ordinal, start := range starts {
 			match := base
 			match.Occurrence = ordinal + 1
-			if explicit {
+			switch {
+			case explicit:
 				match.Timing, match.TranscriptRange = TimingExplicit, &span
-			} else if aligned != nil {
+			case confirmed != nil:
+				match.Timing = timingConfirmed
+				match.TranscriptRange = &TranscriptRange{confirmed.StartMS, confirmed.EndMS}
+			case aligned != nil:
 				if estimate := estimateTermRange(take, aligned[i], start, start+len(term)); estimate != nil {
 					match.Timing, match.TranscriptRange = TimingEstimated, estimate
 				}
@@ -191,9 +256,15 @@ func (m *TermMatch) MapTermTiming(spans []media.AudioSpan, digest, stage string)
 	})
 }
 
-func (c *catalogTx) termAlignment(take Take, scene Scene, speech []string) ([][]wordPair, error) {
+func (c *catalogTx) termAlignment(take Take, scene Scene, speech []string, revision string) ([][]wordPair, error) {
 	byCue := make([][]wordPair, len(speech))
-	id, body, err := c.currentTranscript(take)
+	var id, body string
+	var err error
+	if revision == "" {
+		id, body, err = c.currentTranscript(take)
+	} else {
+		id, body, err = c.transcriptAt(take, revision)
+	}
 	if err != nil || id == "" {
 		return byCue, err
 	}
@@ -285,34 +356,39 @@ func (v *Inspection) confirmedDeliveryLines(chapter programScene, audio media.Au
 	return lines, nil
 }
 
-func (p *Project) CompareDeliveryTerm(term string, selectors []ComparisonSelector) (Identity, ReviewSource, []TermMatch, error) {
+func (p *Project) CompareDeliveryTerm(term string, selectors []ComparisonSelector) (TermComparison, error) {
+	var result TermComparison
 	if !glossaryTextValid(term) {
-		return Identity{}, ReviewSource{}, nil, ErrInvalidTerm
+		return result, ErrInvalidTerm
 	}
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
-		return Identity{}, ReviewSource{}, nil, err
+		return result, err
 	}
 	if tx != nil {
 		defer tx.close()
 	}
 	saved, err := tx.latestProgramRender()
 	if err != nil {
-		return Identity{}, ReviewSource{}, nil, err
+		return result, err
 	}
 	if saved.Ref == "" {
-		return Identity{}, ReviewSource{}, nil, sceneProblem(ErrProgramMissing, "program", "save a master with cue render program before comparing delivery terms")
+		return result, sceneProblem(ErrProgramMissing, "program", "save a master with cue render program before comparing delivery terms")
 	}
 	source := saved.delivery(tx.projectID).reviewSource()
+	result.Source = source
 	if err := p.verifyMasterWAV(source.Ref, source.Digest); err != nil {
-		return Identity{}, source, nil, err
+		return result, err
 	}
-	identity, err := tx.identity(p.initial)
+	result.Identity, err = tx.identity(p.initial)
 	if err != nil {
-		return identity, source, nil, err
+		return result, err
 	}
-	matches, err := tx.deliveryTermMatches(saved, source, term, selectors)
-	return identity, source, matches, err
+	result.Matches, err = tx.deliveryTermMatches(saved, source, term, selectors)
+	if err == nil {
+		err = tx.classifyTermComparison(term, &result)
+	}
+	return result, err
 }
 
 func (tx *catalogTx) deliveryTermMatches(saved savedProgramRender, source ReviewSource, term string, selectors []ComparisonSelector) ([]TermMatch, error) {
@@ -334,7 +410,7 @@ func (tx *catalogTx) deliveryTermMatches(saved savedProgramRender, source Review
 	}
 	matches := []TermMatch{}
 	for _, scene := range scenes {
-		matches, err = tx.appendTermMatches(matches, scene, term, "", nil, false)
+		matches, err = tx.appendTermMatches(matches, scene, term, "", nil, "", false)
 		if err != nil {
 			return nil, err
 		}

@@ -27,7 +27,7 @@ func (p *Project) ImportAudition(path, quoteID, receiptPath string) (Identity, T
 	}
 	frozen := quote.AuditionRequest()
 	if frozen == nil {
-		return Identity{}, Take{}, sceneProblem(ErrAuditionJob, quoteID, "use a quote from cue cast or production.audition")
+		return Identity{}, Take{}, sceneProblem(ErrAuditionJob, quoteID, "use a quote from cue cast, production.audition, or cue test-line")
 	}
 	id := auditionTakePrefix + quoteID
 	ref := TakePrefix + id
@@ -106,9 +106,18 @@ func (c *catalogTx) auditionTake(job string) (Take, error) {
 }
 
 func (c *catalogTx) verifyAuditionReceipt(take Take) error {
+	inputs, err := c.auditionReceiptInputs(take)
+	if err == nil && inputs.Route.Adapter != seedAudition {
+		return sceneProblem(ErrAuditionJob, take.Ref, "use an original voice audition as a generation reference")
+	}
+	return err
+}
+
+func (c *catalogTx) auditionReceiptInputs(take Take) (compiledRequestInputs, error) {
 	invalid := sceneProblem(ErrAuditionJob, take.Ref, "use a verified audition retained with its exact recording receipt")
+	var inputs compiledRequestInputs
 	if !take.isAudition() || c == nil || !c.hasRecordingReceipts {
-		return invalid
+		return inputs, invalid
 	}
 	var receipt RecordingReceipt
 	var body string
@@ -116,14 +125,56 @@ func (c *catalogTx) verifyAuditionReceipt(take Take) error {
 		WHERE take_id = ? ORDER BY position LIMIT 1`, strings.TrimPrefix(take.Ref, TakePrefix)).
 		Scan(&receipt.RequestDigest, &receipt.Provider, &receipt.AudioSHA256, &body)
 	if errors.Is(err, sql.ErrNoRows) {
-		return invalid
+		return inputs, invalid
 	}
 	if err != nil {
-		return err
+		return inputs, err
 	}
-	var inputs compiledRequestInputs
-	if json.Unmarshal([]byte(body), &inputs) != nil || inputs.Route.Adapter != seedAudition || !inputs.verifies(receipt, take) {
-		return invalid
+	if json.Unmarshal([]byte(body), &inputs) != nil ||
+		(inputs.Route.Adapter != seedAudition && inputs.Route.Adapter != seedLineTest) || !inputs.verifies(receipt, take) {
+		return inputs, invalid
 	}
-	return nil
+	return inputs, nil
+}
+
+func (v *Inspection) auditionSpeech(take Take, inputs compiledRequestInputs) (string, []string, error) {
+	source := *inputs.Audition
+	if source.Canonical == "" {
+		// Before canonical words were retained, the request digest is needed
+		// to establish that the current cue still describes the original audio.
+		request, err := v.CompileAudition(strings.TrimPrefix(take.Scene, ScenePrefix), source)
+		if isCompileBlocker(err) || errors.Is(err, ErrAuditionLine) || errors.Is(err, ErrSceneMissing) || errors.Is(err, ErrSceneRetired) {
+			return "", nil, nil
+		}
+		if err != nil {
+			return "", nil, err
+		}
+		if request.RequestDigest != inputs.Request.RequestDigest {
+			return "", nil, nil
+		}
+		source.Canonical = request.audition.Canonical
+	}
+	if source.Voice != "" {
+		return source.Canonical, []string{source.Voice}, nil
+	}
+	// A casting quote may predate a role assignment. An explicit reference
+	// assignment ties that original audition to a role for local comparison.
+	if !v.tx.hasReferenceProvenance {
+		return source.Canonical, nil, nil
+	}
+	rows, err := v.tx.Query(`SELECT voice_id FROM voice_generation_events
+		WHERE source_take = ? AND source_digest = ? GROUP BY voice_id ORDER BY MIN(position)`, take.Ref, take.Digest)
+	if err != nil {
+		return "", nil, err
+	}
+	defer rows.Close()
+	var voices []string
+	for rows.Next() {
+		var voice string
+		if err := rows.Scan(&voice); err != nil {
+			return "", nil, err
+		}
+		voices = append(voices, voice)
+	}
+	return source.Canonical, voices, rows.Err()
 }

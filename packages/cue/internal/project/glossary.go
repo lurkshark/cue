@@ -72,25 +72,48 @@ func (p *Project) GlossarySuggestions() (Identity, []TermSuggestion, error) {
 	return identity, suggestions, nil
 }
 
-func (p *Project) FindTerm(term string) (Identity, []GlossaryMatch, error) {
+func (p *Project) FindTerm(term string) (Identity, []GlossaryMatch, TermVariants, error) {
 	if !glossaryTextValid(term) {
-		return Identity{}, nil, ErrInvalidTerm
+		return Identity{}, nil, TermVariants{}, ErrInvalidTerm
 	}
-	identity, scenes, err := p.glossaryScenes()
+	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
-		return Identity{}, nil, err
+		return Identity{}, nil, TermVariants{}, err
+	}
+	if tx != nil {
+		defer tx.close()
+	}
+	identity, err := tx.identity(p.initial)
+	if err != nil {
+		return identity, nil, TermVariants{}, err
+	}
+	scenes, err := tx.activeSceneDocuments(true)
+	if err != nil {
+		return identity, nil, TermVariants{}, err
+	}
+	variants, err := tx.termVariants(term)
+	if err != nil {
+		return identity, nil, variants, err
 	}
 	matches := []GlossaryMatch{}
 	for _, scene := range scenes {
-		lines := scene.dialogueCues()
-		for i, line := range lines {
-			for range glossaryPhraseStarts(projectSpeech(line.Text).text, term) {
-				matches = append(matches, glossaryMatch(scene.Ref, lines, i))
-				break
-			}
+		for _, match := range findSceneTerm(scene, term) {
+			matches = append(matches, match)
+			variants.addUnreviewed(match.GlossaryLine)
 		}
 	}
-	return identity, matches, nil
+	return identity, matches, variants, nil
+}
+
+func findSceneTerm(scene Scene, term string) []GlossaryMatch {
+	lines := scene.dialogueCues()
+	var matches []GlossaryMatch
+	for i, line := range lines {
+		if hasPronunciationTerm(projectSpeech(line.Text).text, term) {
+			matches = append(matches, glossaryMatch(scene.Ref, lines, i))
+		}
+	}
+	return matches
 }
 
 func (s Scene) dialogueCues() []Cue {

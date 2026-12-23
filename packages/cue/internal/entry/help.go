@@ -153,8 +153,13 @@ var helpEntries = []helpEntry{
 		[]string{`cue cast 01 opening "Low and measured, with clear consonants"`},
 	},
 	{
+		"test-line", []string{"cue [--project DIR] test-line SCENE CUE [--term TERM]"},
+		"Quote one dry reading in the cue's assigned voice using its permitted generation reference. Use --term with a unique, case-sensitive phrase to choose a short excerpt from a longer line. Inspect the exact inputs with cue show QUOTE. The quote is optional and priced separately from the scene.",
+		[]string{`cue test-line 01 opening --term "river gate"`},
+	},
+	{
 		"import audition", []string{importAuditionUsage},
-		"Retain a successful casting audition with a JSON receipt containing the exact request from cue show QUOTE, its provider route in provider, and the audible file's original byte digest in audio_sha256. Use cue probe FILE to obtain the digest. The result identifies the audition's take and job.",
+		"Retain a casting audition or pronunciation test with a JSON receipt containing the exact request from cue show QUOTE, its provider route in provider, and the audio file's original byte digest in audio_sha256. Use cue probe FILE to obtain the digest. The result identifies the take and job.",
 		[]string{`cue import audition sample.wav --quote "$QUOTE" --receipt receipt.json`},
 	},
 	{
@@ -177,7 +182,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"compare", []string{compareUsage, compareTermUsage},
-		"Use a voice ID or voice:ID. Hear local listening samples in attachment order, followed by a representative excerpt from each active speaking scene with usable timing. A voice without listening samples can preview its current authorized generation reference locally. Transcript estimates favor sustained speech with little overlap. Pass scene and cue selectors to replace the automatic selection. Add explicit half-open millisecond bounds to use a manual range. Skipped scenes and unresolved cues appear separately. Follow next_args or reopen a page with the same query and --page N. Use --level-match to match preview sample peaks and report gain and headroom. Upload permission requires its own explicit grant. Use --term with a case-sensitive whole phrase to compare its readings across active dialogue. Inspect skipped takes with cue review or cue listen. For a cue with one occurrence, use --at with a half-open range in the selected raw take's milliseconds to supply or replace its timing. Add --delivery to play confirmed line ranges on the saved master. With --delivery, give --at offsets in milliseconds within the rendered chapter. Term reels play in compact mono pages and --out saves the complete stereo WAV to a fresh path.",
+		"Use a voice ID or voice:ID. Hear local listening samples in attachment order, followed by a representative excerpt from each active speaking scene with usable timing. A voice without listening samples can preview its current authorized generation reference locally. Transcript estimates favor sustained speech with little overlap. Pass scene and cue selectors to replace the automatic selection. Add explicit half-open millisecond bounds to use a manual range. Skipped scenes and unresolved cues appear separately. Follow next_args or reopen a page with the same query and --page N. Use --level-match to match preview sample peaks and report gain and headroom. Upload permission requires its own explicit grant. Use --term with a case-sensitive whole phrase to compare its readings across active dialogue. Inspect skipped takes with cue review or cue listen. For a cue with one occurrence, use --at with a half-open range in the selected raw take's milliseconds to supply or replace its timing. Use --take take:ID to compare occurrences in one retained performance. Add --delivery to play confirmed line ranges on the saved master. With --delivery, give --at offsets in milliseconds within the rendered chapter. Term reels play in compact mono pages and --out saves the complete stereo WAV to a fresh path.",
 		[]string{"cue compare narrator", "cue compare narrator 01:first:700:2550 02:reply --level-match", `cue compare --term "night watch" --delivery --at 01:first:700:2550 --out readings.wav`},
 	},
 	{
@@ -237,7 +242,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"review", []string{reviewPageUsage, reviewHeardUsage, reviewDiffUsage, reviewTimingUsage},
-		"Use a raw take:ID, a committed edit:ID, or a delivery:ID for overlapping pages starting at 1. Delivery pages identify intersecting transitions and use the program clock for heard reports. Follow listen_args with a fresh WAV path and next_args for the next page. After listening, report the actual half-open interval in milliseconds with the page's digest and a nonblank note. Use cue history REF to recover observations for that audio. With --diff, read the script and transcript differences and play their compact audio windows. Estimated times are approximate, including when several cues fall inside one segment. Use next_args for manual review. To check timing, supply a scene ID and --timing to list sounds and nearby dialogue. Add a sound ID and a dialogue ID to compare their positions in the selected raw performance. A positive line_minus_sound_ms means the sound starts first. Override either estimate with a whole-millisecond position before EOF. Pass the returned plan array on stdin to cue listen --batch -. Approval requires a separate decision.",
+		"Use a raw take:ID, a committed edit:ID, or a delivery:ID for overlapping pages starting at 1. Delivery pages identify intersecting transitions and use the program clock for heard reports. Follow listen_args with a fresh WAV path and next_args for the next page. After listening, report the actual half-open interval in milliseconds with the page's digest and a nonblank note. Use cue history REF to recover observations for that audio. Performance review links retained pronunciation evidence for recurring terms. With --diff, read the script and transcript differences and play their compact audio windows. Estimated times are approximate, including when several cues fall inside one segment. Use next_args for manual review. To check timing, supply a scene ID and --timing to list sounds and nearby dialogue. Add a sound ID and a dialogue ID to compare their positions in the selected raw performance. A positive line_minus_sound_ms means the sound starts first. Override either estimate with a whole-millisecond position before EOF. Pass the returned plan array on stdin to cue listen --batch -. Approval requires a separate decision.",
 		[]string{"cue review take:local-01 --page 2", "cue review take:local-01 --diff", `cue review take:local-01 --heard 0 3500 --sha "$DIGEST" --note "The opening line is clear."`,
 			"cue review 01 --timing", "cue review 01 --timing bell greeting --sound-ms 1400 --line-ms 1920"},
 	},
@@ -321,7 +326,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"estimate", []string{"cue [--project DIR] estimate SCENE", "cue [--project DIR] estimate --script"},
-		"Estimate a scene to see fresh work, matching recordings, exact duplicates, and unresolved jobs. Fresh priced jobs receive offline quotes that expire after one hour. Use cue show QUOTE to check applicability. Use --script to forecast one recording pass for the active script in integer USD micros using an offline historical rate preset. Directed drafts can be priced before generation references or Fish Audio IDs are available. Review missing bindings and blocked jobs separately. When a job is unpriced, use the known subtotal until its direction is complete. Suggested holds are informational. Casting, tests, and retakes are excluded.",
+		"Estimate a scene to see fresh work, matching recordings, exact duplicates, and unresolved jobs. Fresh priced jobs receive offline quotes that expire after one hour. Use cue show QUOTE to check applicability. Use --script to forecast one recording pass for the active script in integer USD micros using an offline historical rate preset. Directed drafts can be priced before generation references or Fish Audio IDs are available. Review missing bindings and blocked jobs separately. When a job is unpriced, use the known subtotal until its direction is complete. Suggested holds are informational. Casting, tests, and retakes are excluded. Scene estimates link retained pronunciation evidence and suggest optional line tests for uncovered speakers.",
 		[]string{"cue estimate scene:01", "cue estimate --script"},
 	},
 	{
@@ -366,9 +371,10 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 			"cue [--project DIR] terms [--find TEXT]",
 			"cue [--project DIR] terms --set TERM READING [--apply --base REV]",
 			"cue [--project DIR] terms --remove TERM [--apply --base REV]",
+			"cue [--project DIR] terms --note TERM --voice ID --reading TEXT --reason TEXT --evidence take:ID [--supersedes NOTE]",
 		},
-		"Suggest names and unusual words from active scenes, or find exact phrases with neighboring dialogue. Quote multiword terms and use plain text for readings. Set and remove preview changes to spoken lines, recording dependencies, approvals, and listening work. Review the changes and use --apply with the preview's revision. Readings match case and use the longest whole phrase at each position. Move acting tags outside a phrase to resolve blocked substitutions.",
-		[]string{`cue terms --find "river gate"`, `cue terms --set "river gate" "RIV-er gayt"`, `cue terms --remove "river gate" --apply --base "$REVISION"`},
+		"Suggest names and unusual words from active scenes, or find exact phrases with neighboring dialogue. Use --note to record a speaker's intentional variant with a reason and retained audio. Use --supersedes to replace that speaker's current note while keeping its history. Set and remove preview changes to spoken lines, recording dependencies, approvals, and listening work. Use --apply with the preview's revision. Readings match case and use the longest whole phrase at each position. Move acting tags outside a phrase to resolve blocked substitutions.",
+		[]string{`cue terms --find "river gate"`, `cue terms --set "river gate" "RIV-er gayt"`, `cue terms --remove "river gate" --apply --base "$REVISION"`, `cue terms --note sough --voice narrator --reading sow --reason "Use the regional vowel" --evidence take:local-01`},
 	},
 	{
 		"storage", []string{"cue [--project DIR] storage [--verify]", "cue [--project DIR] storage --export PATH --out NEW_FILE"},

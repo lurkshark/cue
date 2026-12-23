@@ -11,10 +11,11 @@ import (
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
-const compareTermUsage = "cue [--project DIR] compare --term TEXT [--delivery] [--at SCENE:CUE:START_MS:END_MS ...] [--page N|--out FILE]"
+const compareTermUsage = "cue [--project DIR] compare --term TEXT [--delivery|--take take:ID] [--at SCENE:CUE:START_MS:END_MS ...] [--page N|--out FILE]"
 
 type compareTermRequest struct {
 	term, output string
+	take         string
 	selectors    []project.ComparisonSelector
 	query        []string
 	page         int64
@@ -33,8 +34,8 @@ func parseCompareTerm(args []string) (compareTermRequest, *commandError) {
 	for args = args[1:]; len(args) > 0; {
 		flag := args[0]
 		if flag == "--delivery" {
-			if req.delivery {
-				return invalid("Supply --delivery once.")
+			if req.delivery || req.take != "" {
+				return invalid("Supply either --delivery or --take once.")
 			}
 			req.delivery = true
 			req.query = append(req.query, flag)
@@ -47,6 +48,12 @@ func parseCompareTerm(args []string) (compareTermRequest, *commandError) {
 		value := args[1]
 		args = args[2:]
 		switch flag {
+		case "--take":
+			if req.delivery || req.take != "" || !strings.HasPrefix(value, project.TakePrefix) {
+				return invalid("Supply --take take:ID once for a retained performance.")
+			}
+			req.take = value
+			req.query = append(req.query, flag, value)
 		case "--at":
 			parts := strings.Split(value, ":")
 			if len(parts) == 5 && strings.HasPrefix(value, project.ScenePrefix) {
@@ -102,6 +109,7 @@ type termReelSkip struct {
 
 type termReelResult struct {
 	batchResult
+	project.TermVariants
 	Matches []project.TermMatch `json:"matches"`
 	Skipped []termReelSkip      `json:"skipped"`
 }
@@ -116,14 +124,12 @@ func compareTerm(override string, args []string) (any, *commandError) {
 		return nil, diagnostic
 	}
 	defer p.Close()
-	var identity project.Identity
-	var matches []project.TermMatch
-	var source project.ReviewSource
+	var comparison project.TermComparison
 	var err error
 	if req.delivery {
-		identity, source, matches, err = p.CompareDeliveryTerm(req.term, req.selectors)
+		comparison, err = p.CompareDeliveryTerm(req.term, req.selectors)
 	} else {
-		identity, matches, err = p.CompareTerm(req.term, req.selectors)
+		comparison, err = p.CompareTerm(req.term, req.selectors, req.take)
 	}
 	if err != nil {
 		var problem *project.SceneProblem
@@ -136,10 +142,14 @@ func compareTerm(override string, args []string) (any, *commandError) {
 			return nil, &commandError{Code: "INVALID_TERM_SELECTOR", Message: err.Error(), Subject: problem.Subject, Hint: hint}
 		case errors.Is(err, project.ErrInvalidTerm):
 			return nil, readingError(req.term, err)
+		case errors.Is(err, project.ErrTakeMissing), errors.Is(err, project.ErrTakeID):
+			diagnostic := projectCommandError(err)
+			diagnostic.Subject = req.take
+			return nil, diagnostic
 		default:
 			if req.delivery {
 				if errors.Is(err, project.ErrMixArtifactStore) {
-					return nil, staleTakeSource(source.Ref)
+					return nil, staleTakeSource(comparison.Source.Ref)
 				}
 				return nil, projectCommandError(err)
 			}
@@ -147,6 +157,7 @@ func compareTerm(override string, args []string) (any, *commandError) {
 		}
 	}
 
+	identity, source, matches := comparison.Identity, comparison.Source, comparison.Matches
 	reel := media.Reel{Rate: media.CompactRate, Channels: 1}
 	if req.output != "" {
 		reel.Rate, reel.Channels = media.StereoRate, 2
@@ -154,7 +165,7 @@ func compareTerm(override string, args []string) (any, *commandError) {
 	result := termReelResult{
 		batchResult: batchResult{Identity: &identity, SampleRate: reel.Rate, Channels: reel.Channels, Index: []reelIndexEntry{},
 			Guidance: "Judge the reading by ear. Recording a pronunciation decision is a separate action."},
-		Matches: matches, Skipped: []termReelSkip{},
+		TermVariants: comparison.TermVariants, Matches: matches, Skipped: []termReelSkip{},
 	}
 	index := make([]reelIndexEntry, 0, len(matches))
 	for _, match := range matches {

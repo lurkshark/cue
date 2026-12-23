@@ -548,6 +548,15 @@ Cue MUST quote a single dry original voice reading one dialogue line, glossary a
 ### CUE-180
 Cue MUST convert a successful authorized audition to a whole immutable WAV with the selected voice, original digest and provenance, validating actual duration of 2–30 seconds. Never pad by repeating the source. Reject wrong job type, stale bytes and unauthorized replacement. Staged reference assignments require the same independent attachment permission on apply. Allow a separate listening-only comparison without generation permission. Reusing a prior audition after withdrawal requires fresh permission. Replaying an old edit never restores permission.
 
+### CUE-181
+Cue MUST quote one short spoken line using the selected voice and exact approved reference. With --term extract a bounded contiguous phrase containing the requested occurrence even from an overlong line. Reject missing or ambiguous occurrences with actionable alternatives. Preserve canonical text and show the exact spoken variant and optional cost.
+
+### CUE-182
+During estimate and review, Cue MUST surface recurring readings across voices with existing audition, test or matched take evidence prioritized before any optional purchase. Link actual comparison commands and identify uncovered speakers. Avoid duplicate test suggestions. Never include optional tests in the main estimate.
+
+### CUE-183
+Allow a scoped pronunciation note for a speaker and term with reason and evidence. Show intentional variants separately from unreviewed differences. Superseding an exception MUST preserve the older note and identify affected cues without marking unrelated lines defective.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1369,3 +1378,19 @@ Cue MUST convert a successful authorized audition to a whole immutable WAV with 
 - casting-auditions: Casting uses the pinned Seed route when available. Layered strategies use their Seed effects or ambience route, and casting otherwise uses the bundled OpenRouter Seed route.
 
 - casting-auditions: An offline import records one verified result per quote. An identical retry reuses the original take and job. Exact receipts for prior quotes remain valid evidence of a completed audition after the quote becomes stale or expires.
+
+- pronunciation-auditions: A line test uses the recording quote fields and Seed duration basis with at most 25 spoken words, plus `canonical_text` for the unchanged cue, `excerpt` for a term selection in canonical spelling, `spoken_text` for the glossary-applied selection, and `optional: true`. `cue show QUOTE` exposes the frozen compile-format request for an offline receipt, and `cue import audition` accepts that receipt as pronunciation test evidence.
+
+- pronunciation-auditions: Term selection uses the existing exact whole-phrase rules. A missing occurrence returns `TEST_TERM_NOT_FOUND` and points to `terms --find`, while `AMBIGUOUS_TEST_TERM` points to a uniquely identifying phrase with more context. Both identify the cue.
+
+- pronunciation-auditions: Estimate and recording review expose `pronunciation_checks` grouped by term. The `evidence` entries identify bare `voice`, retained `take`, `kind` (`audition`, `test`, or `matched_take`), and runnable `compare_args`. Each check lists `uncovered_voices` and at most one optional suggestion per uncovered speaker in `suggested_tests`, with `voice` and `test_args`.
+
+- pronunciation-auditions: Record a scoped exception with `cue terms --note TERM --voice ID --reading TEXT --reason TEXT --evidence take:ID [--supersedes NOTE]`. The response returns the saved `note` with its ID and the scoped `affected_cues` in scene and cue order. A successor references a current note for the same voice and term.
+
+- pronunciation-auditions: Lookup and term comparison return current `intentional_variants` alongside `unreviewed` cue identities. Lookup also returns `prior_variants` with the original reasons and evidence.
+
+- pronunciation-auditions: Recurring checks look for glossary entries, scoped notes, terms named in retained tests, and inventory suggestions that occur in the estimated or reviewed scene and are spoken by at least two voices across active scenes.
+
+- pronunciation-auditions: A matched performance with timed evidence opens `cue compare --term TERM --take take:ID` against the retained take's script. If the occurrence has no usable timing, the link opens ordinary playback of that take.
+
+- pronunciation-auditions: Pronunciation notes preserve the content revision. Their evidence must be an intact take associated with the term and speaker through a performance script or retained audition inputs.

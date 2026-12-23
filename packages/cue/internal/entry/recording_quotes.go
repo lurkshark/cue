@@ -16,13 +16,18 @@ func estimateRecordingsCommand(p *project.Project, override, ref string, now tim
 		return nil, projectCommandError(err)
 	}
 	estimate, quotes, err := view.EstimateRecordings(strings.TrimPrefix(ref, project.ScenePrefix), now)
-	view.Close()
 	if err != nil {
+		view.Close()
 		diagnostic := projectCommandError(err)
 		if errors.Is(err, project.ErrScriptForecastRange) {
 			diagnostic.Hint = "Shorten the priced recording jobs and rerun cue estimate SCENE."
 		}
 		return nil, diagnostic
+	}
+	checks, err := view.PronunciationChecks(estimate.Scene)
+	view.Close()
+	if err != nil {
+		return nil, projectCommandError(err)
 	}
 	if err := p.SaveRecordingQuotes(ctx, quotes); err != nil {
 		return nil, projectCommandError(err)
@@ -34,7 +39,8 @@ func estimateRecordingsCommand(p *project.Project, override, ref string, now tim
 	return struct {
 		projectResult
 		project.RecordingEstimate
-	}{projectResult{view.Identity, next}, estimate}, nil
+		PronunciationChecks []project.PronunciationCheck `json:"pronunciation_checks"`
+	}{projectResult{view.Identity, next}, estimate, checks}, nil
 }
 
 func castCommand(p *project.Project, override, scene, cue, direction string, now time.Time) (any, *commandError) {
@@ -54,13 +60,35 @@ func castCommand(p *project.Project, override, scene, cue, direction string, now
 	if err != nil {
 		return nil, projectCommandError(err)
 	}
+	return saveSampleQuote(p, ctx, view.Identity, override, quote)
+}
+
+func testLineCommand(p *project.Project, override string, args []string, now time.Time) (any, *commandError) {
+	ctx := context.Background()
+	view, err := p.Inspect(ctx)
+	if err != nil {
+		return nil, projectCommandError(err)
+	}
+	term := ""
+	if len(args) == 5 {
+		term = args[4]
+	}
+	quote, err := view.PrepareLineTest(strings.TrimPrefix(args[1], project.ScenePrefix), args[2], term, now)
+	view.Close()
+	if err != nil {
+		return nil, projectCommandError(err)
+	}
+	return saveSampleQuote(p, ctx, view.Identity, override, quote)
+}
+
+func saveSampleQuote(p *project.Project, ctx context.Context, identity project.Identity, override string, quote project.RecordingQuote) (any, *commandError) {
 	if err := p.SaveRecordingQuotes(ctx, []project.RecordingQuote{quote}); err != nil {
 		return nil, projectCommandError(err)
 	}
 	return struct {
 		projectResult
 		project.RecordingQuoteSummary
-	}{projectResult{view.Identity, scopedArgs(override, "show", quote.Summary().Quote)}, quote.Summary()}, nil
+	}{projectResult{identity, scopedArgs(override, "show", quote.Summary().Quote)}, quote.Summary()}, nil
 }
 
 func showRecordingQuoteCommand(p *project.Project, override, id string, now time.Time) (any, *commandError) {
@@ -75,9 +103,26 @@ func showRecordingQuoteCommand(p *project.Project, override, id string, now time
 	}
 	scene := project.ScenePrefix + quote.SceneID()
 	summary := quote.Summary()
-	request := quote.AuditionRequest()
+	request, requestErr := p.QuoteReceiptRequest(quote)
+	if requestErr != nil {
+		if summary.Applicability == "applicable" {
+			summary.Applicability = "stale"
+		}
+		summary.Guidance += " Restore the frozen reference WAV to inspect the full request."
+	}
 	next := scopedArgs(override, "status", scene)
-	if request != nil {
+	if quote.IsLineTest() {
+		source := quote.AuditionSource()
+		if summary.Applicability == "applicable" {
+			next = scopedArgs(override, "import", "audition", "<audio-path>", "--quote", id, "--receipt", "<receipt-path>")
+			summary.Guidance += " Once audio and its exact receipt are available, substitute their paths in next_args."
+		} else {
+			next = scopedArgs(override, "test-line", scene, source.Cue)
+			if source.Term != "" {
+				next = append(next, "--term", source.Term)
+			}
+		}
+	} else if request != nil {
 		if summary.Applicability == "applicable" {
 			summary.Guidance += " Once audio and its exact receipt are available, substitute their paths in next_args."
 			next = scopedArgs(override, "import", "audition", "<audio-path>", "--quote", id, "--receipt", "<receipt-path>")

@@ -56,7 +56,7 @@ func review(p *project.Project, override string, args []string, handles audioHan
 }
 
 func reviewTranscript(p *project.Project, ref string) (any, *commandError) {
-	identity, alignment, err := p.ReviewTranscript(ref)
+	review, err := p.ReviewTranscript(ref)
 	if err != nil {
 		return nil, reviewError(ref, err)
 	}
@@ -64,27 +64,28 @@ func reviewTranscript(p *project.Project, ref string) (any, *commandError) {
 		project.TranscriptDifference
 		ListenArgs []string `json:"listen_args"`
 	}
-	differences := make([]difference, 0, len(alignment.Differences))
-	for _, item := range alignment.Differences {
+	differences := make([]difference, 0, len(review.Differences))
+	for _, item := range review.Differences {
 		args := scopedArgs(p.RootPath(), "listen", ref,
 			strconv.FormatInt(item.Window.StartMS, 10), strconv.FormatInt(item.Window.EndMS, 10), "--compact")
 		differences = append(differences, difference{item, args})
 	}
 	guidance := "Transcript differences suggest where to listen. Play the compact windows and judge the reading by ear."
-	if alignment.Ref == "" {
+	if review.Ref == "" {
 		guidance = "There is no transcript alignment for the current script and take. Follow next_args to listen through the take manually."
 	}
 	return struct {
 		projectResult
-		Take        string                    `json:"take"`
-		AudioSHA256 string                    `json:"audio_sha256"`
-		Matches     []project.TranscriptMatch `json:"matches"`
-		Differences []difference              `json:"differences"`
-		Guidance    string                    `json:"guidance"`
-		IssueReport *issueReport              `json:"issue_report"`
-	}{projectResult{identity, scopedArgs(p.RootPath(), "review", ref)},
-		alignment.Take, alignment.AudioSHA256, alignment.Matches, differences, guidance,
-		newIssueReport(p.RootPath(), alignment.Scene, alignment.Take, alignment.AudioSHA256)}, nil
+		Take                string                       `json:"take"`
+		AudioSHA256         string                       `json:"audio_sha256"`
+		Matches             []project.TranscriptMatch    `json:"matches"`
+		Differences         []difference                 `json:"differences"`
+		Guidance            string                       `json:"guidance"`
+		IssueReport         *issueReport                 `json:"issue_report"`
+		PronunciationChecks []project.PronunciationCheck `json:"pronunciation_checks,omitempty"`
+	}{projectResult{review.Identity, scopedArgs(p.RootPath(), "review", ref)},
+		review.Take, review.AudioSHA256, review.Matches, differences, guidance,
+		newIssueReport(p.RootPath(), review.Scene, review.Take, review.AudioSHA256), review.PronunciationChecks}, nil
 }
 
 func openReviewPage(p *project.Project, ref string, number int64, handles audioHandles) (any, *commandError) {
@@ -133,18 +134,19 @@ func openReviewPage(p *project.Project, ref string, number int64, handles audioH
 	return struct {
 		listenResult
 		*project.EditorialPolicy
-		Ref         string                   `json:"ref"`
-		Scene       string                   `json:"scene"`
-		Page        int64                    `json:"page"`
-		CueIDs      []string                 `json:"cue_ids"`
-		Transitions []project.ProgramOverlap `json:"transitions,omitempty"`
-		TimeMap     *media.MixTimeMap        `json:"time_map,omitempty"`
-		Handle      string                   `json:"handle"`
-		ExpiresAt   int64                    `json:"expires_at"`
-		ListenArgs  []string                 `json:"listen_args"`
+		Ref                 string                       `json:"ref"`
+		Scene               string                       `json:"scene"`
+		Page                int64                        `json:"page"`
+		CueIDs              []string                     `json:"cue_ids"`
+		Transitions         []project.ProgramOverlap     `json:"transitions,omitempty"`
+		TimeMap             *media.MixTimeMap            `json:"time_map,omitempty"`
+		Handle              string                       `json:"handle"`
+		ExpiresAt           int64                        `json:"expires_at"`
+		ListenArgs          []string                     `json:"listen_args"`
+		PronunciationChecks []project.PronunciationCheck `json:"pronunciation_checks,omitempty"`
 	}{
 		result, policy, ref, page.Source.Scene, number, page.CueIDs, page.Transitions, page.TimeMap, handle, receipt.ExpiresAt,
-		[]string{"listen", handle, "--out", "<path>"},
+		[]string{"listen", handle, "--out", "<path>"}, page.PronunciationChecks,
 	}, nil
 }
 

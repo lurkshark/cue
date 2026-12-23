@@ -289,6 +289,9 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 2
 	case "cast":
 		return len(args) == 4 && args[1] != "" && args[2] != ""
+	case "test-line":
+		return (len(args) == 3 || len(args) == 5 && args[3] == "--term" && args[4] != "") &&
+			args[1] != "" && args[2] != ""
 	case "plan", "prompts":
 		return len(args) == 2 && args[1] != "" && !strings.HasPrefix(args[1], "--")
 	case "estimate":
@@ -324,6 +327,8 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 	switch args[0] {
 	case "cast":
 		return castCommand(p, override, args[1], args[2], args[3], handles.now())
+	case "test-line":
+		return testLineCommand(p, override, args, handles.now())
 	case "plan", "prompts", "compile":
 		return compileCommand(p, override, args)
 	case "estimate":
@@ -1096,7 +1101,11 @@ func projectError(err error) *commandError {
 	case errors.Is(err, project.ErrTakeMissing):
 		return &commandError{Code: "TAKE_NOT_FOUND", Message: message, Hint: "Use the take reference returned by cue import take or cue check in this project."}
 	case errors.Is(err, project.ErrAuditionLine):
-		return &commandError{Code: "INVALID_AUDITION_LINE", Message: message, Hint: "Supply direction and choose a dialogue line that reads as 1–25 words."}
+		return &commandError{Code: "INVALID_AUDITION_LINE", Message: message, Hint: "Choose a dialogue line that reads as 1–25 words. For cue test-line, use --term to select a shorter phrase."}
+	case errors.Is(err, project.ErrTestTermMissing):
+		return &commandError{Code: "TEST_TERM_NOT_FOUND", Message: message, Hint: "Use cue terms --find TERM to locate an exact, case-sensitive phrase."}
+	case errors.Is(err, project.ErrTestTermAmbiguous):
+		return &commandError{Code: "AMBIGUOUS_TEST_TERM", Message: message, Hint: "Add neighboring words to --term to identify a unique phrase in this cue."}
 	case errors.Is(err, project.ErrAuditionJob):
 		return &commandError{Code: "INVALID_AUDITION_JOB", Message: message, Hint: "Use a casting quote and its exact receipt with cue import audition, then use the returned job or take reference."}
 	case errors.Is(err, project.ErrReferenceDuration):

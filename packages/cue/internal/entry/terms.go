@@ -13,6 +13,7 @@ type termRequest struct {
 	reading *string
 	apply   bool
 	base    string
+	note    project.PronunciationNote
 }
 
 func parseTerms(args []string) (termRequest, *commandError) {
@@ -26,6 +27,25 @@ func parseTerms(args []string) (termRequest, *commandError) {
 	}
 	req.term, args = args[1], args[2:]
 	switch req.action {
+	case "--note":
+		req.note.Term = req.term
+		fields := map[string]*string{
+			"--voice": &req.note.Voice, "--reading": &req.note.Reading, "--reason": &req.note.Reason,
+			"--evidence": &req.note.Evidence, "--supersedes": &req.note.Supersedes,
+		}
+		for len(args) > 0 {
+			field := fields[args[0]]
+			if len(args) < 2 || field == nil || args[1] == "" || strings.HasPrefix(args[1], "--") {
+				return termRequest{}, invalid
+			}
+			*field = args[1]
+			delete(fields, args[0])
+			args = args[2:]
+		}
+		if req.note.Voice == "" || req.note.Reading == "" || req.note.Reason == "" || req.note.Evidence == "" {
+			return termRequest{}, invalid
+		}
+		return req, nil
 	case "--find":
 		if len(args) != 0 {
 			return termRequest{}, invalid
@@ -79,14 +99,25 @@ func terms(override string, args []string) (any, *commandError) {
 		}{projectResult{id, scopedArgs(override, "terms", "--find", "<text>")}, suggestions,
 			"Replace <text> with a suggested term or any exact phrase to find its dialogue."}, nil
 	case "--find":
-		id, matches, err := p.FindTerm(req.term)
+		id, matches, variants, err := p.FindTerm(req.term)
 		if err != nil {
 			return nil, readingError(req.term, err)
 		}
 		return struct {
 			projectResult
+			project.TermVariants
 			Matches []project.GlossaryMatch `json:"matches"`
-		}{projectResult{id, scopedArgs(override, "terms")}, matches}, nil
+		}{projectResult{id, scopedArgs(override, "terms")}, variants, matches}, nil
+	case "--note":
+		id, note, affected, err := p.SavePronunciationNote(req.note)
+		if err != nil {
+			return nil, readingError(req.term, err)
+		}
+		return struct {
+			projectResult
+			Note     project.PronunciationNote `json:"note"`
+			Affected []project.GlossaryLine    `json:"affected_cues"`
+		}{projectResult{id, scopedArgs(override, "terms", "--find", req.term)}, note, affected}, nil
 	default:
 		return editReading(p, override, req)
 	}
@@ -140,6 +171,9 @@ func readingError(term string, err error) *commandError {
 	case errors.Is(err, project.ErrReadingBlocked):
 		diagnostic.Code = "READING_BLOCKED"
 		diagnostic.Hint = "Correct malformed acting markup or move the tag outside the affected phrase, then preview again."
+	case errors.Is(err, project.ErrPronunciationNote):
+		diagnostic.Code = "INVALID_PRONUNCIATION_NOTE"
+		diagnostic.Hint = "Use cue terms --find TERM to check the speaker and current note. Supply the reason and an intact, relevant take:ID."
 	default:
 		return projectError(err)
 	}
