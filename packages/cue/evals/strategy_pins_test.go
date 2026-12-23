@@ -587,7 +587,9 @@ func strategySelectionScript(id string) string {
 func applyStrategy(t *testing.T, current projectIdentity, id string) projectIdentity {
 	t.Helper()
 	const reason = "Use the selected version for subsequent direction."
-	result := runStrategyCommand(t, strategySelectionScript(id), workingApplyArgs("select-"+id, reason, "-")...)
+	// Restoring the same strategy from a later revision is a new selection.
+	key := "select-" + id + "-" + current.Revision
+	result := runStrategyCommand(t, strategySelectionScript(id), workingApplyArgs(key, reason, "-")...)
 	readWorkingCommit(t, result, current, reason, true)
 	return result.projectIdentity
 }
