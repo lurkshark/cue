@@ -2,9 +2,14 @@
 # Run from the repository root after the entire queue. Never starts a worker.
 set -eu
 fail() { echo "Parity check failed. $*" >&2; exit 1; }
-base=dev/upfront-changes
-git show-ref --verify --quiet "refs/heads/$base" || base="origin/$base"
-git merge-base --is-ancestor "$base" HEAD || fail "Start from the authored changes branch."
+# Match Fireweed's remote-first lookup. Pin the merge of the two identical
+# setup trees so neither setup commit nor any rebuild phase can cross the boundary.
+branch=dev/cue-rebuild-base
+base=refs/remotes/origin/$branch
+git show-ref --verify --quiet "$base" || base="refs/heads/$branch"
+test "$(git rev-parse --verify --quiet "$base")" = 66e91c1b874c503628775ec2db399d39c558674f ||
+    fail "Fetch origin/$branch and verify it still points to the original setup merge."
+git merge-base --is-ancestor "$base" HEAD || fail "Fetch the complete history of the rebuild branch."
 test -z "$(git status --porcelain)" || fail "Finish or recover the active phase first."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
