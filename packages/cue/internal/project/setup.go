@@ -92,7 +92,7 @@ func (p *Project) production(mode ProductionView, now time.Time) (Production, er
 			}
 		}
 	}
-	if err := p.resumeIssues(tx, &state); err != nil {
+	if err := p.resumeIssues(tx, &state, now); err != nil {
 		return state, err
 	}
 	if mode == ProductionResume && (state.SelectedIssue == nil || state.SelectedIssue.RepairRef == "") {

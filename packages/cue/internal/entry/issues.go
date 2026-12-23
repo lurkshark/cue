@@ -2,8 +2,10 @@ package entry
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lurkshark/cue/packages/cue/internal/cliargs"
 	"github.com/lurkshark/cue/packages/cue/internal/media"
@@ -147,12 +149,72 @@ func selectedIssueStep(root string, issue issuePlayback) productionStep {
 				" START_MS END_MS --evidence TEXT. Supply the actual listening bounds and evidence."
 		}
 	case "regenerate":
-		step.Task = "Draft revised direction" + subject + " using the evidence and scene context. Any purchase requires separate authorization."
-		step.NextArgs = scopedArgs(root, "context", strings.TrimPrefix(issue.Scene, project.ScenePrefix))
+		return regenerationStep(root, issue)
 	case "accept":
 		step.Task = "Recheck the cited passage" + subject + " by ear against the expected result and the recorded acceptance rationale."
 		step.Task += " Then record what you heard with cue verify " + issue.ID + " " + issue.IssueVersion +
 			" pass|fail " + issue.Ref + " START_MS END_MS --evidence TEXT. Supply the actual listening bounds and evidence."
+	}
+	return step
+}
+
+func regenerationStep(root string, issue issuePlayback) productionStep {
+	scene := strings.TrimPrefix(issue.Scene, project.ScenePrefix)
+	step := productionStep{Stage: "issue", NextArgs: scopedArgs(root, "context", scene),
+		Task: "Draft revised direction for issue " + issue.ID + " using the evidence and scene context. Any purchase requires separate authorization."}
+	task := issue.Regeneration
+	if task == nil {
+		return step
+	}
+	keep := " Preserve " + task.PriorTake + " by name with cue takes " + scene + " --keep NAME REF --reason TEXT."
+	switch {
+	case task.ReplacementDamaged:
+		step.NextArgs = scopedArgs(root, "takes", scene)
+		step.Task = "The delivered retake is unavailable. Restore the exact bytes for " + task.ReplacementTake + " before comparing both readings."
+	case task.ReplacementTake != "":
+		// Keep both excerpts short enough to play together. The replacement
+		// clock can end before the original passage begins.
+		const maxExcerptMS = 3500
+		priorEnd := issue.StartMS + min(issue.EndMS-issue.StartMS, maxExcerptMS)
+		replacementLength := min(priorEnd-issue.StartMS, task.ReplacementMS)
+		replacementStart := min(issue.StartMS, task.ReplacementMS-replacementLength)
+		selector := func(ref string, start, end int64) string {
+			return fmt.Sprintf("%s:%d:%d", ref, start, end)
+		}
+		step.NextArgs = scopedArgs(root, "takes", scene, "--compare",
+			selector(task.PriorSelector, issue.StartMS, priorEnd),
+			selector(task.ReplacementSelector, replacementStart, replacementStart+replacementLength))
+		if task.Adopted {
+			step.Task = "Compare both readings and recheck the adopted retake. Record what you heard with cue verify " +
+				issue.ID + " " + issue.IssueVersion + " pass|fail " + task.ReplacementTake + " START_MS END_MS --evidence TEXT."
+		} else {
+			step.Task = "Compare the retained prior reading and the delivered retake. To adopt the retake, use cue takes " +
+				scene + " --select " + task.ReplacementTake + " --base REV --reason TEXT. To keep the original, report the producer's choice with cue decide issue:" +
+				issue.ID + " accept --revision " + issue.IssueVersion + " --reason TEXT --actor producer. Then recheck the chosen reading and record the result with cue verify."
+			if !task.Named {
+				step.Task += keep
+			}
+		}
+	case task.Attempt.Ref != "":
+		action := "recover"
+		if task.Attempt.Status == "queued" {
+			action = "poll"
+		}
+		step.NextArgs = scopedArgs(root, action, task.Attempt.Ref)
+		step.Task = "Inspect the retained retake order and follow the delivery recovery or polling instructions."
+	case !task.Named:
+		step.NextArgs = scopedArgs(root, "takes", scene)
+		step.Task += keep
+	case task.Grant != "":
+		step.NextArgs = scopedArgs(root, "submit", task.Quote, "--grant", task.Grant)
+		step.Task = "Review the revised quote and its separate authorization before submitting the retake."
+	case task.RequestDigest != "":
+		step.NextArgs = scopedArgs(root, "estimate", scene)
+		step.Task = "Review the quote for the revised request and obtain separate producer spending authorization."
+	}
+	if issue.Resolution.Policy == "delegated" && issue.Resolution.Actor == "agent" {
+		step.Task += " The producer must confirm regeneration with cue decide issue:" + issue.ID +
+			" regenerate --revision " + issue.IssueVersion + " --reason TEXT --actor producer before a paid order."
 	}
 	return step
 }
@@ -165,12 +227,12 @@ func fileIssue(p *project.Project, scene, path string) (any, *commandError) {
 	return issueDetail(p.RootPath(), identity, issue, policy), nil
 }
 
-func showIssues(p *project.Project, args []string) (any, *commandError) {
+func showIssues(p *project.Project, args []string, now time.Time) (any, *commandError) {
 	var id string
 	if len(args) == 1 {
 		id = args[0]
 	}
-	identity, issues, policy, err := p.Issues(id)
+	identity, issues, policy, err := p.Issues(id, now)
 	if err != nil {
 		return nil, issueError(err)
 	}
@@ -325,6 +387,7 @@ func nextWithIssues(override, root string, state project.Production) intakeResul
 	result.PlannedWork = &planned
 	if len(state.OpenIssues) == 0 {
 		result.productionStep = selectedIssueStep(root, issueWithPlayback(root, state.Project, *state.SelectedIssue))
+		result.Regeneration = state.SelectedIssue.Regeneration
 		return result
 	}
 	result.OpenIssues = openIssueSummaries(state.OpenIssues)

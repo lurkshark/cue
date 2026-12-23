@@ -109,6 +109,21 @@ func (p *Project) PrepareSubmission(quoteID, grantID string, now func() time.Tim
 	if err := tx.checkSubmissionPolicy(grantID); err != nil {
 		return ProviderSubmission{}, err
 	}
+	task, err := p.checkRegenerationOrder(tx, quote)
+	if err != nil {
+		return ProviderSubmission{}, err
+	}
+	grantVersion, err := tx.grantRegenerationVersion(grantID)
+	if err != nil {
+		return ProviderSubmission{}, err
+	}
+	var decisionVersion string
+	if task != nil {
+		decisionVersion = task.IssueVersion
+	}
+	if grantVersion != decisionVersion {
+		return ProviderSubmission{}, sceneProblem(ErrGrantScope, grantID, "obtain a grant for the quote under the current regeneration choice")
+	}
 	if err := checkTransport(quote.summary.Provider); err != nil {
 		return ProviderSubmission{}, err
 	}

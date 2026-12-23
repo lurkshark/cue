@@ -209,6 +209,9 @@ func (v *Inspection) finalizeProviderDelivery(attempt SpendAttempt) (Identity, S
 	if _, err := tx.Exec(`UPDATE spend_submissions SET status = 'ready', take = ? WHERE ref = ?`, take.Ref, ref); err != nil {
 		return Identity{}, SpendAttempt{}, err
 	}
+	if err := tx.retainRegenerationDelivery(attempt, take); err != nil {
+		return Identity{}, SpendAttempt{}, err
+	}
 	attempt.Status, attempt.Take = "ready", take.Ref
 	return v.Identity, attempt, nil
 }

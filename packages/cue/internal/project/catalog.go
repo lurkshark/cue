@@ -50,6 +50,8 @@ type catalogTx struct {
 	hasIssues             bool
 	hasIssueResolutions   bool
 	hasIssueOutcomeEvents bool
+	hasRegenerations      bool
+	hasRegenerationGrants bool
 	hasRunReceipts        bool
 	hasStrategyChanges    bool
 	hasStrategies         bool
@@ -106,6 +108,8 @@ func (p *Project) beginCatalogContext(ctx context.Context, mode catalogMode) (*c
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'review_issues'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'issue_resolutions'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'issue_outcome_events'),
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'issue_regenerations'),
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'regeneration_grants'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'run_receipts'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'strategy_changes'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'strategy_definitions'),
@@ -123,7 +127,7 @@ func (p *Project) beginCatalogContext(ctx context.Context, mode catalogMode) (*c
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_delivery_receipts'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_fal_queue'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'provider_recording_takes')`).
-		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasRecordingReceipts, &c.hasPerformanceNames, &c.hasEditNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReferenceProvenance, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents, &c.hasRunReceipts, &c.hasStrategyChanges, &c.hasStrategies, &c.hasPerformanceEdits, &c.hasProposals, &c.hasProposalReceipts, &c.hasSounds, &c.hasPlacementMixes, &c.hasTakeMarks, &c.hasRecipes, &c.hasRecordingQuotes, &c.hasPronunciationNotes, &c.hasSpendLedger, &c.hasSpendSubmissions, &c.hasSpendDelivery, &c.hasFalQueue, &c.hasProviderRecordings)
+		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasRecordingReceipts, &c.hasPerformanceNames, &c.hasEditNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReferenceProvenance, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents, &c.hasRegenerations, &c.hasRegenerationGrants, &c.hasRunReceipts, &c.hasStrategyChanges, &c.hasStrategies, &c.hasPerformanceEdits, &c.hasProposals, &c.hasProposalReceipts, &c.hasSounds, &c.hasPlacementMixes, &c.hasTakeMarks, &c.hasRecipes, &c.hasRecordingQuotes, &c.hasPronunciationNotes, &c.hasSpendLedger, &c.hasSpendSubmissions, &c.hasSpendDelivery, &c.hasFalQueue, &c.hasProviderRecordings)
 	if err != nil {
 		c.close()
 		return nil, err

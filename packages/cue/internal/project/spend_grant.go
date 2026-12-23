@@ -75,6 +75,10 @@ func (p *Project) IssueSpendGrant(quoteID string, terms GrantTerms, now func() t
 	if err := quote.checkGrantTerms(terms, now()); err != nil {
 		return Identity{}, SpendGrant{}, err
 	}
+	task, err := p.checkRegenerationOrder(tx, quote)
+	if err != nil {
+		return Identity{}, SpendGrant{}, err
+	}
 	budget, err := tx.spendBudget()
 	if err != nil {
 		return Identity{}, SpendGrant{}, err
@@ -107,6 +111,9 @@ func (p *Project) IssueSpendGrant(quoteID string, terms GrantTerms, now func() t
 		return Identity{}, SpendGrant{}, err
 	}
 	if _, err := tx.Exec(`INSERT INTO spend_grant_policies (grant_id, policy) VALUES (?, ?)`, grant.ID, interview.Policy().Policy); err != nil {
+		return Identity{}, SpendGrant{}, err
+	}
+	if err := tx.bindRegenerationGrant(task, grant.ID); err != nil {
 		return Identity{}, SpendGrant{}, err
 	}
 	return identity, grant, tx.Commit()

@@ -122,6 +122,15 @@ func (p *Project) verifyRemedyResult(tx *catalogTx, issue Issue, check *IssueVer
 		if check.Ref != issue.Ref {
 			return sceneProblem(ErrVerificationResult, check.Ref, "acceptance rechecks "+issue.Ref)
 		}
+		task, err := tx.regenerationForVersion(issue.Resolution.BasedOn)
+		if err != nil {
+			return err
+		}
+		if task != nil {
+			if err := tx.requireSelectedPerformance(issue.Scene, task.PriorTake); err != nil {
+				return err
+			}
+		}
 		input := issue.issueInput
 		input.StartMS, input.EndMS = check.StartMS, check.EndMS
 		if err := p.verifyIssueEvidence(tx, issue.Scene, input); err != nil {
@@ -169,7 +178,7 @@ func (p *Project) verifyRemedyResult(tx *catalogTx, issue Issue, check *IssueVer
 		check.AudioSHA256, check.Stage = result.Digest, result.Stage
 		return nil
 	case "regenerate":
-		return sceneProblem(ErrVerificationResult, check.Ref, "regeneration requires a new recording committed as the replacement for this issue")
+		return p.verifyRegeneration(tx, issue, check)
 	default:
 		return sceneProblem(ErrVerificationResult, check.Ref, "use the result of the selected remedy")
 	}
@@ -239,6 +248,7 @@ func (c *catalogTx) readIssueEvents(issue *Issue) error {
 		}
 		if current && choice.AudioSHA256 == issue.AudioSHA256 {
 			issue.Resolution = &choice
+			issue.resolutionVersion = version
 		} else {
 			issue.PriorResolutions = append(issue.PriorResolutions, choice)
 		}

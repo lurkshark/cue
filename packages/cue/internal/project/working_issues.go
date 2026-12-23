@@ -197,7 +197,7 @@ func (change issueChange) write(v *Inspection, policy string) error {
 		if err != nil {
 			return err
 		}
-		return tx.saveIssueResolution(&issue, change.version, resolution)
+		return v.project.saveIssueChoice(tx, &issue, change.version, resolution)
 	}
 	check, err := v.project.prepareIssueVerification(tx, issue, change.basedOn, *change.check)
 	if err != nil {

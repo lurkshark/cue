@@ -394,7 +394,8 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			result.Billing = &billingHandoff{state.Budget, cliargs.BillingJobs(p.RootPath(), state.SpendAttempts)}
 		}
 		programCheck := result.VerificationWindow != nil && result.VerificationWindow.Clock == project.ProgramReviewStage
-		if !programCheck && (result.Delivery != nil || result.DeliveryDiagnostic != nil) {
+		replacementReview := result.Regeneration != nil && result.Regeneration.ReplacementTake != ""
+		if !programCheck && !replacementReview && (result.Delivery != nil || result.DeliveryDiagnostic != nil) {
 			if result.PlannedWork == nil {
 				planned := result.productionStep
 				result.PlannedWork = &planned
@@ -439,7 +440,7 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			openIssueSummaries(state.OpenIssues), state.IssueOutcomes, productionDelivery(p.RootPath(), state)}, readErr
 	case "decide":
 		if id, ok := strings.CutPrefix(args[1], project.IssuePrefix); ok {
-			return decideIssue(p, id, args[2:])
+			return decideIssue(p, id, args[2:], handles.now())
 		}
 		return decide(p, override, args[1:], handles.now)
 	case "mark":
@@ -511,7 +512,7 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 	case "issue":
 		return fileIssue(p, args[1], args[2])
 	case "issues":
-		return showIssues(p, args[1:])
+		return showIssues(p, args[1:], handles.now())
 	case "verify":
 		return verifyIssue(p, args[1:])
 	case "import":
@@ -874,6 +875,7 @@ type intakeResult struct {
 	PlannedWork    *productionStep           `json:"planned_work,omitempty"`
 	IssueOutcomes  []project.IssueOutcome    `json:"issue_outcomes,omitempty"`
 	PendingChoices []project.ProposalSummary `json:"pending_choices,omitempty"`
+	Regeneration   *project.Regeneration     `json:"regeneration,omitempty"`
 	Billing        *billingHandoff           `json:"billing,omitempty"`
 }
 
@@ -1204,6 +1206,10 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "GRANT_NOT_FOUND", Message: message, Hint: "Use cue grant to record authorization in this project for the exact quote."}
 	case errors.Is(err, project.ErrGrantScope):
 		return &commandError{Code: "GRANT_SCOPE_MISMATCH", Message: message, Hint: "Obtain a fresh grant for the quote and its exact permitted attachments."}
+	case errors.Is(err, project.ErrIssueAuthority):
+		return &commandError{Code: "ISSUE_PRODUCER_REQUIRED", Message: message, Hint: "Use cue issues ID to read the current version, then report the producer's choice with cue decide issue:ID regenerate --revision VERSION --reason TEXT --actor producer."}
+	case errors.Is(err, project.ErrRegenerationOrder):
+		return &commandError{Code: "REGENERATION_ORDER_BLOCKED", Message: message, Hint: "Use cue issues to review the current retake decision and its next action."}
 	case errors.Is(err, project.ErrGrantPolicy):
 		return &commandError{Code: "GRANT_POLICY_CHANGED", Message: message, Hint: "Record renewed producer authorization with cue grant under the current policy."}
 	case errors.Is(err, project.ErrGrantExpired):

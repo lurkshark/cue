@@ -16,7 +16,7 @@ var savedCatalogTables = []string{
 	"scenes", "scene_book", "scene_documents", "scene_membership", "pronunciations", "pronunciation_notes",
 	"recording_takes", "recording_receipts", "provider_recording_takes", "raw_recordings", "recording_switches", "performance_names", "performance_edit_names",
 	"transcript_alignments", "take_marks",
-	"review_decisions", "review_observations", "review_issues", "issue_resolutions", "issue_outcome_events",
+	"review_decisions", "review_observations", "review_issues", "issue_resolutions", "issue_outcome_events", "issue_regenerations",
 	"run_receipts", "retained_auditions", "performance_edits", "performance_repair_links",
 	"proposals", "proposal_receipts", "sound_assets", "scene_placement_mixes", "placement_repair_links",
 	"program_edit", "program_edit_history", "program_repair_results", "program_repair_links",

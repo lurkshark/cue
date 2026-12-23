@@ -35,7 +35,7 @@ func decide(p *project.Project, override string, args []string, now func() time.
 	}{projectResult{identity, scopedArgs(override, "status")}, event}, nil
 }
 
-func decideIssue(p *project.Project, id string, args []string) (any, *commandError) {
+func decideIssue(p *project.Project, id string, args []string, now time.Time) (any, *commandError) {
 	action, actor := args[0], "agent"
 	var version, reason string
 	options := map[string]*string{"--revision": &version, "--reason": &reason, "--actor": &actor}
@@ -48,7 +48,7 @@ func decideIssue(p *project.Project, id string, args []string) (any, *commandErr
 		*value = args[1]
 		delete(options, flag)
 	}
-	identity, issue, policy, err := p.DecideIssue(id, version, action, actor, reason)
+	identity, issue, policy, err := p.DecideIssue(id, version, action, actor, reason, now)
 	if err != nil {
 		if errors.Is(err, project.ErrDecisionActor) || errors.Is(err, project.ErrDecisionReason) {
 			return nil, decisionError(project.IssuePrefix+id, err)

@@ -3,6 +3,7 @@ package project
 import (
 	"errors"
 	"slices"
+	"time"
 	"unicode/utf8"
 )
 
@@ -43,7 +44,7 @@ func (r IssueRemedy) RequiresProducer(policy string) bool {
 	return policy == "consultative" || policy == delegated && (r.Significant || r.AdditionalSpend)
 }
 
-func (p *Project) DecideIssue(id, version, action, actor, reason string) (Identity, Issue, EditorialPolicy, error) {
+func (p *Project) DecideIssue(id, version, action, actor, reason string, now time.Time) (Identity, Issue, EditorialPolicy, error) {
 	resolution, err := newIssueResolution(action, version, actor, reason)
 	if err != nil {
 		return Identity{}, Issue{}, EditorialPolicy{}, err
@@ -73,7 +74,10 @@ func (p *Project) DecideIssue(id, version, action, actor, reason string) (Identi
 	if err != nil {
 		return Identity{}, Issue{}, EditorialPolicy{}, err
 	}
-	if err := tx.saveIssueResolution(&issue, newIssueVersion(), resolution); err != nil {
+	if err := p.saveIssueChoice(tx, &issue, newIssueVersion(), resolution); err != nil {
+		return Identity{}, Issue{}, EditorialPolicy{}, err
+	}
+	if err := p.checkSelectedIssueEvidence(tx, &issue, now); err != nil {
 		return Identity{}, Issue{}, EditorialPolicy{}, err
 	}
 	return identity, issue, policy, tx.Commit()
@@ -108,7 +112,9 @@ func (p *Project) prepareIssueResolution(tx *catalogTx, issue Issue, resolution 
 		return IssueResolution{}, sceneProblem(ErrIssueClosed, target, "use a new report to supersede this outcome")
 	}
 	if issue.Resolution != nil {
-		return IssueResolution{}, sceneProblem(ErrIssueResolved, target, "the selected remedy is "+issue.Resolution.Action)
+		if err := p.checkRetakeChoice(tx, issue, resolution); err != nil {
+			return IssueResolution{}, err
+		}
 	}
 	index := slices.IndexFunc(issue.Remedies, func(remedy IssueRemedy) bool { return remedy.Action == resolution.Action })
 	if index < 0 {
@@ -141,7 +147,7 @@ func (c *catalogTx) saveIssueResolution(issue *Issue, version string, resolution
 	if _, err := c.Exec(`UPDATE review_issues SET version = ? WHERE id = ?`, version, issue.ID); err != nil {
 		return err
 	}
-	issue.IssueVersion, issue.Resolution = version, &resolution
+	issue.IssueVersion, issue.resolutionVersion, issue.Resolution = version, version, &resolution
 	return nil
 }
 
@@ -160,7 +166,7 @@ func (c *catalogTx) reopenSelectedIssues() error {
 	return err
 }
 
-func (p *Project) resumeIssues(tx *catalogTx, state *Production) error {
+func (p *Project) resumeIssues(tx *catalogTx, state *Production, now time.Time) error {
 	issues, err := tx.issues("", true)
 	if err != nil {
 		return err
@@ -182,12 +188,15 @@ func (p *Project) resumeIssues(tx *catalogTx, state *Production) error {
 	}
 	if issue := state.SelectedIssue; issue != nil && len(state.OpenIssues) == 0 {
 		// Only the selected remedy that can lead resume needs its source checked.
-		return p.checkSelectedIssueEvidence(tx, issue)
+		return p.checkSelectedIssueEvidence(tx, issue, now)
 	}
 	return nil
 }
 
-func (p *Project) checkSelectedIssueEvidence(tx *catalogTx, issue *Issue) error {
+func (p *Project) checkSelectedIssueEvidence(tx *catalogTx, issue *Issue, now time.Time) error {
+	if err := p.inspectRegeneration(tx, issue, now); err != nil {
+		return err
+	}
 	if issue.Resolution != nil && issue.Verification == nil {
 		issue.EvidenceUnavailable = p.verifyIssueEvidence(tx, issue.Scene, issue.issueInput) != nil
 		if issue.Resolution.Action == "edit" {

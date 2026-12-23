@@ -620,6 +620,12 @@ Cue MUST use GET under https://queue.fal.run/bytedance/seed-audio-1.5/requests/I
 ### CUE-204
 Accept only HTTPS audio.url at fal.media or a true subdomain with no credentials, explicit port or redirects. Send no provider authorization to the media host. Bound and verify audio before binding its receipt. Keep the cost outstanding until confirmed manually. Repeated polls MUST reuse the local result.
 
+### CUE-205
+A regeneration task MUST link prior recording, issue, decision version, revised request, applicable grant and delivered alternative. Reject unchanged duplicate orders, unrelated grants or an agent authorizing extra spending under delegated policy. Preserve the prior reading by name before the revised request changes selection.
+
+### CUE-206
+On replacement arrival next MUST offer both actual takes and an explicit comparison action with independent windows. Allow keeping either after review. Require verification against the adopted recording or a documented acceptance decision. Display the confirmed incremental cost and preserve discarded media for extraction.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1533,3 +1539,11 @@ Accept only HTTPS audio.url at fal.media or a true subdomain with no credentials
 - fal-queue: Apply the existing 64 MiB speech response limit to fal media downloads, including responses without a declared length.
 
 - fal-queue: Accept fal request IDs of 1–256 ASCII letters, digits, underscores, or hyphens. If the result includes a request ID or status, it must agree with the completed request.
+
+- replacement-loop: `next` exposes the active regeneration under `regeneration`. Issue detail uses the same object to link the bare `issue` ID, the `issue_version` of the regeneration choice, `prior_take`, and, as they become available, `request_digest`, `grant`, and `replacement_take`. `incremental_cost_micros` is the confirmed charge for the retake alone, including an explicit zero after a zero settlement.
+
+- replacement-loop: Once the alternative arrives, `next_args` opens `takes SCENE --compare` with independently bounded prior and replacement windows in that order. After the comparison, a reported producer `decide issue:ID accept` at the current issue version can supersede the regeneration choice and retain the prior selection, with its own rationale and recheck.
+
+- replacement-loop: Cue binds a new grant to the active regeneration choice when the grant is issued. Under delegated policy, the producer can confirm an agent's preparatory choice at its current version while retaining the original request as the baseline.
+
+- replacement-loop: The comparison previews up to 3,500 ms of the cited passage. The replacement excerpt starts at the corresponding elapsed time when it fits and moves earlier as needed on a shorter recording.

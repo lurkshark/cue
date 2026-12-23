@@ -282,6 +282,9 @@ func (c *catalogTx) commitRecordingSwitch(identity Identity, event RecordingSwit
 	}
 	id := strings.TrimPrefix(event.Scene, ScenePrefix)
 	if event.Job == performanceJob {
+		if err := c.checkRegenerationSwitch(event); err != nil {
+			return Identity{}, RecordingSwitch{}, err
+		}
 		edit, err := c.performanceEdit("scene_id", id)
 		if err != nil {
 			return Identity{}, RecordingSwitch{}, err

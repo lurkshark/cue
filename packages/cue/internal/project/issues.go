@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -64,6 +65,7 @@ type Issue struct {
 	Scene               string             `json:"scene"`
 	IssueVersion        string             `json:"issue_version"`
 	Resolution          *IssueResolution   `json:"resolution"`
+	Regeneration        *Regeneration      `json:"regeneration,omitempty"`
 	PriorResolutions    []IssueResolution  `json:"prior_resolutions,omitempty"`
 	Verification        *IssueVerification `json:"verification,omitempty"`
 	SupersededBy        string             `json:"superseded_by,omitempty"`
@@ -72,6 +74,7 @@ type Issue struct {
 	RepairWindow        ReviewSpan         `json:"-"`
 	RepairDurationMS    int64              `json:"-"`
 	retired             bool
+	resolutionVersion   string
 	history             []IssueEvent
 }
 
@@ -293,7 +296,7 @@ func (c *catalogTx) insertIssue(issue Issue) error {
 	return err
 }
 
-func (p *Project) Issues(id string) (Identity, []Issue, EditorialPolicy, error) {
+func (p *Project) Issues(id string, now time.Time) (Identity, []Issue, EditorialPolicy, error) {
 	if id != "" && !catalogID.MatchString(id) {
 		return Identity{}, nil, EditorialPolicy{}, sceneProblem(ErrIssueID, id, "supply a bare issue ID")
 	}
@@ -315,7 +318,7 @@ func (p *Project) Issues(id string) (Identity, []Issue, EditorialPolicy, error) 
 	if len(issues) == 0 {
 		return identity, nil, EditorialPolicy{}, sceneProblem(ErrIssueMissing, id, "choose an ID from cue issues")
 	}
-	if err := p.checkSelectedIssueEvidence(tx, &issues[0]); err != nil {
+	if err := p.checkSelectedIssueEvidence(tx, &issues[0], now); err != nil {
 		return Identity{}, nil, EditorialPolicy{}, err
 	}
 	interview, err := tx.interview()

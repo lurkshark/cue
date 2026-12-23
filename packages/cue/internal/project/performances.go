@@ -301,6 +301,14 @@ func (p *Project) ComparisonSources(scene string, refs []string, savedOnly bool)
 	}
 	sources := make([]ReviewSource, 0, len(refs))
 	for _, ref := range refs {
+		if !savedOnly && strings.HasPrefix(ref, TakePrefix) {
+			take, err := tx.requireTake(ref)
+			if err != nil || take.Scene != stored.Ref || take.Job != performanceJob {
+				return Identity{}, nil, sceneProblem(ErrPerformanceMissing, ref, "choose a performance from "+stored.Ref)
+			}
+			sources = append(sources, rawReviewSource(take))
+			continue
+		}
 		if editRef, ok := edits[ref]; ok {
 			_, err := resolvePerformance(items, ref, false)
 			if !errors.Is(err, ErrPerformanceMissing) {

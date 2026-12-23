@@ -95,20 +95,27 @@ func comparePerformances(p *project.Project, scene string, args []string) (any, 
 	refs := make([]string, len(selectors))
 	plan := make([]batchEntry, len(selectors))
 	for i, selector := range selectors {
-		ref, bounds, _ := strings.Cut(selector, ":")
-		refs[i] = ref
 		entry := &plan[i]
-		entry.subject, entry.label = ref, ref
 		if replay {
+			refs[i], entry.subject, entry.label = selector, selector, selector
 			continue
 		}
-		start, end, _ := strings.Cut(bounds, ":")
+		endColon := strings.LastIndexByte(selector, ':')
+		if endColon < 0 {
+			return nil, invalidPerformanceWindow(selector)
+		}
+		startColon := strings.LastIndexByte(selector[:endColon], ':')
+		if startColon <= 0 {
+			return nil, invalidPerformanceWindow(selector)
+		}
+		ref, start, end := selector[:startColon], selector[startColon+1:endColon], selector[endColon+1:]
 		var startErr, endErr error
 		entry.start, startErr = strconv.ParseInt(start, 10, 64)
 		entry.end, endErr = strconv.ParseInt(end, 10, 64)
-		if ref == "" || startErr != nil || endErr != nil || entry.start < 0 || entry.end <= entry.start {
-			return nil, invalidBatchRange(ref, "Use REF:START_MS:END_MS with 0 <= START_MS < END_MS in whole milliseconds.")
+		if startErr != nil || endErr != nil || entry.start < 0 || entry.end <= entry.start {
+			return nil, invalidPerformanceWindow(ref)
 		}
+		refs[i], entry.subject = ref, ref
 		entry.label = fmt.Sprintf("%s · %d–%d ms", ref, entry.start, entry.end)
 	}
 
@@ -126,6 +133,10 @@ func comparePerformances(p *project.Project, scene string, args []string) (any, 
 	}
 	query := scopedArgs(p.RootPath(), append([]string{"takes", scene, "--compare"}, selectors...)...)
 	return playBatchReel(p, &identity, retained, plan, req, query)
+}
+
+func invalidPerformanceWindow(ref string) *commandError {
+	return invalidBatchRange(ref, "Use REF:START_MS:END_MS with 0 <= START_MS < END_MS in whole milliseconds.")
 }
 
 func takesArgumentError() *commandError {
