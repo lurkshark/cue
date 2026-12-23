@@ -123,20 +123,7 @@ func (p *Project) ImportTake(path, sceneID, job, id string) (Identity, Take, err
 		return Identity{}, Take{}, err
 	}
 
-	if !tx.hasRecordings {
-		if _, err := tx.Exec(recordingSchema); err != nil {
-			return Identity{}, Take{}, err
-		}
-	}
-	if err := tx.recordRevision(&identity, nil); err != nil {
-		return Identity{}, Take{}, err
-	}
-	take.revision = identity.Revision
-	if _, err := tx.Exec(`INSERT INTO recording_takes
-		(id, scene_id, job, revision, source_path, format, digest, sample_rate, channels, frames, duration_ms, peak, downmixed_peak)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, sceneID, job, take.revision, []byte(take.SourcePath), take.Format, take.Digest, take.SampleRate, take.Channels,
-		take.Frames, take.DurationMS, take.Peak, take.DownmixedPeak); err != nil {
+	if err := tx.insertTake(&identity, &take); err != nil {
 		return Identity{}, Take{}, err
 	}
 	if _, err := tx.Exec(`INSERT INTO raw_recordings (scene_id, job, take_id)
@@ -148,6 +135,26 @@ func (p *Project) ImportTake(path, sceneID, job, id string) (Identity, Take, err
 		return Identity{}, Take{}, fmt.Errorf("%w: %w", ErrTakeStore, err)
 	}
 	return identity, take, tx.Commit()
+}
+
+func (tx *catalogTx) insertTake(identity *Identity, take *Take) error {
+	if !tx.hasRecordings {
+		if _, err := tx.Exec(recordingSchema); err != nil {
+			return err
+		}
+		tx.hasRecordings = true
+	}
+	if err := tx.recordRevision(identity, nil); err != nil {
+		return err
+	}
+	take.revision = identity.Revision
+	_, err := tx.Exec(`INSERT INTO recording_takes
+		(id, scene_id, job, revision, source_path, format, digest, sample_rate, channels, frames, duration_ms, peak, downmixed_peak)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		strings.TrimPrefix(take.Ref, TakePrefix), strings.TrimPrefix(take.Scene, ScenePrefix), take.Job,
+		take.revision, []byte(take.SourcePath), take.Format, take.Digest, take.SampleRate, take.Channels,
+		take.Frames, take.DurationMS, take.Peak, take.DownmixedPeak)
+	return err
 }
 
 func (p *Project) RootPath() string { return filepath.Dir(p.metadata.Name()) }
@@ -192,6 +199,9 @@ func (c *catalogTx) take(id string) (Take, error) {
 		Scan(&scene, &take.Job, &path, &take.Format, &take.Digest, &take.SampleRate, &take.Channels,
 			&take.Frames, &take.DurationMS, &take.Peak, &take.DownmixedPeak, &take.revision)
 	take.Scene, take.SourcePath = ScenePrefix+scene, string(path)
+	if take.isAudition() {
+		take.Origin = "verified_audition"
+	}
 	return take, err
 }
 

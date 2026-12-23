@@ -542,6 +542,12 @@ Cue MUST return per-job model, provider, duration or bytes, references, fingerpr
 ### CUE-178
 Recheck current committed request and attachment inputs on quote inspection. A stale, expired or preview-only quote MUST explain how to refresh and cannot be submitted. A staged hosted quote MUST reveal impact without making a purchase or granting authority.
 
+### CUE-179
+Cue MUST quote a single dry original voice reading one dialogue line, glossary applied, even for a draft with no assigned voice or reference. Exclude surrounding prose, scene sounds, provider voice IDs and prior audio. Warn before purchase for short or risky durations, suggest a varied 6–20 word line, reject empty or over-25-word auditions. Match hosted and command requests. Produce distinct quote identities for different directions.
+
+### CUE-180
+Cue MUST convert a successful authorized audition to a whole immutable WAV with the selected voice, original digest and provenance, validating actual duration of 2–30 seconds. Never pad by repeating the source. Reject wrong job type, stale bytes and unauthorized replacement. Staged reference assignments require the same independent attachment permission on apply. Allow a separate listening-only comparison without generation permission. Reusing a prior audition after withdrawal requires fresh permission. Replaying an old edit never restores permission.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1351,3 +1357,15 @@ Recheck current committed request and attachment inputs on quote inspection. A s
 - recording-quotes: Recording quote IDs are scoped to their issuing project and expire one hour after issuance on the host clock.
 
 - recording-quotes: A draft scene estimate lists its configured jobs as blocked until the scene is ready. It includes any historical pricing that can already be calculated.
+
+- casting-auditions: `cue cast` uses the recording quote summary fields and puts the duration warning and line suggestion in `guidance`. `cue show QUOTE` for a casting quote adds the exact frozen compile-format job under `request`, which also serves as the model-input object in an offline receipt.
+
+- casting-auditions: Reject empty or overlong audition lines as `INVALID_AUDITION_LINE` with the cue ID. Reject a non-audition quote on audition import as `INVALID_AUDITION_JOB` with the quote ID, and an out-of-range decoded reference as `INVALID_REFERENCE_DURATION` with the take reference.
+
+- casting-auditions: A verified audition import returns its `take:` reference in `ref` and its `job:` reference in `job`. A reference made from it reports `source_take` and `source_job` alongside the existing original and derived audio digests. `cue reference take:ID --voice ID --purpose listening` attaches a local comparison from the retained audition.
+
+- casting-auditions: Hosted generation apply takes explicit caller permission via `--permit-generation VOICE=take:ID`, scoped to that voice and verified take. Preview can stage the assignment without permission, and listening-purpose apply needs no generation permission.
+
+- casting-auditions: Casting uses the pinned Seed route when available. Layered strategies use their Seed effects or ambience route, and casting otherwise uses the bundled OpenRouter Seed route.
+
+- casting-auditions: An offline import records one verified result per quote. An identical retry reuses the original take and job. Exact receipts for prior quotes remain valid evidence of a completed audition after the quote becomes stale or expires.

@@ -38,7 +38,8 @@ type RunInputs struct {
 	Key, Actor, Reason, ScriptDigest string
 	Imports                          map[string]string
 	Arguments                        map[string]any
-	CapabilityRestrictions           []string `json:",omitempty"`
+	CapabilityRestrictions           []string          `json:",omitempty"`
+	GenerationPermissions            map[string]string `json:",omitempty"`
 }
 
 type RunReceipt struct {
@@ -148,6 +149,11 @@ func (c RunCommit) commit(ctx context.Context, result []byte, auditions []RunAud
 	if live != c.work.Identity {
 		return nil, fmt.Errorf("%w: current revision is %s", ErrStaleRunBase, live.Revision)
 	}
+	for _, reference := range c.work.edits.references {
+		if reference.purpose == GenerationPurpose && c.inputs.GenerationPermissions[reference.voice] != reference.take.Ref {
+			return nil, generationPermissionRequired(reference.voice, reference.take.Ref)
+		}
+	}
 	var committed bool
 	defer func() {
 		if !committed {
@@ -172,6 +178,9 @@ func (c RunCommit) commit(ctx context.Context, result []byte, auditions []RunAud
 		if err := c.writeChanges(tx, interview, repairs, published); err != nil {
 			return nil, err
 		}
+	}
+	if err := c.writeReferences(tx, published); err != nil {
+		return nil, err
 	}
 	if err := p.writeRunAuditions(tx, auditions, published); err != nil {
 		return nil, err

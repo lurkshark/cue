@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -29,6 +30,17 @@ type RecordingQuote struct {
 	request CompiledRequest
 }
 
+func (q RecordingQuote) SceneID() string { return q.sceneID }
+
+func (q RecordingQuote) AuditionRequest() *CompiledRequest {
+	if q.request.audition == nil {
+		return nil
+	}
+	return &q.request
+}
+
+func (q RecordingQuote) AuditionSource() AuditionSource { return *q.request.audition }
+
 func (q RecordingQuote) Summary() RecordingQuoteSummary { return q.summary }
 
 func (q RecordingQuote) RetainedBytes() int {
@@ -37,6 +49,9 @@ func (q RecordingQuote) RetainedBytes() int {
 	}
 	// Include per-record and per-reference metadata alongside the model text.
 	size := 1024 + len(q.request.References)*256 + len(q.request.Prompt) + len(q.request.route.Template)
+	if source := q.request.audition; source != nil {
+		size += len(source.Cue) + len(source.Direction) + len(source.Voice)
+	}
 	for _, turn := range q.request.Turns {
 		size += 32 + len(turn.Voice) + len(turn.Text)
 	}
@@ -91,7 +106,7 @@ func (tx *catalogTx) writeRecordingQuotes(quotes []RecordingQuote) error {
 		for _, ref := range quote.request.References {
 			request.References = append(request.References, CompiledReference{ReferenceSummary: ref.ReferenceSummary})
 		}
-		inputs, err := json.Marshal(compiledRequestInputs{Request: request, Route: request.route})
+		inputs, err := json.Marshal(compiledRequestInputs{Request: request, Route: request.route, Audition: request.audition})
 		if err != nil {
 			return err
 		}
@@ -103,47 +118,67 @@ func (tx *catalogTx) writeRecordingQuotes(quotes []RecordingQuote) error {
 	return nil
 }
 
-func (v *Inspection) InspectRecordingQuote(id string, now time.Time) (string, RecordingQuoteSummary, error) {
-	missing := sceneProblem(ErrRecordingQuoteMissing, id, "use a quote issued in this project or run cue estimate SCENE")
-	var row RecordingQuoteSummary
-	if v.tx == nil || !v.tx.hasRecordingQuotes {
-		return "", row, missing
+func (tx *catalogTx) recordingQuote(id, projectID string) (RecordingQuote, error) {
+	missing := sceneProblem(ErrRecordingQuoteMissing, id, "use a quote issued in this project or run cue estimate SCENE or cue cast")
+	var quote RecordingQuote
+	if tx == nil || !tx.hasRecordingQuotes {
+		return quote, missing
 	}
-	var sceneID, body, inputs string
-	err := v.tx.QueryRow(`SELECT scene_id, summary, inputs FROM recording_quotes WHERE id = ? AND project_id = ?`, id, v.Project).
-		Scan(&sceneID, &body, &inputs)
+	var body, inputs string
+	err := tx.QueryRow(`SELECT scene_id, summary, inputs FROM recording_quotes WHERE id = ? AND project_id = ?`, id, projectID).
+		Scan(&quote.sceneID, &body, &inputs)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", row, missing
+		return quote, missing
 	}
 	if err != nil {
-		return "", row, err
+		return quote, err
 	}
-	if err := json.Unmarshal([]byte(body), &row); err != nil {
-		return "", row, err
+	row := &quote.summary
+	if err := json.Unmarshal([]byte(body), row); err != nil {
+		return quote, err
 	}
 	var frozen compiledRequestInputs
 	if err := json.Unmarshal([]byte(inputs), &frozen); err != nil {
-		return "", row, err
+		return quote, err
 	}
-	request := frozen.Request
+	quote.request = frozen.Request
+	request := &quote.request
+	request.route, request.audition = frozen.Route, frozen.Audition
 	if row.ExpiresAt == nil || row.Quote != id || row.Job != request.Job ||
 		row.Model != request.Model || row.Provider != request.Via ||
-		row.RequestDigest != request.RequestDigest || row.RequestDigest != request.digest(frozen.Route) ||
+		row.RequestDigest != request.RequestDigest || row.RequestDigest != request.digest(request.route) ||
 		!slices.Equal(row.References, request.referenceSummaries()) {
-		return "", row, errors.New("stored recording quote does not match its frozen request")
+		return quote, errors.New("stored recording quote does not match its frozen request")
+	}
+	if (request.route.Adapter == seedAudition) != (request.audition != nil) ||
+		request.audition != nil && (request.Job != auditionJob || len(request.Turns) != 0 || len(request.References) != 0) {
+		return quote, errors.New("stored audition quote has inconsistent inputs")
+	}
+	return quote, nil
+}
+
+func (v *Inspection) InspectRecordingQuote(id string, now time.Time) (RecordingQuote, error) {
+	quote, err := v.tx.recordingQuote(id, v.Project)
+	if err != nil {
+		return RecordingQuote{}, err
+	}
+	row := &quote.summary
+	refresh := "run the scene estimate again"
+	if quote.request.audition != nil {
+		refresh = "prepare a new quote with cue cast or production.audition"
 	}
 	if now.UnixMilli() >= *row.ExpiresAt {
 		row.Applicability = "expired"
-		row.Guidance = "Run the scene estimate again to refresh the expired quote."
-		return sceneID, row, nil
+		row.Guidance = strings.TrimSpace(row.Guidance + " To refresh the expired quote, " + refresh + ".")
+		return quote, nil
 	}
-	matches, err := v.matchesQuoteRequest(sceneID, row, CompileOptions{})
+	matches, err := v.matchesQuoteRequest(quote.sceneID, quote.request, *row, CompileOptions{})
 	if err != nil {
-		return "", row, err
+		return RecordingQuote{}, err
 	}
 	if !matches {
 		row.Applicability = "stale"
-		row.Guidance = "Review the current request and permitted references, then run the scene estimate again."
+		row.Guidance = strings.TrimSpace(row.Guidance + " Review the current request inputs, then " + refresh + ".")
 	}
-	return sceneID, row, nil
+	return quote, nil
 }

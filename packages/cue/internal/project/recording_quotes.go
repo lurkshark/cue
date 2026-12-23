@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -134,17 +135,24 @@ func (v *Inspection) EstimateRecordings(id string, now time.Time) (RecordingEsti
 // committed snapshot, regardless of subsequent changes in the working copy.
 func (v *Inspection) PrepareRecordingQuote(id string, request CompiledRequest, options CompileOptions, now time.Time) (RecordingQuote, error) {
 	row := summarizeQuote(request)
-	matches, err := v.matchesQuoteRequest(id, row, options)
+	matches, err := v.matchesQuoteRequest(id, request, row, options)
 	if err != nil {
 		return RecordingQuote{}, err
 	}
 	if !matches {
 		row.Applicability = "preview_only"
-		row.Guidance = "Commit the intended request inputs, then refresh with cue estimate " + ScenePrefix + id + "."
+		if request.audition != nil {
+			row.Guidance = strings.TrimSpace(row.Guidance + " Commit the intended line and direction, then prepare a new audition quote.")
+		} else {
+			row.Guidance = "Commit the intended request inputs, then refresh with cue estimate " + ScenePrefix + id + "."
+		}
 		return RecordingQuote{summary: row}, nil
 	}
 	if row.Action != "record" {
 		return RecordingQuote{summary: row}, nil
+	}
+	if request.audition != nil {
+		return freezeRecordingQuote(id, request, row, now), nil
 	}
 	selections, err := v.tx.rawSelections()
 	if err != nil {
@@ -162,7 +170,7 @@ func (v *Inspection) PrepareRecordingQuote(id string, request CompiledRequest, o
 func summarizeQuote(request CompiledRequest) RecordingQuoteSummary {
 	row := RecordingQuoteSummary{
 		Job: request.Job, Model: request.Model, Provider: request.Via, References: request.referenceSummaries(),
-		RequestDigest: request.RequestDigest, Action: "record",
+		RequestDigest: request.RequestDigest, Action: "record", Guidance: request.guidance,
 	}
 	var price scriptForecastJob
 	var err error
@@ -196,7 +204,15 @@ func (v *Inspection) checkQuoteReuse(id string, request CompiledRequest, selecte
 	return nil
 }
 
-func (v *Inspection) matchesQuoteRequest(id string, quoted RecordingQuoteSummary, options CompileOptions) (bool, error) {
+func (v *Inspection) matchesQuoteRequest(id string, frozen CompiledRequest, quoted RecordingQuoteSummary, options CompileOptions) (bool, error) {
+	if frozen.audition != nil {
+		request, err := v.CompileAudition(id, *frozen.audition)
+		if errors.Is(err, ErrAuditionLine) || errors.Is(err, ErrVoiceMissing) || errors.Is(err, ErrSceneMissing) ||
+			errors.Is(err, ErrSceneRetired) || errors.Is(err, ErrBriefMissing) {
+			return false, nil
+		}
+		return request.RequestDigest == quoted.RequestDigest, err
+	}
 	requests, err := v.CompileScene(id, options)
 	if err != nil && !isCompileBlocker(err) && !errors.Is(err, ErrSceneMissing) &&
 		!errors.Is(err, ErrSceneDraft) && !errors.Is(err, ErrSceneRetired) && !errors.Is(err, ErrBriefMissing) {

@@ -34,6 +34,9 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		for _, operand := range request.arguments {
 			argumentBytes += len(operand)
 		}
+		for voice, take := range request.generationPermissions {
+			argumentBytes += len(voice) + 1 + len(take)
+		}
 	} else {
 		if len(args) != 2 || args[1] == "" {
 			return nil, &commandError{Code: "USAGE", Message: "Expected one expression for cue eval.", Hint: "Run cue help eval for usage."}
@@ -139,7 +142,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	inputs := project.RunInputs{
 		Key: request.key, Actor: "agent", Reason: request.reason,
 		ScriptDigest: project.RecipeDigest(source), Arguments: arguments,
-		CapabilityRestrictions: caller.Restrictions(header),
+		CapabilityRestrictions: caller.Restrictions(header), GenerationPermissions: request.generationPermissions,
 	}
 	script, err := hosted.CompileScript(filename, source, readModule, limits, deadline)
 	if err != nil {
@@ -181,6 +184,10 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	}
 	defer output.Close()
 	if request.propose {
+		if working.HasReferenceAssignments() {
+			return nil, &commandError{Code: "RUN_MODE_CONFLICT", Message: "A comparison cannot save staged voice reference assignments.",
+				Hint: "Use cue run --apply to commit reference assignments separately."}
+		}
 		if working.HasSoundChanges() {
 			return nil, &commandError{Code: "RUN_MODE_CONFLICT",
 				Message: "A comparison cannot save staged sound-library additions.",
@@ -262,12 +269,13 @@ type scriptRun struct {
 	path, key, reason, save string
 	apply, propose          bool
 	arguments               []string
+	generationPermissions   map[string]string
 }
 
 func parseScriptRun(args []string) (scriptRun, *commandError) {
 	var run scriptRun
 	usage := func(message string) (scriptRun, *commandError) {
-		return scriptRun{}, &commandError{Code: "USAGE", Message: message, Hint: "Use cue run [--save NAME | --propose | --apply --key KEY --reason TEXT] FILE|-|@project/NAME [--arg KEY=VALUE]. Supply a nonblank key and reason to apply."}
+		return scriptRun{}, &commandError{Code: "USAGE", Message: message, Hint: "Use cue run [--save NAME | --propose | --apply --key KEY --reason TEXT [--permit-generation VOICE=take:ID]] FILE|-|@project/NAME [--arg KEY=VALUE]. Supply a nonblank key and reason to apply."}
 	}
 	var keySet, reasonSet bool
 	for i := 0; i < len(args); i++ {
@@ -288,6 +296,23 @@ func parseScriptRun(args []string) (scriptRun, *commandError) {
 			}
 			i++
 			run.save = args[i]
+		case "--permit-generation":
+			if i+1 >= len(args) {
+				return usage("Supply VOICE=take:ID after --permit-generation.")
+			}
+			i++
+			voice, take, ok := strings.Cut(args[i], "=")
+			takeID, prefixed := strings.CutPrefix(take, project.TakePrefix)
+			if !ok || voice == "" || strings.HasPrefix(voice, "--") || !prefixed || takeID == "" {
+				return usage("Supply VOICE=take:ID after --permit-generation.")
+			}
+			if run.generationPermissions == nil {
+				run.generationPermissions = make(map[string]string)
+			}
+			if _, present := run.generationPermissions[voice]; present {
+				return usage("Supply --permit-generation at most once per voice.")
+			}
+			run.generationPermissions[voice] = take
 		case "--arg":
 			if i+1 >= len(args) {
 				diagnostic := recipeError(fmt.Errorf("%w: use --arg KEY=VALUE", project.ErrRecipeArgument))
@@ -321,8 +346,8 @@ func parseScriptRun(args []string) (scriptRun, *commandError) {
 	if run.apply && run.propose || run.save != "" && (run.apply || run.propose) {
 		return usage("Choose one of --apply, --propose, or --save.")
 	}
-	if !run.apply && (keySet || reasonSet) {
-		return usage("--key and --reason require --apply.")
+	if !run.apply && (keySet || reasonSet || len(run.generationPermissions) != 0) {
+		return usage("--key, --reason, and --permit-generation require --apply.")
 	}
 	if run.apply {
 		if strings.TrimSpace(run.key) == "" || !utf8.ValidString(run.key) {
@@ -427,6 +452,8 @@ func scriptError(err error) *commandError {
 		errors.Is(err, project.ErrVerificationOutcome), errors.Is(err, project.ErrVerificationResult):
 		diagnostic = issueError(err)
 	case errors.Is(err, project.ErrDecisionTarget), errors.Is(err, project.ErrRecordingJob), errors.Is(err, project.ErrReviewSource),
+		errors.Is(err, project.ErrAuditionLine), errors.Is(err, project.ErrAuditionJob), errors.Is(err, project.ErrReferenceDuration),
+		errors.Is(err, project.ErrReferencePurpose), errors.Is(err, project.ErrTakeMissing), errors.Is(err, project.ErrTakeID),
 		errors.Is(err, project.ErrEditMissing), errors.Is(err, project.ErrProposalMissing), errors.Is(err, project.ErrProposalAltered),
 		errors.Is(err, project.ErrMixOverload), errors.Is(err, project.ErrInvalidMasterProfile),
 		errors.Is(err, project.ErrMasterPeakLimit), errors.Is(err, project.ErrRepairScope),

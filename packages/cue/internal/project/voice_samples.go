@@ -8,25 +8,29 @@ import (
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 )
 
-const voiceSamplesSchema = `
+const voiceListeningSchema = `
 CREATE TABLE voice_listening_samples (
 	position INTEGER PRIMARY KEY,
 	voice_id TEXT NOT NULL,
-	revision TEXT NOT NULL UNIQUE REFERENCES content_revisions(revision),
+	revision TEXT NOT NULL REFERENCES content_revisions(revision),
 	source_path BLOB NOT NULL,
 	source_digest TEXT NOT NULL,
 	format TEXT NOT NULL CHECK (format IN ('wav', 'mp3')),
 	UNIQUE (voice_id, source_digest)
-) STRICT;
+) STRICT;`
+
+const voiceGenerationSchema = `
 CREATE TABLE voice_generation_events (
 	position INTEGER PRIMARY KEY,
 	voice_id TEXT NOT NULL,
-	revision TEXT NOT NULL UNIQUE REFERENCES content_revisions(revision),
+	revision TEXT NOT NULL REFERENCES content_revisions(revision),
 	source_path BLOB NOT NULL,
 	source_digest TEXT NOT NULL,
 	digest TEXT NOT NULL,
 	duration_ms INTEGER NOT NULL,
-	withdrawal_reason TEXT NOT NULL
+	withdrawal_reason TEXT NOT NULL,
+	source_take TEXT NOT NULL DEFAULT '',
+	source_job TEXT NOT NULL DEFAULT ''
 ) STRICT;
 CREATE INDEX voice_generation_latest ON voice_generation_events (voice_id, position DESC);`
 
@@ -68,13 +72,28 @@ func (p *Project) beginVoiceSampleWrite(id string) (*catalogTx, Identity, error)
 }
 
 func (c *catalogTx) ensureVoiceSamples() error {
-	if c.hasVoiceSamples {
-		return nil
+	switch {
+	case !c.hasVoiceSamples:
+		if _, err := c.Exec(voiceListeningSchema + voiceGenerationSchema); err != nil {
+			return err
+		}
+	case !c.hasReferenceProvenance:
+		// Older schemas allowed only one sample event at each revision.
+		// Hosted apply can commit several assignments in one revision.
+		if _, err := c.Exec(`
+			ALTER TABLE voice_listening_samples RENAME TO old_listening_samples;
+			ALTER TABLE voice_generation_events RENAME TO old_generation_events;
+			DROP INDEX voice_generation_latest;` + voiceListeningSchema + voiceGenerationSchema + `
+			INSERT INTO voice_listening_samples SELECT * FROM old_listening_samples;
+			INSERT INTO voice_generation_events
+				(position, voice_id, revision, source_path, source_digest, digest, duration_ms, withdrawal_reason)
+				SELECT * FROM old_generation_events;
+			DROP TABLE old_listening_samples;
+			DROP TABLE old_generation_events;`); err != nil {
+			return err
+		}
 	}
-	if _, err := c.Exec(voiceSamplesSchema); err != nil {
-		return err
-	}
-	c.hasVoiceSamples = true
+	c.hasVoiceSamples, c.hasReferenceProvenance = true, true
 	return nil
 }
 
@@ -99,17 +118,15 @@ func (p *Project) AttachListeningSample(id, path string) (Identity, error) {
 	if err := tx.ensureVoiceSamples(); err != nil {
 		return Identity{}, err
 	}
-	var exists bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM voice_listening_samples WHERE voice_id = ? AND source_digest = ?)`,
-		id, sample.SourceDigest).Scan(&exists); err != nil {
+	exists, err := tx.hasListeningSample(id, sample.SourceDigest)
+	if err != nil {
 		return Identity{}, err
 	}
 	if !exists {
 		if err := tx.recordRevision(&identity, nil); err != nil {
 			return Identity{}, err
 		}
-		if _, err := tx.Exec(`INSERT INTO voice_listening_samples (voice_id, revision, source_path, source_digest, format)
-			VALUES (?, ?, ?, ?, ?)`, id, identity.Revision, []byte(sample.SourcePath), sample.SourceDigest, sample.format); err != nil {
+		if err := tx.insertListeningSample(id, identity.Revision, sample); err != nil {
 			return Identity{}, err
 		}
 	}
@@ -117,6 +134,22 @@ func (p *Project) AttachListeningSample(id, path string) (Identity, error) {
 		return Identity{}, fmt.Errorf("%w: %w", ErrVoiceSampleStore, err)
 	}
 	return identity, tx.Commit()
+}
+
+func (c *catalogTx) hasListeningSample(id, digest string) (bool, error) {
+	if !c.hasVoiceSamples {
+		return false, nil
+	}
+	var exists bool
+	err := c.QueryRow(`SELECT EXISTS(SELECT 1 FROM voice_listening_samples WHERE voice_id = ? AND source_digest = ?)`, id, digest).Scan(&exists)
+	return exists, err
+}
+
+func (c *catalogTx) insertListeningSample(id, revision string, sample ListeningSample) error {
+	_, err := c.Exec(`INSERT INTO voice_listening_samples (voice_id, revision, source_path, source_digest, format)
+		VALUES (?, ?, ?, ?, ?) ON CONFLICT (voice_id, source_digest) DO NOTHING`,
+		id, revision, []byte(sample.SourcePath), sample.SourceDigest, sample.format)
+	return err
 }
 
 func (c *catalogTx) listeningSamples(id string) ([]ListeningSample, error) {

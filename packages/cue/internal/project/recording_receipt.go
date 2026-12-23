@@ -35,8 +35,9 @@ type RecordingReceipt struct {
 // The reference digests pin the already verified attachments without copying
 // WAV bytes into the catalog.
 type compiledRequestInputs struct {
-	Request CompiledRequest
-	Route   strategyRoute
+	Request  CompiledRequest
+	Route    strategyRoute
+	Audition *AuditionSource `json:",omitempty"`
 }
 
 func (p *Project) ImportRecordingReceipt(path, takeID string) (Identity, RecordingReceipt, error) {
@@ -44,37 +45,9 @@ func (p *Project) ImportRecordingReceipt(path, takeID string) (Identity, Recordi
 	invalid := func(reason string) (Identity, RecordingReceipt, error) {
 		return Identity{}, RecordingReceipt{}, sceneProblem(ErrRecordingReceipt, ref, reason)
 	}
-	body, err := readRegularFile(path)
+	request, receipt, err := readRecordingReceipt(path, ref, false)
 	if err != nil {
-		return invalid(err.Error())
-	}
-	if !utf8.Valid(body) {
-		return invalid("use a UTF-8 receipt JSON file")
-	}
-	var receipt RecordingReceipt
-	var exported json.RawMessage
-	if err := requiredJSONFields(body, map[string]any{
-		"request": &exported, "provider": &receipt.Provider, "audio_sha256": &receipt.AudioSHA256,
-	}); err != nil {
-		return invalid(err.Error())
-	}
-	var request CompiledRequest
-	decoder := json.NewDecoder(bytes.NewReader(exported))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&request); err != nil {
-		return invalid(err.Error())
-	}
-	if request.Via != receipt.Provider || !validMediaDigest(request.RequestDigest) ||
-		!validMediaDigest(receipt.AudioSHA256) {
-		return invalid("use the route and request digest from the compile export and the take's original audio digest")
-	}
-	for i := range request.References {
-		reference := &request.References[i]
-		digest, err := media.Digest(bytes.NewReader(reference.Data))
-		if err != nil || len(reference.Data) == 0 || digest != reference.Digest {
-			return invalid("the exported reference WAV bytes must match their digest")
-		}
-		reference.Data = nil
+		return Identity{}, RecordingReceipt{}, err
 	}
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
@@ -104,33 +77,92 @@ func (p *Project) ImportRecordingReceipt(path, takeID string) (Identity, Recordi
 		return invalid("compile the take's current scene and job before binding its receipt")
 	}
 	current := requests[i]
-	if request.Via != current.Via || request.Model != current.Model || request.Prompt != current.Prompt ||
+	receipt, err = tx.bindRecordingReceipt(take, request, receipt, current)
+	if err != nil {
+		return Identity{}, RecordingReceipt{}, err
+	}
+	return identity, receipt, tx.Commit()
+}
+
+func readRecordingReceipt(path, ref string, audition bool) (CompiledRequest, RecordingReceipt, error) {
+	invalid := func(reason string) (CompiledRequest, RecordingReceipt, error) {
+		return CompiledRequest{}, RecordingReceipt{}, sceneProblem(ErrRecordingReceipt, ref, reason)
+	}
+	body, err := readRegularFile(path)
+	if err != nil {
+		return invalid(err.Error())
+	}
+	if !utf8.Valid(body) {
+		return invalid("use a UTF-8 receipt JSON file")
+	}
+	var receipt RecordingReceipt
+	var exported json.RawMessage
+	if err := requiredJSONFields(body, map[string]any{
+		"request": &exported, "provider": &receipt.Provider, "audio_sha256": &receipt.AudioSHA256,
+	}); err != nil {
+		return invalid(err.Error())
+	}
+	var request CompiledRequest
+	if audition {
+		if err := requiredJSONFields(exported, map[string]any{
+			"job": &request.Job, "request_digest": &request.RequestDigest,
+			"via": &request.Via, "model": &request.Model, "prompt": &request.Prompt,
+			"references": &request.References,
+		}); err != nil {
+			return invalid(err.Error())
+		}
+	} else {
+		decoder := json.NewDecoder(bytes.NewReader(exported))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&request); err != nil {
+			return invalid(err.Error())
+		}
+	}
+	if request.Via != receipt.Provider || !validMediaDigest(request.RequestDigest) ||
+		!validMediaDigest(receipt.AudioSHA256) {
+		return invalid("use the route and request digest from the compile export and the take's original audio digest")
+	}
+	for i := range request.References {
+		reference := &request.References[i]
+		digest, err := media.Digest(bytes.NewReader(reference.Data))
+		if err != nil || len(reference.Data) == 0 || digest != reference.Digest {
+			return invalid("the exported reference WAV bytes must match their digest")
+		}
+		reference.Data = nil
+	}
+	return request, receipt, nil
+}
+
+func (tx *catalogTx) bindRecordingReceipt(take Take, request CompiledRequest, receipt RecordingReceipt, current CompiledRequest) (RecordingReceipt, error) {
+	invalid := func(reason string) (RecordingReceipt, error) {
+		return RecordingReceipt{}, sceneProblem(ErrRecordingReceipt, take.Ref, reason)
+	}
+	if receipt.AudioSHA256 != take.Digest || request.Job != current.Job ||
+		request.Via != current.Via || request.Model != current.Model || request.Prompt != current.Prompt ||
 		!slices.Equal(request.Turns, current.Turns) ||
 		!slices.EqualFunc(request.References, current.References, func(a, b CompiledReference) bool {
 			return a.ReferenceSummary == b.ReferenceSummary
 		}) {
-		return invalid("the exported model inputs must match the take's current compiled job")
+		return invalid("use the exact model inputs and original audio digest")
 	}
 	receipt.RequestDigest = request.digest(current.route)
 	if receipt.RequestDigest != request.RequestDigest || receipt.RequestDigest != current.RequestDigest {
 		return invalid("the request digest must match the canonical model inputs")
 	}
-	inputs, err := json.Marshal(compiledRequestInputs{Request: request, Route: current.route})
+	inputs, err := json.Marshal(compiledRequestInputs{Request: request, Route: current.route, Audition: current.audition})
 	if err != nil {
-		return Identity{}, RecordingReceipt{}, err
+		return RecordingReceipt{}, err
 	}
 	if !tx.hasRecordingReceipts {
 		if _, err := tx.Exec(recordingReceiptSchema); err != nil {
-			return Identity{}, RecordingReceipt{}, err
+			return RecordingReceipt{}, err
 		}
+		tx.hasRecordingReceipts = true
 	}
 	_, err = tx.Exec(`INSERT INTO recording_receipts (take_id, request_digest, provider, audio_sha256, inputs)
-		VALUES (?, ?, ?, ?, ?) ON CONFLICT (take_id, request_digest) DO NOTHING`,
-		strings.TrimPrefix(ref, TakePrefix), receipt.RequestDigest, receipt.Provider, receipt.AudioSHA256, string(inputs))
-	if err != nil {
-		return Identity{}, RecordingReceipt{}, err
-	}
-	return identity, receipt, tx.Commit()
+	VALUES (?, ?, ?, ?, ?) ON CONFLICT (take_id, request_digest) DO NOTHING`,
+		strings.TrimPrefix(take.Ref, TakePrefix), receipt.RequestDigest, receipt.Provider, receipt.AudioSHA256, string(inputs))
+	return receipt, err
 }
 
 func (c *catalogTx) recordingReceiptHistory(takeID string) ([]RecordingReceipt, error) {
@@ -156,7 +188,12 @@ func (c *catalogTx) recordingReceiptHistory(takeID string) ([]RecordingReceipt, 
 
 func (inputs compiledRequestInputs) verifies(receipt RecordingReceipt, take Take) bool {
 	request, route := inputs.Request, inputs.Route
-	return request.Job == take.Job && request.Via == route.Via && request.Model == route.Model &&
+	jobMatches := request.Job == take.Job
+	if route.Adapter == seedAudition {
+		jobMatches = request.Job == auditionJob && take.isAudition() && inputs.Audition != nil &&
+			len(request.References) == 0 && len(request.Turns) == 0
+	}
+	return jobMatches && request.Via == route.Via && request.Model == route.Model &&
 		request.Via == receipt.Provider && request.RequestDigest == receipt.RequestDigest &&
 		request.digest(route) == receipt.RequestDigest && receipt.AudioSHA256 == take.Digest
 }

@@ -22,7 +22,7 @@ type repairRange struct {
 }
 
 func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues []Issue) (map[string][]repairRange, error) {
-	if policy == "consultative" && (w.documentsChanged() || w.HasSoundChanges()) {
+	if policy == "consultative" && (w.documentsChanged() || w.HasSoundChanges() || w.referenceChanges()) {
 		return nil, ErrRunAuthority
 	}
 	if err := w.recheckProgramMedia(tx); err != nil {

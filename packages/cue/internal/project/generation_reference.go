@@ -28,6 +28,8 @@ type GenerationReference struct {
 	SourceDigest string `json:"source_digest"`
 	Digest       string `json:"digest"`
 	DurationMS   int64  `json:"duration_ms"`
+	SourceTake   string `json:"source_take,omitempty"`
+	SourceJob    string `json:"source_job,omitempty"`
 }
 
 func (r GenerationReference) filename() string { return "voice-generation-" + r.Digest + ".wav" }
@@ -132,24 +134,33 @@ func (p *Project) PermitGenerationReference(id, path string) (Identity, ImpactSu
 	if err != nil {
 		return Identity{}, ImpactSummary{}, &AudioInputError{err}
 	}
-	stage := "voice-generation-stage-" + rand.Text()
-	digest := sha256.New()
-	if err := p.stageMedia(stage, func(file *os.File) error {
-		return take.WriteStereoTake(io.MultiWriter(file, digest))
-	}); err != nil {
-		return Identity{}, ImpactSummary{}, fmt.Errorf("%w: %w", ErrVoiceSampleStore, err)
+	stage, reference, err := p.stageGenerationWAV(take, GenerationReference{SourcePath: sourcePath})
+	if err != nil {
+		return Identity{}, ImpactSummary{}, err
 	}
 	defer p.metadata.Remove(stage)
-	reference := GenerationReference{
-		SourcePath: sourcePath, SourceDigest: take.Digest,
-		Digest: fmt.Sprintf("%x", digest.Sum(nil)), DurationMS: take.DurationMS,
-	}
-
 	tx, identity, err := p.beginVoiceSampleWrite(id)
 	if err != nil {
 		return Identity{}, ImpactSummary{}, err
 	}
 	defer tx.close()
+	return p.commitGenerationReference(tx, identity, id, stage, reference)
+}
+
+func (p *Project) stageGenerationWAV(take media.Window, reference GenerationReference) (string, GenerationReference, error) {
+	stage := "voice-generation-stage-" + rand.Text()
+	digest := sha256.New()
+	if err := p.stageMedia(stage, func(file *os.File) error {
+		return take.WriteStereoTake(io.MultiWriter(file, digest))
+	}); err != nil {
+		return "", GenerationReference{}, fmt.Errorf("%w: %w", ErrVoiceSampleStore, err)
+	}
+	reference.SourceDigest, reference.DurationMS = take.Digest, take.DurationMS
+	reference.Digest = fmt.Sprintf("%x", digest.Sum(nil))
+	return stage, reference, nil
+}
+
+func (p *Project) commitGenerationReference(tx *catalogTx, identity Identity, id, stage string, reference GenerationReference) (Identity, ImpactSummary, error) {
 	if err := tx.ensureVoiceSamples(); err != nil {
 		return Identity{}, ImpactSummary{}, err
 	}
@@ -172,10 +183,17 @@ func (p *Project) PermitGenerationReference(id, path string) (Identity, ImpactSu
 			return Identity{}, ImpactSummary{}, err
 		}
 	}
-	if err := p.publishMedia(stage, reference.filename(), reference.Digest); err != nil {
+	created, err := p.linkMedia(stage, reference.filename(), reference.Digest)
+	if err != nil {
 		return Identity{}, ImpactSummary{}, fmt.Errorf("%w: %w", ErrVoiceSampleStore, err)
 	}
-	return identity, impact, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		if created {
+			p.metadata.Remove(reference.filename())
+		}
+		return Identity{}, ImpactSummary{}, err
+	}
+	return identity, impact, nil
 }
 
 func (p *Project) WithdrawGenerationReference(id, base, reason string) (Identity, ImpactSummary, error) {
@@ -222,9 +240,17 @@ func (c *catalogTx) recordGenerationEvent(identity Identity, id string, ref Gene
 	if err := c.insertRevision(identity.Revision, nil); err != nil {
 		return err
 	}
+	return c.insertGenerationEvent(id, identity.Revision, ref, reason)
+}
+
+func (c *catalogTx) insertGenerationEvent(id, revision string, ref GenerationReference, reason string) error {
+	if err := c.ensureVoiceSamples(); err != nil {
+		return err
+	}
 	_, err := c.Exec(`INSERT INTO voice_generation_events
-		(voice_id, revision, source_path, source_digest, digest, duration_ms, withdrawal_reason) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		id, identity.Revision, []byte(ref.SourcePath), ref.SourceDigest, ref.Digest, ref.DurationMS, reason)
+		(voice_id, revision, source_path, source_digest, digest, duration_ms, withdrawal_reason, source_take, source_job)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, revision, []byte(ref.SourcePath), ref.SourceDigest, ref.Digest, ref.DurationMS, reason, ref.SourceTake, ref.SourceJob)
 	return err
 }
 
@@ -236,9 +262,9 @@ func (c *catalogTx) activeGenerationReference(id string) (*GenerationReference, 
 	var path []byte
 	var reason string
 	// A withdrawal is the latest event until the producer explicitly grants permission again.
-	err := c.QueryRow(`SELECT source_path, source_digest, digest, duration_ms, withdrawal_reason
+	err := c.QueryRow(`SELECT source_path, source_digest, digest, duration_ms, withdrawal_reason, `+c.referenceProvenanceColumns()+`
 		FROM voice_generation_events WHERE voice_id = ? ORDER BY position DESC LIMIT 1`, id).
-		Scan(&path, &ref.SourceDigest, &ref.Digest, &ref.DurationMS, &reason)
+		Scan(&path, &ref.SourceDigest, &ref.Digest, &ref.DurationMS, &reason, &ref.SourceTake, &ref.SourceJob)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -254,7 +280,7 @@ func (c *catalogTx) generationWithdrawals(id string) ([]GenerationWithdrawal, er
 	if !c.hasVoiceSamples {
 		return history, nil
 	}
-	rows, err := c.Query(`SELECT revision, withdrawal_reason, source_path, source_digest, digest, duration_ms
+	rows, err := c.Query(`SELECT revision, withdrawal_reason, source_path, source_digest, digest, duration_ms, `+c.referenceProvenanceColumns()+`
 		FROM voice_generation_events WHERE voice_id = ? AND withdrawal_reason <> '' ORDER BY position`, id)
 	if err != nil {
 		return nil, err
@@ -264,11 +290,18 @@ func (c *catalogTx) generationWithdrawals(id string) ([]GenerationWithdrawal, er
 		var event GenerationWithdrawal
 		var path []byte
 		ref := &event.Reference
-		if err := rows.Scan(&event.Revision, &event.Reason, &path, &ref.SourceDigest, &ref.Digest, &ref.DurationMS); err != nil {
+		if err := rows.Scan(&event.Revision, &event.Reason, &path, &ref.SourceDigest, &ref.Digest, &ref.DurationMS, &ref.SourceTake, &ref.SourceJob); err != nil {
 			return nil, err
 		}
 		ref.SourcePath = string(path)
 		history = append(history, event)
 	}
 	return history, rows.Err()
+}
+
+func (c *catalogTx) referenceProvenanceColumns() string {
+	if c.hasReferenceProvenance {
+		return "source_take, source_job"
+	}
+	return "'', ''"
 }

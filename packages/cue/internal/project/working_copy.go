@@ -28,6 +28,7 @@ func (w *WorkingCopy) snapshot() *WorkingCopy {
 		edits.scenes[id] = scene
 	}
 	edits.voices = maps.Clone(edits.voices)
+	edits.references = slices.Clone(edits.references)
 	edits.membership = maps.Clone(edits.membership)
 	edits.newScenes = slices.Clone(edits.newScenes)
 	edits.newVoices = slices.Clone(edits.newVoices)
@@ -44,6 +45,7 @@ func (w *WorkingCopy) snapshot() *WorkingCopy {
 }
 
 type workingEdits struct {
+	references     []stagedVoiceReference
 	program        *ProgramPlan
 	programRepair  *programRepair
 	scenes         map[string]InspectionScene
@@ -245,6 +247,22 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 		}
 	}
 	summary.AddedSounds = slices.Clone(w.edits.newSounds)
+	for _, reference := range w.edits.references {
+		if !reference.changed {
+			continue
+		}
+		field := "listening_sample"
+		if reference.purpose == GenerationPurpose {
+			field = "generation_reference"
+		}
+		if !slices.Contains(summary.ChangedFields, field) {
+			summary.ChangedFields = append(summary.ChangedFields, field)
+		}
+		voice := VoicePrefix + reference.voice
+		if !slices.Contains(summary.AffectedVoices, voice) {
+			summary.AffectedVoices = append(summary.AffectedVoices, voice)
+		}
+	}
 	summary.UnresolvedPlacements, err = w.UnresolvedPlacements()
 	if err != nil {
 		return summary, err
@@ -257,7 +275,8 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 }
 
 func (w *WorkingCopy) changed() bool {
-	return w.documentsChanged() || len(w.edits.performance) != 0 || w.HasSoundChanges() || w.HasMixSettingsChanges() || w.HasProgramChanges()
+	return w.documentsChanged() || len(w.edits.performance) != 0 || w.HasSoundChanges() || w.HasMixSettingsChanges() || w.HasProgramChanges() ||
+		w.referenceChanges()
 }
 
 func (w *WorkingCopy) documentsChanged() bool {

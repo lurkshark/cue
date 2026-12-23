@@ -151,8 +151,17 @@ func dispatch(args []string, in io.Reader, handles audioHandles) (any, *commandE
 		defer p.Close()
 		return compareVoice(p, override, req)
 	}
-	if args[0] == "reference" {
-		request, diagnostic := parseReference(args[1:])
+	if args[0] == "reference" || args[0] == "cast-reference" {
+		operands := args[1:]
+		casting := args[0] == "cast-reference"
+		if casting {
+			if len(operands) == 0 || strings.HasPrefix(operands[0], "--") {
+				return nil, usageError()
+			}
+			operands = append(append([]string{}, operands...), "--purpose", project.GenerationPurpose)
+		}
+		request, diagnostic := parseReference(operands)
+		request.casting = casting
 		if diagnostic != nil {
 			return nil, diagnostic
 		}
@@ -252,6 +261,10 @@ func validProjectArgs(args []string) bool {
 		}
 		return false
 	case "import":
+		if len(args) >= 2 && args[1] == "audition" {
+			return len(args) == 7 && args[2] != "" && args[3] == "--quote" && args[4] != "" &&
+				args[5] == "--receipt" && args[6] != ""
+		}
 		if len(args) >= 2 && args[1] == "take" {
 			return len(args) == 9 && args[3] == "--scene" && args[5] == "--job" && args[7] == "--id" && args[2] != ""
 		}
@@ -274,6 +287,8 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 2 || len(args) == 4 && (args[1] == "brief" || strings.HasPrefix(args[1], project.ScenePrefix)) && args[2] == "--at" && args[3] != ""
 	case "context", "check", "publish":
 		return len(args) == 2
+	case "cast":
+		return len(args) == 4 && args[1] != "" && args[2] != ""
 	case "plan", "prompts":
 		return len(args) == 2 && args[1] != "" && !strings.HasPrefix(args[1], "--")
 	case "estimate":
@@ -307,6 +322,8 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 	var result any
 	var err error
 	switch args[0] {
+	case "cast":
+		return castCommand(p, override, args[1], args[2], args[3], handles.now())
 	case "plan", "prompts", "compile":
 		return compileCommand(p, override, args)
 	case "estimate":
@@ -647,6 +664,9 @@ func importFile(p *project.Project, override string, args, next []string) (any, 
 			projectResult
 			Ref string `json:"ref"`
 		}{projectResult{identity, scopedArgs(override, "show", ref)}, ref}, err
+	case "audition":
+		identity, take, err := p.ImportAudition(args[2], args[4], args[6])
+		return takeResult{projectResult{identity, scopedArgs(override, "listen", take.Ref)}, take}, err
 	case "take":
 		identity, take, err := p.ImportTake(args[2], args[4], args[6], args[8])
 		return takeResult{projectResult{identity, next}, take}, err
@@ -1075,6 +1095,16 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "TAKE_ID_CONFLICT", Message: message, Hint: "Choose an unused take ID for a different recording, scene, or job."}
 	case errors.Is(err, project.ErrTakeMissing):
 		return &commandError{Code: "TAKE_NOT_FOUND", Message: message, Hint: "Use the take reference returned by cue import take or cue check in this project."}
+	case errors.Is(err, project.ErrAuditionLine):
+		return &commandError{Code: "INVALID_AUDITION_LINE", Message: message, Hint: "Supply direction and choose a dialogue line that reads as 1–25 words."}
+	case errors.Is(err, project.ErrAuditionJob):
+		return &commandError{Code: "INVALID_AUDITION_JOB", Message: message, Hint: "Use a casting quote and its exact receipt with cue import audition, then use the returned job or take reference."}
+	case errors.Is(err, project.ErrReferenceDuration):
+		return &commandError{Code: "INVALID_REFERENCE_DURATION", Message: message, Hint: "Choose an intact audition whose actual duration is 2–30 seconds."}
+	case errors.Is(err, project.ErrGenerationPermission):
+		return &commandError{Code: "GENERATION_PERMISSION_REQUIRED", Message: message, Hint: "With the producer's permission, pass --permit-generation on cast-reference or --permit-generation VOICE=take:ID on run --apply."}
+	case errors.Is(err, project.ErrReferencePurpose):
+		return &commandError{Code: "INVALID_REFERENCE_PURPOSE", Message: message, Hint: "Use listening for local comparisons or generation with independent permission."}
 	case errors.Is(err, project.ErrRecordingReceipt):
 		return &commandError{Code: "INVALID_RECORDING_RECEIPT", Message: message, Hint: "Use the full job from cue compile and the original audio digest from cue show take:ID."}
 	case errors.Is(err, project.ErrRecordingQuoteMissing):

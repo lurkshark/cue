@@ -34,6 +34,13 @@ func ReadWindow(path string, bounds func(rate int64) (start, end int64)) (Window
 }
 
 func ReadWindowFrom(source io.Reader, label string, bounds func(rate int64) (start, end int64)) (Window, error) {
+	return ReadWindowFromChecked(source, label, bounds, nil)
+}
+
+func ReadWindowFromChecked(source io.Reader, label string, bounds func(rate int64) (start, end int64), check func() error) (Window, error) {
+	if check != nil {
+		source = checkedReader{source, check}
+	}
 	var window Window
 	info, _, err := readAudio(source, label, func(input io.Reader, rate int64, _, pcmChannels int) (int64, error) {
 		start, end := bounds(rate)

@@ -136,6 +136,8 @@ func (p *Project) Performances(scene string) (PerformanceCatalog, error) {
 			result.Current = item.ref
 		}
 		switch {
+		case take.isAudition():
+			result.Auditions = append(result.Auditions, row)
 		case item.job != performanceJob:
 			result.SoundJobs = append(result.SoundJobs, row)
 		case item.sceneRevision != "" && item.sceneRevision == stored.revision:

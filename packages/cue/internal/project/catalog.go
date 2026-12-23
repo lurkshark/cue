@@ -61,6 +61,8 @@ type catalogTx struct {
 	hasTakeMarks          bool
 	hasRecipes            bool
 	hasRecordingQuotes    bool
+
+	hasReferenceProvenance bool
 }
 
 func (p *Project) beginCatalog(mode catalogMode) (*catalogTx, error) {
@@ -91,6 +93,7 @@ func (p *Project) beginCatalogContext(ctx context.Context, mode catalogMode) (*c
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'performance_edit_names'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'recording_switches'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'voice_listening_samples'),
+		EXISTS(SELECT 1 FROM pragma_table_info('voice_generation_events') WHERE name = 'source_take'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'review_observations'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'transcript_alignments'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'review_decisions'),
@@ -108,7 +111,7 @@ func (p *Project) beginCatalogContext(ctx context.Context, mode catalogMode) (*c
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'take_marks'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'named_recipes'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'recording_quotes')`).
-		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasRecordingReceipts, &c.hasPerformanceNames, &c.hasEditNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents, &c.hasRunReceipts, &c.hasStrategyChanges, &c.hasStrategies, &c.hasPerformanceEdits, &c.hasProposals, &c.hasProposalReceipts, &c.hasSounds, &c.hasPlacementMixes, &c.hasTakeMarks, &c.hasRecipes, &c.hasRecordingQuotes)
+		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasRecordingReceipts, &c.hasPerformanceNames, &c.hasEditNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReferenceProvenance, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents, &c.hasRunReceipts, &c.hasStrategyChanges, &c.hasStrategies, &c.hasPerformanceEdits, &c.hasProposals, &c.hasProposalReceipts, &c.hasSounds, &c.hasPlacementMixes, &c.hasTakeMarks, &c.hasRecipes, &c.hasRecordingQuotes)
 	if err != nil {
 		c.close()
 		return nil, err

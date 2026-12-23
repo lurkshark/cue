@@ -216,3 +216,8 @@ func (v *Inspection) approvals() (*approvalView, error) {
 	}
 	return v.approval, nil
 }
+
+func (v *Inspection) Take(id string) (InspectionTake, error) {
+	take, err := v.tx.requireTake(TakePrefix + id)
+	return InspectionTake{Take: take, Revision: take.revision}, err
+}

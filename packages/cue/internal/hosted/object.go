@@ -215,7 +215,19 @@ func sceneTake(o *object, job string) (starlark.Value, error) {
 	if take == nil {
 		return starlark.None, nil
 	}
-	return &object{host: o.host, base: o.base, family: "Take", id: strings.TrimPrefix(take.Ref, project.TakePrefix), revision: take.Revision, data: take.Take}, nil
+	return o.takeObject(*take), nil
+}
+
+func projectTake(o *object, id string) (starlark.Value, error) {
+	take, err := o.view().Take(id)
+	if err != nil {
+		return nil, &Error{Subject: &id, Err: err}
+	}
+	return o.takeObject(take), nil
+}
+
+func (o *object) takeObject(take project.InspectionTake) *object {
+	return &object{host: o.host, base: o.base, family: "Take", id: strings.TrimPrefix(take.Ref, project.TakePrefix), revision: take.Revision, data: take.Take}
 }
 
 func cueStart(o *object) (starlark.Value, error) {

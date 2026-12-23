@@ -11,7 +11,7 @@ import (
 
 type referenceRequest struct {
 	file, voice, purpose, base, reason string
-	permit, withdraw                   bool
+	permit, withdraw, casting          bool
 }
 
 func parseReference(args []string) (referenceRequest, *commandError) {
@@ -78,6 +78,12 @@ func reference(p *project.Project, override string, req referenceRequest) (any, 
 	switch {
 	case req.withdraw:
 		identity, impact, err = p.WithdrawGenerationReference(req.voice, req.base, req.reason)
+	case req.casting || strings.HasPrefix(req.file, project.TakePrefix):
+		source := req.file
+		if req.casting && !strings.HasPrefix(source, project.JobPrefix) {
+			return nil, &commandError{Code: "INVALID_AUDITION_JOB", Subject: source, Message: "Expected an audition job reference.", Hint: "Use the job reference returned by cue import audition."}
+		}
+		identity, impact, err = p.AttachAuditionReference(req.voice, source, req.purpose, req.permit)
 	case req.purpose == "generation":
 		identity, impact, err = p.PermitGenerationReference(req.voice, req.file)
 	default:
@@ -92,7 +98,7 @@ func reference(p *project.Project, override string, req referenceRequest) (any, 
 			return nil, &commandError{Code: "REFERENCE_WAV_TOO_LARGE", Message: media.ErrWAVTooLarge.Error(),
 				Hint: "Choose a shorter complete take for the generation reference.", Subject: req.file}
 		default:
-			return nil, projectError(err)
+			return nil, projectCommandError(err)
 		}
 	}
 	ref := project.VoicePrefix + req.voice

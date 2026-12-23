@@ -5,6 +5,7 @@ import (
 
 	"go.starlark.net/starlark"
 
+	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
@@ -41,8 +42,7 @@ func productionCompile(o *object) (starlark.Value, error) {
 		}
 		values := make([]starlark.Value, 0, len(requests))
 		for _, request := range requests {
-			values = append(values, &object{host: o.host, family: "Request", id: request.RequestDigest,
-				revision: view.Revision, data: recordingRequest{scene.id, request}})
+			values = append(values, o.recordingRequest(scene.id, view.Revision, request))
 		}
 		return frozenList(values), nil
 	})
@@ -99,5 +99,71 @@ func quoteSummary(o *object) (starlark.Value, error) {
 			return nil, err
 		}
 		return summaryValue(thread, o.data.(project.RecordingQuoteSummary))
+	})
+}
+
+const auditionExample = `report(production.quote(production.audition(None, project.scene("01").line("opening"), direction="Low and measured")).summary())`
+
+func (o *object) recordingRequest(scene, revision string, request project.CompiledRequest) *object {
+	return &object{host: o.host, family: "Request", id: request.RequestDigest,
+		revision: revision, data: recordingRequest{scene, request}}
+}
+
+func productionAudition(o *object) (starlark.Value, error) {
+	return bind(o, "audition", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		var voiceValue, lineValue starlark.Value
+		var direction string
+		if err := starlark.UnpackArgs(b.Name(), args, kwargs, "voice", &voiceValue, "line", &lineValue, "direction?", &direction); err != nil {
+			return nil, err
+		}
+		line, ok := lineValue.(*object)
+		if !ok || line.family != "Line" || line.host != o.host {
+			return nil, errors.New("audition requires a Line from this project")
+		}
+		source := project.AuditionSource{Cue: line.id, Direction: direction}
+		if voiceValue != starlark.None {
+			voice, ok := voiceValue.(*object)
+			if !ok || voice.family != "Voice" || voice.host != o.host || voice.base != line.base {
+				return nil, errors.New("use a Voice and Line from the same project view, or pass None with direction")
+			}
+			if direction == "" {
+				source.Voice = voice.id
+			}
+		}
+		view := line.view()
+		request, err := view.CompileAudition(line.scope, source)
+		if err != nil {
+			return nil, err
+		}
+		return o.recordingRequest(line.scope, view.Revision, request), nil
+	})
+}
+
+func setVoiceReference(o *object) (starlark.Value, error) {
+	return bind(o, "set_reference", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		var input starlark.Value
+		var purpose string
+		if err := starlark.UnpackArgs(b.Name(), args, kwargs, "take", &input, "purpose", &purpose); err != nil {
+			return nil, err
+		}
+		if err := o.requireWorking(); err != nil {
+			return nil, err
+		}
+		take, ok := input.(*object)
+		if !ok || take.family != "Take" || take.host != o.host {
+			return nil, errors.New("set_reference requires a Take from this project")
+		}
+		options := project.CompileOptions{Check: o.host.checkTime, DebitFrames: o.host.debitDecodedFrames}
+		retained := take.data.(project.Take)
+		if err := o.host.working.SetReference(o.id, retained, purpose, options); err != nil {
+			return nil, err
+		}
+		if purpose == project.GenerationPurpose {
+			workingFrames := media.StereoFrames(retained.Frames, retained.SampleRate)
+			if err := o.host.debitScratch((retained.Frames + workingFrames) * media.StereoFrameBytes); err != nil {
+				return nil, err
+			}
+		}
+		return starlark.None, nil
 	})
 }

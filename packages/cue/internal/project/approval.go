@@ -379,7 +379,7 @@ func (v *approvalView) projectStatuses(state Production) ([]ApprovalStatus, erro
 		}
 	}
 	if v.tx != nil && v.tx.hasRecordings {
-		rows, err := v.tx.Query(`SELECT id FROM recording_takes ORDER BY rowid`)
+		rows, err := v.tx.Query(`SELECT id FROM recording_takes WHERE job NOT GLOB ? ORDER BY rowid`, JobPrefix+"*")
 		if err != nil {
 			return nil, err
 		}

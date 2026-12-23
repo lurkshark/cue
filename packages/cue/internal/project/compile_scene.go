@@ -30,6 +30,8 @@ type CompiledRequest struct {
 	References []CompiledReference `json:"references"`
 	route      strategyRoute
 	durationMS int64
+	audition   *AuditionSource
+	guidance   string
 }
 
 func (r CompiledRequest) withIdentity(job string, route strategyRoute) CompiledRequest {
@@ -48,6 +50,8 @@ func (r CompiledRequest) digest(route strategyRoute) string {
 		return fingerprint(r.Via, route.Supplier, r.Model, r.Prompt, digests)
 	case drama:
 		return fingerprint(r.Via, route.Supplier, r.Model, r.Turns)
+	case seedAudition:
+		return fingerprint(seedAudition, r.Via, route.Supplier, r.Model, r.Prompt)
 	case seedSound:
 		return fingerprint(route, r.Prompt)
 	default:
