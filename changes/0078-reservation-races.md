@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261223T072523-a5dba4af8c7b9c004d820c8e
 ---
 
@@ -35,7 +35,11 @@ Identical concurrent submissions and repeated commands after restart MUST reuse 
 - `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(193|194)_' -count=1 -v` reached both assigned IDs. Under CUE-193 the distinct-request race passed, and the unreserved-cost case sent a POST and added a hold. Under CUE-194 concurrent retries returned `SUBMISSION_EXISTS`, ready retries returned `OPENROUTER_AUTH_REQUIRED` or `RECORDING_ALREADY_AVAILABLE`, and a different grant for damaged media sent another POST. The distinct-request race also passed 15 consecutive runs.
 - Implementation can update `packages/cue/internal/project/openrouter_submission.go` and `spend_budget.go` for reservation and replay, and `packages/cue/internal/entry/openrouter_submit.go` and `run.go` for returned receipts and diagnostics. The retained facade already supports offline injection.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify reservation-races` passed the evals phase. Fireweed reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
+## Audit
+
+No findings; checked CUE-193, CUE-194
 ## Provenance
 
 - evals 2026-12-23T07:34:26.751898Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1256 failing=9 passing=1246
+- audit 2026-12-23T07:34:49.159168Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
