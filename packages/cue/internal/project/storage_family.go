@@ -9,13 +9,19 @@ import (
 	"slices"
 )
 
+var errSaveParentUnavailable = errors.New("saved project's parent is unavailable")
+
 // A saved project follows its recorded lineage only while its expected
 // revisions/NAME location and parent's identity still match.
 func (p *Project) storageFamily() (*Project, error) {
+	return p.saveFamily(false)
+}
+
+func (p *Project) saveFamily(requireConnected bool) (*Project, error) {
 	current := p
 	for {
-		family, err := current.storageParent()
-		if family == nil && err == nil {
+		parent, err := current.storageParent()
+		if parent == nil && (err == nil || !requireConnected && errors.Is(err, errSaveParentUnavailable)) {
 			return current, nil
 		}
 		if current != p {
@@ -24,7 +30,7 @@ func (p *Project) storageFamily() (*Project, error) {
 		if err != nil {
 			return nil, err
 		}
-		current = family
+		current = parent
 	}
 }
 
@@ -46,12 +52,11 @@ func (p *Project) storageParent() (*Project, error) {
 	}
 	parent, err := openProject(filepath.Dir(revisions))
 	if err != nil {
-		// An inaccessible parent leaves this copy independently usable.
-		return nil, nil
+		return nil, errSaveParentUnavailable
 	}
 	if parent.ID() != origin.Parent.Project {
 		parent.Close()
-		return nil, nil
+		return nil, errSaveParentUnavailable
 	}
 	return parent, nil
 }

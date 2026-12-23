@@ -482,6 +482,12 @@ Warm and bypass renders MUST match for cross-boundary excerpts, overlaps, filter
 ### CUE-158
 A short audition of a long program MUST succeed within a documented working audio memory budget smaller than the complete decoded program. Use the existing host limits and report peak retained audio bytes for this check. Bound temporary storage and clean up after failure. Preserve absolute frame coordinates and channel identity without requiring a particular buffering algorithm.
 
+### CUE-159
+Connected copies MUST reuse verified identical dry masters across processes, report cache ownership and leave approvals, current selections and proposal state private. A changed scene misses only its affected dependencies. Concurrent publishers MUST never expose partial entries.
+
+### CUE-160
+A missing or invalid share MUST fall back to safe local computation and report scope. A child clear MUST preserve the owner's cache. A detached copy and a full bypass MUST produce identical audio and retain access to local inputs.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1211,3 +1217,7 @@ A short audition of a long program MUST succeed within a documented working audi
 - incremental-ranges: Chapter-local ranges describe the mix before assembly. Absolute recomputed ranges cover transition overlaps, program placements, and a master gain change.
 
 - incremental-ranges: The hosted scratch limit bounds retained working audio and audition windows. Temporary program-candidate PCM is bounded across a run by one stereo RIFF PCM extent.
+
+- family-cache: Cache reports expose `scope` and `owner_project`. A connected copy reports `family` and the cache owner's project ID. The owner and a copy using local fallback report `local` and their own project ID. The existing inventory paths remain relative to the selected project.
+
+- family-cache: A clear reports `local` and the selected project's ID because that operation is scoped to the selected project's replaceable cache.

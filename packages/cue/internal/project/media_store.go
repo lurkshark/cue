@@ -117,6 +117,8 @@ func (p *Project) openStoredMedia(name string) (*os.File, error) {
 	return openStoredFile(p.metadata, name)
 }
 
+var errStoredFileChanged = errors.New("changed while opening it")
+
 func openStoredFile(root *os.Root, name string) (*os.File, error) {
 	info, err := root.Lstat(name)
 	if err != nil {
@@ -129,9 +131,14 @@ func openStoredFile(root *os.Root, name string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if opened, err := file.Stat(); err != nil || !os.SameFile(info, opened) {
+	opened, err := file.Stat()
+	if err != nil {
 		file.Close()
-		return nil, fmt.Errorf("retained media %q changed while opening it", name)
+		return nil, err
+	}
+	if !os.SameFile(info, opened) {
+		file.Close()
+		return nil, fmt.Errorf("retained media %q %w", name, errStoredFileChanged)
 	}
 	return file, nil
 }

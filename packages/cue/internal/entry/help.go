@@ -184,7 +184,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"cache", []string{"cue [--project DIR] cache [--verify|--clear]"},
-		"List replaceable dry and mixed chapter artifacts in the selected project. Use --verify to report verified, corrupt, and missing artifacts and the sum of verified bytes. The next program check or render rebuilds damaged or missing entries from retained media. Use --clear to remove the selected project's render cache. Set CUE_NO_CACHE=1 to check or render without reading or writing cache artifacts.",
+		"List replaceable dry and mixed chapter artifacts in the selected project. The scope and owner_project fields identify the dry cache used for program renders. Connected saved copies share verified dry audio through the owner, and use their local cache if the share is unavailable. Select the owner to inspect its artifacts. Use --verify to report verified, corrupt, and missing artifacts and the sum of verified bytes. The next program check or render rebuilds damaged or missing entries from retained media. Use --clear to remove only the selected project's render cache. Set CUE_NO_CACHE=1 to check or render without reading or writing cache artifacts.",
 		[]string{"cue cache", "cue cache --verify", "cue --project ./production cache --clear"},
 	},
 	{

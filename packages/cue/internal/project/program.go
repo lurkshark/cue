@@ -517,9 +517,9 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy string, st
 		return audio, err
 	}
 	cache := options.cache
-	if cache == nil || cache.root == nil {
+	if cache == nil || cache.chapterRoot == nil {
 		audio, err := cold()
-		cache.trackChapter(scene.Ref, frames, false)
+		cache.trackChapter(scene.Ref, frames, plain && cache.dryHits() > hits)
 		return audio, digest, err
 	}
 

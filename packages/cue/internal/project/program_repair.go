@@ -89,7 +89,10 @@ func (w *WorkingCopy) recordProgramRepair(after programRepairClock, inputs []pro
 		options.priorClock = true
 		options.measureDry = proposal
 		if options.cache != nil {
-			options.cache = &programCache{root: options.cache.root, version: options.cache.version, readOnly: true}
+			options.cache = &programCache{
+				dryRoot: options.cache.dryRoot, chapterRoot: options.cache.chapterRoot,
+				version: options.cache.version, readOnly: true,
+			}
 		}
 		if proposal && w.edits.strategy == "" {
 			// The current candidate already verified unchanged chapter audio.
