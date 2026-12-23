@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261222T235211-ceacb9f76195e24c5dec3288
 ---
 
@@ -39,7 +39,11 @@ Intersect declared, caller and mode capabilities for project.read, audio.render 
 - `CGO_ENABLED=0 GOPROXY=off go test -json ./packages/cue/evals -run '^Test_CUE_(146|147)_' -count=1` compiled and produced runtime failures for both IDs. Five top-level evals failed and one passed. CUE-146 found the missing treatments topic, a render allowed at module initialization, and acceptance of 17 distinct libraries and 256 KiB plus one byte. CUE-147 found that narrowed caller grants allowed imported operations and that the built-in was unresolved. Factory independence, declared capability denials, and mode controls already passed.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify safe-treatments` passed the evals phase with existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
 - The existing public facade compiles without a stub. Dependency limits and module initialization guards can extend `packages/cue/internal/hosted/recipe.go` and the hosted operation dispatch, with source reads in `packages/cue/internal/project/recipes.go`. Caller grants and built-in dispatch can extend `packages/cue/internal/entry/hosted.go` and `recipes.go`, with discovery in `packages/cue/internal/hosted/registry.go` and active edit context in `packages/cue/internal/project/performance_edit.go`.
+## Audit
+
+No findings; checked CUE-146, CUE-147
 ## Provenance
 
 - evals 2026-12-23T00:01:24.499633Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=983 failing=16 passing=967
+- audit 2026-12-23T00:01:49.888086Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
