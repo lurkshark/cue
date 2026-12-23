@@ -120,7 +120,7 @@ func (q RecordingQuote) spendReferences() []SpendReference {
 	return refs
 }
 
-func (tx *catalogTx) submissionGrant(id string, quote RecordingQuote, now time.Time) (GrantTerms, error) {
+func (tx *catalogTx) submissionGrant(id string, quote RecordingQuote) (GrantTerms, error) {
 	missing := sceneProblem(ErrGrantMissing, id, "use a grant issued in this project for this quote")
 	if tx == nil || !tx.hasSpendLedger {
 		return GrantTerms{}, missing
@@ -138,32 +138,34 @@ func (tx *catalogTx) submissionGrant(id string, quote RecordingQuote, now time.T
 		return GrantTerms{}, err
 	}
 	terms.ExpiresAt = time.UnixMilli(expiresAt)
-	if !now.Before(terms.ExpiresAt) {
-		return GrantTerms{}, sceneProblem(ErrGrantExpired, id, "obtain a new grant with a future deadline")
-	}
 	var refs []SpendReference
 	row := quote.Summary()
 	if quoteID != row.Quote || digest != row.RequestDigest || provider != row.Provider ||
+		len(quote.permissions) != len(row.References) ||
 		json.Unmarshal([]byte(attachments), &refs) != nil || !slices.Equal(refs, quote.spendReferences()) {
 		return GrantTerms{}, sceneProblem(ErrGrantScope, id, "obtain a grant for the current quote and its exact generation permissions")
 	}
+	return terms, nil
+}
+
+func (tx *catalogTx) checkSubmissionPolicy(id string) error {
 	interview, err := tx.interview()
 	if err != nil {
-		return GrantTerms{}, err
+		return err
 	}
 	if interview.Policy().Policy == "consultative" {
 		var policy string
 		if tx.hasSpendSubmissions {
 			err := tx.QueryRow(`SELECT policy FROM spend_grant_policies WHERE grant_id = ?`, id).Scan(&policy)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return GrantTerms{}, err
+				return err
 			}
 		}
 		if policy != "consultative" {
-			return GrantTerms{}, sceneProblem(ErrGrantPolicy, id, "record a new producer grant under the consultative policy")
+			return sceneProblem(ErrGrantPolicy, id, "record a new producer grant under the consultative policy")
 		}
 	}
-	return terms, nil
+	return nil
 }
 
 func (q RecordingQuote) checkGrantTerms(terms GrantTerms, now time.Time) error {

@@ -341,7 +341,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"submit", []string{submitUsage},
-		"Order an OpenRouter recording for an exact current quote with a producer's spending grant. Set OPENROUTER_API_KEY in the environment. Cue checks current request inputs, generation permission, policy, and available budget before reserving funds. Use cue show JOB to find the verified take and cue budget to inspect the outstanding hold.",
+		"Submit an OpenRouter quote with its spending grant. Cue returns a matching retained attempt or verified delivery. New purchases require OPENROUTER_API_KEY, current request inputs and generation permission, applicable producer authorization, available funds, and no unsettled provider costs without holds. Use cue show JOB to inspect the attempt and cue budget to inspect its hold.",
 		[]string{"cue submit q_19cs --grant g_6k"},
 	},
 	{

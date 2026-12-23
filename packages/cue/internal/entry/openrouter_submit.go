@@ -21,6 +21,11 @@ const (
 	openRouterMaxAudio = 64 << 20
 )
 
+var (
+	errOpenRouterAuth      = errors.New("OpenRouter submission requires a valid API key")
+	errOpenRouterTransport = errors.New("OpenRouter submission needs an HTTP transport")
+)
+
 func submitCommand(override string, args []string, getenv func(string) string, now func() time.Time, transport http.RoundTripper) (any, *commandError) {
 	operand := func(value string) bool {
 		return strings.TrimSpace(value) != "" && !strings.HasPrefix(value, "--")
@@ -34,29 +39,35 @@ func submitCommand(override string, args []string, getenv func(string) string, n
 	}
 	defer p.Close()
 	var key string
-	if getenv != nil {
-		key = strings.TrimSpace(getenv("OPENROUTER_API_KEY"))
-	}
-	if key == "" || strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r >= 127 }) {
-		return nil, &commandError{Code: "OPENROUTER_AUTH_REQUIRED", Message: "OpenRouter submission requires a valid API key.",
+	sub, err := p.PrepareOpenRouter(args[0], args[2], now, func() error {
+		if getenv != nil {
+			key = strings.TrimSpace(getenv("OPENROUTER_API_KEY"))
+		}
+		if key == "" || strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r >= 127 }) {
+			return errOpenRouterAuth
+		}
+		if transport == nil {
+			return errOpenRouterTransport
+		}
+		return nil
+	})
+	switch {
+	case errors.Is(err, errOpenRouterAuth):
+		return nil, &commandError{Code: "OPENROUTER_AUTH_REQUIRED", Message: errOpenRouterAuth.Error() + ".",
 			Hint: "Set OPENROUTER_API_KEY in the environment and retry the submission.", Subject: "openrouter"}
-	}
-	if transport == nil {
-		return nil, &commandError{Code: "OPENROUTER_UNAVAILABLE", Message: "OpenRouter submission needs an HTTP transport.",
+	case errors.Is(err, errOpenRouterTransport):
+		return nil, &commandError{Code: "OPENROUTER_UNAVAILABLE", Message: errOpenRouterTransport.Error() + ".",
 			Hint: "Supply an HTTP transport before submitting the quote.", Subject: "openrouter"}
-	}
-	sub, err := p.ReserveOpenRouter(args[0], args[2], now)
-	if err != nil {
+	case err != nil:
 		return nil, projectCommandError(err)
+	case len(sub.Body) == 0:
+		return openRouterSubmissionResult(override, sub.Identity, sub.SpendAttempt), nil
 	}
 	data, generationID, diagnostic := sendOpenRouterSpeech(transport, key, sub.Ref, sub.Body)
 	if diagnostic == nil {
 		identity, attempt, err := p.AcceptOpenRouter(sub, data, generationID)
 		if err == nil {
-			return struct {
-				projectResult
-				project.SpendAttempt
-			}{projectResult{identity, scopedArgs(override, "show", attempt.Ref)}, attempt}, nil
+			return openRouterSubmissionResult(override, identity, attempt), nil
 		}
 		if errors.Is(err, project.ErrSubmissionAudio) {
 			diagnostic = projectCommandError(err)
@@ -71,6 +82,13 @@ func submitCommand(override string, args []string, getenv func(string) string, n
 		Error    *commandError `json:"error"`
 		NextArgs []string      `json:"next_args"`
 	}{diagnostic, scopedArgs(override, "show", sub.Ref)}, diagnostic
+}
+
+func openRouterSubmissionResult(override string, identity project.Identity, attempt project.SpendAttempt) any {
+	return struct {
+		projectResult
+		project.SpendAttempt
+	}{projectResult{identity, scopedArgs(override, "show", attempt.Ref)}, attempt}
 }
 
 func sendOpenRouterSpeech(transport http.RoundTripper, key, ref string, body []byte) ([]byte, *string, *commandError) {

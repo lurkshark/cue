@@ -1170,10 +1170,10 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "QUOTE_PERMISSION_CHANGED", Message: message, Hint: "Recast the affected voice or use cue reference with fresh generation permission, then obtain a new quote and grant."}
 	case errors.Is(err, project.ErrSubmissionRoute):
 		return &commandError{Code: "UNSUPPORTED_SUBMISSION_PROVIDER", Message: message, Hint: "Use a quote routed through OpenRouter for live submission."}
-	case errors.Is(err, project.ErrSubmissionExists):
-		return &commandError{Code: "SUBMISSION_EXISTS", Message: message, Hint: "Use cue show JOB to inspect the existing submission before ordering again."}
 	case errors.Is(err, project.ErrSubmissionReuse):
 		return &commandError{Code: "RECORDING_ALREADY_AVAILABLE", Message: message, Hint: "Use cue listen with the matching take."}
+	case errors.Is(err, project.ErrSubmissionRecovery):
+		return &commandError{Code: "RECORDING_RECOVERY_REQUIRED", Message: message, Hint: "Restore the retained original from an intact copy, then retry the same submission."}
 	case errors.Is(err, project.ErrSubmissionAudio):
 		return &commandError{Code: "OPENROUTER_INVALID_AUDIO", Message: message, Hint: "Inspect the job with cue show and reconcile its budget hold before ordering again."}
 	case errors.Is(err, project.ErrGrantReservation):
@@ -1182,6 +1182,8 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "UNKNOWN_RATE_ACK_REQUIRED", Message: message, Hint: "With the producer's authorization, pass --ack-unknown-rate and a positive --reserve amount."}
 	case errors.Is(err, project.ErrBudgetUnavailable):
 		return &commandError{Code: "INSUFFICIENT_BUDGET", Message: message, Hint: "Review cue budget and use cue budget --set MICROS with the producer's approved limit."}
+	case errors.Is(err, project.ErrUnreservedSpend):
+		return &commandError{Code: "UNRESERVED_PROVIDER_COST", Message: message, Hint: "Use cue budget and cue jobs to inspect the ledger and reconcile unsettled costs before placing a new order."}
 	case errors.Is(err, project.ErrJobMissing):
 		return &commandError{Code: "JOB_NOT_FOUND", Message: message, Hint: "Use a job reference listed by cue jobs in this project."}
 	case errors.Is(err, project.ErrWireQuoteType):

@@ -6,8 +6,9 @@ import (
 )
 
 var (
-	ErrSpendAmount = errors.New("amount must be a nonnegative integer in USD micros")
-	ErrJobMissing  = errors.New("provider job was not found in this project")
+	ErrSpendAmount     = errors.New("amount must be a nonnegative integer in USD micros")
+	ErrJobMissing      = errors.New("provider job was not found in this project")
+	ErrUnreservedSpend = errors.New("the project has unsettled provider costs without holds")
 )
 
 const spendLedgerSchema = `

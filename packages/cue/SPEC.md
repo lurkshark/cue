@@ -584,6 +584,12 @@ After durably reserving, Cue MUST send one POST to https://openrouter.ai/api/v1/
 ### CUE-192
 Persist a verified, nonsilent MP3 and receipt before marking ready. Reopen as a playable take or casting/test result with provenance. Preserve prior selections and all component decisions. A new scene with no prior selection uses its matching take. Wrong content, invalid bytes, redirects and interrupted responses MUST NOT become ready or overwrite earlier files.
 
+### CUE-193
+Before the transport observes a request, other invocations MUST see an attempt and its exact hold. Serialize budget checks with durable reservation. Competing different requests that only fit one at a time MUST yield one submit and a budget refusal. Block new orders with unreserved unknown costs.
+
+### CUE-194
+Identical concurrent submissions and repeated commands after restart MUST reuse an existing receipt or return the pending attempt, never another POST or hold. Check cache before requiring new spending. A known damaged delivery requires recovery. Repeated intent cannot silently regenerate it.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1459,3 +1465,7 @@ Persist a verified, nonsilent MP3 and receipt before marking ready. Reopen as a 
 - openrouter-submit: `cue jobs` and `cue show JOB` expose `status`, with `ready` for a verified delivery. Job detail retains `job`, `provider`, `request_digest`, and `estimate_micros`, and links the playable result in `take`. `generation_id` is a string when the response includes `X-Generation-Id` and JSON null when it omits the header.
 
 - openrouter-submit: A submitted job starts as `reserved` and records `failed` when transport or delivery fails. Its hold stays pending until reconciliation, and the same quote or grant cannot create another attempt.
+
+- reservation-races: Replaying a retained provider job requires a quote and its matching project-local grant. The replay uses the live project revision and the original job fields, including a retained failed status, even after the quote or grant deadline.
+
+- reservation-races: A damaged provider delivery returns `RECORDING_RECOVERY_REQUIRED` with the retained job as its subject. A new order blocked by unsettled costs without holds returns `UNRESERVED_PROVIDER_COST` and points to the budget and job ledger.

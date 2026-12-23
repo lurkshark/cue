@@ -17,8 +17,8 @@ import (
 
 var (
 	ErrSubmissionRoute    = errors.New("live submission requires an OpenRouter quote")
-	ErrSubmissionExists   = errors.New("a provider attempt already covers this submission")
 	ErrSubmissionReuse    = errors.New("a verified recording already matches this request")
+	ErrSubmissionRecovery = errors.New("the retained delivery for this request needs recovery")
 	ErrSubmissionAudio    = errors.New("OpenRouter did not deliver a complete, nonsilent MP3")
 	ErrSubmissionDelivery = errors.New("could not retain the OpenRouter recording")
 )
@@ -48,14 +48,14 @@ CREATE TABLE provider_recording_takes (
 	job_ref TEXT NOT NULL UNIQUE
 ) STRICT;`
 
-// OpenRouterSubmission is created only after the reservation commits. Its
-// frozen quote identifies the reply even if production changes during delivery.
+// OpenRouterSubmission returns a retained attempt or a new durable reservation.
+// Only a new reservation carries a body to send.
 type OpenRouterSubmission struct {
+	Identity
 	SpendAttempt
 	Body          []byte
 	quote         RecordingQuote
 	sceneRevision string
-	revision      string
 }
 
 func (tx *catalogTx) ensureSpendSubmissionSchema() error {
@@ -69,7 +69,7 @@ func (tx *catalogTx) ensureSpendSubmissionSchema() error {
 	return nil
 }
 
-func (p *Project) ReserveOpenRouter(quoteID, grantID string, now func() time.Time) (OpenRouterSubmission, error) {
+func (p *Project) PrepareOpenRouter(quoteID, grantID string, now func() time.Time, checkTransport func() error) (OpenRouterSubmission, error) {
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
 		return OpenRouterSubmission{}, err
@@ -85,6 +85,24 @@ func (p *Project) ReserveOpenRouter(quoteID, grantID string, now func() time.Tim
 	if err != nil {
 		return OpenRouterSubmission{}, err
 	}
+	terms, err := tx.submissionGrant(grantID, quote)
+	if err != nil {
+		return OpenRouterSubmission{}, err
+	}
+	if quote.summary.Provider != openRouter {
+		return OpenRouterSubmission{}, sceneProblem(ErrSubmissionRoute, quoteID, "use an OpenRouter quote")
+	}
+	view := Inspection{Identity: identity, project: p, tx: tx}
+	existing, err := view.replaySubmission(quote, grantID)
+	if err != nil {
+		return OpenRouterSubmission{}, err
+	}
+	if existing.Ref != "" {
+		return OpenRouterSubmission{Identity: identity, SpendAttempt: existing}, nil
+	}
+	if err := view.checkSubmissionReuse(quote); err != nil {
+		return OpenRouterSubmission{}, err
+	}
 	at := now()
 	if at.UnixMilli() >= *quote.summary.ExpiresAt {
 		return OpenRouterSubmission{}, sceneProblem(ErrQuoteExpired, quoteID, quote.refreshInstruction())
@@ -92,17 +110,15 @@ func (p *Project) ReserveOpenRouter(quoteID, grantID string, now func() time.Tim
 	if err := tx.checkQuotePermissions(quote); err != nil {
 		return OpenRouterSubmission{}, err
 	}
-	terms, err := tx.submissionGrant(grantID, quote, at)
-	if err != nil {
+	if !at.Before(terms.ExpiresAt) {
+		return OpenRouterSubmission{}, sceneProblem(ErrGrantExpired, grantID, "obtain a new grant with a future deadline")
+	}
+	if err := tx.checkSubmissionPolicy(grantID); err != nil {
 		return OpenRouterSubmission{}, err
 	}
-	if quote.summary.Provider != openRouter {
-		return OpenRouterSubmission{}, sceneProblem(ErrSubmissionRoute, quoteID, "use an OpenRouter quote")
-	}
-	if err := tx.checkOutstandingSubmission(quote, grantID); err != nil {
+	if err := checkTransport(); err != nil {
 		return OpenRouterSubmission{}, err
 	}
-	view := Inspection{Identity: identity, project: p, tx: tx}
 	request, err := view.currentQuoteRequest(quote.sceneID, quote.request, CompileOptions{IncludeAudio: true})
 	switch {
 	case isQuoteInputBlocker(err):
@@ -111,9 +127,6 @@ func (p *Project) ReserveOpenRouter(quoteID, grantID string, now func() time.Tim
 		return OpenRouterSubmission{}, err
 	case !matchesQuotedInputs(request, quote.summary):
 		return OpenRouterSubmission{}, sceneProblem(ErrQuoteStale, quoteID, quote.refreshInstruction())
-	}
-	if err := view.checkSubmissionReuse(quote); err != nil {
-		return OpenRouterSubmission{}, err
 	}
 	wire, err := encodeWireJob(request)
 	if err != nil {
@@ -137,6 +150,10 @@ func (p *Project) ReserveOpenRouter(quoteID, grantID string, now func() time.Tim
 	}
 	if err := quote.checkGrantTerms(terms, at); err != nil {
 		return OpenRouterSubmission{}, err
+	}
+	if budget.UnreservedUnknowns != 0 {
+		return OpenRouterSubmission{}, sceneProblem(ErrUnreservedSpend, grantID,
+			fmt.Sprintf("reconcile %d unsettled attempts without holds before placing a new order", budget.UnreservedUnknowns))
 	}
 	if budget.LimitMicros == 0 || terms.ReserveMicros > budget.AvailableMicros {
 		return OpenRouterSubmission{}, sceneProblem(ErrBudgetUnavailable, grantID,
@@ -162,51 +179,50 @@ func (p *Project) ReserveOpenRouter(quoteID, grantID string, now func() time.Tim
 		return OpenRouterSubmission{}, err
 	}
 	return OpenRouterSubmission{
-		SpendAttempt: attempt, Body: body, quote: quote,
-		sceneRevision: scene.revision, revision: identity.Revision,
+		Identity: identity, SpendAttempt: attempt, Body: body, quote: quote,
+		sceneRevision: scene.revision,
 	}, nil
 }
 
-func (tx *catalogTx) checkOutstandingSubmission(quote RecordingQuote, grantID string) error {
-	query := `SELECT a.ref FROM spend_attempts a WHERE a.project_id = ? AND (a.quote_id = ? OR a.grant_id = ?)`
+func (v *Inspection) replaySubmission(quote RecordingQuote, grantID string) (SpendAttempt, error) {
+	tx := v.tx
+	query := tx.spendAttemptQuery() + ` WHERE a.project_id = ? AND (a.quote_id = ? OR a.grant_id = ?`
 	args := []any{tx.projectID, quote.summary.Quote, grantID}
+	order := `a.position`
 	if tx.hasSpendSubmissions {
-		query += ` UNION ALL SELECT a.ref FROM spend_attempts a JOIN spend_submissions s ON s.ref = a.ref
-			WHERE a.project_id = ? AND a.charge_micros IS NULL AND s.status <> 'ready' AND s.request_digest = ?`
-		args = append(args, tx.projectID, quote.summary.RequestDigest)
+		query += ` OR (s.provider = ? AND s.request_digest = ?)`
+		args = append(args, quote.summary.Provider, quote.summary.RequestDigest)
+		order = `(s.status = 'ready') DESC, a.position`
 	}
-	var ref string
-	err := tx.QueryRow(query+` LIMIT 1`, args...).Scan(&ref)
+	attempt, err := scanSpendAttempt(tx.QueryRow(query+`) ORDER BY `+order+` LIMIT 1`, args...))
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return nil
+		return SpendAttempt{}, nil
 	case err != nil:
-		return err
-	default:
-		return sceneProblem(ErrSubmissionExists, ref, "inspect the existing submission with cue show "+ref)
+		return SpendAttempt{}, err
+	case attempt.Status != "ready":
+		return attempt, nil
 	}
+	take, err := tx.take(strings.TrimPrefix(attempt.Take, TakePrefix))
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return SpendAttempt{}, err
+	}
+	if err != nil || take.ProviderJob != attempt.Ref || take.Provider != attempt.Provider || v.project.verifyOriginal(take) != nil {
+		return SpendAttempt{}, sceneProblem(ErrSubmissionRecovery, attempt.Ref, "inspect the retained job and restore the original bytes for "+attempt.Take)
+	}
+	return attempt, nil
 }
 
 func (v *Inspection) checkSubmissionReuse(quote RecordingQuote) error {
-	if quote.request.audition != nil {
-		// The same frozen audition may already have been completed offline.
-		take, err := v.tx.take(auditionTakePrefix + quote.summary.Quote)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			return nil
-		case err != nil:
-			return err
-		case v.project.checkOriginal(take) == RecordingUsable:
-			return sceneProblem(ErrSubmissionReuse, take.Ref, "play the retained audition with cue listen "+take.Ref)
-		}
-		return nil
-	}
 	reuse, err := v.inspectRequestReuse(quote.sceneID, "", quote.request, make(map[string]string), true, CompileOptions{})
 	if err != nil {
 		return err
 	}
 	if reuse.RequestStatus == requestMatched {
 		return sceneProblem(ErrSubmissionReuse, reuse.RequestTake, "play the matching recording with cue listen "+reuse.RequestTake)
+	}
+	if reuse.RequestStatus == requestInvalid {
+		return sceneProblem(ErrSubmissionRecovery, quote.summary.Quote, "restore the original bytes and receipt for the matching recording")
 	}
 	return nil
 }
@@ -282,7 +298,7 @@ func (p *Project) retainOpenRouter(sub OpenRouterSubmission, stage string, facts
 	selectTake := quote.request.audition == nil
 	if !selectTake {
 		take.Job = sub.Ref
-	} else if sub.revision != identity.Revision {
+	} else if sub.Revision != identity.Revision {
 		// The POST authorized a frozen request. A later edit can affect
 		// selection eligibility without affecting the historical delivery.
 		view := Inspection{Identity: identity, project: p, tx: tx}
