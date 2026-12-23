@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261223T080737-497f8ccdf22945a4b5699cf8
 ---
 
@@ -38,7 +38,11 @@ An explicitly verified manual charge MUST settle a missing ID, fal job or uncert
 - `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(198|199)_' -count=1 -v` compiled and reached genuine fail-first assertions for both IDs. CUE-198 reopened ready jobs with intact holds, then `sync-cost` returned `USAGE` and made no billing GET. CUE-199 reached `charge` for the missing-ID delivery, recovered delivery, and fal reservation, and each returned `USAGE`. The recovered job played before settlement.
 - Settlement can use the implementation-writable command dispatch and help in `packages/cue/internal/entry/run.go` and `help.go`, with billing handlers beside `spend.go` and `openrouter_submit.go`. The ledger and job summaries can extend `packages/cue/internal/project/spend_budget.go`. The retained facade already injects the clock, environment and transport, so no stub is needed.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify settle-charges --json` exited zero for the evals phase with 18 expected fail-first cases across CUE-198 and CUE-199. Fireweed reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
+## Audit
+
+No findings; checked CUE-198, CUE-199
 ## Provenance
 
 - evals 2026-12-23T08:18:53.791982Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1295 failing=18 passing=1276
+- audit 2026-12-23T08:19:28.065438Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
