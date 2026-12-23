@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261223T074209-2553c28faefd8b43a12da1de
 ---
 
@@ -44,7 +44,11 @@ When the response never supplied a generation ID, a complete verified local deli
 - A public `probe` confirmed that the digest-mismatch fixture with an added ID3v1 tag is a different, decodable, nonsilent MP3. The earlier CUE-148, CUE-179, CUE-180, CUE-193, and CUE-194 evals passed with CGO disabled and the Go module proxy off.
 - The implementation can extend `packages/cue/internal/project/openrouter_submission.go`, `spend_budget.go`, and `recording_receipt.go` for durable delivery evidence, ledger state, and local validation. `packages/cue/internal/entry/openrouter_submit.go`, `run.go`, and `help.go` are writable for the recovery action, diagnostics, and handoff. The retained facade already injects transports.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify interrupted-orders` passed the evals phase with 1,255 passing cases, one existing skip, and 21 expected fail-first results across CUE-195–197. Fireweed reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
+## Audit
+
+No findings; checked CUE-195, CUE-196, CUE-197
 ## Provenance
 
 - evals 2026-12-23T07:56:22.782243Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1277 failing=21 passing=1255
+- audit 2026-12-23T07:56:50.346311Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
