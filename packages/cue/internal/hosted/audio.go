@@ -19,6 +19,9 @@ type Audition struct {
 
 type audioExecution struct {
 	budget    Limits
+	scratch   int64
+	peak      int64
+	spool     int64
 	sources   map[string]media.Audio
 	auditions []Audition
 }
@@ -29,8 +32,45 @@ func (e *execution) debitScratch(bytes int64) error {
 	if bytes > int64(e.audio.budget.ScratchBytes) {
 		return LimitError("scratch_bytes")
 	}
+	if err := e.checkTime(); err != nil {
+		return err
+	}
 	e.audio.budget.ScratchBytes -= int(bytes)
-	return e.checkTime()
+	e.audio.scratch += bytes
+	e.audio.peak = max(e.audio.peak, e.audio.scratch)
+	return nil
+}
+
+// programScratch releases intermediate audio at the end of one render unit.
+func (e *execution) programScratch() (func(int64) error, func()) {
+	var used int64
+	return func(bytes int64) error {
+			if err := e.debitScratch(bytes); err != nil {
+				return err
+			}
+			used += bytes
+			return nil
+		}, func() {
+			e.audio.budget.ScratchBytes += int(used)
+			e.audio.scratch -= used
+		}
+}
+
+func (e *execution) debitProgramSpool(delta int64) error {
+	// Bound aggregate temporary PCM for all live candidates to one RIFF extent.
+	if delta > media.MaxStereoWAVFrames*media.StereoFrameBytes-e.audio.spool {
+		return LimitError("program_spool_bytes")
+	}
+	e.audio.spool += delta
+	return nil
+}
+
+func (e *execution) debitDecode(info media.ProbeResult) error {
+	if info.Frames > int64(e.audio.budget.DecodedFrames) {
+		return LimitError("decoded_frames")
+	}
+	e.audio.budget.DecodedFrames -= int(info.Frames)
+	return nil
 }
 
 func (e *execution) debitCapture(bytes int64) error {
@@ -62,10 +102,9 @@ func (e *execution) loadAudio(ref string, info media.ProbeResult, load func() (m
 	if info.Frames <= 0 || info.SampleRate <= 0 {
 		return media.Audio{}, &Error{Subject: &ref, Err: project.ErrReviewSource}
 	}
-	if info.Frames > int64(e.audio.budget.DecodedFrames) {
-		return media.Audio{}, LimitError("decoded_frames")
+	if err := e.debitDecode(info); err != nil {
+		return media.Audio{}, err
 	}
-	e.audio.budget.DecodedFrames -= int(info.Frames)
 	// MP3 can decode into stereo even for a mono source. Reserve both the
 	// decoded input and the working audio used during conversion.
 	frames := media.StereoFrames(info.Frames, info.SampleRate)

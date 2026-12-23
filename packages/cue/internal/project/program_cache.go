@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
@@ -29,17 +30,57 @@ type ProgramCacheOptions struct {
 	RendererVersion string
 }
 
+type ProgramCacheRange struct {
+	Scene string `json:"scene,omitempty"`
+	ReviewSpan
+}
+
 type ProgramCacheStats struct {
-	DryHits                int   `json:"dry_hits"`
-	DryMisses              int   `json:"dry_misses"`
-	VerifiedBytes          int64 `json:"verified_bytes"`
-	DrySourceDecodedFrames int64 `json:"dry_source_decoded_frames"`
+	ReusedRanges           []ProgramCacheRange `json:"reused_ranges"`
+	RecomputedRanges       []ProgramCacheRange `json:"recomputed_ranges"`
+	DryHits                int                 `json:"dry_hits"`
+	DryMisses              int                 `json:"dry_misses"`
+	VerifiedBytes          int64               `json:"verified_bytes"`
+	DrySourceDecodedFrames int64               `json:"dry_source_decoded_frames"`
+}
+
+func (s *ProgramCacheStats) Add(other ProgramCacheStats) {
+	s.DryHits += other.DryHits
+	s.DryMisses += other.DryMisses
+	s.VerifiedBytes += other.VerifiedBytes
+	s.DrySourceDecodedFrames += other.DrySourceDecodedFrames
+	if s.ReusedRanges == nil {
+		s.ReusedRanges = []ProgramCacheRange{}
+	}
+	if s.RecomputedRanges == nil {
+		s.RecomputedRanges = []ProgramCacheRange{}
+	}
+	s.ReusedRanges = append(s.ReusedRanges, other.ReusedRanges...)
+	s.RecomputedRanges = append(s.RecomputedRanges, other.RecomputedRanges...)
 }
 
 type programCache struct {
-	root    *os.Root
-	version string
-	stats   ProgramCacheStats
+	readOnly bool
+	root     *os.Root
+	version  string
+	stats    ProgramCacheStats
+}
+
+func (p *Project) programCache(settings ProgramCacheOptions) *programCache {
+	cache := &programCache{version: settings.RendererVersion, stats: ProgramCacheStats{
+		ReusedRanges: []ProgramCacheRange{}, RecomputedRanges: []ProgramCacheRange{},
+	}}
+	if !settings.Bypass {
+		// Cache access failures leave the normal source path available.
+		cache.root, _ = p.openProgramCache(true)
+	}
+	return cache
+}
+
+func (c *programCache) close() {
+	if c.root != nil {
+		c.root.Close()
+	}
 }
 
 func (p *Project) openProgramCache(create bool) (*os.Root, error) {
@@ -71,9 +112,11 @@ func (p *Project) openProgramCache(create bool) (*os.Root, error) {
 }
 
 type dryCacheRecord struct {
-	Key       string `json:"key"`
-	WAVDigest string `json:"wav_digest"`
-	Frames    int64  `json:"frames"`
+	Key       string             `json:"key"`
+	WAVDigest string             `json:"wav_digest"`
+	Frames    int64              `json:"frames"`
+	Chapter   *chapterCacheState `json:"chapter,omitempty"`
+	Checksum  string             `json:"checksum,omitempty"`
 }
 
 func readDryCacheRecord(root *os.Root, key string) (dryCacheRecord, error) {
@@ -82,14 +125,25 @@ func readDryCacheRecord(root *os.Root, key string) (dryCacheRecord, error) {
 		return dryCacheRecord{}, err
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, 1025))
+	limit := int64(1024)
+	if strings.HasPrefix(key, chapterCachePrefix) {
+		limit = maxChapterCacheRecord
+	}
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
 		return dryCacheRecord{}, err
 	}
 	var record dryCacheRecord
-	if len(data) > 1024 || json.Unmarshal(data, &record) != nil || record.Key != key ||
+	if int64(len(data)) > limit || json.Unmarshal(data, &record) != nil || record.Key != key ||
 		!validMediaDigest(record.WAVDigest) || record.Frames <= 0 || record.Frames > media.MaxStereoWAVFrames {
 		return dryCacheRecord{}, errors.New("invalid dry chapter cache record")
+	}
+	if strings.HasPrefix(key, chapterCachePrefix) {
+		checksum := record.Checksum
+		record.Checksum = ""
+		if record.Chapter == nil || checksum != fingerprint(record) || !record.Chapter.valid(record.Frames) {
+			return dryCacheRecord{}, errors.New("invalid chapter mix cache record")
+		}
 	}
 	return record, nil
 }
@@ -108,13 +162,13 @@ func (r dryCacheRecord) openPCM(root *os.Root) (*os.File, error) {
 	return file, nil
 }
 
-func (r dryCacheRecord) verifyPCM(file *os.File) bool {
+func (r dryCacheRecord) verifyPCM(pcm io.Reader) bool {
 	hash := sha256.New()
-	err := media.WriteStereoWAV(hash, r.Frames, file)
+	err := media.WriteStereoWAV(hash, r.Frames, pcm)
 	return err == nil && fmt.Sprintf("%x", hash.Sum(nil)) == r.WAVDigest
 }
 
-func (c *programCache) lookup(key string, pcmFrames int64, check func() error) (media.Audio, string) {
+func (c *programCache) lookup(key string, pcmFrames int64, reserve func(int64) error, check func() error) (media.Audio, string) {
 	record, err := readDryCacheRecord(c.root, key)
 	if err != nil || pcmFrames != 0 && record.Frames != pcmFrames {
 		return media.Audio{}, ""
@@ -124,9 +178,12 @@ func (c *programCache) lookup(key string, pcmFrames int64, check func() error) (
 		return media.Audio{}, ""
 	}
 	defer file.Close()
+	if !record.verifyPCM(programCheckedReader{file, check}) {
+		return media.Audio{}, ""
+	}
 	var audio media.Audio
 	if pcmFrames != 0 {
-		audio, err = media.ReadStereoPCM(file, pcmFrames, func(int64) error { return nil }, check)
+		audio, err = readProgramPCM(file, 0, pcmFrames, reserve, check)
 		if err != nil {
 			return media.Audio{}, ""
 		}
@@ -134,8 +191,6 @@ func (c *programCache) lookup(key string, pcmFrames int64, check func() error) (
 		if err != nil || actual != record.WAVDigest {
 			return media.Audio{}, ""
 		}
-	} else if !record.verifyPCM(file) {
-		return media.Audio{}, ""
 	}
 	c.stats.DryHits++
 	c.stats.VerifiedBytes += record.bytes()
@@ -143,11 +198,20 @@ func (c *programCache) lookup(key string, pcmFrames int64, check func() error) (
 }
 
 func (c *programCache) store(key, digest string, audio media.Audio) {
-	record := dryCacheRecord{Key: key, WAVDigest: digest, Frames: audio.Frames()}
+	c.storePCM(dryCacheRecord{Key: key, WAVDigest: digest, Frames: audio.Frames()}, audio)
+}
+
+func (c *programCache) storePCM(record dryCacheRecord, audio media.Audio) {
+	key := record.Key
 	// The record supplies the expected digest even if the PCM is lost or a
 	// writer stops before publishing it. Each file is replaced atomically.
+	body, err := json.Marshal(record)
+	if err != nil || len(body) > maxChapterCacheRecord {
+		return
+	}
 	if err := c.replace(key+".json", func(f *os.File) error {
-		return json.NewEncoder(f).Encode(record)
+		_, err := f.Write(body)
+		return err
 	}); err == nil {
 		_ = c.replace(key+".pcm", func(f *os.File) error { return audio.WritePCM(f) })
 	}
@@ -171,12 +235,12 @@ func (c *programCache) replace(name string, write func(*os.File) error) error {
 
 // A zero pcmFrames requests the verified digest alone. Integrated chapters
 // also need their PCM for assembly, while layered chapters use a saved mix.
-func (c *programCache) dryAudio(inputs any, decodedFrames, pcmFrames int64, check func() error,
+func (c *programCache) dryAudio(inputs any, decodedFrames, pcmFrames int64, reserve func(int64) error, check func() error,
 	build func() (media.Audio, error)) (audio media.Audio, digest string, hit bool, err error) {
 	var key string
 	if c != nil && c.root != nil {
 		key = fingerprint(programDryRendererVersion, []byte(c.version), inputs)
-		if audio, digest = c.lookup(key, pcmFrames, check); digest != "" {
+		if audio, digest = c.lookup(key, pcmFrames, reserve, check); digest != "" {
 			return audio, digest, true, nil
 		}
 	}
@@ -188,11 +252,221 @@ func (c *programCache) dryAudio(inputs any, decodedFrames, pcmFrames int64, chec
 	if c != nil {
 		c.stats.DryMisses++
 		c.stats.DrySourceDecodedFrames += decodedFrames
-		if err == nil && key != "" {
+		if err == nil && key != "" && !c.readOnly {
 			c.store(key, digest, audio)
 		}
 	}
 	return audio, digest, false, err
+}
+
+const (
+	chapterCachePrefix       = "chapter-"
+	maxChapterCacheRecord    = 1 << 20
+	programChapterMixVersion = 1
+)
+
+type chapterCacheState struct {
+	Dry        string
+	Placements []cachedPlacement
+	Envelopes  []media.GainEnvelope
+}
+
+type cachedPlacement struct {
+	ID, Inputs string
+	ReviewSpan
+}
+
+func placementCacheInputs(items []Placement) []cachedPlacement {
+	result := make([]cachedPlacement, 0, len(items))
+	for _, p := range items {
+		result = append(result, cachedPlacement{p.ID, fingerprint(p), ReviewSpan{p.StartFrame, p.EndFrame}})
+	}
+	return result
+}
+
+func (s chapterCacheState) valid(frames int64) bool {
+	for _, p := range s.Placements {
+		if p.StartFrame < 0 || p.EndFrame <= p.StartFrame || p.EndFrame > frames || !validMediaDigest(p.Inputs) {
+			return false
+		}
+	}
+	for _, e := range s.Envelopes {
+		if e.Start < 0 || e.End <= e.Start || e.End > frames {
+			return false
+		}
+	}
+	return validMediaDigest(s.Dry)
+}
+
+func (c *programCache) chapterKey(scene string) string {
+	return chapterCachePrefix + fingerprint(programChapterMixVersion, programDryRendererVersion, []byte(c.version), scene)
+}
+
+func (c *programCache) lookupChapter(scene string, state chapterCacheState, frames int64, reserve func(int64) error, check func() error) (media.Audio, []media.AudioTimeMap, bool, error) {
+	if c.root == nil {
+		return media.Audio{}, nil, false, nil
+	}
+	record, err := readDryCacheRecord(c.root, c.chapterKey(scene))
+	if err != nil || record.Frames != frames || record.Chapter.Dry != state.Dry {
+		return media.Audio{}, nil, false, nil
+	}
+	dirty := chapterDirtyRanges(*record.Chapter, state)
+	if len(dirty) == 1 && dirty[0] == (media.AudioTimeMap{StartFrame: 0, EndFrame: frames}) {
+		return media.Audio{}, nil, false, nil
+	}
+	file, err := record.openPCM(c.root)
+	if err != nil {
+		return media.Audio{}, nil, false, nil
+	}
+	defer file.Close()
+	// Verify before allocating, so a damaged artifact cannot consume a
+	// chapter's memory allowance before its normal cold render.
+	if !record.verifyPCM(programCheckedReader{file, check}) {
+		return media.Audio{}, nil, false, check()
+	}
+	audio, err := readProgramPCM(file, 0, frames, reserve, check)
+	if err != nil {
+		return media.Audio{}, nil, false, err
+	}
+	actual, err := audio.WAVDigest(check)
+	if err != nil || actual != record.WAVDigest {
+		return media.Audio{}, nil, false, err
+	}
+	return audio, dirty, true, nil
+}
+
+func (c *programCache) storeChapter(scene string, state chapterCacheState, audio media.Audio) {
+	if c.root == nil || c.readOnly {
+		return
+	}
+	record := dryCacheRecord{
+		Key: c.chapterKey(scene), WAVDigest: audio.Metadata().Digest, Frames: audio.Frames(), Chapter: &state,
+	}
+	record.Checksum = fingerprint(record)
+	c.storePCM(record, audio)
+}
+
+// Treat an occurrence and its entire tail as one dependency. A dirty region
+// that intersects another occurrence expands to include that occurrence from
+// onset, so a regional render starts every filter and envelope on its own clock.
+func chapterDirtyRanges(before, after chapterCacheState) []media.AudioTimeMap {
+	type interval struct {
+		ReviewSpan
+		dirty bool
+	}
+	var intervals []interval
+	old := make(map[string]cachedPlacement, len(before.Placements))
+	current := make(map[string]cachedPlacement, len(after.Placements))
+	for _, p := range before.Placements {
+		old[p.ID] = p
+	}
+	for _, p := range after.Placements {
+		current[p.ID] = p
+	}
+	// The mixer sums overlapping occurrences in declared order.
+	var oldOrder, newOrder []string
+	for _, p := range before.Placements {
+		if _, ok := current[p.ID]; ok {
+			oldOrder = append(oldOrder, p.ID)
+		}
+	}
+	for _, p := range after.Placements {
+		if _, ok := old[p.ID]; ok {
+			newOrder = append(newOrder, p.ID)
+		}
+	}
+	reordered := !slices.Equal(oldOrder, newOrder)
+	for _, p := range before.Placements {
+		if p != current[p.ID] {
+			intervals = append(intervals, interval{p.ReviewSpan, true})
+		}
+	}
+	for _, p := range after.Placements {
+		intervals = append(intervals, interval{p.ReviewSpan, reordered || p != old[p.ID]})
+	}
+	for _, e := range before.Envelopes {
+		if !slices.Contains(after.Envelopes, e) {
+			intervals = append(intervals, interval{ReviewSpan{e.Start, e.End}, true})
+		}
+	}
+	for _, e := range after.Envelopes {
+		intervals = append(intervals, interval{ReviewSpan{e.Start, e.End}, !slices.Contains(before.Envelopes, e)})
+	}
+	slices.SortFunc(intervals, func(a, b interval) int { return cmp.Compare(a.StartFrame, b.StartFrame) })
+	var dirty []media.AudioTimeMap
+	for len(intervals) > 0 {
+		group := intervals[0]
+		intervals = intervals[1:]
+		for len(intervals) > 0 && intervals[0].StartFrame < group.EndFrame {
+			group.EndFrame = max(group.EndFrame, intervals[0].EndFrame)
+			group.dirty = group.dirty || intervals[0].dirty
+			intervals = intervals[1:]
+		}
+		if !group.dirty {
+			continue
+		}
+		if n := len(dirty); n != 0 && dirty[n-1].EndFrame == group.StartFrame {
+			dirty[n-1].EndFrame = group.EndFrame
+		} else {
+			dirty = append(dirty, media.AudioTimeMap{StartFrame: group.StartFrame, EndFrame: group.EndFrame})
+		}
+	}
+	return dirty
+}
+
+func (c *programCache) trackRanges(scene string, frames int64, dirty []media.AudioTimeMap) {
+	if c == nil || c.readOnly {
+		return
+	}
+	var cursor int64
+	for _, span := range dirty {
+		if cursor < span.StartFrame {
+			c.stats.ReusedRanges = append(c.stats.ReusedRanges, ProgramCacheRange{scene, ReviewSpan{cursor, span.StartFrame}})
+		}
+		c.stats.RecomputedRanges = append(c.stats.RecomputedRanges, ProgramCacheRange{scene, ReviewSpan{span.StartFrame, span.EndFrame}})
+		cursor = span.EndFrame
+	}
+	if cursor < frames {
+		c.stats.ReusedRanges = append(c.stats.ReusedRanges, ProgramCacheRange{scene, ReviewSpan{cursor, frames}})
+	}
+}
+
+func (c *programCache) dryHits() int {
+	if c == nil {
+		return 0
+	}
+	return c.stats.DryHits
+}
+
+func (c *programCache) trackProgramRanges(timeline programTimeline) {
+	if c == nil || c.readOnly {
+		return
+	}
+	spans := make([]ReviewSpan, 0, len(timeline.transitions)+len(timeline.placements))
+	for _, t := range timeline.transitions {
+		spans = append(spans, ReviewSpan{t.StartFrame, t.EndFrame})
+	}
+	for _, p := range timeline.placements {
+		spans = append(spans, ReviewSpan{p.StartFrame, p.EndFrame})
+	}
+	slices.SortFunc(spans, func(a, b ReviewSpan) int { return cmp.Compare(a.StartFrame, b.StartFrame) })
+	first := len(c.stats.RecomputedRanges)
+	for _, span := range spans {
+		if n := len(c.stats.RecomputedRanges); n > first && span.StartFrame <= c.stats.RecomputedRanges[n-1].EndFrame {
+			last := &c.stats.RecomputedRanges[n-1]
+			last.EndFrame = max(last.EndFrame, span.EndFrame)
+		} else {
+			c.stats.RecomputedRanges = append(c.stats.RecomputedRanges, ProgramCacheRange{ReviewSpan: span})
+		}
+	}
+}
+
+func (c *programCache) trackChapter(scene string, frames int64, reused bool) {
+	if reused {
+		c.trackRanges(scene, frames, nil)
+	} else if frames > 0 {
+		c.trackRanges(scene, frames, []media.AudioTimeMap{{EndFrame: frames}})
+	}
 }
 
 type ProgramCacheEntry struct {
@@ -282,7 +556,8 @@ func inspectDryCacheEntry(root *os.Root, key string, verify bool) ProgramCacheEn
 
 func cacheFileKey(name string) string {
 	key, ext, _ := strings.Cut(name, ".")
-	if (ext == "json" || ext == "pcm") && validMediaDigest(key) {
+	digest := strings.TrimPrefix(key, chapterCachePrefix)
+	if (ext == "json" || ext == "pcm") && validMediaDigest(digest) {
 		return key
 	}
 	return ""

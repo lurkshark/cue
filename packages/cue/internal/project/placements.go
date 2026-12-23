@@ -334,23 +334,31 @@ func renderPlacementAudio(scene string, base media.Audio, items []Placement, env
 	if err != nil {
 		return media.Audio{}, levels, err
 	}
+	placements, err := placementTreatments(items, load)
+	if err != nil {
+		return media.Audio{}, levels, err
+	}
+	return media.MixPlacements(base, placements, gains, reserve, check)
+}
+
+func placementTreatments(items []Placement, load func(string) (media.Audio, error)) ([]media.PositionedTreatment, error) {
 	placements := make([]media.PositionedTreatment, 0, len(items))
 	for _, p := range items {
 		dry, err := load(p.SoundID)
 		if err != nil {
-			return media.Audio{}, levels, err
+			return nil, err
 		}
 		if dry.Metadata().Digest != p.DryDigest {
-			return media.Audio{}, levels, sceneProblem(ErrReviewSource, SoundPrefix+p.SoundID, "restore the dry asset used by this placement")
+			return nil, sceneProblem(ErrReviewSource, SoundPrefix+p.SoundID, "restore the dry asset used by this placement")
 		}
 		dry, err = dry.Clip(p.SourceStart, p.SourceEnd)
 		if err != nil {
-			return media.Audio{}, levels, InvalidPlacement(p.ID, err.Error())
+			return nil, InvalidPlacement(p.ID, err.Error())
 		}
 		placements = append(placements, media.PositionedTreatment{
 			Audio: dry, StartFrame: p.StartFrame, Name: p.ID, Treatment: p.Treatment,
 			ReplaceFrames: media.FrameAtMS(p.ReplaceMS, media.StereoRate),
 		})
 	}
-	return media.MixPlacements(base, placements, gains, reserve, check)
+	return placements, nil
 }

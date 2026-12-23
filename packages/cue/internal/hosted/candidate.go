@@ -35,10 +35,17 @@ func projectCandidate(o *object) (starlark.Value, error) {
 			return nil, errors.New("candidate requires a nonblank UTF-8 label")
 		}
 		e := o.host
-		candidate, err := e.working.CaptureProgramCandidate(label, e.loadAudio, e.debitScratch, e.debitCapture, e.checkTime)
+		if err := e.requireCapability(project.RecipeAudioCapability); err != nil {
+			return nil, err
+		}
+		candidate, err := e.working.CaptureProgramCandidate(label, e.loadAudio, e.programCache, project.ProgramCandidateLimits{
+			Reserve: e.debitScratch, Capture: e.debitCapture, Scratch: e.programScratch,
+			Decode: e.debitDecode, Spool: e.debitProgramSpool, Check: e.checkTime,
+		})
 		if err != nil {
 			return nil, err
 		}
+		e.programCandidates = append(e.programCandidates, candidate)
 		return newCandidate(o, candidate), nil
 	})
 }
@@ -108,12 +115,18 @@ func candidateListen(o *object) (starlark.Value, error) {
 			return nil, err
 		}
 		c := o.data.(*candidateState)
-		clip, err := clipAudioMillis(c.Candidate.Audio(), start, end)
+		e := o.host
+		reserve, release := e.programScratch()
+		clip, err := c.Candidate.Clip(start, end, reserve, e.checkTime)
+		release()
 		if err != nil {
 			return nil, err
 		}
 		if err := o.host.audition(clip, c.Candidate.Label()); err != nil {
 			return nil, err
+		}
+		if c.Candidate.Cache() != nil {
+			e.programAudition = true
 		}
 		window := clip.Metadata().TimeMap
 		c.Windows = append(c.Windows, project.ReviewSpan{StartFrame: window.StartFrame, EndFrame: window.EndFrame})

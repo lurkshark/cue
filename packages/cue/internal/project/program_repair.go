@@ -1,10 +1,12 @@
 package project
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"reflect"
@@ -86,9 +88,34 @@ func (w *WorkingCopy) recordProgramRepair(after programRepairClock, inputs []pro
 		options.track = nil
 		options.priorClock = true
 		options.measureDry = proposal
+		if options.cache != nil {
+			options.cache = &programCache{root: options.cache.root, version: options.cache.version, readOnly: true}
+		}
+		if proposal && w.edits.strategy == "" {
+			// The current candidate already verified unchanged chapter audio.
+			// Use its local facts when rebuilding the previous program clock.
+			options.known = func(chapter programScene) (ProgramChapter, bool) {
+				id := chapter.id
+				item, exists := after.chapters[chapter.scene.Ref]
+				_, script := w.edits.scenes[id]
+				_, membership := w.edits.membership[id]
+				_, performance := w.edits.performance[id]
+				_, mix := w.edits.placements[id]
+				if !exists || script || membership || performance || mix {
+					return ProgramChapter{}, false
+				}
+				before.chapters[chapter.scene.Ref] = item
+				return item.timing, true
+			}
+		}
 		before.timeline, err = w.base.inspectProgramTimeline(base, options, nil)
 		if err != nil {
 			return err
+		}
+		for _, report := range before.timeline.chapters {
+			item := before.chapters[report.Scene]
+			item.timing.StartFrame, item.timing.EndFrame = report.StartFrame, report.EndFrame
+			before.chapters[report.Scene] = item
 		}
 	}
 	w.edits.programRepair = &programRepair{
@@ -97,43 +124,85 @@ func (w *WorkingCopy) recordProgramRepair(after programRepairClock, inputs []pro
 	return nil
 }
 
-func (w *WorkingCopy) prepareProgramCandidate(plan ProgramPlan, load MixAudioLoader, reserve func(int64) error, check func() error) (media.Audio, map[string]string, string, error) {
+type programPreview struct {
+	pcm    *os.File
+	frames int64
+	digest string
+	bytes  int64
+	spool  func(int64) error
+}
+
+func (p *programPreview) close() {
+	p.pcm.Close()
+	os.Remove(p.pcm.Name())
+	if p.spool != nil {
+		_ = p.spool(-p.bytes)
+	}
+}
+
+func (p *programPreview) writeWAV(w io.Writer, check func() error) error {
+	reader := io.NewSectionReader(p.pcm, 0, p.frames*media.StereoFrameBytes)
+	return media.WriteStereoWAV(w, p.frames, programCheckedReader{reader, check})
+}
+
+type programCheckedReader struct {
+	io.Reader
+	check func() error
+}
+
+func (r programCheckedReader) Read(dst []byte) (int, error) {
+	if err := r.check(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(dst)
+}
+
+func (w *WorkingCopy) prepareProgramCandidate(plan ProgramPlan, options programAudioOptions, spool func(int64) error) (_ *programPreview, _ map[string]string, _ string, err error) {
 	pcm, err := os.CreateTemp("", "cue-program-candidate-*.pcm")
 	if err != nil {
-		return media.Audio{}, nil, "", fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+		return nil, nil, "", fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
 	}
-	defer os.Remove(pcm.Name())
-	defer pcm.Close()
+	preview := &programPreview{pcm: pcm, spool: spool}
+	defer func() {
+		if err != nil {
+			preview.close()
+		}
+	}()
+	if spool != nil {
+		options.spoolSize = func(size int64) error {
+			if err := spool(size - preview.bytes); err != nil {
+				return err
+			}
+			preview.bytes = size
+			return nil
+		}
+	}
 
 	after := programRepairClock{chapters: make(map[string]programRepairChapter)}
 	pins := make(map[string]string)
 	var inputs []programMediaInput
-	options := programAudioOptions{
-		load: load, reserve: reserve, check: check, measureDry: true,
-		capture: after.capture(w.Inspection, reserve),
-		track: func(input programMediaInput) {
-			if _, seen := pins[input.ref]; !seen && input.name != "" {
-				inputs = append(inputs, input)
-			}
-			pins[input.ref] = input.digest
-		},
+	options.measureDry = true
+	options.capture = after.capture(w.Inspection, options.reserve)
+	options.track = func(input programMediaInput) {
+		if _, seen := pins[input.ref]; !seen && input.name != "" {
+			inputs = append(inputs, input)
+		}
+		pins[input.ref] = input.digest
 	}
 	after.timeline, err = w.spoolProgramPCM(plan, pcm, options)
 	if err != nil {
-		return media.Audio{}, nil, "", err
+		return nil, nil, "", err
 	}
-	audio, err := readProgramPCM(pcm, 0, after.timeline.frames, reserve, check)
-	if err != nil {
-		return media.Audio{}, nil, "", err
+	preview.frames = after.timeline.frames
+	digest := sha256.New()
+	if err := preview.writeWAV(digest, options.check); err != nil {
+		return nil, nil, "", err
 	}
-	digest, err := audio.WAVDigest(check)
-	if err != nil {
-		return media.Audio{}, nil, "", err
-	}
+	preview.digest = fmt.Sprintf("%x", digest.Sum(nil))
 	if err := w.recordProgramRepair(after, inputs, options, true); err != nil {
-		return media.Audio{}, nil, "", err
+		return nil, nil, "", err
 	}
-	return audio.WithEditMap("preview", digest, nil, nil), pins, programClockFingerprint(plan, after.timeline), nil
+	return preview, pins, programClockFingerprint(plan, after.timeline), nil
 }
 
 func programClockFingerprint(plan ProgramPlan, timeline programTimeline) string {

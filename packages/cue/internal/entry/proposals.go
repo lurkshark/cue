@@ -78,7 +78,7 @@ func saveProposals(ctx context.Context, p *project.Project, identity project.Ide
 		summaries = append(summaries, option.Summary())
 	}
 	audio := auditionReceipts(output.Auditions, now)
-	result, diagnostic := pages.receipt(p.RootPath(), identity, "propose", output.Reports, audio, nil, nil, summaries, limits, deadline)
+	result, diagnostic := pages.receipt(p.RootPath(), identity, "propose", output.Reports, audio, nil, nil, summaries, limits, deadline, output.Program)
 	if diagnostic != nil {
 		return nil, diagnostic
 	}

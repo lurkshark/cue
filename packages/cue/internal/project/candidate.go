@@ -2,6 +2,7 @@ package project
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -35,7 +36,8 @@ type performanceOperation struct {
 }
 
 type programCandidate struct {
-	audio       media.Audio
+	preview     *programPreview
+	cache       ProgramCacheStats
 	pins        map[string]string
 	clock       string
 	planChanged bool
@@ -65,7 +67,16 @@ func (w *WorkingCopy) CaptureCandidate(label string, take Take, prior *Performan
 	return frozen.finishCandidate(&Candidate{work: frozen, label: label, sceneID: sceneID, preview: edit}, nil, reserve)
 }
 
-func (w *WorkingCopy) CaptureProgramCandidate(label string, load MixAudioLoader, reserve, capture func(int64) error, check func() error) (*Candidate, error) {
+type ProgramCandidateLimits struct {
+	Reserve, Capture func(int64) error
+	Scratch          func() (func(int64) error, func())
+	Decode           func(media.ProbeResult) error
+	Spool            func(int64) error
+	Check            func() error
+}
+
+func (w *WorkingCopy) CaptureProgramCandidate(label string, load MixAudioLoader, settings ProgramCacheOptions, limits ProgramCandidateLimits) (*Candidate, error) {
+	reserve, capture, check := limits.Reserve, limits.Capture, limits.Check
 	frozen := w.snapshot()
 	if err := frozen.stageProgramSceneMixes(load, reserve, check); err != nil {
 		return nil, err
@@ -74,25 +85,34 @@ func (w *WorkingCopy) CaptureProgramCandidate(label string, load MixAudioLoader,
 	if err != nil {
 		return nil, err
 	}
-	audio, pins, clock, err := frozen.prepareProgramCandidate(plan, load, reserve, check)
-	if err != nil {
+	if err := capture(int64(len(label)) + 256); err != nil {
 		return nil, err
 	}
-	if err := capture(int64(len(label)) + 256); err != nil {
+	cache := w.project.programCache(settings)
+	defer cache.close()
+	preview, pins, clock, err := frozen.prepareProgramCandidate(plan, programAudioOptions{
+		cache: cache, reserve: reserve, check: check, scratch: limits.Scratch, decode: limits.Decode,
+	}, limits.Spool)
+	if err != nil {
 		return nil, err
 	}
 	for ref, digest := range pins {
 		if err := capture(int64(len(ref) + len(digest) + 16)); err != nil {
+			preview.close()
 			return nil, err
 		}
 	}
-	c := &Candidate{work: frozen, label: label, program: &programCandidate{audio, pins, clock, frozen.HasProgramChanges()}}
-	return frozen.finishCandidate(c, &plan, func(size int64) error {
+	c := &Candidate{work: frozen, label: label, program: &programCandidate{preview, cache.stats, pins, clock, frozen.HasProgramChanges()}}
+	result, err := frozen.finishCandidate(c, &plan, func(size int64) error {
 		if err := reserve(size); err != nil {
 			return err
 		}
 		return capture(size)
 	})
+	if err != nil {
+		preview.close()
+	}
+	return result, err
 }
 
 func (w *WorkingCopy) finishCandidate(c *Candidate, plan *ProgramPlan, reserve func(int64) error) (*Candidate, error) {
@@ -121,12 +141,39 @@ func (w *WorkingCopy) finishCandidate(c *Candidate, plan *ProgramPlan, reserve f
 	return c, nil
 }
 
-func (c *Candidate) Audio() media.Audio {
+func (c *Candidate) Close() {
 	if c.program != nil {
-		return c.program.audio
+		c.program.preview.close()
 	}
-	return c.preview.audio
 }
+
+func (c *Candidate) Cache() *ProgramCacheStats {
+	if c.program != nil {
+		return &c.program.cache
+	}
+	return nil
+}
+
+func (c *Candidate) Clip(start, end int64, reserve func(int64) error, check func() error) (media.Audio, error) {
+	frames := c.preview.audio.Frames()
+	if c.program != nil {
+		frames = c.program.preview.frames
+	}
+	if start < 0 || end <= start || end > media.DurationMS(frames, media.StereoRate) {
+		return media.Audio{}, errors.New("choose a nonempty millisecond range within the audio duration")
+	}
+	first := media.FrameAtMS(start, media.StereoRate)
+	last := min(frames, media.FrameAtMS(end, media.StereoRate))
+	if c.program == nil {
+		return c.preview.audio.Clip(first, last)
+	}
+	audio, err := readProgramPCM(c.program.preview.pcm, first, last-first, reserve, check)
+	if err != nil {
+		return media.Audio{}, err
+	}
+	return audio.WithProgramWindow(c.program.preview.digest, frames, first), nil
+}
+
 func (c *Candidate) Label() string { return c.label }
 
 type proposalOperations struct {

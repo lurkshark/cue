@@ -109,7 +109,11 @@ type PendingProposal struct {
 }
 
 func (c *Candidate) PrepareProposal(windows []ReviewSpan, recipeDigest string, now time.Time) PendingProposal {
-	meta := c.Audio().Metadata()
+	meta := c.preview.audio.Metadata()
+	if c.program != nil {
+		preview := c.program.preview
+		meta = media.AudioMetadata{Digest: preview.digest, Stage: "preview", Frames: preview.frames, SampleRate: media.StereoRate, Channels: 2}
+	}
 	summary := ProposalSummary{
 		ID: ProposalPrefix + rand.Text(), Label: c.label, Base: c.work.Revision, PreviewDigest: meta.Digest,
 		Previews: make([]string, 0, len(windows)), ExpiresAt: now.Add(ProposalLifetime).UnixMilli(), Applicability: "applicable",
@@ -236,7 +240,10 @@ func (p *Project) SaveProposals(ctx context.Context, pending []PendingProposal) 
 		}
 		if option.candidate.program != nil {
 			name := proposalProgramWAVName(option.Summary().ID)
-			if err := p.storeProposalAudio(name, option.candidate.Audio()); err != nil {
+			preview := option.candidate.program.preview
+			if err := p.storeProposalMedia(name, preview.digest, func(f *os.File) error {
+				return preview.writeWAV(f, ctx.Err)
+			}); err != nil {
 				return err
 			}
 			published = append(published, name)
@@ -307,12 +314,16 @@ func proposalWAVName(id, scene string) string {
 }
 
 func (p *Project) storeProposalAudio(name string, audio media.Audio) error {
+	return p.storeProposalMedia(name, audio.Metadata().Digest, func(file *os.File) error { return audio.WriteWAV(file) })
+}
+
+func (p *Project) storeProposalMedia(name, digest string, write func(*os.File) error) error {
 	stage := "proposal-stage-" + rand.Text()
-	if err := p.stageMedia(stage, func(file *os.File) error { return audio.WriteWAV(file) }); err != nil {
+	if err := p.stageMedia(stage, write); err != nil {
 		return err
 	}
 	defer p.metadata.Remove(stage)
-	return p.publishMedia(stage, name, audio.Metadata().Digest)
+	return p.publishMedia(stage, name, digest)
 }
 
 func (p *Project) OpenProposalAudio(proposal Proposal) (*os.File, error) {

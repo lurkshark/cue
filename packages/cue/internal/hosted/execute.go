@@ -22,20 +22,23 @@ func (e *Error) Error() string { return e.Err.Error() }
 func (e *Error) Unwrap() error { return e.Err }
 
 type execution struct {
-	view             *project.Inspection
-	header           *project.RecipeHeader
-	caller           Capabilities
-	moduleDepth      int
-	editorial        EditorialContext
-	working          *project.WorkingCopy
-	reports          []Report
-	remaining        int
-	deadline         time.Time
-	audio            audioExecution
-	directApply      bool
-	candidateCount   int
-	nominations      []*candidateState
-	placementRenders map[string]placementRender
+	view              *project.Inspection
+	header            *project.RecipeHeader
+	caller            Capabilities
+	moduleDepth       int
+	editorial         EditorialContext
+	working           *project.WorkingCopy
+	reports           []Report
+	remaining         int
+	deadline          time.Time
+	audio             audioExecution
+	directApply       bool
+	candidateCount    int
+	programCandidates []*project.Candidate
+	programCache      project.ProgramCacheOptions
+	programAudition   bool
+	nominations       []*candidateState
+	placementRenders  map[string]placementRender
 }
 
 func Eval(view *project.Inspection, expression string, caller Capabilities, limits Limits, deadline time.Time, editorial EditorialContext) (Report, error) {
@@ -64,13 +67,33 @@ func Eval(view *project.Inspection, expression string, caller Capabilities, limi
 }
 
 type RunOutput struct {
-	Reports     []Report
-	Auditions   []Audition
-	Nominations []Nomination
+	Reports           []Report
+	Auditions         []Audition
+	Nominations       []Nomination
+	Program           ProgramUsage
+	programCandidates []*project.Candidate
 }
 
-func Run(view *project.Inspection, working *project.WorkingCopy, script *Script, header *project.RecipeHeader, arguments map[string]any, caller Capabilities, directApply bool, limits Limits, deadline time.Time, editorial EditorialContext) (RunOutput, error) {
-	e := &execution{view: view, header: header, caller: caller, editorial: editorial, working: working, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}, directApply: directApply}
+type ProgramUsage struct {
+	Cache                  *project.ProgramCacheStats `json:"cache,omitempty"`
+	PeakRetainedAudioBytes int64                      `json:"peak_retained_audio_bytes,omitempty"`
+}
+
+func (o RunOutput) Close() {
+	for _, candidate := range o.programCandidates {
+		candidate.Close()
+	}
+}
+
+func Run(view *project.Inspection, working *project.WorkingCopy, script *Script, header *project.RecipeHeader, arguments map[string]any, caller Capabilities, directApply bool, limits Limits, deadline time.Time, editorial EditorialContext, cache project.ProgramCacheOptions) (_ RunOutput, err error) {
+	e := &execution{view: view, header: header, caller: caller, editorial: editorial, working: working, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}, directApply: directApply, programCache: cache}
+	defer func() {
+		if err != nil {
+			for _, candidate := range e.programCandidates {
+				candidate.Close()
+			}
+		}
+	}()
 	thread, done := scriptThread(limits, deadline)
 	defer done()
 	globals := e.globals()
@@ -90,7 +113,16 @@ func Run(view *project.Inspection, working *project.WorkingCopy, script *Script,
 			return RunOutput{}, err
 		}
 	}
-	output := RunOutput{Reports: e.reports, Auditions: e.audio.auditions}
+	output := RunOutput{Reports: e.reports, Auditions: e.audio.auditions, programCandidates: e.programCandidates}
+	for _, c := range e.programCandidates {
+		if output.Program.Cache == nil {
+			output.Program.Cache = new(project.ProgramCacheStats)
+		}
+		output.Program.Cache.Add(*c.Cache())
+	}
+	if e.programAudition {
+		output.Program.PeakRetainedAudioBytes = e.audio.peak
+	}
 	for _, c := range e.nominations {
 		if len(c.Windows) == 0 {
 			label := c.Candidate.Label()

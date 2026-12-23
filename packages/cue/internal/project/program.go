@@ -3,6 +3,7 @@ package project
 import (
 	"errors"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
@@ -57,6 +58,9 @@ type programScene struct {
 
 type programAudioOptions struct {
 	cache      *programCache
+	scratch    func() (func(int64) error, func())
+	decode     func(media.ProbeResult) error
+	spoolSize  func(int64) error
 	load       MixAudioLoader
 	reserve    func(int64) error
 	check      func() error
@@ -65,6 +69,7 @@ type programAudioOptions struct {
 	capture    func(programScene, ProgramChapter, media.Audio) error
 	placements func([]Placement) error
 	track      func(programMediaInput)
+	known      func(programScene) (ProgramChapter, bool)
 }
 
 func advanceProgram(position, frames int64) (int64, error) {
@@ -74,10 +79,73 @@ func advanceProgram(position, frames int64) (int64, error) {
 	return position + frames, nil
 }
 
-// walkProgram resolves active chapter audio against a single committed or
-// hosted working view. CLI callers can spool each chapter as it is resolved.
-func (v *Inspection) walkProgram(plan ProgramPlan, options programAudioOptions,
-	visit func(programScene, ProgramChapter, media.Audio) error) (int64, error) {
+// programUnit scopes temporary processing to a chapter or an overlapping
+// group of program placements. Sources can be shared within that unit.
+func (options programAudioOptions) programUnit() (programAudioOptions, func()) {
+	release := func() {}
+	if options.scratch != nil {
+		options.reserve, release = options.scratch()
+	}
+	if options.reserve == nil {
+		options.reserve = placementScratch(options.check)
+	}
+	if options.load == nil {
+		loaded := make(map[string]media.Audio)
+		reserve, decode := options.reserve, options.decode
+		options.load = func(ref string, info media.ProbeResult, read func() (media.Audio, error)) (media.Audio, error) {
+			if audio, ok := loaded[ref]; ok {
+				return audio, nil
+			}
+			if decode != nil {
+				if err := decode(info); err != nil {
+					return media.Audio{}, err
+				}
+				bytes := media.StereoFrames(info.Frames, info.SampleRate) * media.StereoFrameBytes
+				if info.SampleRate != media.StereoRate || info.Channels != 2 {
+					bytes += info.Frames * media.StereoFrameBytes
+				}
+				if err := reserve(bytes); err != nil {
+					return media.Audio{}, err
+				}
+			}
+			audio, err := read()
+			if err == nil {
+				loaded[ref] = audio
+			}
+			return audio, err
+		}
+	}
+	return options, release
+}
+
+type programPosition struct{ end, available int64 }
+
+func (p programPosition) start(chapter *programScene, priorClock bool) (int64, error) {
+	if chapter.overlap > p.available {
+		if !priorClock {
+			return 0, InvalidProgramPlan(chapter.id, "the overlap exceeds the available outgoing chapter frames")
+		}
+		chapter.overlap = 0
+	}
+	return advanceProgram(p.end-chapter.overlap, chapter.gap)
+}
+
+func (p *programPosition) place(chapter *programScene, start, frames int64, priorClock bool) (int64, error) {
+	if chapter.overlap > frames {
+		if !priorClock {
+			return 0, InvalidProgramPlan(chapter.id, "the overlap exceeds the incoming chapter length")
+		}
+		start, chapter.overlap = p.end, 0
+	}
+	end, err := advanceProgram(start, frames)
+	p.end, p.available = end, frames-chapter.overlap
+	return start, err
+}
+
+type programChapterVisitor func(programScene, ProgramChapter, media.Audio, func(int64) error) error
+
+// walkProgram resolves the chapters against one committed or hosted snapshot.
+func (v *Inspection) walkProgram(plan ProgramPlan, options programAudioOptions, visit programChapterVisitor) (int64, error) {
 	scenes, err := v.programScenes(plan)
 	if err != nil {
 		return 0, err
@@ -89,87 +157,75 @@ func (v *Inspection) walkProgram(plan ProgramPlan, options programAudioOptions,
 	if err != nil {
 		return 0, err
 	}
-	var position, available int64
+	var position programPosition
 	for _, chapter := range scenes {
-		if err := options.check(); err != nil {
-			return 0, err
-		}
-		if chapter.overlap > available {
-			if !options.priorClock {
-				return 0, InvalidProgramPlan(chapter.id, "the overlap exceeds the available outgoing chapter frames")
-			}
-			chapter.overlap = 0
-		}
-		start, err := advanceProgram(position-chapter.overlap, chapter.gap)
-		if err != nil {
-			return 0, err
-		}
-		sceneOptions := options
-		var placements []ProgramPlacement
-		sceneOptions.placements = func(items []Placement) error {
-			var err error
-			placements, err = manifestPlacements(items, sceneOptions.reserve)
-			return err
-		}
-		var inputs [][2]string
-		if options.measureDry {
-			sceneOptions.track = func(input programMediaInput) {
-				inputs = append(inputs, [2]string{input.ref, input.digest})
-				options.trackInput(input)
-			}
-		}
-		if sceneOptions.reserve == nil {
-			sceneOptions.reserve = placementScratch(options.check)
-		}
-		if sceneOptions.load == nil {
-			loaded := make(map[string]media.Audio)
-			sceneOptions.load = func(ref string, _ media.ProbeResult, read func() (media.Audio, error)) (media.Audio, error) {
-				if audio, ok := loaded[ref]; ok {
-					return audio, nil
-				}
-				audio, err := read()
-				if err == nil {
-					loaded[ref] = audio
-				}
-				return audio, err
-			}
-		}
-		audio, dryDigest, err := v.programSceneAudio(chapter, view.strategy, start, sceneOptions)
-		if err != nil {
-			if stopped := options.check(); stopped != nil {
-				return 0, stopped
-			}
-			return 0, err
-		}
-		if chapter.overlap > audio.Frames() {
-			if !options.priorClock {
-				return 0, InvalidProgramPlan(chapter.id, "the overlap exceeds the incoming chapter length")
-			}
-			start, chapter.overlap = position, 0
-		}
-		if pin, pinned := plan.DryPins[chapter.id]; pinned && !options.priorClock && pin != dryDigest {
-			return 0, InvalidProgramPlan(chapter.id, "recheck the current chapter and update its dry_digest pin")
-		}
-		available = audio.Frames() - chapter.overlap
-		position, err = advanceProgram(start, audio.Frames())
-		if err != nil {
-			return 0, err
-		}
-		report := ProgramChapter{Scene: chapter.scene.Ref, SceneRevision: chapter.scene.Revision,
-			DryDigest: dryDigest, StartFrame: start, EndFrame: position, Placements: placements}
-		if options.measureDry {
-			report.inputs = fingerprint(view.strategy, inputs)
-		}
-		if options.capture != nil {
-			if err := options.capture(chapter, report, audio); err != nil {
-				return 0, err
-			}
-		}
-		if err := visit(chapter, report, audio); err != nil {
+		if err := v.walkProgramChapter(chapter, view.strategy, plan, &position, options, visit); err != nil {
 			return 0, err
 		}
 	}
-	return position, nil
+	return position.end, nil
+}
+
+func (v *Inspection) walkProgramChapter(chapter programScene, strategy string, plan ProgramPlan, position *programPosition,
+	options programAudioOptions, visit programChapterVisitor) error {
+	if err := options.check(); err != nil {
+		return err
+	}
+	start, err := position.start(&chapter, options.priorClock)
+	if err != nil {
+		return err
+	}
+	if options.known != nil {
+		if report, ok := options.known(chapter); ok {
+			report.StartFrame, err = position.place(&chapter, start, report.EndFrame-report.StartFrame, options.priorClock)
+			if err != nil {
+				return err
+			}
+			report.EndFrame = position.end
+			return visit(chapter, report, media.Audio{}, nil)
+		}
+	}
+	unit, release := options.programUnit()
+	defer release()
+
+	var placements []ProgramPlacement
+	unit.placements = func(items []Placement) error {
+		var err error
+		placements, err = manifestPlacements(items, unit.reserve)
+		return err
+	}
+	var inputs [][2]string
+	if options.measureDry {
+		unit.track = func(input programMediaInput) {
+			inputs = append(inputs, [2]string{input.ref, input.digest})
+			options.trackInput(input)
+		}
+	}
+	audio, dryDigest, err := v.programSceneAudio(chapter, strategy, start, unit)
+	if err != nil {
+		if stopped := options.check(); stopped != nil {
+			return stopped
+		}
+		return err
+	}
+	start, err = position.place(&chapter, start, audio.Frames(), options.priorClock)
+	if err != nil {
+		return err
+	}
+	if pin, pinned := plan.DryPins[chapter.id]; pinned && !options.priorClock && pin != dryDigest {
+		return InvalidProgramPlan(chapter.id, "recheck the current chapter and update its dry_digest pin")
+	}
+	report := ProgramChapter{Scene: chapter.scene.Ref, SceneRevision: chapter.scene.Revision,
+		DryDigest: dryDigest, StartFrame: start, EndFrame: position.end, Placements: placements}
+	if options.measureDry {
+		report.inputs = fingerprint(strategy, inputs)
+	}
+	if options.capture != nil {
+		if err := options.capture(chapter, report, audio); err != nil {
+			return err
+		}
+	}
+	return visit(chapter, report, audio, unit.reserve)
 }
 
 type programTimeline struct {
@@ -236,10 +292,10 @@ func (t programTimeline) inputFingerprint(plan ProgramPlan) string {
 	return fingerprint(plan, inputs, chapters, t.transitions, t.placements)
 }
 
-func (v *Inspection) inspectProgramTimeline(plan ProgramPlan, options programAudioOptions, visit func(programScene, ProgramChapter, media.Audio) error) (programTimeline, error) {
+func (v *Inspection) inspectProgramTimeline(plan ProgramPlan, options programAudioOptions, visit programChapterVisitor) (programTimeline, error) {
 	var timeline programTimeline
-	frames, err := v.walkProgram(plan, options, func(chapter programScene, report ProgramChapter, audio media.Audio) error {
-		if options.measureDry {
+	frames, err := v.walkProgram(plan, options, func(chapter programScene, report ProgramChapter, audio media.Audio, reserve func(int64) error) error {
+		if options.measureDry && audio.Frames() != 0 {
 			facts, err := audio.Probe(options.check)
 			if err != nil {
 				return err
@@ -248,7 +304,7 @@ func (v *Inspection) inspectProgramTimeline(plan ProgramPlan, options programAud
 		}
 		timeline.addChapter(report, chapter.overlap)
 		if visit != nil {
-			return visit(chapter, report, audio)
+			return visit(chapter, report, audio, reserve)
 		}
 		return nil
 	})
@@ -286,7 +342,7 @@ func (v *Inspection) composeProgram(plan ProgramPlan, options programAudioOption
 	var parts []media.JoinPart
 	var timeline programTimeline
 	options.measureDry = options.measureDry || len(plan.DryPins) > 0
-	frames, err := v.walkProgram(plan, options, func(chapter programScene, report ProgramChapter, audio media.Audio) error {
+	frames, err := v.walkProgram(plan, options, func(chapter programScene, report ProgramChapter, audio media.Audio, _ func(int64) error) error {
 		if err := options.reserve(256); err != nil {
 			return err
 		}
@@ -385,7 +441,15 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy string, st
 		if !options.measureDry {
 			return mix, "", nil
 		}
+		hits := options.cache.dryHits()
 		digest, err := v.programLayeredDryDigest(chapter, settings.Layered, take, options)
+		if err == nil {
+			var staged bool
+			if v.edits != nil {
+				_, staged = v.edits.placementMixes[id]
+			}
+			options.cache.trackChapter(scene.Ref, mix.Frames(), options.cache.dryHits() > hits && !staged)
+		}
 		return mix, digest, err
 	case "integrated-scene@1":
 	default:
@@ -423,6 +487,7 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy string, st
 	if _, err := advanceProgram(start, frames); err != nil {
 		return media.Audio{}, "", err
 	}
+	hits := options.cache.dryHits()
 	var digest string
 	switch {
 	case !staged:
@@ -433,19 +498,72 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy string, st
 	if err != nil {
 		return media.Audio{}, "", err
 	}
-	if len(settings.Placements) == 0 && !settings.hasAutomation() {
-		if dry.HasClipping() {
-			return media.Audio{}, "", sceneProblem(ErrMixOverload, scene.Ref, "reduce gain in the dry edit")
-		}
-		return dry, digest, nil
-	}
-	audio, _, err := RenderPlacements(id, dry, resolved, settings.Envelopes, func(id string) (media.Audio, error) {
+	loadSound := func(id string) (media.Audio, error) {
 		sound, err := v.Sound(id)
 		if err != nil {
 			return media.Audio{}, err
 		}
 		return v.programSoundAudio(sound, options)
-	}, reserve, check, true)
+	}
+	plain := len(resolved) == 0 && !settings.hasAutomation()
+	if plain && dry.HasClipping() {
+		return media.Audio{}, "", sceneProblem(ErrMixOverload, scene.Ref, "reduce gain in the dry edit")
+	}
+	cold := func() (media.Audio, error) {
+		if plain {
+			return dry, nil
+		}
+		audio, _, err := RenderPlacements(id, dry, resolved, settings.Envelopes, loadSound, reserve, check, true)
+		return audio, err
+	}
+	cache := options.cache
+	if cache == nil || cache.root == nil {
+		audio, err := cold()
+		cache.trackChapter(scene.Ref, frames, false)
+		return audio, digest, err
+	}
+
+	// A different dry edit or extent invalidates the chapter on its own clock.
+	// Program positioning is deliberately absent from this identity.
+	gains, err := settings.Envelopes.frames(id, dry.Frames())
+	if err != nil {
+		return media.Audio{}, "", err
+	}
+	state := chapterCacheState{
+		Dry:        fingerprint(digest, dryTakeInputs(take), edit, slices.Collect(dry.Contributors())),
+		Placements: placementCacheInputs(resolved), Envelopes: gains,
+	}
+	cached, dirty, hit, err := cache.lookupChapter(scene.Ref, state, frames, reserve, check)
+	if err != nil {
+		return media.Audio{}, "", err
+	}
+	if !hit {
+		audio, err := cold()
+		if err == nil {
+			cache.trackChapter(scene.Ref, frames, plain && cache.dryHits() > hits)
+			if !plain {
+				cache.storeChapter(scene.Ref, state, audio)
+			}
+		}
+		return audio, digest, err
+	}
+	if err := checkDryTiming(id, dry, resolved, settings.Envelopes, check); err != nil {
+		return media.Audio{}, "", err
+	}
+	treatments, err := placementTreatments(resolved, loadSound)
+	if err != nil {
+		return media.Audio{}, "", err
+	}
+	audio, err := media.ReusePlacementMix(dry, treatments, gains, cached, dirty, reserve, check)
+	if errors.Is(err, media.ErrPlacementRangeOverload) {
+		err = sceneProblem(ErrMixOverload, scene.Ref, "reduce envelope or placement gain before rendering the scene mix")
+	}
+	if err == nil {
+		cache.trackRanges(scene.Ref, frames, dirty)
+		if len(dirty) != 0 {
+			cache.storeChapter(scene.Ref, state, audio)
+		}
+	}
 	return audio, digest, err
 }
 
@@ -468,7 +586,7 @@ func (v *Inspection) programIntegratedDry(take Take, edit *PerformanceEdit, opti
 		decodedFrames, frames = edit.Frames, edit.Frames
 	}
 	inputs := []any{"integrated", dryTakeInputs(take), edit}
-	audio, digest, hit, err := options.cache.dryAudio(inputs, decodedFrames, frames, options.check, read)
+	audio, digest, hit, err := options.cache.dryAudio(inputs, decodedFrames, frames, options.reserve, options.check, read)
 	if !hit {
 		return audio, digest, err
 	}
@@ -535,7 +653,7 @@ func (v *Inspection) programLayeredDryDigest(chapter programScene, settings *lay
 	// LayeredMixAudio has already verified the live dialogue and layer
 	// bindings. Only the draft settings that shape dry dialogue enter this key.
 	inputs := []any{"layered", dryTakeInputs(take), leadFrames, gaps, inserts}
-	_, digest, _, err := options.cache.dryAudio(inputs, take.Frames, 0, options.check, func() (media.Audio, error) {
+	_, digest, _, err := options.cache.dryAudio(inputs, take.Frames, 0, options.reserve, options.check, func() (media.Audio, error) {
 		dialogue, err := v.programTakeAudio(take, options.load, options.check)
 		if err != nil || len(gaps) == 0 && leadFrames == 0 {
 			return dialogue, err

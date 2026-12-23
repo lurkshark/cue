@@ -29,7 +29,7 @@ func collectionFromReport(report hosted.Report) (reportCollection, bool) {
 	return c, len(c.Values) > 1
 }
 
-func (h reportPages) receipt(root string, identity project.Identity, mode string, reports []hosted.Report, audio []auditionReceipt, impact *project.ImpactSummary, commit *project.RunReceipt, candidates []project.ProposalSummary, limits hosted.Limits, deadline time.Time) (json.RawMessage, *commandError) {
+func (h reportPages) receipt(root string, identity project.Identity, mode string, reports []hosted.Report, audio []auditionReceipt, impact *project.ImpactSummary, commit *project.RunReceipt, candidates []project.ProposalSummary, limits hosted.Limits, deadline time.Time, program hosted.ProgramUsage) (json.RawMessage, *commandError) {
 	values := make([]json.RawMessage, len(reports))
 	var result any
 	if mode == "eval" {
@@ -44,6 +44,7 @@ func (h reportPages) receipt(root string, identity project.Identity, mode string
 		}
 		result = struct {
 			project.Identity
+			hosted.ProgramUsage
 			Mode       string                    `json:"mode"`
 			Reports    []json.RawMessage         `json:"reports"`
 			Impact     *project.ImpactSummary    `json:"impact,omitempty"`
@@ -51,7 +52,7 @@ func (h reportPages) receipt(root string, identity project.Identity, mode string
 			Audio      []auditionReceipt         `json:"audio,omitempty"`
 			Candidates []project.ProposalSummary `json:"candidates,omitempty"`
 			NextArgs   []string                  `json:"next_args,omitempty"`
-		}{identity, mode, values, impact, commit, audio, candidates, next}
+		}{identity, program, mode, values, impact, commit, audio, candidates, next}
 	}
 	raw, err := json.Marshal(result)
 	if err != nil {

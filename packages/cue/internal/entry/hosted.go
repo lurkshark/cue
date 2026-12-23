@@ -97,7 +97,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		if err != nil {
 			return nil, scriptError(err)
 		}
-		result, diagnostic := pages.receipt(p.RootPath(), view.Identity, mode, []hosted.Report{value}, nil, nil, nil, nil, limits, deadline)
+		result, diagnostic := pages.receipt(p.RootPath(), view.Identity, mode, []hosted.Report{value}, nil, nil, nil, nil, limits, deadline, hosted.ProgramUsage{})
 		if diagnostic != nil {
 			return nil, diagnostic
 		}
@@ -173,10 +173,13 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	}
 
 	working := view.WorkingCopy()
-	output, err := hosted.Run(view, working, script, header, arguments, caller, request.apply || request.save != "", limits, deadline, editorial)
+	output, err := hosted.Run(view, working, script, header, arguments, caller, request.apply || request.save != "", limits, deadline, editorial, project.ProgramCacheOptions{
+		Bypass: pages.getenv("CUE_NO_CACHE") == "1", RendererVersion: pages.getenv("CUE_RENDERER_VERSION"),
+	})
 	if err != nil {
 		return nil, scriptError(err)
 	}
+	defer output.Close()
 	if request.propose {
 		if working.HasSoundChanges() {
 			return nil, &commandError{Code: "RUN_MODE_CONFLICT",
@@ -205,7 +208,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		if len(output.Auditions) != 0 {
 			audio = auditionReceipts(output.Auditions, pages.now())
 		}
-		result, diagnostic := pages.receipt(p.RootPath(), view.Identity, "preview", output.Reports, audio, &impact, nil, nil, limits, deadline)
+		result, diagnostic := pages.receipt(p.RootPath(), view.Identity, "preview", output.Reports, audio, &impact, nil, nil, limits, deadline, output.Program)
 		if diagnostic != nil {
 			return nil, diagnostic
 		}
@@ -224,7 +227,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	if request.save != "" {
 		copy := working.PrepareSave(request.save, inputs, now.UnixMilli())
 		receipt := copy.Receipt()
-		encoded, diagnostic := pages.receipt(copy.Path, copy.ResultIdentity(), "save", output.Reports, audio, &impact, &receipt, nil, limits, deadline)
+		encoded, diagnostic := pages.receipt(copy.Path, copy.ResultIdentity(), "save", output.Reports, audio, &impact, &receipt, nil, limits, deadline, output.Program)
 		if diagnostic != nil {
 			return nil, diagnostic
 		}
@@ -237,7 +240,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	commit := working.PrepareCommit(inputs, now.UnixMilli())
 	receipt := commit.Receipt()
 	identity := commit.ResultIdentity()
-	encoded, diagnostic := pages.receipt(p.RootPath(), identity, "apply", output.Reports, audio, &impact, &receipt, nil, limits, deadline)
+	encoded, diagnostic := pages.receipt(p.RootPath(), identity, "apply", output.Reports, audio, &impact, &receipt, nil, limits, deadline, output.Program)
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
@@ -472,7 +475,7 @@ func scriptAPI(args []string, getenv func(string) string) (any, *commandError) {
 				ResultNesting int           `json:"result_nesting"`
 				Guidance      string        `json:"guidance"`
 			}{topic, hosted.EffectiveLimits(getenv("CUE_HOST_LIMITS")), hosted.SnapshotBytes, hosted.ResultNesting,
-				"Set CUE_HOST_LIMITS to a JSON object to lower individual limits with positive integers. Program bytes cover the explicit source and every distinct imported library. Imported libraries are separately capped at 16 files and 256 KiB in total. Argument bytes cover separate run or eval operands, including recipe inputs, a script path, and any project override. Result bytes cover the complete run, eval, or report page receipt. Time limits measure computation after the program is read. Audio limits count decoded source frames, cumulative scratch allocations, and stereo audition frames across all listen calls."}, nil
+				"Set CUE_HOST_LIMITS to a JSON object to lower individual limits with positive integers. Program bytes cover the explicit source and every distinct imported library. Imported libraries are separately capped at 16 files and 256 KiB in total. Argument bytes cover separate run or eval operands, including recipe inputs, a script path, and any project override. Result bytes cover the complete run, eval, or report page receipt. Time limits measure computation after the program is read. Audio limits count decoded source frames, scratch allocations, and stereo audition frames across all listen calls. Program candidates release working audio between chapters and report peak_retained_audio_bytes for the run. Scratch bytes bound that peak. Temporary PCM for all program candidates in a run is bounded by one stereo RIFF extent."}, nil
 		}
 		if symbols := hosted.Symbols(topic); topic != "" && len(symbols) > 0 {
 			return struct {

@@ -77,7 +77,7 @@ func (h audioHandles) saveAuditions(p *project.Project, identity project.Identit
 			StartFrame: reply.StartFrame, EndFrame: reply.EndFrame,
 		}
 		receipt := playbackReceipt{listenResult: result, Source: []byte(p.RootPath()), ExpiresAt: reply.ExpiresAt}
-		if diagnostic := h.savePreviewWAV(reply.Handle, receipt, audition.Audio.WAV()); diagnostic != nil {
+		if diagnostic := h.writePreviewWAV(reply.Handle, receipt, audition.Audio.WriteWAV); diagnostic != nil {
 			cleanup()
 			return nil, diagnostic
 		}
@@ -91,6 +91,13 @@ func (h audioHandles) saveAuditions(p *project.Project, identity project.Identit
 }
 
 func (h audioHandles) savePreviewWAV(handle string, receipt playbackReceipt, wav []byte) *commandError {
+	return h.writePreviewWAV(handle, receipt, func(w io.Writer) error {
+		_, err := w.Write(wav)
+		return err
+	})
+}
+
+func (h audioHandles) writePreviewWAV(handle string, receipt playbackReceipt, write func(io.Writer) error) *commandError {
 	cache := h.cacheDir()
 	if cache == "" || os.MkdirAll(cache, 0o700) != nil {
 		return auditionStoreError()
@@ -100,12 +107,12 @@ func (h audioHandles) savePreviewWAV(handle string, receipt playbackReceipt, wav
 	if err != nil {
 		return auditionStoreError()
 	}
-	_, err = file.Write(wav)
-	if err := errors.Join(err, file.Close()); err != nil {
+	digest := sha256.New()
+	if err := errors.Join(write(io.MultiWriter(file, digest)), file.Close()); err != nil {
 		os.Remove(path)
 		return auditionStoreError()
 	}
-	receipt.PreviewDigest = fmt.Sprintf("%x", sha256.Sum256(wav))
+	receipt.PreviewDigest = fmt.Sprintf("%x", digest.Sum(nil))
 	if receipt.Digest == "" {
 		receipt.Digest = receipt.PreviewDigest
 	}

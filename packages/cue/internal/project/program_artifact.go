@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
@@ -71,14 +72,9 @@ func (p *Project) prepareProgram(explicit *ProgramPlan, saveDelivery bool, setti
 	spool := &programSpool{identity: view.Identity, pcm: pcm, manifest: ProgramManifest{
 		InputRevision: view.Revision, Format: "wav", SampleRate: media.StereoRate, Channels: 2,
 	}}
-	cache := programCache{version: settings.RendererVersion}
-	if !settings.Bypass {
-		// Cache access failures leave the normal source path available.
-		if cache.root, _ = p.openProgramCache(true); cache.root != nil {
-			defer cache.root.Close()
-		}
-	}
-	if err := spool.prepare(view, plan, saveDelivery, &cache); err != nil {
+	cache := p.programCache(settings)
+	defer cache.close()
+	if err := spool.prepare(view, plan, saveDelivery, cache); err != nil {
 		spool.close()
 		return nil, err
 	}
@@ -140,6 +136,12 @@ func (s *programSpool) master(profile MasterProfile, gain, ceiling float64) erro
 		return fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
 	}
 	s.manifest.PrePeak, s.manifest.PostPeak, s.manifest.Peak = pre, post, post
+	if gain != 1 {
+		s.cache.RecomputedRanges = slices.DeleteFunc(s.cache.RecomputedRanges, func(r ProgramCacheRange) bool {
+			return r.Scene == ""
+		})
+		s.cache.RecomputedRanges = append(s.cache.RecomputedRanges, ProgramCacheRange{ReviewSpan: ReviewSpan{EndFrame: s.manifest.Frames}})
+	}
 	return nil
 }
 

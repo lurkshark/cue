@@ -388,25 +388,33 @@ func (p *Project) validateProgramPreview(work *WorkingCopy, r proposalRecord, op
 	if fingerprint(livePlan) != fingerprint(ops.Program) {
 		return ErrProposalAltered
 	}
-	render, pins, clock, err := work.prepareProgramCandidate(*ops.Program, load, reserve, check)
+	render, pins, clock, err := work.prepareProgramCandidate(*ops.Program, programAudioOptions{load: load, reserve: reserve, check: check}, nil)
 	if err != nil {
 		return err
 	}
+	defer render.close()
 	if !maps.Equal(pins, r.Program.Pins) || clock != r.Program.ClockFingerprint {
 		return fmt.Errorf("%w: the captured program inputs or chapter clocks changed", ErrProposalDecision)
 	}
-	if r.Renderer != (proposalRenderer{media.StereoRate, 2, "pcm16", render.Frames()}) ||
-		render.Metadata().Digest != r.PreviewDigest {
+	if r.Renderer != (proposalRenderer{media.StereoRate, 2, "pcm16", render.frames}) ||
+		render.digest != r.PreviewDigest {
 		return fmt.Errorf("%w: the program renderer differs from the saved audition", ErrProposalAltered)
 	}
-	frozen, err := p.readFrozenProposalWAV(proposalProgramWAVName(r.ID), r.ID, r.PreviewDigest, r.Renderer.Frames, check)
+	frozen, err := p.openStoredMedia(proposalProgramWAVName(r.ID))
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: cannot open the frozen program: %v", ErrProposalAltered, err)
+	}
+	defer frozen.Close()
+	digest, err := media.DigestChecked(frozen, check)
+	if err != nil {
+		return fmt.Errorf("%w: cannot verify the frozen program: %w", ErrProposalAltered, err)
+	}
+	if digest != render.digest {
+		return fmt.Errorf("%w: the frozen program differs from the final program", ErrProposalAltered)
 	}
 	for _, window := range r.Windows {
-		if window.StartFrame < 0 || window.EndFrame <= window.StartFrame ||
-			!frozen.SamePCM(render, window.StartFrame, window.EndFrame) {
-			return fmt.Errorf("%w: a saved audition window differs from the final program", ErrProposalAltered)
+		if window.StartFrame < 0 || window.EndFrame <= window.StartFrame || window.EndFrame > render.frames {
+			return fmt.Errorf("%w: a saved audition window is outside the final program", ErrProposalAltered)
 		}
 	}
 	return nil

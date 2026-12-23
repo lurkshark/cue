@@ -13,15 +13,21 @@ import (
 // The spool uses program frame offsets. Silence stays sparse and processing
 // holds only one chapter, one overlap, or one group of intersecting placements.
 func (v *Inspection) spoolProgramPCM(plan ProgramPlan, pcm *os.File, options programAudioOptions) (programTimeline, error) {
-	timeline, err := v.inspectProgramTimeline(plan, options, func(chapter programScene, report ProgramChapter, audio media.Audio) error {
-		reserve := options.reserve
-		if reserve == nil {
-			reserve = placementScratch(options.check)
+	timeline, err := v.inspectProgramTimeline(plan, options, func(chapter programScene, report ProgramChapter, audio media.Audio, reserve func(int64) error) error {
+		if options.spoolSize != nil {
+			if err := options.spoolSize(report.EndFrame * media.StereoFrameBytes); err != nil {
+				return err
+			}
 		}
 		return writeProgramChapter(pcm, report.StartFrame, chapter.overlap, audio, reserve, options.check)
 	})
 	if err != nil {
 		return timeline, err
+	}
+	if options.spoolSize != nil {
+		if err := options.spoolSize(timeline.frames * media.StereoFrameBytes); err != nil {
+			return timeline, err
+		}
 	}
 	if err := pcm.Truncate(timeline.frames * media.StereoFrameBytes); err != nil {
 		return timeline, fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
@@ -29,6 +35,7 @@ func (v *Inspection) spoolProgramPCM(plan ProgramPlan, pcm *os.File, options pro
 	if err := v.overlayProgramPCM(pcm, timeline.placements, options); err != nil {
 		return timeline, err
 	}
+	options.cache.trackProgramRanges(timeline)
 	return timeline, nil
 }
 
@@ -100,23 +107,25 @@ func (v *Inspection) overlayProgramPCM(pcm *os.File, placements []Placement, opt
 			item.EndFrame -= start
 			local = append(local, item)
 		}
-		mixOptions := options
-		if mixOptions.reserve == nil {
-			mixOptions.reserve = placementScratch(options.check)
-		}
-		base, err := readProgramPCM(pcm, start, end-start, mixOptions.reserve, options.check)
-		if err != nil {
-			return err
-		}
-		mixed, err := v.mixProgramPlacements(base, local, mixOptions)
-		if err != nil {
-			return err
-		}
-		if err := writeProgramPCM(io.NewOffsetWriter(pcm, start*media.StereoFrameBytes), mixed); err != nil {
+		if err := v.overlayPlacementGroup(pcm, start, end, local, options); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (v *Inspection) overlayPlacementGroup(pcm *os.File, start, end int64, placements []Placement, options programAudioOptions) error {
+	unit, release := options.programUnit()
+	defer release()
+	base, err := readProgramPCM(pcm, start, end-start, unit.reserve, unit.check)
+	if err != nil {
+		return err
+	}
+	mixed, err := v.mixProgramPlacements(base, placements, unit)
+	if err != nil {
+		return err
+	}
+	return writeProgramPCM(io.NewOffsetWriter(pcm, start*media.StereoFrameBytes), mixed)
 }
 
 func readProgramPCM(pcm *os.File, start, frames int64, reserve func(int64) error, check func() error) (media.Audio, error) {

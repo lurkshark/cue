@@ -473,6 +473,15 @@ An identical second render in a fresh process MUST reuse verified artifacts with
 ### CUE-155
 Verify MUST report corrupted entries. A hit with missing or corrupted data MUST recompute safely. Clear MUST affect only replaceable cache in the selected scope, never a delivery, original, proposal or ledger. Refuse destructive traversal and linked targets.
 
+### CUE-156
+Expose reused and recomputed frame ranges. An isolated level change MUST reuse unaffected dry chapters and unaffected regions in a long changed chapter. Expand invalidation over old and new spans, fades, dependencies and processing tails. Conservatively render a whole affected chapter when timing changes.
+
+### CUE-157
+Warm and bypass renders MUST match for cross-boundary excerpts, overlaps, filter history, ducking and delayed returns. Changing a gap shifts chapter positions without invalidating unrelated dry masters. No proposal, private audition or cache hit may mutate an editorial selection.
+
+### CUE-158
+A short audition of a long program MUST succeed within a documented working audio memory budget smaller than the complete decoded program. Use the existing host limits and report peak retained audio bytes for this check. Bound temporary storage and clean up after failure. Preserve absolute frame coordinates and channel identity without requiring a particular buffering algorithm.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1194,3 +1203,11 @@ Verify MUST report corrupted entries. A hit with missing or corrupted data MUST 
 - render-reuse: The program dry cache key includes Cue's built-in renderer version and an optional renderer version tag from `CUE_RENDERER_VERSION` through the host environment lookup. The tag changes cache compatibility while leaving the audio and manifest unchanged.
 
 - render-reuse: Cache entry paths identify 48 kHz stereo PCM16 artifacts and byte counts measure that stored PCM. Verification reconstructs the canonical WAV digest from the recorded frame count and the stored samples.
+
+- incremental-ranges: Program checks, full renders and hosted program-candidate receipts expose `cache.reused_ranges` and `cache.recomputed_ranges`. Each range has half-open `start_frame` and `end_frame` bounds on the 48 kHz clock, local to the chapter when `scene` names a scene reference and absolute on the program clock otherwise.
+
+- incremental-ranges: Hosted program-audition receipts expose `peak_retained_audio_bytes` as an integer byte count. The existing `CUE_HOST_LIMITS` keys `scratch_bytes` and `audio_frames` remain the controls for scratch and audition limits.
+
+- incremental-ranges: Chapter-local ranges describe the mix before assembly. Absolute recomputed ranges cover transition overlaps, program placements, and a master gain change.
+
+- incremental-ranges: The hosted scratch limit bounds retained working audio and audition windows. Temporary program-candidate PCM is bounded across a run by one stereo RIFF PCM extent.

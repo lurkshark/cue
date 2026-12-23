@@ -271,6 +271,13 @@ func (a Audio) WithEditMap(stage, digest string, spans []AudioSpan, warnings []C
 	return a
 }
 
+// WithProgramWindow locates a PCM spool excerpt in its frozen program.
+func (a Audio) WithProgramWindow(digest string, frames, start int64) Audio {
+	a.source = audioInfo{Digest: digest, SampleRate: StereoRate, Channels: 2, Frames: frames}
+	a.origin = start
+	return a
+}
+
 // WithStoredIdentity shares the immutable samples on the saved asset's clock.
 func (a Audio) WithStoredIdentity(ref, stage string, facts ProbeResult) Audio {
 	return Audio{pcm: a.pcm, source: facts.audioInfo, sourceRef: ref, stage: stage}

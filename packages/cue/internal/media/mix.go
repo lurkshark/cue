@@ -2,6 +2,7 @@ package media
 
 import (
 	"encoding/binary"
+	"errors"
 	"io"
 	"math"
 	"strings"
@@ -358,22 +359,8 @@ func mixPlacements(base Audio, placements []PositionedTreatment, envelopes []Gai
 			clear(out.pcm[p.StartFrame*StereoFrameBytes : (p.StartFrame+p.ReplaceFrames)*StereoFrameBytes])
 		}
 	}
-	spans := []AudioSpan{}
-	appendSpans := func(source Audio, at int64, name string) error {
-		for span := range source.Contributors() {
-			if err := reserve(160); err != nil {
-				return err
-			}
-			span.ResultStart += at
-			span.ResultEnd += at
-			if name != "" {
-				span.Name = name
-			}
-			spans = append(spans, span)
-		}
-		return nil
-	}
-	if err := appendSpans(base, 0, ""); err != nil {
+	spans, err := placementMixSpans(base, placements, reserve)
+	if err != nil {
 		return Audio{}, levels, err
 	}
 	for i, p := range placements {
@@ -394,22 +381,7 @@ func mixPlacements(base Audio, placements []PositionedTreatment, envelopes []Gai
 		}); err != nil {
 			return Audio{}, levels, err
 		}
-		recordParts := func(delay int64) error {
-			for offset, source := range p.sourceParts {
-				if err := appendSpans(source, p.StartFrame+delay+offset, p.Name); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-		if err := recordParts(0); err != nil {
-			return Audio{}, levels, err
-		}
-		for _, reflection := range p.Treatment.Acoustics.Reflections {
-			if err := recordParts(FrameAtMS(reflection.DelayMS, StereoRate)); err != nil {
-				return Audio{}, levels, err
-			}
-		}
+
 	}
 	if tailFrames > 0 {
 		spans = append(spans, AudioSpan{ResultStart: lastSound, ResultEnd: frames})
@@ -449,6 +421,97 @@ func mixPlacements(base Audio, placements []PositionedTreatment, envelopes []Gai
 	digest, err := out.WAVDigest(check)
 	return out.WithEditMap("mix", digest, spans, nil), levels, err
 }
+
+func placementMixSpans(base Audio, placements []PositionedTreatment, reserve func(int64) error) ([]AudioSpan, error) {
+	spans := []AudioSpan{}
+	appendSpans := func(source Audio, at int64, name string) error {
+		for span := range source.Contributors() {
+			if err := reserve(160); err != nil {
+				return err
+			}
+			span.ResultStart += at
+			span.ResultEnd += at
+			if name != "" {
+				span.Name = name
+			}
+			spans = append(spans, span)
+		}
+		return nil
+	}
+	if err := appendSpans(base, 0, ""); err != nil {
+		return nil, err
+	}
+	for _, p := range placements {
+		recordParts := func(delay int64) error {
+			for offset, source := range p.sourceParts {
+				if err := appendSpans(source, p.StartFrame+delay+offset, p.Name); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		if err := recordParts(0); err != nil {
+			return nil, err
+		}
+		for _, reflection := range p.Treatment.Acoustics.Reflections {
+			if err := recordParts(FrameAtMS(reflection.DelayMS, StereoRate)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return spans, nil
+}
+
+// ReusePlacementMix carries forward verified PCM for clean ranges. The caller
+// groups dirty ranges so every intersecting treatment and envelope fits inside
+// its range. Each treatment still starts at its original onset.
+func ReusePlacementMix(base Audio, placements []PositionedTreatment, envelopes []GainEnvelope, out Audio,
+	dirty []AudioTimeMap, reserve func(int64) error, check func() error) (Audio, error) {
+	for _, span := range dirty {
+		start, end := span.StartFrame, span.EndFrame
+		var dry Audio
+		if start < base.Frames() {
+			dry = base.selection(start, min(end, base.Frames()))
+		}
+		var local []PositionedTreatment
+		lastSound := dry.Frames()
+		for _, p := range placements {
+			extent, err := p.Treatment.Extent(p.Frames())
+			if err != nil {
+				return Audio{}, err
+			}
+			if p.StartFrame < end && p.StartFrame+extent > start {
+				p.StartFrame -= start
+				lastSound = max(lastSound, p.StartFrame+extent)
+				local = append(local, p)
+			}
+		}
+		var gains []GainEnvelope
+		for _, e := range envelopes {
+			if e.Start < end && start < e.End {
+				e.Start -= start
+				e.End -= start
+				gains = append(gains, e)
+			}
+		}
+		region, _, err := mixPlacements(dry, local, gains, nil, end-start-lastSound, reserve, check)
+		if err != nil {
+			return Audio{}, err
+		}
+		if region.HasClipping() {
+			return Audio{}, ErrPlacementRangeOverload
+		}
+		copy(out.pcm[start*StereoFrameBytes:end*StereoFrameBytes], region.pcm)
+	}
+	spans, err := placementMixSpans(base, placements, reserve)
+	if err != nil {
+		return Audio{}, err
+	}
+	digest, err := out.WAVDigest(check)
+	return out.WithEditMap("mix", digest, spans, nil), err
+}
+
+var ErrPlacementRangeOverload = errors.New("placement range exceeds PCM16 headroom")
 
 func envelopeGainAt(frame int64, envelopes *[]GainEnvelope) float64 {
 	for len(*envelopes) != 0 && frame >= (*envelopes)[0].End {
