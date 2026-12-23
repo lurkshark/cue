@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261223T020941-1ac71aa9d0a195be0e756ff5
 ---
 
 ## Motivation
@@ -14,10 +16,10 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 4, 10, 
 
 ## Added
 
-### new:family-cache-sharing
+### CUE-159
 Connected copies MUST reuse verified identical dry masters across processes, report cache ownership and leave approvals, current selections and proposal state private. A changed scene misses only its affected dependencies. Concurrent publishers MUST never expose partial entries.
 
-### new:family-cache-detached
+### CUE-160
 A missing or invalid share MUST fall back to safe local computation and report scope. A child clear MUST preserve the owner's cache. A detached copy and a full bypass MUST produce identical audio and retain access to local inputs.
 
 ## Modified
@@ -25,3 +27,17 @@ A missing or invalid share MUST fall back to safe local computation and report s
 ## Removed
 
 ## Decisions
+
+- Cache reports expose `scope` and `owner_project`. A connected copy reports `family` and the cache owner's project ID. The owner and a copy using local fallback report `local` and their own project ID. The existing inventory paths remain relative to the selected project.
+- A clear reports `local` and the selected project's ID because that operation is scoped to the selected project's replaceable cache.
+
+## Notes
+
+- `CGO_ENABLED=0 go test ./packages/cue/evals -run 'Test_CUE_(159|160)_' -count=1 -json` built successfully and reached fail-first assertions for both requirements. For CUE-159, the first connected child and a fresh sibling after four concurrent publishers each had zero dry hits and three misses. The publishers matched the bypass control, and the sampled inventories contained verified entries only. The corrupt-artifact control passed.
+- For CUE-160, local computation worked with both a missing owner marker and a valid marker from the wrong project. The current command omitted `scope` and `owner_project` for fallback, clear, and detached operation. Child clear preserved the owner's warm inventory. Detached cold, warm, and bypass runs matched the connected control's program and chapter WAVs, and local take playback reproduced the original digests.
+- `CGO_ENABLED=0 fireweed verify family-cache` passed evals verification with the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
+- The retained facade already dispatches cache commands and renders. Implementation can extend `packages/cue/internal/project/program_cache.go` for cache selection, verification, and publication, `storage_family.go` in that directory for save lineage, and `packages/cue/internal/entry/run.go` and `help.go` for cache command results and guidance. The retained interface needs no stub.
+## Provenance
+
+- evals 2026-12-23T02:18:11.13986Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1038 failing=8 passing=1028
+
