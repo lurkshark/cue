@@ -346,8 +346,18 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"jobs", []string{"cue [--project DIR] jobs"},
-		"List provider attempts in this project in recorded order. Use cue show JOB to inspect the attempt, hold, and generation ID. A ready attempt links its verified recording in take. An uncertain attempt retains its failure code and any observed HTTP status.",
+		"List provider attempts in this project in recorded order. Use cue show JOB to inspect the attempt, original hold, and generation ID. Settled jobs show the confirmed charge and any overrun in whole USD micros. A ready attempt links its verified recording in take. An uncertain attempt retains its failure code and any observed HTTP status.",
 		[]string{"cue jobs", "cue show job:j_28"},
+	},
+	{
+		"sync-cost", []string{syncCostUsage},
+		"Look up an unsettled OpenRouter job by its retained generation ID using OPENROUTER_API_KEY. Cue rounds the verified USD cost up to whole micros and reconciles the hold. A settled job returns its recorded cost. For a job without an OpenRouter generation ID, verify the actual cost with the provider and use cue charge.",
+		[]string{"cue sync-cost job:j_28"},
+	},
+	{
+		"charge", []string{chargeUsage},
+		"Settle a fal job, a job without a generation ID, or an uncertain attempt using the verified provider charge in whole USD micros. Use zero for a confirmed zero charge. Give a reason that identifies how you verified the amount. An identical retry reuses the recorded charge.",
+		[]string{`cue charge job:j_28 27500 --reason "Verified against the provider invoice"`},
 	},
 	{
 		"recover", []string{recoverUsage},
@@ -496,6 +506,7 @@ func rootHelp() any {
 			"Use cue plan to identify a ready scene's recording jobs, cue prompts to inspect their inputs, and cue compile to export them locally. Use cue estimate SCENE to prepare offline recording quotes.",
 			"Use cue budget to inspect or set the project spending limit, cue grant to record the producer's authorization for an exact quote, and cue jobs to inspect provider attempts.",
 			"Use cue submit QUOTE --grant ID to order an authorized OpenRouter recording. Open the retained job with cue show to find its take. Use cue recover JOB to finish an interrupted delivery from saved evidence.",
+			"Use cue sync-cost JOB to reconcile OpenRouter billing. For manual settlement, verify the provider charge and run cue charge JOB MICROS --reason TEXT.",
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue takes to find earlier recordings, keep a performance with its script, and compare excerpts.",
 			"Use cue sound to save a reusable recording or excerpt and cue sounds to find it in a later session.",

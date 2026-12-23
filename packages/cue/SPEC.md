@@ -599,6 +599,12 @@ If local receipt and bytes are complete but ready status was interrupted, recove
 ### CUE-197
 When the response never supplied a generation ID, a complete verified local delivery tied to that attempt MUST recover as playable with billing unresolved. Keep the hold and block resubmission. Distinguish this from an ID removed from a receipt or conflicting with the attempt. Reject inconsistent records without changing the hold. Never invent an identifier.
 
+### CUE-198
+Cue MUST use an authenticated GET to https://openrouter.ai/api/v1/generation?id=REMOTE_ID. Verify data.id, accept nonnegative decimal data.total_cost and round upward to whole micros without float drift. Mismatched IDs, malformed costs and absent data retain holds. Settled jobs skip lookup.
+
+### CUE-199
+An explicitly verified manual charge MUST settle a missing ID, fal job or uncertain attempt once, including a confirmed zero. Reject conflicting settlement, missing reason and invalid amount. Replace the hold with the actual charge and show excess per job and in aggregate without double counting. Preserve uncertainty about delivery separately. A recovered delivery without a provider ID MUST skip remote lookup and offer manual settlement while remaining playable. Until settlement retain its full hold.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1484,3 +1490,11 @@ When the response never supplied a generation ID, a complete verified local deli
 - interrupted-orders: Successful `cue recover JOB` returns the retained job detail as `cue show JOB` does. An incomplete or inconsistent delivery returns `RECORDING_RECOVERY_REQUIRED` with the job reference as the subject and a corrective hint.
 
 - interrupted-orders: An observed HTTP 4xx or 5xx records a failed exchange and leaves its hold pending. The recording handoff matches interrupted attempts by the current request fingerprint of the next missing job.
+
+- settle-charges: A settled `jobs` row exposes integer `charge_micros` and `overrun_micros`, including explicit zeroes. An unsettled row has no confirmed charge.
+
+- settle-charges: Repeating a manual charge with the same verified amount and reason succeeds without a second ledger entry. A settled `sync-cost` succeeds without credentials, and `sync-cost` for a recovered job with no generation ID offers `cue charge` with that job's reference.
+
+- settle-charges: OpenRouter billing accepts a JSON number or a string using JSON number syntax, including decimal exponent notation. Both the charge and the confirmed project total must fit in signed 64-bit micros.
+
+- settle-charges: An OpenRouter job with a retained generation ID uses `sync-cost` for initial settlement. An uncertain attempt also accepts a verified manual charge.

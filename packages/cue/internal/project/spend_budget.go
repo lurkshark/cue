@@ -117,12 +117,13 @@ func (tx *catalogTx) spendBudget() (SpendBudget, error) {
 }
 
 type SpendAttempt struct {
-	Ref          string `json:"ref"`
-	Quote        string `json:"quote"`
-	Grant        string `json:"grant"`
-	HoldMicros   *int64 `json:"hold_micros"`
-	ChargeMicros *int64 `json:"charge_micros"`
-	Status       string `json:"status"`
+	Ref           string `json:"ref"`
+	Quote         string `json:"quote"`
+	Grant         string `json:"grant"`
+	HoldMicros    *int64 `json:"hold_micros"`
+	ChargeMicros  *int64 `json:"charge_micros"`
+	OverrunMicros *int64 `json:"overrun_micros,omitempty"`
+	Status        string `json:"status"`
 	RequestSummary
 	Provider       string  `json:"provider"`
 	EstimateMicros *int64  `json:"estimate_micros"`
@@ -212,5 +213,12 @@ func scanSpendAttempt(row interface{ Scan(...any) error }) (SpendAttempt, error)
 	err := row.Scan(&attempt.Ref, &attempt.Quote, &attempt.Grant, &attempt.HoldMicros, &attempt.ChargeMicros,
 		&attempt.Status, &attempt.Job, &attempt.RequestDigest, &attempt.Provider, &attempt.EstimateMicros, &attempt.Take, &attempt.GenerationID,
 		&attempt.FailureCode, &attempt.HTTPStatus)
+	if err == nil && attempt.ChargeMicros != nil {
+		overrun := *attempt.ChargeMicros
+		if attempt.HoldMicros != nil {
+			overrun = max(0, overrun-*attempt.HoldMicros)
+		}
+		attempt.OverrunMicros = &overrun
+	}
 	return attempt, err
 }

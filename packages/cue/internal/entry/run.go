@@ -80,6 +80,8 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 		return grantCommand(override, args[1:], handles.now)
 	case "submit":
 		return submitCommand(override, args[1:], handles.getenv, handles.now, transport)
+	case "sync-cost":
+		return syncCostCommand(override, args[1:], handles.getenv, transport)
 	case "api":
 		if len(args) == 2 && (args[1] == "recipes" || args[1] == "libraries") {
 			return recipeCommand(override, args[1], "", hosted.EffectiveLimits(handles.getenv("CUE_HOST_LIMITS")))
@@ -191,6 +193,9 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 		if args[0] == "recover" {
 			return nil, &commandError{Code: "USAGE", Message: "Recover requires one provider job reference.", Hint: recoverUsage}
 		}
+		if args[0] == "charge" {
+			return nil, &commandError{Code: "USAGE", Message: "Charge requires a provider job, an amount, and a verification reason.", Hint: chargeUsage}
+		}
 		return nil, usageError()
 	}
 	p, diagnostic := resolveProject(override)
@@ -234,6 +239,8 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 1
 	case "recover":
 		return len(args) == 2 && strings.HasPrefix(args[1], project.JobPrefix)
+	case "charge":
+		return len(args) == 5 && strings.HasPrefix(args[1], project.JobPrefix) && args[3] == "--reason"
 	case "budget":
 		return len(args) == 1 || len(args) == 3 && args[1] == "--set"
 	case "cache":
@@ -352,7 +359,9 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 	case "budget":
 		return budgetCommand(p, override, args[1:])
 	case "jobs":
-		return spendJobsCommand(p, override)
+		return spendJobsCommand(p)
+	case "charge":
+		return chargeCommand(p, override, args[1:])
 	case "recover":
 		identity, attempt, recoverErr := p.RecoverOpenRouter(args[1])
 		if recoverErr != nil {
@@ -1162,6 +1171,16 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "QUOTE_NOT_FOUND", Message: message, Hint: "Use a quote issued in this project or run cue estimate SCENE, cue cast, or cue test-line."}
 	case errors.Is(err, project.ErrSpendAmount):
 		return &commandError{Code: "INVALID_SPEND_AMOUNT", Message: message, Hint: "Use a whole number from 0 through 9223372036854775807."}
+	case errors.Is(err, project.ErrChargeReason):
+		return &commandError{Code: "CHARGE_REASON_REQUIRED", Message: message, Hint: "Pass --reason TEXT describing how you verified the actual provider charge."}
+	case errors.Is(err, project.ErrChargeConflict):
+		return &commandError{Code: "CHARGE_CONFLICT", Message: message, Hint: "Inspect the confirmed amount with cue show JOB. For a manual retry, use the original amount and reason."}
+	case errors.Is(err, project.ErrChargeRange):
+		return &commandError{Code: "CHARGE_TOTAL_OUT_OF_RANGE", Message: message, Hint: "Compare the verified amount and the confirmed total in cue budget."}
+	case errors.Is(err, project.ErrChargeLookup):
+		return &commandError{Code: "OPENROUTER_BILLING_ID_CHANGED", Message: message, Hint: "Inspect the current job with cue show JOB and retry cue sync-cost JOB."}
+	case errors.Is(err, project.ErrChargeUseLookup):
+		return &commandError{Code: "BILLING_LOOKUP_REQUIRED", Message: message, Hint: "Run cue sync-cost JOB to verify the amount on OpenRouter."}
 	case errors.Is(err, project.ErrGrantReason):
 		return &commandError{Code: "GRANT_REASON_REQUIRED", Message: message, Hint: "Pass --reason TEXT with the producer's reason for authorizing this recording."}
 	case errors.Is(err, project.ErrGrantMissing):

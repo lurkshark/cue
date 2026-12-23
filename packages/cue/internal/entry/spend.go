@@ -103,14 +103,14 @@ func parseGrantTerms(args []string) (project.GrantTerms, *commandError) {
 	return terms, nil
 }
 
-func spendJobsCommand(p *project.Project, override string) (any, *commandError) {
+func spendJobsCommand(p *project.Project) (any, *commandError) {
 	identity, jobs, err := p.SpendAttempts()
 	if err != nil {
 		return nil, projectCommandError(err)
 	}
-	next := scopedArgs(override, "budget")
+	next := scopedArgs(p.RootPath(), "budget")
 	if len(jobs) > 0 {
-		next = scopedArgs(override, "show", jobs[0].Ref)
+		next = scopedArgs(p.RootPath(), "show", jobs[0].Ref)
 	}
 	return struct {
 		projectResult

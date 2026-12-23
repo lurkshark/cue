@@ -41,10 +41,8 @@ func submitCommand(override string, args []string, getenv func(string) string, n
 	defer p.Close()
 	var key string
 	sub, err := p.PrepareOpenRouter(args[0], args[2], now, func() error {
-		if getenv != nil {
-			key = strings.TrimSpace(getenv("OPENROUTER_API_KEY"))
-		}
-		if key == "" || strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r >= 127 }) {
+		key = openRouterKey(getenv)
+		if key == "" {
 			return errOpenRouterAuth
 		}
 		if transport == nil {
@@ -83,6 +81,17 @@ func submitCommand(override string, args []string, getenv func(string) string, n
 		Error    *commandError `json:"error"`
 		NextArgs []string      `json:"next_args"`
 	}{diagnostic, scopedArgs(override, "recover", sub.Ref)}, diagnostic
+}
+
+func openRouterKey(getenv func(string) string) string {
+	if getenv == nil {
+		return ""
+	}
+	key := strings.TrimSpace(getenv("OPENROUTER_API_KEY"))
+	if strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r >= 127 }) {
+		return ""
+	}
+	return key
 }
 
 func openRouterSubmissionResult(override string, identity project.Identity, attempt project.SpendAttempt) any {
