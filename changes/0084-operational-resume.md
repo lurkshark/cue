@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261223T095125-ddf83c62163478c3ae2d0f99
 ---
 
@@ -42,7 +42,11 @@ Expose the relevant scene, current media stage and time units, missing inputs, r
 - The retirement journey reopened the original two-chapter master at 2,160,004 frames and SHA-256 `28acd77006f79cbd00d11424d2910b95720a4886bc9e2b07bf2e0264e7d7fe74`. The one-chapter revision retained 2,064,001 frames with SHA-256 `fa7137f2c5f694a9c3a4b33199d6f764c937703816d67afc7a7d8d137d41daf4`. The interrupted order held 49,520 micros throughout retirement and restoration, leaving 200,480 available. The first uncovered frame of the original chapter was 1,056,000 on its 48 kHz source clock.
 - Implementation can extend `packages/cue/internal/entry/{run,issues,help}.go` and the existing resume, issue, and billing receipts for CUE-207. For CUE-208, `internal/entry/{run,review,issues,help}.go` and `internal/project/{setup,scene_context,scene_status,review,delivery_handoff}.go` are implementation-writable. The existing `RunWith` boundary supports these evals without a stub.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify operational-resume --json` passed the evals gate under the ordinary `TMPDIR`. The report recorded 1,340 passing cases and four expected failures, one for CUE-207 and three for CUE-208. The saved-copy spending and casting permission regressions passed. The only Fireweed diagnostics were existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
+## Audit
+
+No findings; checked CUE-207, CUE-208
 ## Provenance
 
 - evals 2026-12-23T10:05:53.428491Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1344 failing=4 passing=1340
+- audit 2026-12-23T10:06:30.683584Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
