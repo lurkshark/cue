@@ -1,7 +1,5 @@
 ---
 module: cue
-phase: audit
-run: 20261223T102030-adba4cb422a626139e7eda7b
 ---
 
 ## Motivation
@@ -18,10 +16,10 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 1, 3, 7
 
 ## Added
 
-### CUE-209
+### new:agent-discovery-workflows
 Cue MUST expose discoverable paths for adaptation, casting, optional term quotes, timing pairs, pre-retake preservation, issue choice, correction, layered assembly, publication and billing recovery. Supply at least one concrete safe command per workflow with placeholders distinguished from valid arguments. Explain the four independent authority checks. A first-time listener MUST be able to reach the remedy comparison and decision flow directly from playback without a preexisting issue.
 
-### CUE-210
+### new:agent-discovery-recipes
 Offer executable embedded examples for a three-option repair, a location-dependent recurring sound and an audit of outdated voice attachments. Examples MUST run on documented synthetic data in preview without grants or prior scripts. Return labeled evidence and a bounded summary. Provide one-step lookup from related command help.
 
 ## Modified
@@ -29,21 +27,3 @@ Offer executable embedded examples for a three-option repair, a location-depende
 ## Removed
 
 ## Decisions
-
-- Workflow help uses the command-help `examples` format for literal sample invocations. The sample production uses scene `01`, dialogue cue `opening` with the phrase `river gate`, and sound cue `bell`. The timing example gives both raw positions, and the preservation example names the current performance. Commands that need a live issue version, render reference, or job reference explain how to obtain the value.
-- `cue api all` indexes the embedded preview examples as `examples.repair`, `examples.recurring_sound`, and `examples.voice_attachments`. Help for `issue`, `reel`, and `reference` links to the respective API topic, which gives the runnable `args` and `stdin` and describes the synthetic prerequisites in `requires`.
-- The repair example uses a synthetic performance in scene `01` and returns three individually labeled options with matching summary labels. The recurring sound example uses one dry `bell` asset and auditions the same sound in `Sorting Office` and `Open Pier` with distinct treatment based on the scenes' location metadata.
-- The voice attachment audit reports the selected takes with superseded attachment digests in `outdated` and local takes without a request receipt in `unassessed`. Evidence identifies the scene and take, and outdated rows include `used_digest` and `current_digest` for the audited `voice`.
-
-## Notes
-
-- The public evals run through the retained command boundary with offline transports and only simulated credentials where a helper supplies them. The synthetic WAVs and offline receipt fixtures are generated locally. Billing workflow examples run on a project with zero confirmed charges, holds, and available micros.
-- The first-listen fixture replays all 16,001 mono frames at 16 kHz from SHA-256 `366ae187b65d333b4a6caccf16285b46d13e63ac883fcb3924502bfafcda9379`. Issue playback covers `[13648,16001)` on the same clock. Only the explicit heard command records those 2,353 frames, and only the explicit approval changes the take's approval state. The pending issue competes with a closing scene that still needs a recording.
-- The focused run reached the missing behavior in both IDs. `help workflows` and `api all` return unknown-topic diagnostics, and command help lacks the three example lookups. Direct take playback lacks current policy authority and comparison guidance. The first review page already guides the listener through the report and remedy sequence under all three policies.
-- A separate offline smoke run verified the underlying commands for all ten workflows. It replayed the timing plan with a +520 ms line-minus-sound offset, reopened the named performance, and checked a 192,000-frame layered program with SHA-256 `47781a1af45c48b94c69c33f9bf4e18e57c5fd23b94ed778c79784f78168efa8`.
-- Implementation can extend `packages/cue/internal/entry/{help,listen,review,issues,resume,hosted,builtin_recipes}.go` and `packages/cue/internal/hosted/registry.go`. The existing receipt input storage in `packages/cue/internal/project/recording_receipt.go` can support the attachment audit's historical evidence. The retained command boundary needs no stub.
-- `CGO_ENABLED=0 GOPROXY=off fireweed verify agent-discovery --json` passed the evals gate under the ordinary `TMPDIR`. The report recorded 1,347 passing cases and nine expected failures limited to CUE-209 and CUE-210. Both saved-copy spending evals and the casting permission regression passed. Fireweed reported the five existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
-## Provenance
-
-- evals 2026-12-23T10:37:15.636537Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1356 failing=9 passing=1347
-
