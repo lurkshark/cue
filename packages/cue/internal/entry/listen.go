@@ -34,6 +34,7 @@ type listenRequest struct {
 
 type listenResult struct {
 	*project.Identity
+	*project.EditorialPolicy
 	Digest           string       `json:"digest"`
 	Stage            string       `json:"stage,omitempty"`
 	Clock            string       `json:"clock,omitempty"`
@@ -176,6 +177,7 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 	}
 	var window media.Window
 	var identity *project.Identity
+	var policy *project.EditorialPolicy
 	var report *issueReport
 	label := filepath.Base(req.file)
 	var stage string
@@ -194,12 +196,15 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 			return nil, staleTakeSource(req.file)
 		}
 		identity, label = &id, source.Ref
+		policy = source.Policy
 		if source.Stage == project.EditReviewStage || source.Stage == project.SoundStage || source.Stage == project.MixReviewStage || source.Stage == project.ProgramReviewStage || source.Stage == project.DeliveryReviewStage {
 			stage = source.Stage
 		}
 		req.projectOverride, req.projectRoot = override, p.RootPath()
 		if source.Scene != "" {
 			report = newIssueReport(req.projectRoot, source.Scene, source.Ref, source.Digest)
+		} else if source.Stage == project.DeliveryReviewStage {
+			report = newIssueReport(req.projectRoot, "", "", "")
 		}
 	} else {
 		var err error
@@ -222,7 +227,7 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 		return nil, &commandError{Code: "INVALID_LISTEN_RANGE", Message: "The selected window is empty or exceeds the source duration.", Hint: hint, Subject: req.file}
 	}
 	result := listenResult{
-		Identity: identity, Stage: stage,
+		Identity: identity, EditorialPolicy: policy, Stage: stage,
 		Digest: window.Digest, SourceSampleRate: window.SampleRate,
 		StartFrame: start, EndFrame: end, DurationMS: media.DurationMS(end-start, window.SampleRate),
 		Label: label, SampleRate: media.CompactRate, Channels: 1,

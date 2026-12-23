@@ -207,7 +207,14 @@ func editorialActions(root string, state project.Production, policy string) (aut
 func remedyActions(root string, state project.Production) (verification, remedy resumeAction, regeneration *project.Regeneration) {
 	for _, issue := range state.SelectedIssues {
 		step := selectedIssueStep(root, issueWithPlayback(root, state.Project, issue))
-		action := resumeAction{step, "agent", []string{"issues", "review"}}
+		learn := []string{"issues", "review"}
+		switch issue.Resolution.Action {
+		case "edit":
+			learn = append(learn, "proposals")
+		case "regenerate":
+			learn = append(learn, "takes", "estimate")
+		}
+		action := resumeAction{step, "agent", learn}
 		if regeneration == nil {
 			regeneration = issue.Regeneration
 		}
@@ -237,7 +244,7 @@ func productionAction(root string, state project.Production, result intakeResult
 		step := productionStep{Stage: "delivery", Task: "Listen to the saved master, then review the pending decisions and editorial work.",
 			NextArgs: result.Delivery.ListenArgs, Uncovered: result.Review[0].Uncovered}
 		step.setReviewClock(result.Review[0])
-		return resumeAction{step, "agent", []string{"review", "status"}}
+		return resumeAction{step, "agent", []string{"review", "status", "publish"}}
 	}
 	if localIssue.NextArgs != nil {
 		return localIssue
@@ -251,12 +258,12 @@ func productionAction(root string, state project.Production, result intakeResult
 	if result.DeliveryDiagnostic != nil || result.Delivery != nil && result.Delivery.Stale {
 		return resumeAction{productionStep{Stage: "delivery", NextArgs: scopedArgs(root, "render", "program"),
 			Task: "Review the changed chapters or restore any missing media, then rebuild the program explicitly."},
-			"agent", []string{"render", "status"}}
+			"agent", []string{"render", "status", "publish"}}
 	}
 	if result.Delivery == nil && state.HasBrief && len(state.Scenes) > 0 {
 		return resumeAction{productionStep{Stage: "delivery", NextArgs: scopedArgs(root, "render", "program"),
 			Task: "The selected recordings have complete reported coverage. Render the assembled program for delivery review."},
-			"agent", []string{"render", "program"}}
+			"agent", []string{"program", "render", "publish"}}
 	}
 	return resumeAction{}
 }
@@ -295,13 +302,13 @@ func productionHelp(step productionStep) []string {
 	case "brief":
 		return []string{"answer", "setup"}
 	case "casting":
-		return []string{"import voice", "import scene", "context"}
+		return []string{"cast", "reference", "import voice", "import scene"}
 	case "adaptation":
-		return []string{"context", "import scene"}
+		return []string{"adapt", "context", "import scene"}
 	case project.SceneAwaitingRecording:
-		return []string{"import take", "check"}
+		return []string{"import take", "check", "estimate"}
 	case "review", project.SceneRecorded:
-		return []string{"review", "listen"}
+		return []string{"review", "listen", "issue", "test-line"}
 	default:
 		return []string{"status", "context"}
 	}
@@ -313,9 +320,9 @@ func sceneContextHelp(scene project.SceneContext) []string {
 	case scene.Readiness == project.SceneRetired:
 		learn = append(learn, "restore")
 	case scene.Draft:
-		learn = append(learn, "import scene", "import voice")
+		learn = append(learn, "adapt", "import scene", "cast", "import voice")
 	case len(scene.Review) > 0:
-		learn = append(learn, "review", "listen", "decide")
+		learn = append(learn, "review", "listen", "issue", "test-line", "decide")
 	default:
 		learn = append(learn, "import take", "check")
 	}

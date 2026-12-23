@@ -25,6 +25,7 @@ type helpEntry struct {
 }
 
 var helpEntries = []helpEntry{
+	workflowHelp,
 	{
 		"help", []string{"cue help [TOPIC]", "cue COMMAND --help", "cue --help"},
 		"Read workflow help from any directory. Use a command name or an import topic.",
@@ -60,7 +61,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"reel", []string{sampleReelUsage, manualReelUsage},
-		"Compare recurring sounds or manually chosen excerpts in stereo with 180 ms gaps. Pass the manifest from the matching program render to locate known placements, including their room settings and reflections. Waveform matches are approximate. Add context in whole milliseconds before the onset and after the direct sound or reflection tail. Manual positions play in the supplied order. Use --match-level to match sample peaks while preserving stereo balance. Use --out with a fresh directory to save the whole reel as reel.wav.",
+		"Compare recurring sounds or manually chosen excerpts in stereo with 180 ms gaps. Pass the manifest from the matching program render to locate known placements, including their room settings and reflections. Waveform matches are approximate. Add context in whole milliseconds before the onset and after the direct sound or reflection tail. Manual positions play in the supplied order. Use --match-level to match sample peaks while preserving stereo balance. Use --out with a fresh directory to save the whole reel as reel.wav. Run cue api examples.recurring_sound for a preview of the same dry sound in two locations.",
 		[]string{"cue reel master.wav bell.wav --program program.json --before-ms 100 --after-ms 350 --out bell-reel", "cue reel take.wav --at 200 --at 1200 --duration-ms 350 --match-level"},
 	},
 	{
@@ -95,8 +96,8 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"api", []string{"cue api [TOPIC]", "cue [--project DIR] api recipes|libraries"},
-		"Browse Starlark families, signatures, return types, units, modes, and runnable examples from any directory. Use cue api limits to see the effective run and eval ceilings. In a project, cue api recipes lists registered recipes and cue api libraries lists current library files.",
-		[]string{"cue api", "cue api limits", "cue api project", "cue api Scene.take", "cue api report", "cue api recipes", "cue api libraries"},
+		"Browse Starlark families, signatures, return types, units, modes, and runnable examples from any directory. Use cue api all for the full index, cue api examples for the embedded preview scripts, and cue api limits for the effective run and eval ceilings. In a project, cue api recipes lists registered recipes and cue api libraries lists current library files.",
+		[]string{"cue api", "cue api all", "cue api examples", "cue api limits", "cue api project", "cue api Scene.take", "cue api report", "cue api recipes", "cue api libraries"},
 	},
 	{
 		"import", []string{importSourceUsage, importVoiceUsage, importSceneUsage, importDocumentUsage, importTakeUsage, importTranscriptUsage, importReceiptUsage, importAuditionUsage, importStrategyUsage},
@@ -173,7 +174,7 @@ var helpEntries = []helpEntry{
 			"cue [--project DIR] reference take:ID --voice ID --purpose listening",
 			"cue [--project DIR] reference --voice ID --withdraw-generation --base REV --reason TEXT",
 		},
-		"Attach a caller-relative or absolute WAV or MP3 to a voice. Use listening for local comparison with a file or a verified audition take. Use generation with explicit --permit-generation to make the whole take eligible for external use. To withdraw that permission, substitute the current project revision from cue show voice:ID for r42.",
+		"Attach a caller-relative or absolute WAV or MP3 to a voice. Use listening for local comparison with a file or a verified audition take. Use generation with explicit --permit-generation to make the whole take eligible for external use. To withdraw that permission, substitute the current project revision from cue show voice:ID for r42. Run cue api examples.voice_attachments to audit selected takes against current attachment digests.",
 		[]string{
 			"cue reference rehearsal.wav --voice narrator --purpose listening",
 			"cue reference approved.wav --voice narrator --purpose generation --permit-generation",
@@ -248,7 +249,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"issue", []string{issueUsage},
-		"File a defect using one UTF-8 JSON object at a caller-relative or absolute path. Supply a bare id, the exact retained ref, its digest in audio_sha256, and its stage. Use raw for take:ID or edited for a committed edit:ID. Supply start_ms and end_ms as a half-open interval on the cited audio's clock. Describe the intended result in expected, what you heard in observed, and the concrete listening evidence in evidence. Offer at least two distinct remedies from edit, regenerate, and accept as objects with action, rationale, and optional JSON booleans significant and additional_spend. Set the flags to true for a significant change or extra spending. Omitted flags default to false. Put one offered action in recommendation. Key tradeoffs by the offered actions and give quality, continuity, performance_risk, and cost for each. Use listen_args to replay the evidence and follow any playback next_args to hear the remainder. To supersede a resolved issue, supply its bare ID in supersedes.",
+		"File a defect using one UTF-8 JSON object at a caller-relative or absolute path. Supply a bare id, the exact retained ref, its digest in audio_sha256, and its stage. Use raw for take:ID or edited for a committed edit:ID. Supply start_ms and end_ms as a half-open interval on the cited audio's clock. Describe the intended result in expected, what you heard in observed, and the concrete listening evidence in evidence. Offer at least two distinct remedies from edit, regenerate, and accept as objects with action, rationale, and optional JSON booleans significant and additional_spend. Set the flags to true for a significant change or extra spending. Omitted flags default to false. Put one offered action in recommendation. Key tradeoffs by the offered actions and give quality, continuity, performance_risk, and cost for each. Use listen_args to replay the evidence and follow any playback next_args to hear the remainder. To supersede a resolved issue, supply its bare ID in supersedes. Run cue api examples.repair for a three-option private audition.",
 		[]string{"cue issue 01 bell-issue.json", "cue issues bell-overlap"},
 	},
 	{
@@ -356,7 +357,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"sync-cost", []string{syncCostUsage, syncPendingUsage},
-		"Look up an unsettled OpenRouter job by its retained generation ID using OPENROUTER_API_KEY. Cue rounds the verified USD cost up to whole micros and reconciles the hold. A settled job returns its recorded cost. Use --pending to check all eligible jobs in one pass, or add --wait with positive whole seconds to poll delayed billing within a shared deadline. The batch lists settled, skipped, and outstanding jobs. For a job without an OpenRouter generation ID, verify the actual cost with the provider and use cue charge.",
+		"Look up an unsettled OpenRouter job by its retained generation ID using OPENROUTER_API_KEY. Cue rounds the verified USD cost up to whole micros and reconciles the hold. A settled job returns its recorded cost. Use --pending to check all eligible jobs in one pass, or add --wait with positive whole seconds to poll delayed billing within a shared deadline. The batch lists settled, skipped, and outstanding jobs. Use cue jobs to obtain the retained job ref. For a job without an OpenRouter generation ID, verify the actual cost with the provider and use cue charge.",
 		[]string{"cue sync-cost job:j_28", "cue sync-cost --pending", "cue sync-cost --pending --wait 4"},
 	},
 	{
@@ -438,7 +439,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"decide", []string{decideUsage, decideIssueUsage},
-		"Review a script:ID, voice:ID, take:ID, or scene:ID and use its current token from cue status. Approve the current inputs, request a revision, or add a note. A note preserves the current verdict and refreshes the token. A scene requires approvals of its script, used voices, and usable selected takes. For a delivery:ID, report the producer’s approval or revision request with --actor producer. Get a historical delivery’s token from cue history delivery:ID. Use --actor agent for your own decision or --actor producer to report a producer choice. For issue:ID, choose an offered remedy with the issue_version from cue issues ID and a nonblank reason. The issue form defaults to agent. Consultative policy requires the producer for every remedy. Delegated policy requires the producer for significant changes and extra spending. Autonomous choices stay within the brief, and purchases require separate authorization. A policy change reopens a selected issue for a new decision.",
+		"Review a script:ID, voice:ID, take:ID, or scene:ID and use its current token from cue status. Approve the current inputs, request a revision, or add a note. A note preserves the current verdict and refreshes the token. A scene requires approvals of its script, used voices, and usable selected takes. For a delivery:ID, report the producer’s approval or revision request with --actor producer. Get a historical delivery’s token from cue history delivery:ID. Use --actor agent for your own decision or --actor producer to report a producer choice. For issue:ID, choose an offered remedy with the issue_version from cue issues ID as --revision and a nonblank reason. The issue form defaults to agent. Consultative policy requires the producer for every remedy. Delegated policy requires the producer for significant changes and extra spending. Autonomous choices stay within the brief, and purchases require separate authorization. A policy change reopens a selected issue for a new decision.",
 		[]string{`cue decide script:01 "$TOKEN" approve --reason "The producer accepted the wording" --actor producer`,
 			`cue decide issue:bell-overlap edit --revision "$ISSUE_VERSION" --reason "Preserve the delivery and fade the bell tail"`},
 	},
@@ -500,6 +501,7 @@ func rootHelp() any {
 		Topics:    topics,
 		Discovery: "Cue searches upward from the physical working directory and opens the nearest .cue/project.json marker. Use --project PATH to select an exact root. Use cue init PATH to create a project. Help works from any directory.",
 		Workflow: []string{
+			"Use cue help workflows for a guided route with sample commands from adaptation through delivery and billing recovery.",
 			"Start with cue init and cue import source. Use cue next to work through the producer interview, then cue setup --preview and cue setup to review and freeze the brief.",
 			"Use cue help adapt to plan the adaptation and cue help direct to find direction and prompt examples.",
 			"Use cue status to see scene readiness and cue context to adapt and cast a scene from its brief and source. Use cue help import scene and cue help import voice for the JSON formats.",

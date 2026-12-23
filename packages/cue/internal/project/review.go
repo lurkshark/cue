@@ -45,6 +45,7 @@ type ReviewPage struct {
 type ReviewSource struct {
 	Ref, Scene, Stage string
 	media.ProbeResult
+	Policy   *EditorialPolicy `json:"-"`
 	take     *Take
 	edit     *PerformanceEdit
 	mix      *placementMix
@@ -102,6 +103,14 @@ func (p *Project) ShowReviewSource(ref string) (Identity, ReviewSource, error) {
 	source, err := tx.reviewSource(ref)
 	if err != nil {
 		return Identity{}, ReviewSource{}, err
+	}
+	if source.Scene != "" || source.Stage == DeliveryReviewStage {
+		interview, err := tx.interview()
+		if err != nil {
+			return Identity{}, ReviewSource{}, err
+		}
+		policy := interview.Policy()
+		source.Policy = &policy
 	}
 	id, err := tx.identity(p.initial)
 	return id, source, err

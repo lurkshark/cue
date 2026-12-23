@@ -117,13 +117,12 @@ func openReviewPage(p *project.Project, ref string, number int64, handles audioH
 	if diagnostic := handles.store(handle, receipt); diagnostic != nil {
 		return nil, diagnostic
 	}
-	var policy *project.EditorialPolicy
 	guidance := reviewExportGuidance
 	if page.TimeMap != nil || page.Source.Stage == project.DeliveryReviewStage {
 		guidance += " Use absolute milliseconds on the cited audio's timeline for heard reports."
 	}
 	if number == 1 {
-		policy = &page.Policy
+		result.EditorialPolicy = &page.Policy
 		guidance += " " + firstReviewGuidance
 	}
 	if page.EndFrame < page.Source.Frames {
@@ -132,7 +131,6 @@ func openReviewPage(p *project.Project, ref string, number int64, handles audioH
 	result.Guidance = guidance
 	return struct {
 		listenResult
-		*project.EditorialPolicy
 		Ref                 string                       `json:"ref"`
 		Scene               string                       `json:"scene"`
 		Page                int64                        `json:"page"`
@@ -144,7 +142,7 @@ func openReviewPage(p *project.Project, ref string, number int64, handles audioH
 		ListenArgs          []string                     `json:"listen_args"`
 		PronunciationChecks []project.PronunciationCheck `json:"pronunciation_checks,omitempty"`
 	}{
-		result, policy, ref, page.Source.Scene, number, page.CueIDs, page.Transitions, page.TimeMap, handle, receipt.ExpiresAt,
+		result, ref, page.Source.Scene, number, page.CueIDs, page.Transitions, page.TimeMap, handle, receipt.ExpiresAt,
 		[]string{"listen", handle, "--out", "<path>"}, page.PronunciationChecks,
 	}, nil
 }

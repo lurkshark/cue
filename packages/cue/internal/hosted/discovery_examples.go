@@ -1,0 +1,28 @@
+package hosted
+
+import _ "embed"
+
+//go:embed examples/repair.star
+var repairExample string
+
+//go:embed examples/recurring_sound.star
+var recurringSoundExample string
+
+//go:embed examples/voice_attachments.star
+var voiceAttachmentsExample string
+
+var discoveryExamples = []Symbol{
+	previewExample("examples.repair", "Audition three different pause lengths around a synthetic timing defect.",
+		"Create a ready integrated scene 01 with an unedited synthetic performance WAV at least 3 seconds long. Use rehearsal signal or room tone at 1000–1200 ms and treat the join at 1400 ms as the defect.", repairExample),
+	previewExample("examples.recurring_sound", "Compare the same dry sound with interior and exterior treatments.",
+		"Create scenes 01 and 02. Set location to Sorting Office and exterior to false in scene 01, and location to Open Pier and exterior to true in scene 02. Import one short, audible synthetic bell WAV with cue sound bell bell.wav. Use about 320 ms of audio for a short strike.", recurringSoundExample),
+	previewExample("examples.voice_attachments", "Audit selected performances for superseded generation attachment digests.",
+		"Create an integrated project with a voice named pilot and ready scenes that use it. Permit a synthetic reference and import a synthetic performance in scene 01. Use cue compile to export the exact request and bind it to that selected take with cue import receipt. Then permit a different synthetic WAV. Import a local selected performance for pilot in scene 02 or 03 without a receipt. Use cue help import receipt for the JSON shape. Optionally bind another receipt after the change to see how a current attachment is handled.", voiceAttachmentsExample),
+}
+
+func previewExample(name, description, requires, script string) Symbol {
+	return Symbol{
+		Name: name, Signature: "cue run -", Returns: "preview receipt", Description: description,
+		Modes: []string{"run"}, Examples: []Example{{Args: []string{"run", "-"}, Stdin: script, Requires: requires}},
+	}
+}

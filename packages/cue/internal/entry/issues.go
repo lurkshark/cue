@@ -32,24 +32,31 @@ func newIssueReport(root, scene, ref, digest string) *issueReport {
 	report := &issueReport{
 		Scene: scene, Ref: ref, AudioSHA256: digest,
 		MissingInputs: []string{"id", "start_ms", "end_ms", "expected", "observed", "evidence", "remedies", "recommendation", "tradeoffs"},
-		Guidance:      "Replace <file> with a JSON report. Use milliseconds on the cited take's source clock where you heard the defect. Supply what you expected, what you observed, and the listening evidence. See cue help issue for the remedy and tradeoff fields.",
 	}
+	clock := "the cited take's source clock"
 	if ref == "" {
 		report.MissingInputs = append(report.MissingInputs, "ref", "audio_sha256", "stage")
-		report.Guidance += " Identify the retained take you heard and use its digest and raw stage."
 	} else if strings.HasPrefix(ref, project.PlacementMixPrefix) {
 		report.Stage = project.MixReviewStage
-		report.Guidance = "Replace <file> with a JSON report. Use milliseconds on the cited scene mix's clock. Supply what you expected, what you observed, and the listening evidence. See cue help issue for the remedy and tradeoff fields."
+		clock = "the cited scene mix's clock"
 	} else if strings.HasPrefix(ref, project.EditPrefix) {
 		report.Stage = project.EditReviewStage
-		report.Guidance = "Replace <file> with a JSON report. Use milliseconds on the cited committed edit's clock. Supply what you expected, what you observed, and the listening evidence. See cue help issue for the remedy and tradeoff fields."
+		clock = "the cited committed edit's clock"
 	} else {
 		report.Stage = project.RawReviewStage
+	}
+	report.Guidance = "Replace <file> with a JSON report. Copy the citation and supply a bare id, half-open start_ms and end_ms on " + clock +
+		", plus expected, observed, and listening evidence."
+	if ref == "" {
+		report.Guidance += " Identify the retained take and use its ref, audio_sha256, and raw stage."
 	}
 	if scene == "" {
 		scene = "<scene>"
 		report.Guidance += " Replace <scene> with the scene of the cited take."
 	}
+	report.Guidance += " Compare an edit, regeneration with revised direction, and acceptance where appropriate. Supply at least two remedies as objects with action and rationale, and add significant or additional_spend as true where applicable." +
+		" Set recommendation to one offered action. Key tradeoffs by action, each with quality, continuity, performance_risk, and cost. Weigh the performance risk of losing a good reading." +
+		" Run issue_args to file, use listen_args to replay the evidence, and record the choice with cue decide issue:ID using the returned issue_version as --revision and a reason under the current editorial policy."
 	report.IssueArgs = scopedArgs(root, "issue", scene, "<file>")
 	return report
 }
@@ -135,7 +142,7 @@ func selectedIssueStep(root string, issue issuePlayback) productionStep {
 	}
 	switch issue.Resolution.Action {
 	case "edit":
-		step.Task = "Audition the cited passage" + subject + " as a baseline. After editing, audition the changed passage in context and verify it against the reported expectation."
+		step.Task = "Audition the cited passage" + subject + " as a baseline. Use cue api examples.repair for a private comparison. After editing, audition the changed passage in context and verify it against the reported expectation."
 		if issue.RepairRef != "" {
 			const contextMS = 350
 			window := issue.RepairWindow

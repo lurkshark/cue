@@ -84,6 +84,7 @@ func (h audioHandles) issue(req listenRequest, result listenResult) (any, *comma
 		result.NextArgs[1] = path
 	}
 	result.AudioURL = ""
+	result.EditorialPolicy = nil // The authority in the immediate reply belongs to that request's snapshot.
 	receipt := playbackReceipt{listenResult: result, Source: []byte(path), ExpiresAt: reply.ExpiresAt, TakeRef: takeRef}
 	if diagnostic := h.store(reply.Handle, receipt); diagnostic != nil {
 		return nil, diagnostic

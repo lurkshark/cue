@@ -59,6 +59,14 @@ func (c *catalogTx) generationBinding(voice string, change *generationChange) (*
 	return ref, ref.filename(), nil
 }
 
+func (v *Inspection) VoiceGenerationDigest(voice string) (string, error) {
+	ref, _, err := v.tx.generationBinding(voice, v.generation)
+	if err != nil || ref == nil {
+		return "", err
+	}
+	return ref.Digest, nil
+}
+
 type ReferenceSummary struct {
 	Slot   string `json:"slot"`
 	Voice  string `json:"voice"`

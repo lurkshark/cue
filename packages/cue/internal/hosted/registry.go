@@ -165,6 +165,8 @@ c.propose()`, programPrerequisite, projectCandidate),
 	{"Voice", []member{
 		withPrerequisite(identity(`project.voice("narrator").id`), "Import a voice card with ID narrator."),
 		withPrerequisite(revision(`project.voice("narrator").revision`), "Import a voice card with ID narrator."),
+		withPrerequisite(property("generation_digest", "string | None", "WAV digest of the active generation binding, when present.",
+			`project.voice("narrator").generation_digest`, "", voiceGenerationDigest), "Import a voice card with ID narrator."),
 		withPrerequisite(property("direction", "string", "Voice direction. Assign a nonblank value to stage a change in cue run.",
 			`project.voice("narrator").direction`, "", voiceDirection), "Import a voice card with ID narrator."),
 		runMember("set_reference", "set_reference(take: Take, purpose: string)", "None",
@@ -264,6 +266,7 @@ report(i.verify("pass", r["ref"], r["start_ms"], r["end_ms"], version=i.issue_ve
 	{"Take", []member{
 		lookup("marker", "name", "Marker", "Reference a named point on this take for Scene.place. Use cue mark to confirm the point.",
 			`project.scene("01").take("performance").marker("door-opens")`, "Select a performance take in scene 01 and confirm door-opens with cue mark.", takeMarker),
+		takeRequestReferencesMember(),
 		withPrerequisite(property("audio", "Audio", "Read the retained recording as immutable 48 kHz stereo audio.",
 			`project.scene("01").take("performance").audio`, "48 kHz working frames", takeAudio),
 			"Select a performance take in scene 01."),
@@ -486,16 +489,27 @@ func editJoinsMember() member {
 	return withPrerequisite(m, "Select an integrated performance in scene 01.")
 }
 
+func takeRequestReferencesMember() member {
+	m := property("request_references", "list[dict] | None",
+		"Return voice, slot, and attachment digest from the latest bound request receipt. None indicates a take without a receipt. An empty list indicates a request with no attachments.",
+		`project.scene("01").take("performance").request_references()`, "", takeRequestReferences)
+	m.Signature = "request_references()"
+	return withPrerequisite(m, "Select a performance take in scene 01.")
+}
+
 func FamilyNames() []string {
 	names := make([]string, 0, len(families)+3)
 	for _, f := range families {
 		names = append(names, f.name)
 	}
-	return append(names, reportSymbol.Name, listenSymbol.Name, "limits", "treatments")
+	return append(names, reportSymbol.Name, listenSymbol.Name, "limits", "treatments", "examples")
 }
 
-// Symbols returns the whole registry for an empty topic.
+// Symbols returns the whole registry for an empty topic or all.
 func Symbols(topic string) []Symbol {
+	if topic == "all" {
+		topic = ""
+	}
 	var symbols []Symbol
 	for _, f := range families {
 		for _, m := range f.members {
@@ -512,6 +526,11 @@ func Symbols(topic string) []Symbol {
 	}
 	if topic == "" || topic == listenSymbol.Name {
 		symbols = append(symbols, listenSymbol)
+	}
+	for _, example := range discoveryExamples {
+		if topic == "" || topic == "examples" || topic == example.Name {
+			symbols = append(symbols, example)
+		}
 	}
 	return symbols
 }

@@ -2,6 +2,7 @@ package project
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -188,6 +189,31 @@ func (c *catalogTx) recordingReceiptHistory(takeID string) ([]RecordingReceipt, 
 		receipts = append(receipts, receipt)
 	}
 	return receipts, rows.Err()
+}
+
+// TakeRequestReferences returns metadata from the latest receipt bound to this
+// take. A nil slice identifies a take with no receipt, while an empty nonnil
+// slice identifies a request that used no attachments.
+func (v *Inspection) TakeRequestReferences(take Take) ([]ReferenceSummary, error) {
+	if v.tx == nil || !v.tx.hasRecordingReceipts {
+		return nil, nil
+	}
+	var receipt RecordingReceipt
+	var body string
+	err := v.tx.QueryRow(`SELECT request_digest, provider, audio_sha256, inputs FROM recording_receipts
+		WHERE take_id = ? ORDER BY position DESC LIMIT 1`, strings.TrimPrefix(take.Ref, TakePrefix)).
+		Scan(&receipt.RequestDigest, &receipt.Provider, &receipt.AudioSHA256, &body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var inputs compiledRequestInputs
+	if json.Unmarshal([]byte(body), &inputs) != nil || !inputs.verifies(receipt, take) {
+		return nil, sceneProblem(ErrRecordingReceipt, take.Ref, "the retained request receipt disagrees with the take or request identity")
+	}
+	return inputs.Request.referenceSummaries(), nil
 }
 
 func (inputs compiledRequestInputs) verifies(receipt RecordingReceipt, take Take) bool {

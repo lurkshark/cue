@@ -632,6 +632,12 @@ When actions compete, Cue MUST preserve any playable delivery link and prioritiz
 ### CUE-208
 Expose the relevant scene, current media stage and time units, missing inputs, related decisions, cost exposure and targeted help topics. Replaying a suggested read-only action in a new process MUST target that same project revision or identify the conflict. Missing assets or obsolete previews MUST yield recovery actions without automatic purchase. Skip retired work and its reviews while surfacing any outstanding financial exposure. Preserve old deliveries and identify outdated membership.
 
+### CUE-209
+Cue MUST expose discoverable paths for adaptation, casting, optional term quotes, timing pairs, pre-retake preservation, issue choice, correction, layered assembly, publication and billing recovery. Supply at least one concrete safe command per workflow with placeholders distinguished from valid arguments. Explain the four independent authority checks. A first-time listener MUST be able to reach the remedy comparison and decision flow directly from playback without a preexisting issue.
+
+### CUE-210
+Offer executable embedded examples for a three-option repair, a location-dependent recurring sound and an audit of outdated voice attachments. Examples MUST run on documented synthetic data in preview without grants or prior scripts. Return labeled evidence and a bounded summary. Provide one-step lookup from related command help.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1561,3 +1567,13 @@ Expose the relevant scene, current media stage and time units, missing inputs, r
 - operational-resume: Targeted help appears in `learn` as help topics or complete `cue help` commands. Project `status` and a scene's `context` use the existing `billing` shape when applicable. A retired scene's attempts remain visible in project billing.
 
 - operational-resume: Read-only resume actions carry an absolute project directory and `--expect PROJECT REVISION`. A mismatch returns `STALE_RESUME_REVISION`. Delivery playback links use retained delivery references so earlier masters stay addressable across content revisions.
+
+- agent-discovery: Workflow help uses the command-help `examples` format for literal sample invocations. The sample production uses scene `01`, dialogue cue `opening` with the phrase `river gate`, and sound cue `bell`. The timing example gives both raw positions, and the preservation example names the current performance. Commands that need a live issue version, render reference, or job reference explain how to obtain the value.
+
+- agent-discovery: `cue api all` indexes the embedded preview examples as `examples.repair`, `examples.recurring_sound`, and `examples.voice_attachments`. Help for `issue`, `reel`, and `reference` links to the respective API topic, which gives the runnable `args` and `stdin` and describes the synthetic prerequisites in `requires`.
+
+- agent-discovery: The repair example uses a synthetic performance in scene `01` and returns three individually labeled options with matching summary labels. The recurring sound example uses one dry `bell` asset and auditions the same sound in `Sorting Office` and `Open Pier` with distinct treatment based on the scenes' location metadata.
+
+- agent-discovery: The voice attachment audit reports the selected takes with superseded attachment digests in `outdated` and local takes without a request receipt in `unassessed`. Evidence identifies the scene and take, and outdated rows include `used_digest` and `current_digest` for the audited `voice`.
+
+- agent-discovery: The attachment audit uses the most recently bound receipt when a take has several. It shows the first 20 rows per category in scene order and includes the full counts.
