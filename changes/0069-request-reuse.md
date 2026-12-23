@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261223T034436-84daa3c835a48c6299da3b5e
 ---
 
 ## Motivation
@@ -16,13 +18,13 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 5, 9–
 
 ## Added
 
-### new:request-reuse-matching
+### CUE-171
 Cue MUST match a compiled request and recording only after recomputing request and byte identities and checking decode. Report per-job matched, missing, stale and invalid distinctly. An external take without a receipt stays playable and unassessed for remote reuse. Reject mismatched receipts without binding them.
 
-### new:request-reuse-reuse
+### CUE-172
 Reverting a prompt MUST rediscover an intact matching earlier recording. Detect identical jobs across scenes without duplicate work. Changing a listening sample or local edit leaves request identities unchanged. Changing a permitted generation attachment MUST list only dependent speakers, scenes, recordings and downstream review impact. Withdrawing permission blocks fresh compilation for dependent roles. Preserve existing takes and historical receipts without treating them as current authorization.
 
-### new:request-reuse-glossary
+### CUE-173
 For compiled jobs, setting or removing a pronunciation MUST preview the exact changed and reusable requests by job and the associated approval and review impact. Unaffected sound jobs remain reusable. An unchanged spoken result preserves the request. Report conflicts between pronunciation and acting tags before applying.
 
 ## Modified
@@ -30,3 +32,18 @@ For compiled jobs, setting or removing a pronunciation MUST preview the exact ch
 ## Removed
 
 ## Decisions
+
+- Receipt input uses `request` for one full job object from the compile export, `provider` for its provider route, and `audio_sha256` for the original recording bytes. A mismatch returns `INVALID_RECORDING_RECEIPT` with the take reference as subject, and take history exposes validated receipt summaries under `receipts` with `request_digest`, `provider`, and `audio_sha256`.
+- For compiled jobs, plan and check expose `request_digest` and `request_status` with values `matched`, `missing`, `stale`, `invalid`, or `unassessed`. A matched row gives `request_take`, which can identify an earlier take or one from an identical job in another scene while `check` continues to report the local selection and its integrity in `take` and `status`.
+- Impact recording rows expose `before_request_digest` and `after_request_digest` when the respective request compiles. Generation attachment and withdrawal results expose the usual `impact` object with the affected speaker references in `affected_voices`.
+
+## Notes
+
+- `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(171|172|173)_' -count=1 -v` built and produced fail-first evidence for all three IDs. CUE-171's plan and check lacked reuse states and receipt imports returned `USAGE`. CUE-172's generation attachment result lacked request and review impact, and the reversion and cross-scene tests stopped at the unavailable receipt import. CUE-173's set and removal previews lacked exact request digests for the performance and four sound jobs.
+- The baseline passed the listening-sample and local-edit identity check, the unchanged spoken reading check, and the acting-tag conflict check. The pronunciation scenario also reached the committed change and confirmed the expected approval token changes and unchanged sound request digests. All fixtures use local WAVs, compile exports, and the injected offline transport.
+- Implementation can extend `packages/cue/internal/entry/compile.go` and `run.go` for plan, check, and receipt routing, and `packages/cue/internal/project/compile_scene.go`, `recording.go`, and `recording_check.go` for matching and persistence. The existing `reference.go`, `generation_reference.go`, `impact.go`, and `glossary.go` paths are writable for attachment and pronunciation impact. The retained `api.go` boundary needs no stub or interface change.
+- `CGO_ENABLED=0 GOPROXY=off fireweed verify request-reuse` passed the evals phase with the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
+## Provenance
+
+- evals 2026-12-23T03:56:12.167695Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1111 failing=11 passing=1098
+
