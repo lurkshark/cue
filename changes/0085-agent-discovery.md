@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: audit
 run: 20261223T102030-adba4cb422a626139e7eda7b
 ---
 
@@ -43,11 +43,7 @@ Offer executable embedded examples for a three-option repair, a location-depende
 - A separate offline smoke run verified the underlying commands for all ten workflows. It replayed the timing plan with a +520 ms line-minus-sound offset, reopened the named performance, and checked a 192,000-frame layered program with SHA-256 `47781a1af45c48b94c69c33f9bf4e18e57c5fd23b94ed778c79784f78168efa8`.
 - Implementation can extend `packages/cue/internal/entry/{help,listen,review,issues,resume,hosted,builtin_recipes}.go` and `packages/cue/internal/hosted/registry.go`. The existing receipt input storage in `packages/cue/internal/project/recording_receipt.go` can support the attachment audit's historical evidence. The retained command boundary needs no stub.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify agent-discovery --json` passed the evals gate under the ordinary `TMPDIR`. The report recorded 1,347 passing cases and nine expected failures limited to CUE-209 and CUE-210. Both saved-copy spending evals and the casting permission regression passed. Fireweed reported the five existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
-## Audit
-
-No findings; checked CUE-209, CUE-210
 ## Provenance
 
 - evals 2026-12-23T10:37:15.636537Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1356 failing=9 passing=1347
-- audit 2026-12-23T10:37:48.423031Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
