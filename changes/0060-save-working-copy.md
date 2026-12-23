@@ -1,6 +1,7 @@
 ---
+audit_rounds: 1
 module: cue
-phase: audit
+phase: evals
 run: 20261223T001208-b7e765831abc10099d0998b5
 ---
 
@@ -46,7 +47,11 @@ Copy pending comparisons with their complete frozen evidence. Applicable choices
 - `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(148|149|150|151)_' -count=1` built and produced the expected fail-first results for all four IDs. The seven top-level tests reached the save command after creating their prerequisite state. The current parser returns `USAGE` for `--save` before the staged execution, repair authorization, or evidence validation can run.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify save-working-copy` passed the evals phase with existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
 - The retained facade builds without a stub. Save parsing and execution can extend `packages/cue/internal/entry/hosted.go`, and revision lookup can extend `packages/cue/internal/entry/run.go`. The save transaction, frozen evidence and remapping belong in writable files under `packages/cue/internal/project`, alongside the catalog, run commit, proposal, recipe and media stores. Direct audition retention can use `packages/cue/internal/entry/hosted_audio.go`.
+## Audit
+
+- CUE-148: "No inherited live grant or duplicated spendable balance." - No assertion checks that the saved copy cannot use the parent's live spending grant or that saving leaves the total spendable balance unchanged across both projects.
 ## Provenance
 
 - evals 2026-12-23T00:22:04.52067Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=998 failing=11 passing=987
+- audit 2026-12-23T00:22:34.890146Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
