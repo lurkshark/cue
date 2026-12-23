@@ -70,6 +70,11 @@ var builtinStrategies = []Strategy{
 	layeredPreset("layered-fal@1", fal, falModel),
 }
 
+// SpeechPricingModels returns the model IDs used by the supported speech routes.
+func SpeechPricingModels() (openRouterSeed, openRouterDrama, falSeed string) {
+	return seedModel, dramaModel, falModel
+}
+
 func integratedPreset(id, via, model string) Strategy {
 	references := "Use a permitted WAV generation reference for each speaking voice in cast order."
 	if via == fal {

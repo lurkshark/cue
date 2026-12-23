@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261223T061132-4e42ad125dba8c2bc2017aa6
 ---
 
@@ -32,6 +32,7 @@ Missing credentials for authenticated calls, invalid currency or units, absent m
 - The receipt identifies the `provider` and lists remote `rates` with `model` for OpenRouter or `endpoint_id` for fal, plus `currency`, `unit`, and `unit_price` in currency units. The separate `offline` object gives the historical `rate_preset`, `seed_micros_per_second`, and `drama_micros_per_utf8_byte`.
 - OpenRouter's USD rates use Seed `pricing.completion` per output `second` and Drama `pricing.prompt` per input `character`. Accept fal Seed USD rates per `second` or `minute` and report the provider's billing unit.
 - Pricing errors identify the provider in `error.subject`. Missing fal credentials point to `FAL_KEY`, and missing catalog entries identify the model or endpoint to check. A lookup reads at most 1 MiB of response data plus one byte to detect overflow, with a five-second deadline through the body read.
+- Multiple catalog entries for the same configured model or endpoint return an ambiguity diagnostic.
 
 ## Notes
 
@@ -39,6 +40,8 @@ Missing credentials for authenticated calls, invalid currency or units, absent m
 - The synthetic input shapes follow the [OpenRouter speech pricing documentation](https://openrouter.ai/docs/guides/overview/multimodal/tts#pricing) and [fal unit pricing documentation](https://fal.ai/docs/documentation/model-apis/pricing#unit-prices-by-endpoint). All amounts and credentials in the evals are synthetic.
 - `packages/cue/internal/entry/run.go` and `help.go` are implementation-writable for both IDs. A disposable handler can use `RunWith`'s existing environment and transport parameters for catalog access and diagnostics. `packages/cue/internal/project/strategy.go` and `script_forecast.go` are writable sources for configured model IDs and historical rates. The retained facade already supplies the dependencies, so no stub is needed.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify provider-prices` passed the evals phase with the final fixtures. Fireweed reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
+- `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_18[67]_' -count=1` passed both assigned IDs. The synthetic fixtures verified request shape, credential handling, redirect rejection, the response byte cap, the body-read deadline, and equivalent offline forecasts before and after lookups.
+- `CGO_ENABLED=0 GOPROXY=off fireweed verify provider-prices` passed the implementation phase with the same five existing B02 case-count warnings.
 ## Audit
 
 No findings; checked CUE-186, CUE-187
@@ -46,4 +49,5 @@ No findings; checked CUE-186, CUE-187
 
 - evals 2026-12-23T06:21:46.558563Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1199 failing=22 passing=1172
 - audit 2026-12-23T06:22:18.037284Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-23T06:27:20.642916Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1199 failing=0 passing=1194
 

@@ -17,6 +17,16 @@ const (
 	maxSeedForecastMS = (math.MaxInt64 * 2 / 3) * 1000 / seedMicrosPerSecond
 )
 
+type HistoricalPricing struct {
+	RatePreset          string `json:"rate_preset"`
+	SeedMicrosPerSecond int64  `json:"seed_micros_per_second"`
+	DramaMicrosPerByte  int64  `json:"drama_micros_per_utf8_byte"`
+}
+
+func HistoricalPrices() HistoricalPricing {
+	return HistoricalPricing{historicalRatePreset, seedMicrosPerSecond, dramaMicrosPerByte}
+}
+
 type ScriptForecast struct {
 	RatePreset      string                `json:"rate_preset"`
 	Scenes          []scriptForecastScene `json:"scenes"`

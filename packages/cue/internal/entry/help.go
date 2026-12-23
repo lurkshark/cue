@@ -330,6 +330,11 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 		[]string{"cue estimate scene:01", "cue estimate --script"},
 	},
 	{
+		"prices", []string{pricesUsage},
+		"Look up USD rates for Cue's supported speech models from any directory. OpenRouter's speech catalog is public. fal uses FAL_KEY from the environment. The receipt gives each provider billing unit and the historical rates used by offline estimates. Requests contain only catalog selectors and the required fal authentication.",
+		[]string{"cue prices openrouter", "cue prices fal"},
+	},
+	{
 		"plan", []string{"cue [--project DIR] plan SCENE"},
 		"Show the ordered job IDs, request digests, and recording reuse for a ready scene. A matched request identifies a verified take, which may be an alternate or belong to another scene. Use cue check for the current local selection. Supply a bare scene ID or scene:ID. Integrated Seed requires a verified, permitted generation reference for each speaking voice. Layered Drama requires fish_id on each speaking voice card and adds isolated effect and ambience jobs when routes are configured.",
 		[]string{"cue plan 01"},

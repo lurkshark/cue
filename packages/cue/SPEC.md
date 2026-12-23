@@ -563,6 +563,12 @@ OpenRouter speech bodies MUST carry model, input, response_format mp3 and provid
 ### CUE-185
 fal Seed MUST use endpoint bytedance/seed-audio-1.5/text-to-audio, prompt, output_format mp3 and ordered audio_urls for permitted WAVs. Enforce at most six references, each 2–30 seconds and at most 15 MB. Reject incompatible models or adapters. Layered fal dialogue remains on OpenRouter.
 
+### CUE-186
+For OpenRouter, Cue MUST issue only GET https://openrouter.ai/api/v1/models?output_modalities=speech and identify configured speech models and price units. For fal, call the v1 models pricing endpoint with encoded endpoint_id and Key authentication from FAL_KEY. Show provider rates apart from offline assumptions. Never send project text or samples.
+
+### CUE-187
+Missing credentials for authenticated calls, invalid currency or units, absent model and malformed responses MUST yield actionable provider-specific diagnostics without disclosing secrets or mutating offline rates. Reject redirects and bound response bytes and wait time.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1408,3 +1414,13 @@ fal Seed MUST use endpoint bytedance/seed-audio-1.5/text-to-audio, prompt, outpu
 - wire-inputs: fal `audio_urls` embeds each permitted WAV as an `audio/wav` base64 data URI. The 15 MB limit measures 15,000,000 raw WAV bytes, including the container.
 
 - wire-inputs: Quote expiry governs submission eligibility. A local wire export can inspect frozen inputs after expiry and requires the pinned pronunciation WAV to match the voice's current generation permission.
+
+- provider-prices: The lookup works without a project and uses the models supported by Cue's current strategy routes. The OpenRouter catalog request is anonymous even when `OPENROUTER_API_KEY` is set.
+
+- provider-prices: The receipt identifies the `provider` and lists remote `rates` with `model` for OpenRouter or `endpoint_id` for fal, plus `currency`, `unit`, and `unit_price` in currency units. The separate `offline` object gives the historical `rate_preset`, `seed_micros_per_second`, and `drama_micros_per_utf8_byte`.
+
+- provider-prices: OpenRouter's USD rates use Seed `pricing.completion` per output `second` and Drama `pricing.prompt` per input `character`. Accept fal Seed USD rates per `second` or `minute` and report the provider's billing unit.
+
+- provider-prices: Pricing errors identify the provider in `error.subject`. Missing fal credentials point to `FAL_KEY`, and missing catalog entries identify the model or endpoint to check. A lookup reads at most 1 MiB of response data plus one byte to detect overflow, with a five-second deadline through the body read.
+
+- provider-prices: Multiple catalog entries for the same configured model or endpoint return an ambiguity diagnostic.

@@ -36,8 +36,8 @@ func (e commandError) MarshalJSON() ([]byte, error) {
 	return json.Marshal(diagnostic(e))
 }
 
-func Run(args []string, in io.Reader, out, _ io.Writer, getenv func(string) string, now func() time.Time, _ http.RoundTripper) int {
-	result, err := dispatch(args, in, audioHandles{getenv: getenv, now: now})
+func Run(args []string, in io.Reader, out, _ io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper) int {
+	result, err := dispatch(args, in, audioHandles{getenv: getenv, now: now}, transport)
 	status := 0
 	if err != nil {
 		if result == nil {
@@ -53,7 +53,7 @@ func Run(args []string, in io.Reader, out, _ io.Writer, getenv func(string) stri
 	return status
 }
 
-func dispatch(args []string, in io.Reader, handles audioHandles) (any, *commandError) {
+func dispatch(args []string, in io.Reader, handles audioHandles, transport http.RoundTripper) (any, *commandError) {
 	var override string
 	if len(args) > 0 && args[0] == "--project" {
 		if len(args) < 2 || args[1] == "" {
@@ -74,6 +74,8 @@ func dispatch(args []string, in io.Reader, handles audioHandles) (any, *commandE
 		return help(args[:2])
 	}
 	switch args[0] {
+	case "prices":
+		return pricesCommand(args[1:], handles.getenv, transport)
 	case "api":
 		if len(args) == 2 && (args[1] == "recipes" || args[1] == "libraries") {
 			return recipeCommand(override, args[1], "", hosted.EffectiveLimits(handles.getenv("CUE_HOST_LIMITS")))
