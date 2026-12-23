@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -211,6 +212,65 @@ func Test_CUE_178_QuoteChecksTheCurrentPromptAndExpiresAtTheHostDeadline(t *test
 	}
 }
 
+func Test_CUE_178_SubmitRejectsRetainedStaleAndExpiredQuotes(t *testing.T) {
+	// Submission lands after recording quotes. Use the same availability check
+	// as the saved-copy spend evals so missing dispatch never counts as rejection.
+	requireSaveSpendCommand(t, "submit", "q_19cs", "--grant", "g_6k")
+	for _, applicability := range []string{"stale", "expired"} {
+		t.Run(applicability, func(t *testing.T) {
+			f := newSeedScene(t)
+			f.permit(t, "pilot")
+			f.permit(t, "dispatcher")
+			f.writeScene(t)
+			host := newQuoteHost(t, f.root)
+			host.openRouterKey = quoteEvalOpenRouterKey
+			job := host.issuePerformance(t, f.current)
+			if job.ReserveMicros == nil || *job.ReserveMicros <= 0 {
+				t.Fatalf("expected a positive reserve for %s, got %+v", job.Quote, job)
+			}
+			reserve := strconv.FormatInt(*job.ReserveMicros, 10)
+			funded := host.call(t, "", "budget", "--set", reserve)
+			assertInterviewSuccess(t, funded, f.current.Project)
+			f.current = funded.projectIdentity
+			// Keep the grant live through the quote deadline so the expiry case
+			// isolates the quote check from grant expiry.
+			deadline := time.UnixMilli(job.ExpiresAt).UTC()
+			expires := deadline.Add(time.Second).Format(time.RFC3339)
+			grant := host.call(t, "", "grant", job.Quote, "--reserve", reserve,
+				"--expires", expires, "--reason", "Authorize this one offline recording.")
+			assertLedgerSuccess(t, grant, f.current)
+			grantID := editorialField[string](t, grant.body, "id")
+			if grantID == "" {
+				t.Fatalf("expected an issued grant for %s, got %s", job.Quote, grant.body)
+			}
+			if applicability == "stale" {
+				f.doc.Cues[6].Text = "The gate finally opened."
+				f.writeScene(t)
+			} else {
+				host.at = deadline
+			}
+			shown := readQuoteInspection(t, f.current, host.call(t, "", "show", job.Quote))
+			assertFrozenQuote(t, job, shown)
+			assertQuoteRefresh(t, shown, applicability)
+
+			budget := host.call(t, "", "budget")
+			assertLedgerSuccess(t, budget, f.current)
+			if available := editorialField[int64](t, budget.body, "available_micros"); available < *job.ReserveMicros {
+				t.Fatalf("fixture must have funds for %s, got %s", job.Quote, budget.body)
+			}
+			jobs := host.call(t, "", "jobs")
+			assertLedgerSuccess(t, jobs, f.current)
+			rejected := host.call(t, "", "submit", job.Quote, "--grant", grantID)
+			assertInterviewRejection(t, rejected)
+			if rejected.Error.Code == "USAGE" {
+				t.Errorf("submit must evaluate the retained %s quote, got %s", applicability, rejected.body)
+			}
+			assertEquivalentWorkflowResults(t, budget, host.call(t, "", "budget"))
+			assertEquivalentWorkflowResults(t, jobs, host.call(t, "", "jobs"))
+		})
+	}
+}
+
 func Test_CUE_178_QuoteRechecksRetainedAttachmentBytesAndPermission(t *testing.T) {
 	f := newSeedScene(t)
 	pilot := f.permit(t, "pilot")
@@ -263,12 +323,20 @@ func Test_CUE_178_HostedQuoteUsesStagedRequestsWithoutMakingThemSubmittable(t *t
 
 	const revisedLine = "The gate finally opened after our long watch in the driving rain."
 	const script = `scene = project.scene("01")
-report(production.quote(production.compile(scene)[0]).summary())
+committed = production.quote(production.compile(scene)[0])
+report(committed.summary())
 scene.line("close").set_text("` + revisedLine + `")
-report(production.quote(production.compile(scene)[0]).summary())`
+staged = production.quote(production.compile(scene)[0])
+report(staged.summary())
+report([name for value in [production, committed, staged] for name in ["grant", "submit"] if hasattr(value, name)])`
 	result := host.call(t, script, "run", "-")
 	assertLedgerSuccess(t, result, f.current)
-	reports := authoringReports(t, result, 2)
+	reports := authoringReports(t, result, 3)
+	var purchaseOperations []string
+	requireOK(t, json.Unmarshal(reports[2], &purchaseOperations))
+	if len(purchaseOperations) != 0 {
+		t.Errorf("hosted production and quote values must expose no purchase authority, got %v", purchaseOperations)
+	}
 	var before, staged recordingQuoteJob
 	requireOK(t, json.Unmarshal(reports[0], &before))
 	requireOK(t, json.Unmarshal(reports[1], &staged))
@@ -303,6 +371,31 @@ report(production.quote(production.compile(scene)[0]).summary())`
 	if shown.Applicability != "applicable" {
 		t.Errorf("the preview affected the original committed quote, got %+v", shown)
 	}
+	t.Run("funded preview still requires an independent grant", func(t *testing.T) {
+		requireSaveSpendCommand(t, "submit", "q_19cs", "--grant", "g_6k")
+		fundedHost := *host
+		fundedHost.openRouterKey = quoteEvalOpenRouterKey
+		const funds = 250_000
+		funded := fundedHost.call(t, "", "budget", "--set", strconv.Itoa(funds))
+		assertInterviewSuccess(t, funded, f.current.Project)
+		f.current = funded.projectIdentity
+		budget, jobs := fundedHost.call(t, "", "budget"), fundedHost.call(t, "", "jobs")
+		assertLedgerSuccess(t, budget, f.current)
+		assertLedgerSuccess(t, jobs, f.current)
+		if available := editorialField[int64](t, budget.body, "available_micros"); available != funds {
+			t.Fatalf("expected the entire test budget to be available, got %s", budget.body)
+		}
+		preview := fundedHost.call(t, script, "run", "-")
+		assertLedgerSuccess(t, preview, f.current)
+		var quoted recordingQuoteJob
+		requireOK(t, json.Unmarshal(authoringReports(t, preview, 3)[0], &quoted))
+		host.assertIssued(t, quoted)
+		assertEquivalentWorkflowResults(t, budget, fundedHost.call(t, "", "budget"))
+		assertEquivalentWorkflowResults(t, jobs, fundedHost.call(t, "", "jobs"))
+		assertInterviewRejection(t, fundedHost.call(t, "", "submit", quoted.Quote))
+		assertEquivalentWorkflowResults(t, budget, fundedHost.call(t, "", "budget"))
+		assertEquivalentWorkflowResults(t, jobs, fundedHost.call(t, "", "jobs"))
+	})
 	f.doc.Cues[6].Text = revisedLine
 	f.writeScene(t)
 	assertQuoteSummary(t, staged, host.issuePerformance(t, f.current))
@@ -336,10 +429,13 @@ type sceneQuoteView struct {
 }
 
 type quoteHost struct {
-	root     string
-	playback playbackFixture
-	at       time.Time
+	root          string
+	playback      playbackFixture
+	at            time.Time
+	openRouterKey string
 }
+
+const quoteEvalOpenRouterKey = "cue-eval-fake-openrouter-key"
 
 func newQuoteHost(t *testing.T, root string) *quoteHost {
 	t.Helper()
@@ -353,7 +449,13 @@ func (h *quoteHost) call(t *testing.T, stdin string, args ...string) commandResu
 		args = append([]string{"--project", h.root}, args...)
 	}
 	var out, errOut bytes.Buffer
-	status := cue.RunWith(args, strings.NewReader(stdin), &out, &errOut, playbackEnv(h.playback.cache),
+	getenv := playbackEnv(h.playback.cache)
+	status := cue.RunWith(args, strings.NewReader(stdin), &out, &errOut, func(key string) string {
+		if key == "OPENROUTER_API_KEY" {
+			return h.openRouterKey
+		}
+		return getenv(key)
+	},
 		func() time.Time { return h.at }, recordingOfflineTransport{t})
 	return decodePlaybackResult(t, status, out.Bytes(), errOut.Bytes())
 }

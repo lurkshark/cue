@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20261223T042702-e2097f520e264f7bda8715c4
 ---
 
@@ -42,6 +42,9 @@ Recheck current committed request and attachment inputs on quote inspection. A s
 - CLI estimate and inspection can use a disposable command beside `internal/entry/script_forecast.go`, routed by `internal/entry/run.go`. `internal/project/compile_scene.go`, `script_forecast.go`, `request_reuse.go`, `generation_reference.go`, and `catalog.go` are writable for compiled identity, price, reuse, permitted attachments, and durable quote state. `internal/hosted/production.go`, `registry.go`, and `internal/entry/hosted.go` are writable for hosted quote summaries and persistence. The retained `packages/cue/api.go` boundary already supplies the clock and transport, so no stub is needed.
 - A temporary public-facade fixture check independently confirmed both Seed prices, the staged before-and-after request digests in impact, and equality of the staged digest with the subsequently committed request.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify recording-quotes` passed the evals phase with the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
+- The CUE-178 audit follow-up checks that hosted production and both quote values expose no grant or submission operation. The submission cases use funded projects, fake credentials, and an offline transport. They attempt to submit the retained stale and expired IDs with an explicitly issued grant that remains live through the quote deadline, and check the budget and job receipts after rejection. The funded hosted case checks that preview leaves those receipts intact and that submission of the committed quote returned by the run requires a separate grant.
+- The submission cases use the existing public command availability check shared with the saved-copy spend evals. They exercise rejection once `cue submit` lands in `0077-openrouter-submit`. Dispatch to an unknown command does not count as a rejection.
+- The focused offline Go test command above rebuilt successfully after the audit follow-up. Five CLI cases failed at the missing `estimate` command with `USAGE`, and the hosted case failed at the missing `production.quote` method on line 2. The submission case reported an explicit skip because `cue submit` is unavailable. Offline Fireweed verification passed again with the same existing B02 warnings.
 ## Audit
 
 - CUE-178: "A stale, expired or preview-only quote MUST explain how to refresh and cannot be submitted." - The evals check applicability and refresh instructions for stale and expired quotes, but never assert that submission of either retained quote ID is rejected.
@@ -50,4 +53,5 @@ Recheck current committed request and attachment inputs on quote inspection. A s
 
 - evals 2026-12-23T04:36:49.897043Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1131 failing=6 passing=1123
 - audit 2026-12-23T04:37:29.812325Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- evals 2026-12-23T04:45:27.464029Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1132 failing=6 passing=1123
 
