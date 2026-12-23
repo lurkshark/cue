@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: audit
+phase: impl
 run: 20261223T022950-bdb8a3906534dbbf7fd62e43
 ---
 
@@ -48,10 +48,11 @@ Preview and activate a new version without changing canonical cues, source, voic
 - After the audit additions, `CGO_ENABLED=0 GOPROXY=off fireweed verify strategy-pins` passed the evals phase with the same five B02 case-count warnings.
 ## Audit
 
-- CUE-162: "Integrated Seed uses cast, sounds and notes fields. Layered Drama uses direction, delivery and reading. Seed sound uses seconds and description." - The evals check that omitting `cast`, `reading`, or `seconds` fails. No assertion checks that import rejects an integrated template missing `sounds` or `notes`, a Drama template missing `direction` or `delivery`, or a Seed sound template missing `description`.
+No findings; checked CUE-161, CUE-162, CUE-163
 ## Provenance
 
 - evals 2026-12-23T02:39:28.00026Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1049 failing=11 passing=1036
 - audit 2026-12-23T02:40:11.468564Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-23T02:44:29.471772Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1049 failing=11 passing=1036
+- audit 2026-12-23T02:44:55.136175Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
