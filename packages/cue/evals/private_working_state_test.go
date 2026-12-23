@@ -325,6 +325,11 @@ func assertWorkingImpact(t *testing.T, got, want impactView) {
 
 func readWorkingCommit(t *testing.T, result commandResult, base projectIdentity, reason string, changed bool) {
 	t.Helper()
+	readWorkingCommitAt(t, result, base, reason, changed, 1900000000000)
+}
+
+func readWorkingCommitAt(t *testing.T, result commandResult, base projectIdentity, reason string, changed bool, at int64) {
+	t.Helper()
 	assertInterviewSuccess(t, result, base.Project)
 	var run struct {
 		Mode    string
@@ -340,7 +345,7 @@ func readWorkingCommit(t *testing.T, result commandResult, base projectIdentity,
 	requireOK(t, json.Unmarshal(result.body, &run))
 	r := run.Receipt
 	if run.Mode != "apply" || r.ID == "" || r.Actor != "agent" || r.Reason != reason ||
-		r.PriorRevision != base.Revision || r.Revision != result.Revision || r.RecordedAt != 1900000000000 ||
+		r.PriorRevision != base.Revision || r.Revision != result.Revision || r.RecordedAt != at ||
 		(result.Revision != base.Revision) != changed {
 		t.Fatalf("expected an attributed apply receipt from %s (content changed: %t), got %s", base.Revision, changed, result.body)
 	}

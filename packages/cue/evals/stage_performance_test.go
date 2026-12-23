@@ -378,7 +378,7 @@ func (f *stagePerformanceFixture) apply(t *testing.T, key, script string) comman
 func (f *stagePerformanceFixture) commit(t *testing.T, key, script string) {
 	t.Helper()
 	result := f.apply(t, key, script)
-	readWorkingCommit(t, result, f.current, stagedReason, true)
+	readWorkingCommitAt(t, result, f.current, stagedReason, true, f.now.UnixMilli())
 	f.current = result.projectIdentity
 }
 
