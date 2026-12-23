@@ -113,16 +113,13 @@ func CompileDialogue(source Audio, leadFrames int64, gaps []DialogueGap, reserve
 
 func (d DialogueTimeline) Frames() int64 { return d.audio.Frames() }
 
-// DryWAVDigest includes dialogue boundary fades and gaps on the chapter clock.
-func (d DialogueTimeline) DryWAVDigest(reserve func(int64) error, check func() error) (string, error) {
+// DryAudio includes dialogue boundary fades and gaps on the chapter clock.
+func (d DialogueTimeline) DryAudio(reserve func(int64) error, check func() error) (Audio, error) {
 	if len(d.fades) == 0 {
-		return d.audio.WAVDigest(check)
+		return d.audio, nil
 	}
 	dry, _, err := d.Mix(nil, nil, 0, reserve, check)
-	if err != nil {
-		return "", err
-	}
-	return dry.Metadata().Digest, nil
+	return dry, err
 }
 
 // ActiveSpeech measures the audible dry dialogue on chapter-aligned windows.

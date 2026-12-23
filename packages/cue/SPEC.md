@@ -467,6 +467,12 @@ Deduplicate matching immutable audio by verified digest across related saves. Re
 ### CUE-153
 Export exactly a listed verified object by its recorded path without overwriting an existing file. Reject traversal, linked paths and corrupt objects. Offline detached copies MUST continue with local media and report when shared recovery is unavailable. Detaching a copy MUST retain local access to cited evidence and proposal playback, subject to the original expiry and integrity checks.
 
+### CUE-154
+An identical second render in a fresh process MUST reuse verified artifacts without decoding every unchanged source. Key on exact media, edits, settings and renderer version. Recompute changed dependencies. The bypass path MUST independently reproduce complete output and chapter hashes.
+
+### CUE-155
+Verify MUST report corrupted entries. A hit with missing or corrupted data MUST recompute safely. Clear MUST affect only replaceable cache in the selected scope, never a delivery, original, proposal or ledger. Refuse destructive traversal and linked targets.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1180,3 +1186,11 @@ Export exactly a listed verified object by its recorded path without overwriting
 - media-store: A save enrolls the verified audio paths captured from the parent and the retained audio created in the child. The family follows recorded save lineage at each project's named location, so a detached project carries its own enrollment.
 
 - media-store: Issue playback links record the project ID and last known root. An explicit current root or a matching discovered project can replay the same citation after a move.
+
+- render-reuse: Successful CLI program checks and renders report `cache.dry_hits`, `cache.dry_misses`, `cache.verified_bytes`, and `cache.dry_source_decoded_frames` for that invocation, outside the reproducible manifest. Verified bytes count reused artifact bytes, decoded frames count source or retained edit frames decoded to build dry chapters, and bypass counts each dry chapter as a miss with zero verified bytes.
+
+- render-reuse: `cue cache` lists project-local dry artifacts under `entries`, with each artifact's `path` relative to the selected project root. `cue cache --verify` returns the expected inventory, labels each entry's `integrity` as `verified`, `corrupt`, or `missing`, and reports the total `verified_bytes` even when entries are damaged.
+
+- render-reuse: The program dry cache key includes Cue's built-in renderer version and an optional renderer version tag from `CUE_RENDERER_VERSION` through the host environment lookup. The tag changes cache compatibility while leaving the audio and manifest unchanged.
+
+- render-reuse: Cache entry paths identify 48 kHz stereo PCM16 artifacts and byte counts measure that stored PCM. Verification reconstructs the canonical WAV digest from the recorded frame count and the stored samples.

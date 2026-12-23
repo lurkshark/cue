@@ -206,6 +206,8 @@ func validProjectArgs(args []string) bool {
 	switch args[0] {
 	case "next", "proposals", "sounds":
 		return len(args) == 1
+	case "cache":
+		return len(args) == 1 || len(args) == 2 && (args[1] == "--verify" || args[1] == "--clear")
 	case "storage":
 		return len(args) == 1 || len(args) == 2 && args[1] == "--verify" ||
 			len(args) == 5 && args[1] == "--export" && args[2] != "" && args[3] == "--out" && args[4] != ""
@@ -391,14 +393,14 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 	case "check":
 		return checkRecordings(p, override, args[1])
 	case "program":
-		result, err = programCommand(p, override, args[1:], project.MasterProfile{})
+		result, err = programCommand(p, override, args[1:], project.MasterProfile{}, handles.getenv)
 	case "mix-check", "suggest", "render", "master":
 		if args[0] == "render" && args[1] == "program" {
 			plan, profile, diagnostic := parseProgramRenderArgs(args[2:])
 			if diagnostic != nil {
 				return nil, diagnostic
 			}
-			result, err = programCommand(p, override, plan, profile)
+			result, err = programCommand(p, override, plan, profile, handles.getenv)
 		} else {
 			result, err = runMixCommand(p, override, args)
 		}
@@ -428,6 +430,9 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		}
 	case "storage":
 		return storage(p, args[1:])
+	case "cache":
+		verify, clear := len(args) == 2 && args[1] == "--verify", len(args) == 2 && args[1] == "--clear"
+		result, err = p.ProgramCacheReport(verify, clear)
 	case "export":
 		export := p.ExportDocument
 		if strings.HasPrefix(args[1], project.MixArtifactPrefix) {
@@ -493,7 +498,7 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		}
 		if args[1] == "program" {
 			identity, render, showErr := p.ShowProgram()
-			result, err = programRenderResult(identity, render, override), showErr
+			result, err = programRenderResult(identity, render, override, nil), showErr
 			break
 		}
 		if strings.HasPrefix(args[1], reportPagePrefix) {
@@ -903,6 +908,8 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "STORAGE_RECOVERY_UNAVAILABLE", Message: message, Hint: "Open an attached family project with access to the recovery store."}
 	case errors.Is(err, project.ErrStorageObject):
 		return &commandError{Code: "STORAGE_OBJECT_INVALID", Message: message, Hint: "Run cue storage --verify and restore the recovery object from verified bytes before retrying."}
+	case errors.Is(err, project.ErrProgramCache):
+		return &commandError{Code: "CACHE_ACCESS_FAILED", Message: message, Hint: "Check the selected project's cache permissions and inspect linked or unexpected paths before retrying."}
 	case errors.Is(err, project.ErrStaleRunBase):
 		return &commandError{Code: "STALE_RUN_BASE", Message: message, Hint: "Run a fresh preview against the current revision before saving alternatives or applying."}
 	case errors.Is(err, project.ErrProposalMissing):

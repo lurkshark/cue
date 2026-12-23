@@ -179,8 +179,13 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"program", []string{"cue [--project DIR] program [--check] [PLAN]"},
-		"Assemble verified active scene mixes using the saved program edit. Use cue api Program to learn how to reorder chapters, pin timed overrides, overlap transitions, and place program sounds. Use --check to return the WAV digest, peak, duration, and half-open chapter frame ranges without saving a render. An optional caller-relative or absolute JSON plan sets gap_ms between chapters and gap_before_ms overrides keyed by bare scene ID. Gaps use nonnegative whole milliseconds. A gap-only plan defaults to zero, and only a chapter override inserts silence before the first chapter. Render to keep exportable 48 kHz stereo WAVs for the program and each chapter. Use cue show program to recall the latest render, its saved input revision, and whether its assembly inputs have changed.",
+		"Assemble verified active scene mixes using the saved program edit. Use cue api Program to learn how to reorder chapters, pin timed overrides, overlap transitions, and place program sounds. Use --check to return the WAV digest, peak, duration, and half-open chapter frame ranges without saving a render. An optional caller-relative or absolute JSON plan sets gap_ms between chapters and gap_before_ms overrides keyed by bare scene ID. Gaps use nonnegative whole milliseconds. A gap-only plan defaults to zero, and only a chapter override inserts silence before the first chapter. Render to keep exportable 48 kHz stereo WAVs for the program and each chapter. Checks and renders report dry cache hits, misses, verified bytes, and decoded source frames. Set CUE_NO_CACHE=1 to recompute every dry chapter. Use cue show program to recall the latest render, its saved input revision, and whether its assembly inputs have changed.",
 		[]string{"cue program --check", "cue program transitions.json", `Plan JSON {"gap_ms": 160, "gap_before_ms": {"01": 50, "02": 0}}`},
+	},
+	{
+		"cache", []string{"cue [--project DIR] cache [--verify|--clear]"},
+		"List replaceable dry chapter artifacts in the selected project. Use --verify to report verified, corrupt, and missing artifacts and the sum of verified bytes. The next program check or render rebuilds damaged or missing entries from retained media. Use --clear to remove the selected project's dry cache. Set CUE_NO_CACHE=1 to check or render without reading or writing dry cache artifacts.",
+		[]string{"cue cache", "cue cache --verify", "cue --project ./production cache --clear"},
 	},
 	{
 		"render", []string{"cue [--project DIR] render SCENE [DRAFT]", "cue [--project DIR] render SCENE DRAFT --stems", "cue [--project DIR] render program [PLAN] [--gain-db DB] [--peak-limit DBFS]", renderLinesUsage},

@@ -47,7 +47,7 @@ func parseProgramRenderArgs(args []string) ([]string, project.MasterProfile, *co
 	return plan, profile, nil
 }
 
-func programCommand(p *project.Project, override string, args []string, profile project.MasterProfile) (any, error) {
+func programCommand(p *project.Project, override string, args []string, profile project.MasterProfile, getenv func(string) string) (any, error) {
 	check := len(args) > 0 && args[0] == "--check"
 	if check {
 		args = args[1:]
@@ -60,23 +60,29 @@ func programCommand(p *project.Project, override string, args []string, profile 
 		}
 		plan = &explicit
 	}
+	cache := project.ProgramCacheOptions{
+		Bypass:          getenv("CUE_NO_CACHE") == "1",
+		RendererVersion: getenv("CUE_RENDERER_VERSION"),
+	}
 	if check {
-		identity, manifest, err := p.CheckProgram(plan)
+		identity, manifest, stats, err := p.CheckProgram(plan, cache)
 		return struct {
 			projectResult
 			project.ProgramManifest
-		}{projectResult{identity, scopedArgs(override, append([]string{"program"}, args...)...)}, manifest}, err
+			Cache project.ProgramCacheStats `json:"cache"`
+		}{projectResult{identity, scopedArgs(override, append([]string{"program"}, args...)...)}, manifest, stats}, err
 	}
-	identity, render, err := p.RenderProgram(plan, profile)
-	return programRenderResult(identity, render, override), err
+	identity, render, stats, err := p.RenderProgram(plan, profile, cache)
+	return programRenderResult(identity, render, override, &stats), err
 }
 
-func programRenderResult(identity project.Identity, render project.ProgramRender, override string) any {
+func programRenderResult(identity project.Identity, render project.ProgramRender, override string, cache *project.ProgramCacheStats) any {
 	return struct {
 		projectResult
 		project.ProgramRender
-		Guidance string `json:"guidance"`
-	}{projectResult{identity, scopedArgs(override, "export", render.Ref, "<path>")}, render,
+		Cache    *project.ProgramCacheStats `json:"cache,omitempty"`
+		Guidance string                     `json:"guidance"`
+	}{projectResult{identity, scopedArgs(override, "export", render.Ref, "<path>")}, render, cache,
 		"Replace <path> with a fresh WAV path to export the program master. Use the refs in chapter_artifacts to export individual chapters."}
 }
 

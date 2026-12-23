@@ -46,6 +46,7 @@ type programSpool struct {
 	pcm      *os.File
 	inputs   string
 	delivery *deliveryInputs
+	cache    ProgramCacheStats
 }
 
 func (s *programSpool) close() {
@@ -53,7 +54,7 @@ func (s *programSpool) close() {
 	os.Remove(s.pcm.Name())
 }
 
-func (p *Project) prepareProgram(explicit *ProgramPlan, saveDelivery bool) (*programSpool, error) {
+func (p *Project) prepareProgram(explicit *ProgramPlan, saveDelivery bool, settings ProgramCacheOptions) (*programSpool, error) {
 	view, err := p.Inspect(context.Background())
 	if err != nil {
 		return nil, err
@@ -70,15 +71,23 @@ func (p *Project) prepareProgram(explicit *ProgramPlan, saveDelivery bool) (*pro
 	spool := &programSpool{identity: view.Identity, pcm: pcm, manifest: ProgramManifest{
 		InputRevision: view.Revision, Format: "wav", SampleRate: media.StereoRate, Channels: 2,
 	}}
-	if err := spool.prepare(view, plan, saveDelivery); err != nil {
+	cache := programCache{version: settings.RendererVersion}
+	if !settings.Bypass {
+		// Cache access failures leave the normal source path available.
+		if cache.root, _ = p.openProgramCache(true); cache.root != nil {
+			defer cache.root.Close()
+		}
+	}
+	if err := spool.prepare(view, plan, saveDelivery, &cache); err != nil {
 		spool.close()
 		return nil, err
 	}
+	spool.cache = cache.stats
 	return spool, nil
 }
 
-func (s *programSpool) prepare(view *Inspection, plan ProgramPlan, saveDelivery bool) error {
-	options := programAudioOptions{check: context.Background().Err, measureDry: true}
+func (s *programSpool) prepare(view *Inspection, plan ProgramPlan, saveDelivery bool, cache *programCache) error {
+	options := programAudioOptions{check: context.Background().Err, measureDry: true, cache: cache}
 	if saveDelivery {
 		inputs, err := view.deliveryInputs(plan)
 		if err != nil {
@@ -139,39 +148,39 @@ func (s *programSpool) writeMaster(w io.Writer) error {
 		io.NewSectionReader(s.pcm, 0, s.manifest.Frames*media.StereoFrameBytes))
 }
 
-func (p *Project) CheckProgram(plan *ProgramPlan) (Identity, ProgramManifest, error) {
-	spool, err := p.prepareProgram(plan, false)
+func (p *Project) CheckProgram(plan *ProgramPlan, cache ProgramCacheOptions) (Identity, ProgramManifest, ProgramCacheStats, error) {
+	spool, err := p.prepareProgram(plan, false, cache)
 	if err != nil {
-		return Identity{}, ProgramManifest{}, err
+		return Identity{}, ProgramManifest{}, ProgramCacheStats{}, err
 	}
 	defer spool.close()
 	if err := spool.master(MasterProfile{}, 1, 1); err != nil {
-		return Identity{}, ProgramManifest{}, err
+		return Identity{}, ProgramManifest{}, ProgramCacheStats{}, err
 	}
 
 	digest := sha256.New()
 	if err := spool.writeMaster(digest); err != nil {
-		return Identity{}, ProgramManifest{}, fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+		return Identity{}, ProgramManifest{}, ProgramCacheStats{}, fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
 	}
 	spool.manifest.Digest = fmt.Sprintf("%x", digest.Sum(nil))
-	return spool.identity, spool.manifest, nil
+	return spool.identity, spool.manifest, spool.cache, nil
 }
 
-func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile) (Identity, ProgramRender, error) {
+func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile, cache ProgramCacheOptions) (Identity, ProgramRender, ProgramCacheStats, error) {
 	gain, ceiling, err := profile.levels()
 	if err != nil {
-		return Identity{}, ProgramRender{}, err
+		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
 	// Canonicalize signed zero before hashing and storing the settings.
 	profile.GainDB += 0
 	profile.PeakLimitDBFS += 0
-	spool, err := p.prepareProgram(plan, true)
+	spool, err := p.prepareProgram(plan, true, cache)
 	if err != nil {
-		return Identity{}, ProgramRender{}, err
+		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
 	defer spool.close()
 	if err := spool.master(profile, gain, ceiling); err != nil {
-		return Identity{}, ProgramRender{}, err
+		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
 	result := ProgramRender{Manifest: spool.manifest, ChapterArtifacts: make(map[string]MixArtifactRef)}
 	staged := make(map[string]string)
@@ -198,12 +207,12 @@ func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile) (Ident
 	}
 	digest, err := stage(spool.writeMaster, false)
 	if err != nil {
-		return Identity{}, ProgramRender{}, err
+		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
 	result.Manifest.Digest = digest
 	manifest, err := json.Marshal(result.Manifest)
 	if err != nil {
-		return Identity{}, ProgramRender{}, err
+		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
 	manifestDigest := sha256.Sum256(manifest)
 	artifact := func(scene, digest string) MixArtifactRef {
@@ -225,7 +234,7 @@ func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile) (Ident
 			return media.WriteStereoWAV(w, frames, io.NewSectionReader(spool.pcm, at, size))
 		}, true)
 		if err != nil {
-			return Identity{}, ProgramRender{}, err
+			return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 		}
 		id := strings.TrimPrefix(chapter.Scene, ScenePrefix)
 		ref := artifact(id, digest)
@@ -234,7 +243,7 @@ func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile) (Ident
 	}
 	receipt, err := json.Marshal(savedProgramRender{ProgramRender: result, ExplicitPlan: plan, Inputs: spool.inputs, Delivery: spool.delivery})
 	if err != nil {
-		return Identity{}, ProgramRender{}, err
+		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
 	err = p.publishMixArtifacts(staged, "", func(tx *catalogTx) error {
 		if err := tx.recordMixArtifacts(refs, "program", manifest); err != nil {
@@ -252,9 +261,9 @@ func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile) (Ident
 		return err
 	})
 	if err != nil {
-		return Identity{}, ProgramRender{}, err
+		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
-	return spool.identity, result, nil
+	return spool.identity, result, spool.cache, nil
 }
 
 func (p *Project) ShowProgram() (Identity, ProgramRender, error) {

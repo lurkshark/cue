@@ -2,6 +2,7 @@ package project
 
 import (
 	"errors"
+	"io"
 	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
@@ -55,6 +56,7 @@ type programScene struct {
 }
 
 type programAudioOptions struct {
+	cache      *programCache
 	load       MixAudioLoader
 	reserve    func(int64) error
 	check      func() error
@@ -421,24 +423,15 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy string, st
 	if _, err := advanceProgram(start, frames); err != nil {
 		return media.Audio{}, "", err
 	}
-	if !staged {
-		if edit != nil {
-			dry, err = load(edit.Ref, edit.Probe(), func() (media.Audio, error) {
-				return v.ReadPerformanceEdit(take, *edit, check)
-			})
-		} else {
-			dry, err = v.programTakeAudio(take, load, check)
-		}
-		if err != nil {
-			return media.Audio{}, "", err
-		}
-	}
 	var digest string
-	if options.measureDry {
+	switch {
+	case !staged:
+		dry, digest, err = v.programIntegratedDry(take, edit, options)
+	case options.measureDry:
 		digest, err = dry.WAVDigest(check)
-		if err != nil {
-			return media.Audio{}, "", err
-		}
+	}
+	if err != nil {
+		return media.Audio{}, "", err
 	}
 	if len(settings.Placements) == 0 && !settings.hasAutomation() {
 		if dry.HasClipping() {
@@ -456,6 +449,56 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy string, st
 	return audio, digest, err
 }
 
+func (v *Inspection) programIntegratedDry(take Take, edit *PerformanceEdit, options programAudioOptions) (media.Audio, string, error) {
+	read := func() (media.Audio, error) {
+		if edit == nil {
+			return v.programTakeAudio(take, options.load, options.check)
+		}
+		return options.load(edit.Ref, edit.Probe(), func() (media.Audio, error) {
+			return v.ReadPerformanceEdit(take, *edit, options.check)
+		})
+	}
+	if !options.measureDry {
+		audio, err := read()
+		return audio, "", err
+	}
+
+	decodedFrames, frames := take.Frames, media.StereoFrames(take.Frames, take.SampleRate)
+	if edit != nil {
+		decodedFrames, frames = edit.Frames, edit.Frames
+	}
+	inputs := []any{"integrated", dryTakeInputs(take), edit}
+	audio, digest, hit, err := options.cache.dryAudio(inputs, decodedFrames, frames, options.check, read)
+	if !hit {
+		return audio, digest, err
+	}
+	// Check live bytes even on a hit. The cache cannot stand in for a
+	// missing or changed original, or for a damaged retained edit.
+	if edit == nil {
+		err := v.project.verifyOriginalWith(take, func(r io.Reader) (string, error) {
+			return media.DigestChecked(r, options.check)
+		})
+		if err != nil {
+			return media.Audio{}, "", sceneProblem(ErrReviewSource, take.Ref, err.Error())
+		}
+		return audio.WithStoredIdentity(take.Ref, "raw", take.ProbeResult), digest, nil
+	}
+	if err := edit.validateSource(take); err != nil {
+		return media.Audio{}, "", err
+	}
+	if err := v.project.verifyEditOriginal(take, edit.Ref, options.check); err != nil {
+		return media.Audio{}, "", err
+	}
+	if err := v.project.verifyMedia(editWAVName(edit.Ref), edit.Digest); err != nil {
+		return media.Audio{}, "", sceneProblem(ErrReviewSource, edit.Ref, "restore the retained edit WAV")
+	}
+	return edit.describeAudio(audio, EditReviewStage, edit.Digest), digest, nil
+}
+
+func dryTakeInputs(take Take) []any {
+	return []any{take.Ref, take.Digest, take.Format, take.Frames, take.SampleRate, take.Channels}
+}
+
 func (v *Inspection) programTakeAudio(take Take, load MixAudioLoader, check func() error) (media.Audio, error) {
 	return load(take.Ref, take.ProbeResult, func() (media.Audio, error) {
 		audio, err := v.TakeAudio(take, check)
@@ -467,10 +510,6 @@ func (v *Inspection) programTakeAudio(take Take, load MixAudioLoader, check func
 }
 
 func (v *Inspection) programLayeredDryDigest(chapter programScene, settings *layeredMixSettings, take Take, options programAudioOptions) (string, error) {
-	dialogue, err := v.programTakeAudio(take, options.load, options.check)
-	if err != nil {
-		return "", err
-	}
 	draft, err := parseLayeredDraft(settings.Draft, chapter.scene.Ref)
 	if err != nil {
 		return "", err
@@ -481,18 +520,31 @@ func (v *Inspection) programLayeredDryDigest(chapter programScene, settings *lay
 		return "", sceneProblem(ErrReviewSource, chapter.scene.Ref, "restore the committed layered mix settings")
 	}
 	gaps := make([]media.DialogueGap, len(draft.gaps))
+	var inserts []any
 	for i, span := range settings.Manifest.Gaps {
 		gap := draft.gaps[i]
 		gaps[i] = media.DialogueGap{Name: span.Name, SourceFrame: span.SourceFrame,
 			Frames: span.EndFrame - span.StartFrame, FadeFrames: media.FrameAtMS(gap.fadeMS, media.StereoRate),
 			Insert: len(gap.effects) != 0}
+		for _, cue := range gap.effects {
+			layer := settings.Manifest.Layers[cue]
+			inserts = append(inserts, []any{cue, layer.Take, layer.SourceDigest, layer.SourceStart, layer.SourceEnd})
+		}
 	}
-	if len(gaps) == 0 && draft.leadMS == 0 {
-		return dialogue.WAVDigest(options.check)
-	}
-	timeline, err := media.CompileDialogue(dialogue, media.FrameAtMS(draft.leadMS, media.StereoRate), gaps, options.reserve)
-	if err != nil {
-		return "", err
-	}
-	return timeline.DryWAVDigest(options.reserve, options.check)
+	leadFrames := media.FrameAtMS(draft.leadMS, media.StereoRate)
+	// LayeredMixAudio has already verified the live dialogue and layer
+	// bindings. Only the draft settings that shape dry dialogue enter this key.
+	inputs := []any{"layered", dryTakeInputs(take), leadFrames, gaps, inserts}
+	_, digest, _, err := options.cache.dryAudio(inputs, take.Frames, 0, options.check, func() (media.Audio, error) {
+		dialogue, err := v.programTakeAudio(take, options.load, options.check)
+		if err != nil || len(gaps) == 0 && leadFrames == 0 {
+			return dialogue, err
+		}
+		timeline, err := media.CompileDialogue(dialogue, leadFrames, gaps, options.reserve)
+		if err != nil {
+			return media.Audio{}, err
+		}
+		return timeline.DryAudio(options.reserve, options.check)
+	})
+	return digest, err
 }
