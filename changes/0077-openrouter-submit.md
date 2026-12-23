@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261223T064710-1cc889c1f12f5bbf716db720
 ---
 
 ## Motivation
@@ -16,13 +18,13 @@ Use the retained cue.Run or cue.RunWith boundary. See cue-design.md §§ 5, 10.
 
 ## Added
 
-### new:openrouter-submit-preflight
+### CUE-190
 Before sending, Cue MUST revalidate quote, grant, attachment permission, policy, request fingerprint and available budget. Require OPENROUTER_API_KEY for new live work. On failure report the specific blocker with no POST or new hold. A provider-side cap is optional. A committed edit cannot trigger submission. Withdrawal invalidates affected outstanding quotes and grants even if identical bytes are later authorized again. Identify the affected voice and how to recast. Preserve unrelated permission and billing records.
 
-### new:openrouter-submit-send
+### CUE-191
 After durably reserving, Cue MUST send one POST to https://openrouter.ai/api/v1/audio/speech with Bearer authentication and only the exact compiled body. Use the same adapter for the built binary and RunWith. Demonstrate delivery only through an intercepted transport. Capture X-Generation-Id when supplied and explicitly record its absence otherwise. Retain provider, job, estimate and request identity. No credentials in output, history or receipts.
 
-### new:openrouter-submit-receipt
+### CUE-192
 Persist a verified, nonsilent MP3 and receipt before marking ready. Reopen as a playable take or casting/test result with provenance. Preserve prior selections and all component decisions. A new scene with no prior selection uses its matching take. Wrong content, invalid bytes, redirects and interrupted responses MUST NOT become ready or overwrite earlier files.
 
 ## Modified
@@ -30,3 +32,17 @@ Persist a verified, nonsilent MP3 and receipt before marking ready. Reopen as a 
 ## Removed
 
 ## Decisions
+
+- An outstanding grant issued under delegated policy requires renewed producer authorization after the project switches to consultative policy.
+- `cue jobs` and `cue show JOB` expose `status`, with `ready` for a verified delivery. Job detail retains `job`, `provider`, `request_digest`, and `estimate_micros`, and links the playable result in `take`. `generation_id` is a string when the response includes `X-Generation-Id` and JSON null when it omits the header.
+
+## Notes
+
+- `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(190|191|192)_' -count=1 -v` compiled and reached the public submit command for all three IDs. Valid submit invocations returned `USAGE` with zero transport calls. This leaves the preflight diagnostics, reserved POST, and playable result assertions red as expected.
+- The fail-first evals use fixture MP3 bytes, fake credentials, intercepted traffic, and separate public CLI invocations for the pre-response ledger read and the post-response playback checks. The existing save and casting evals still cover foreign and missing grants when submit becomes available.
+- Implementation can add submit dispatch and help in `packages/cue/internal/entry/run.go`, `spend.go`, and `help.go`. The writable project files `spend_grant.go`, `spend_budget.go`, `recording_quote_store.go`, and `generation_reference.go` cover preflight and reservation state. `wire_job.go` supplies the provider body, and `recording.go`, `recording_receipt.go`, and `audition_recording.go` supply the retained media and receipts. The public facade already injects credentials, clock, and transport. No stub is needed.
+- `CGO_ENABLED=0 GOPROXY=off fireweed verify openrouter-submit` passed the evals phase with 1,211 passing cases, 25 fail-first cases covering CUE-190 through CUE-192, and 7 skips. Fireweed reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117. The CGO-disabled root executable also built and returned offline `help jobs`.
+## Provenance
+
+- evals 2026-12-23T07:01:07.209156Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1243 failing=25 passing=1211
+
