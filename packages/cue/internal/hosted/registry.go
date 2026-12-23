@@ -296,6 +296,13 @@ s.mix.set_layers({"version": 1, "dialogue_sha256": digest})
 listen(s.mix.render(), label="Dialogue")`, "Select a performance in a ready layered scene 01.", setLayers),
 	}},
 	{"Placement", placementMembers()},
+	{"production", []member{
+		withPrerequisite(productionCompileMember(), compilePrerequisite),
+	}},
+	{"Request", []member{
+		withPrerequisite(reviewMember("summary", "summary()", "Return the job ID and stable request digest.",
+			`production.compile(project.scene("01"))[0].summary()`, "", requestSummary), compilePrerequisite),
+	}},
 	{"Candidate", []member{
 		withUnits(runMember("listen", "listen(start: int, end: int)", "None",
 			"Audition a half-open stereo window of the captured mix and bind it to this option.",

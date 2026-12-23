@@ -87,13 +87,17 @@ func writeExport(path string, body []byte) error {
 
 // WriteAudioExport publishes a complete WAV at a fresh path.
 func WriteAudioExport(path string, write func(io.Writer) error) error {
+	return writeStagedExport(path, 0o644, write)
+}
+
+func writeStagedExport(path string, mode fs.FileMode, write func(io.Writer) error) error {
 	dir, name, err := openExportDestination(path)
 	if err != nil {
 		return err
 	}
 	defer dir.Close()
-	stage := ".cue-reel-" + rand.Text()
-	file, err := dir.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	stage := ".cue-export-" + rand.Text()
+	file, err := dir.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}

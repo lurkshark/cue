@@ -59,6 +59,14 @@ func Inspect(source io.Reader, label string) (ProbeResult, error) {
 	return result, nil
 }
 
+// InspectChecked checks the caller's limit between reads while probing audio.
+func InspectChecked(source io.Reader, label string, check func() error) (ProbeResult, error) {
+	if check != nil {
+		source = checkedReader{source, check}
+	}
+	return Inspect(source, label)
+}
+
 // The MP3 decoder emits stereo PCM even when the source has one channel.
 type consumePCM func(input io.Reader, rate int64, channels, pcmChannels int) (frames int64, err error)
 

@@ -151,9 +151,10 @@ func executionError(mode string, err error, thread *starlark.Thread, limits Limi
 
 func (e *execution) globals() starlark.StringDict {
 	return starlark.StringDict{
-		"project": &object{host: e, family: "project", id: e.view.Project, revision: e.view.Revision},
-		"audio":   &object{host: e, family: "audio"},
-		"review":  &object{host: e, family: "review"},
+		"project":    &object{host: e, family: "project", id: e.view.Project, revision: e.view.Revision},
+		"audio":      &object{host: e, family: "audio"},
+		"review":     &object{host: e, family: "review"},
+		"production": &object{host: e, family: "production"},
 	}
 }
 

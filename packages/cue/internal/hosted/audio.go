@@ -66,10 +66,14 @@ func (e *execution) debitProgramSpool(delta int64) error {
 }
 
 func (e *execution) debitDecode(info media.ProbeResult) error {
-	if info.Frames > int64(e.audio.budget.DecodedFrames) {
+	return e.debitDecodedFrames(info.Frames)
+}
+
+func (e *execution) debitDecodedFrames(frames int64) error {
+	if frames > int64(e.audio.budget.DecodedFrames) {
 		return LimitError("decoded_frames")
 	}
-	e.audio.budget.DecodedFrames -= int(info.Frames)
+	e.audio.budget.DecodedFrames -= int(frames)
 	return nil
 }
 

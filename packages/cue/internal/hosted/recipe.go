@@ -54,7 +54,7 @@ func CompileScript(filename string, source []byte, readModule func(string, int) 
 		options := &syntax.FileOptions{TopLevelControl: true, GlobalReassign: true}
 		isPredeclared := func(name string) bool {
 			switch name {
-			case "project", "audio", "review", "args", "print", reportSymbol.Name, listenSymbol.Name:
+			case "project", "audio", "review", "production", "args", "print", reportSymbol.Name, listenSymbol.Name:
 				return true
 			}
 			return false

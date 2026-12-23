@@ -274,6 +274,10 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 2 || len(args) == 4 && (args[1] == "brief" || strings.HasPrefix(args[1], project.ScenePrefix)) && args[2] == "--at" && args[3] != ""
 	case "context", "check", "publish":
 		return len(args) == 2
+	case "plan", "prompts":
+		return len(args) == 2 && args[1] != "" && !strings.HasPrefix(args[1], "--")
+	case "compile":
+		return len(args) == 4 && args[1] != "" && !strings.HasPrefix(args[1], "--") && args[2] == "--out" && args[3] != ""
 	case "program":
 		return validProgramArgs(args[1:])
 	case "mix-check", "suggest", "render", "master":
@@ -301,6 +305,8 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 	var result any
 	var err error
 	switch args[0] {
+	case "plan", "prompts", "compile":
+		return compileCommand(p, override, args)
 	case "next":
 		state, readErr := p.Resume(handles.now())
 		if readErr != nil {
@@ -1053,6 +1059,14 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "INVALID_RECORDING_JOB", Message: message, Hint: "Use performance for the performance or dialogue recording. In a layered scene, use a distinct sound cue ID for each isolated recording."}
 	case errors.Is(err, project.ErrSceneDraft):
 		return &commandError{Code: "SCENE_DRAFT", Message: message, Hint: "Use cue status SCENE to see what the draft needs, then mark the scene ready."}
+	case errors.Is(err, project.ErrSeedDirection):
+		return &commandError{Code: "INVALID_SEED_DIRECTION", Message: message, Hint: "Use cue show scene:ID to inspect the cue, then correct its timing or delivery in the scene document."}
+	case errors.Is(err, project.ErrCompileStrategy):
+		return &commandError{Code: "COMPILE_STRATEGY_UNSUPPORTED", Message: message, Hint: "Run cue strategies to find an integrated Seed strategy."}
+	case errors.Is(err, project.ErrGenerationReferenceRequired):
+		return &commandError{Code: "GENERATION_REFERENCE_REQUIRED", Message: message, Hint: "With the producer's permission, use cue reference FILE --voice ID --purpose generation --permit-generation."}
+	case errors.Is(err, project.ErrInvalidGenerationReference):
+		return &commandError{Code: "INVALID_GENERATION_REFERENCE", Message: message, Hint: "Restore the exact permitted WAV or attach a new nonsilent clip with explicit generation permission."}
 	case errors.Is(err, media.ErrSilentAudio):
 		return &commandError{Code: "SILENT_AUDIO", Message: media.ErrSilentAudio.Error(), Hint: "Choose a WAV or MP3 containing a signal. Use cue probe to check its peak."}
 	case errors.Is(err, project.ErrTakeStore):

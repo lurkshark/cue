@@ -1,6 +1,7 @@
 package project
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -15,9 +16,11 @@ import (
 )
 
 var (
-	ErrStaleReference      = errors.New("reference base does not match the current project revision")
-	ErrReferenceReason     = errors.New("withdrawing generation permission requires a nonblank UTF-8 reason")
-	ErrNoGenerationBinding = errors.New("this voice has no active generation reference")
+	ErrStaleReference              = errors.New("reference base does not match the current project revision")
+	ErrReferenceReason             = errors.New("withdrawing generation permission requires a nonblank UTF-8 reason")
+	ErrNoGenerationBinding         = errors.New("this voice has no active generation reference")
+	ErrGenerationReferenceRequired = errors.New("generation reference required")
+	ErrInvalidGenerationReference  = errors.New("invalid generation reference")
 )
 
 type GenerationReference struct {
@@ -33,6 +36,64 @@ type GenerationWithdrawal struct {
 	Revision  string              `json:"revision"`
 	Reason    string              `json:"reason"`
 	Reference GenerationReference `json:"reference"`
+}
+
+type ReferenceSummary struct {
+	Slot   string `json:"slot"`
+	Voice  string `json:"voice"`
+	Digest string `json:"digest"`
+}
+
+type CompiledReference struct {
+	ReferenceSummary
+	Data []byte `json:"data,omitempty"`
+}
+
+func (v *Inspection) compileReference(voice, slot string, options CompileOptions) (CompiledReference, error) {
+	binding, err := v.tx.activeGenerationReference(voice)
+	if err != nil {
+		return CompiledReference{}, err
+	}
+	if binding == nil {
+		return CompiledReference{}, sceneProblem(ErrGenerationReferenceRequired, voice, "the voice needs an explicitly permitted generation reference")
+	}
+	if !validMediaDigest(binding.Digest) {
+		return CompiledReference{}, sceneProblem(ErrInvalidGenerationReference, voice, "the active binding has an invalid WAV digest")
+	}
+	file, err := v.project.openStoredMedia(binding.filename())
+	if err != nil {
+		return CompiledReference{}, sceneProblem(ErrInvalidGenerationReference, voice, err.Error())
+	}
+	defer file.Close()
+
+	var data bytes.Buffer
+	var input io.Reader = file
+	if options.IncludeAudio {
+		input = io.TeeReader(file, &data)
+	}
+	info, err := media.InspectChecked(input, binding.filename(), options.Check)
+	if err != nil {
+		if options.Check != nil {
+			if limitErr := options.Check(); limitErr != nil {
+				return CompiledReference{}, limitErr
+			}
+		}
+		return CompiledReference{}, sceneProblem(ErrInvalidGenerationReference, voice, err.Error())
+	}
+	if options.DebitFrames != nil {
+		if err := options.DebitFrames(info.Frames); err != nil {
+			return CompiledReference{}, err
+		}
+	}
+	switch {
+	case info.Digest != binding.Digest:
+		return CompiledReference{}, sceneProblem(ErrInvalidGenerationReference, voice, "the retained WAV does not match the permitted digest")
+	case info.Format != "wav" || info.SampleRate != media.StereoRate || info.Channels != 2:
+		return CompiledReference{}, sceneProblem(ErrInvalidGenerationReference, voice, "the retained reference must be a 48 kHz stereo PCM16 WAV")
+	case info.Peak == 0:
+		return CompiledReference{}, sceneProblem(ErrInvalidGenerationReference, voice, "the retained WAV has no nonzero samples")
+	}
+	return CompiledReference{ReferenceSummary{Slot: slot, Voice: voice, Digest: info.Digest}, data.Bytes()}, nil
 }
 
 func (p *Project) PermitGenerationReference(id, path string) (Identity, error) {

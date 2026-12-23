@@ -497,6 +497,15 @@ Cue MUST validate route adapter, via, model, supplier and required placeholders.
 ### CUE-163
 Preview and activate a new version without changing canonical cues, source, voice IDs or prior selections. Detect missing bindings and changes to effective job dependencies. Guidance alone MUST NOT force regeneration. Never execute a project strategy or contact a service during selection.
 
+### CUE-164
+Cue MUST compile exactly one performance job for a ready integrated scene. Render recording constraints, numbered cast and seconds timeline, timed effects, ambience and pauses, and directed dialogue in cue order exactly once. Apply glossary only to speech. Keep music out. Reject ambiguous beat anchors, markup in canonical words and directions splitting a glossary phrase.
+
+### CUE-165
+Cue MUST assign @Audio1 onward in first-speaking order, each voice once with direction and verified permitted WAV. Recompute slots when speaker order changes. Missing, mismatched, silent or unpermitted references block compilation with the voice ID. Never attach a listening sample.
+
+### CUE-166
+Prompts MUST show model-facing text and ordered reference digests without audio data or agent coaching. Explicit compile export MUST include full model inputs, including the reference data. Provider envelopes are a separate concern. plan and hosted values MUST expose an equal stable request digest sensitive to model, route, exact prompt and audio bytes, independent of file location, summary order and guidance. Keep exports local and avoid overwrite.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1244,3 +1253,17 @@ Preview and activate a new version without changing canonical cues, source, voic
 - strategy-pins: Registering a strategy version adds it to the project's catalog at the current content revision. Selecting a different version changes the content revision.
 
 - strategy-pins: Strategy impact reports an absent or withdrawn Seed generation permission under `generation_reference`. Layered sound cues still have local recording jobs when their optional generation route is absent.
+
+- seed-direction: The CLI inspection receipts and compile file expose ordered `jobs` with bare `job` IDs. `plan` exposes `request_digest`. `prompts` exposes `prompt` and ordered `references` with `slot`, bare `voice`, and WAV `digest`.
+
+- seed-direction: The compile file also includes `via`, `model`, and a base64 WAV `data` field on each reference. An occupied destination uses `EXPORT_EXISTS`.
+
+- seed-direction: `production.compile(scene)` returns ordered request values. Each `request.summary()` exposes `job` and `request_digest`.
+
+- seed-direction: For a turn with inline acting tags in its delivery, the delivery can supply the directed line and its spoken projection must match the canonical line. A delivery can also be a plain instruction for the whole turn.
+
+- seed-direction: Explicit foreground beat starts that reverse cue order are ambiguous. An ambience bed may span foreground cues. An invalid beat or direction uses `INVALID_SEED_DIRECTION` with the affected cue ID.
+
+- seed-direction: Missing generation eligibility uses `GENERATION_REFERENCE_REQUIRED`. Missing, mismatched, or silent retained media for an active binding uses `INVALID_GENERATION_REFERENCE`. Both identify the affected voice.
+
+- seed-direction: Cues without explicit starts appear in order without inferred timestamps. Compiling a ready scene pinned to a layered strategy returns `COMPILE_STRATEGY_UNSUPPORTED` with the scene ID.
