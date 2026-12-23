@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261223T062721-7fcf5059403455bbd6d6e325
 ---
 
@@ -41,7 +41,11 @@ A grant MUST bind project, request digest, provider, exact permitted attachments
 - The preserved-charge and unsettled-hold case exercises zero-limit submission after the public `submit` and `charge` commands become available. The expiry and foreign-grant submission checks also depend on `submit`. This phase can observe the empty unreserved-unknown count through public commands.
 - Implementation can add command dispatch and help in disposable `packages/cue/internal/entry/run.go` and `help.go`, with a spend handler beside `recording_quotes.go`. The disposable project package has `catalog.go` for durable state, `recording_quotes.go` and `recording_quote_store.go` for price and quote pins, `generation_reference.go` for permission revisions, and `save_catalog.go` for copy isolation. The retained facade compiles and already supplies the clock and transport, so no stub is needed.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify spend-policy` passed the evals phase with 1,194 passing cases, 7 expected fail-first cases, and 7 skips. Fireweed reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
+## Audit
+
+No findings; checked CUE-188, CUE-189
 ## Provenance
 
 - evals 2026-12-23T06:37:57.397363Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1208 failing=7 passing=1194
+- audit 2026-12-23T06:38:30.474941Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
