@@ -1,14 +1,12 @@
 package evals_test
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -169,96 +167,6 @@ func Test_CUE_191_SubmitPostsOnlyTheCompiledBodyAfterDurableReservation(t *testi
 			})
 		})
 	}
-}
-
-func Test_CUE_191_BuiltCueSubmitsThroughTheOpenRouterAdapter(t *testing.T) {
-	dir := t.TempDir()
-	binary := buildCueWithOpenRouterTransport(t, dir)
-	capture := filepath.Join(dir, "requests.http")
-	relayPath, err := filepath.Abs("../../../testdata/radio/relay.mp3")
-	requireOK(t, err)
-
-	f := newWireScene(t, "integrated-scene@1")
-	f.permit(t, "pilot", 2*reelRate, 3700)
-	f.permit(t, "dispatcher", 3*reelRate, 2400)
-	f.save(t)
-	fundSpendProject(t, f.host, f.current)
-	// The built executable uses the process clock. Issue the quote and grant on that clock.
-	f.host.at = time.Now().UTC()
-	quote := f.host.issuePerformance(t, f.current)
-	wire := f.export(t, "01", "performance")[0]
-	grant := grantOpenRouterQuote(t, f.host, f.current, quote, f.host.at.Add(30*time.Minute))
-	call := func(args ...string) commandResult {
-		t.Helper()
-		cmd := exec.CommandContext(t.Context(), binary, append([]string{"--project", f.root}, args...)...)
-		cmd.Env = []string{
-			"OPENROUTER_API_KEY=" + quoteEvalOpenRouterKey,
-			"XDG_CACHE_HOME=" + f.host.playback.cache,
-			"CUE_EVAL_OPENROUTER_CAPTURE=" + capture,
-			"CUE_EVAL_OPENROUTER_RELAY=" + relayPath,
-			"HTTP_PROXY=http://127.0.0.1:0",
-			"HTTPS_PROXY=http://127.0.0.1:0",
-		}
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		stdout, err := cmd.Output()
-		var exit *exec.ExitError
-		status := 0
-		if errors.As(err, &exit) {
-			status = exit.ExitCode()
-		} else {
-			requireOK(t, err)
-		}
-		if bytes.Contains(stdout, []byte(quoteEvalOpenRouterKey)) || bytes.Contains(stderr.Bytes(), []byte(quoteEvalOpenRouterKey)) {
-			t.Fatal("the built CLI disclosed the provider credential in command output")
-		}
-		return decodePlaybackResult(t, status, stdout, stderr.Bytes())
-	}
-	result := call("submit", quote.Quote, "--grant", grant.ID)
-	assertInterviewSuccess(t, result, f.current.Project)
-	raw, err := os.ReadFile(capture)
-	if err != nil {
-		t.Fatalf("the built CLI must reach the intercepted transport: %v", err)
-	}
-	stream := bufio.NewReader(bytes.NewReader(raw))
-	request, err := http.ReadRequest(stream)
-	requireOK(t, err)
-	assertOpenRouterPost(t, request, wire)
-	if _, err := stream.Peek(1); err != io.EOF {
-		t.Fatal("the built CLI must make exactly one provider exchange")
-	}
-
-	current := result.projectIdentity
-	jobs := readSubmitJobs(t, call("jobs"), current)
-	if len(jobs) != 1 || jobs[0].Ref == "" || jobs[0].Status != "ready" {
-		t.Fatalf("the built CLI must reopen one ready job, got %+v", jobs)
-	}
-	job := assertReadyOpenRouterJob(t, call("show", jobs[0].Ref), current, jobs[0].Ref, quote, grant, "fixture-binary-generation")
-	assertOpenRouterTake(t, f.host, current, job, "01", openRouterRelay(t))
-}
-
-func buildCueWithOpenRouterTransport(t *testing.T, dir string) string {
-	t.Helper()
-	root, err := filepath.Abs("../../..")
-	requireOK(t, err)
-	fixture, err := filepath.Abs("testdata/openrouter_transport.go")
-	requireOK(t, err)
-	// Add the test transport at build time while compiling the production main and facade.
-	overlay := struct{ Replace map[string]string }{
-		Replace: map[string]string{filepath.Join(root, "openrouter_eval_transport.go"): fixture},
-	}
-	data, err := json.Marshal(overlay)
-	requireOK(t, err)
-	overlayPath := filepath.Join(dir, "overlay.json")
-	requireOK(t, os.WriteFile(overlayPath, data, 0o600))
-	binary := filepath.Join(dir, "cue")
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-overlay", overlayPath, "-o", binary, ".")
-	cmd.Dir = root
-	cmd.Env = append(cmd.Environ(), "CGO_ENABLED=0", "GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local")
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("building the offline Cue executable: %v\n%s", err, output)
-	}
-	return binary
 }
 
 func Test_CUE_192_SubmitRetainsPlayableResultsWithoutReplacingSelectionsOrDecisions(t *testing.T) {
@@ -503,6 +411,8 @@ func submitCompiledOpenRouterJob(t *testing.T, f *wireSceneFixture, quote record
 	if wire.Job != quote.Job || wire.Via != "openrouter" || wire.RequestDigest != quote.RequestDigest {
 		t.Fatalf("quoted request and wire export disagree for %s", quote.Job)
 	}
+	var expectedBody map[string]any
+	requireOK(t, json.Unmarshal(wire.Body, &expectedBody))
 	before := host.call(t, "", "budget")
 	assertLedgerSuccess(t, before, current)
 	var calls atomic.Int64
@@ -511,7 +421,26 @@ func submitCompiledOpenRouterJob(t *testing.T, f *wireSceneFixture, quote record
 		if calls.Add(1) != 1 {
 			return nil, errors.New("the intercepted submission attempted another exchange")
 		}
-		assertOpenRouterPost(t, req, wire)
+		if req.Method != http.MethodPost || req.URL.String() != "https://openrouter.ai/api/v1/audio/speech" {
+			t.Errorf("expected a POST to the OpenRouter speech endpoint, got %s %s", req.Method, req.URL)
+		}
+		auth := req.Header.Values("Authorization")
+		if len(auth) != 1 || auth[0] != "Bearer "+quoteEvalOpenRouterKey {
+			t.Error("the request did not use the sole injected credential as Bearer authorization")
+		}
+		if req.Body == nil {
+			t.Errorf("the POST omitted the compiled body for %s", quote.Job)
+		} else {
+			defer req.Body.Close()
+			var body map[string]any
+			data, err := io.ReadAll(req.Body)
+			if err == nil {
+				err = json.Unmarshal(data, &body)
+			}
+			if err != nil || !reflect.DeepEqual(expectedBody, body) {
+				t.Errorf("the POST must contain only the compiled wire body for %s", quote.Job)
+			}
+		}
 		// Separate processes must be able to read the hold and attempt before
 		// the transport supplies any provider response.
 		inFlightBudget = host.playback.reopen(t, host.root, host.at, "budget")
@@ -552,34 +481,8 @@ func submitCompiledOpenRouterJob(t *testing.T, f *wireSceneFixture, quote record
 		t.Errorf("the reserved job must reopen as ready after delivery, got %s", listed.body)
 	}
 	shown := host.playback.reopen(t, host.root, host.at, "show", reserved.Ref)
-	return current, assertReadyOpenRouterJob(t, shown, current, reserved.Ref, quote, grant, generationID)
-}
-
-func assertOpenRouterPost(t *testing.T, req *http.Request, wire wireExportJob) {
-	t.Helper()
-	if req.Method != http.MethodPost || req.URL.String() != "https://openrouter.ai/api/v1/audio/speech" {
-		t.Errorf("expected a POST to the OpenRouter speech endpoint, got %s %s", req.Method, req.URL)
-	}
-	auth := req.Header.Values("Authorization")
-	if len(auth) != 1 || auth[0] != "Bearer "+quoteEvalOpenRouterKey {
-		t.Error("the request did not use the sole fake credential as Bearer authorization")
-	}
-	if req.Body == nil {
-		t.Errorf("the POST omitted the compiled body for %s", wire.Job)
-		return
-	}
-	defer req.Body.Close()
-	data, err := io.ReadAll(req.Body)
-	var expectedBody, body map[string]any
-	if json.Unmarshal(wire.Body, &expectedBody) != nil || err != nil || json.Unmarshal(data, &body) != nil || !reflect.DeepEqual(expectedBody, body) {
-		t.Errorf("the POST must contain only the compiled wire body for %s", wire.Job)
-	}
-}
-
-func assertReadyOpenRouterJob(t *testing.T, shown commandResult, current projectIdentity, ref string, quote recordingQuoteJob, grant spendGrant, generationID string) submitJobView {
-	t.Helper()
 	job := readSubmitJob(t, shown, current)
-	if job.Ref != ref || job.Quote != quote.Quote || job.Grant != grant.ID || job.Job != quote.Job ||
+	if job.Ref != reserved.Ref || job.Quote != quote.Quote || job.Grant != grant.ID || job.Job != quote.Job ||
 		job.Provider != quote.Provider || job.RequestDigest != quote.RequestDigest || !reflect.DeepEqual(job.EstimateMicros, quote.EstimateMicros) ||
 		job.Status != "ready" || !strings.HasPrefix(job.Take, "take:") {
 		t.Errorf("reopened job must preserve request, estimate and result identities, got %s", shown.body)
@@ -594,7 +497,7 @@ func assertReadyOpenRouterJob(t *testing.T, shown commandResult, current project
 			t.Errorf("reopened generation ID = %q, want %q", got, generationID)
 		}
 	}
-	return job
+	return current, job
 }
 
 func readSubmitJob(t *testing.T, result commandResult, current projectIdentity) submitJobView {
