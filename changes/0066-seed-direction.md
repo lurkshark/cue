@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261223T025255-c91f8fb45266a8a8c3889b1c
 ---
 
@@ -45,7 +45,11 @@ Prompts MUST show model-facing text and ordered reference digests without audio 
 - The public strategy validator couples each supported Seed model to its route. The digest comparison changes that pair with identical prompt and audio controls. Separate cases change only whitespace or only audio bytes, and controls vary coaching, delivery entry order, and the attachment source path.
 - The shared compiler and reference checks can live in disposable files under `packages/cue/internal/project/` alongside `strategy.go`, `glossary_match.go`, and `generation_reference.go`. The CLI commands can enter through `packages/cue/internal/entry/run.go` and `help.go` and reuse the project export writer. Hosted compilation can enter through `packages/cue/internal/hosted/execute.go` and `registry.go`. The existing `RunWith` facade needs no stub.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify seed-direction` passed evals verification with the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
+## Audit
+
+No findings; checked CUE-164, CUE-165, CUE-166
 ## Provenance
 
 - evals 2026-12-23T03:01:26.299651Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1068 failing=16 passing=1050
+- audit 2026-12-23T03:02:01.715569Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
