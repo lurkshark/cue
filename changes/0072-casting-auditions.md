@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261223T045626-a6214bf8ccd484685173e188
 ---
 
@@ -42,7 +42,11 @@ Cue MUST convert a successful authorized audition to a whole immutable WAV with 
 - The retained `packages/cue/api.go` already exposes the required boundary. The CLI can extend disposable `internal/entry/run.go`, `recording_quotes.go`, `reference.go` and `hosted.go`. The audition request and receipt can extend `internal/project/compile_scene.go`, `recording_quote_store.go` and `recording_receipt.go`. Reference staging and apply can use `internal/hosted/production.go`, `registry.go` and `internal/project/generation_reference.go`, `working_copy.go` and `run_commit.go`. All are implementation-writable and no stub is needed.
 - `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(03[123]|07[78]|10[12]|17[1278])_' -count=1` passed the existing regression suite for references, hosted apply and retry, edit recall, receipt validation and quotes.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify casting-auditions` passed the evals phase. Fireweed reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060 and CUE-117.
+## Audit
+
+No findings; checked CUE-179, CUE-180
 ## Provenance
 
 - evals 2026-12-23T05:06:48.053145Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1144 failing=11 passing=1129
+- audit 2026-12-23T05:07:19.525846Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
