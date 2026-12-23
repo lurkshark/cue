@@ -62,6 +62,7 @@ type catalogTx struct {
 	hasRecipes            bool
 	hasRecordingQuotes    bool
 	hasPronunciationNotes bool
+	hasSpendLedger        bool
 
 	hasReferenceProvenance bool
 }
@@ -112,8 +113,9 @@ func (p *Project) beginCatalogContext(ctx context.Context, mode catalogMode) (*c
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'take_marks'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'named_recipes'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'recording_quotes'),
-		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'pronunciation_notes')`).
-		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasRecordingReceipts, &c.hasPerformanceNames, &c.hasEditNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReferenceProvenance, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents, &c.hasRunReceipts, &c.hasStrategyChanges, &c.hasStrategies, &c.hasPerformanceEdits, &c.hasProposals, &c.hasProposalReceipts, &c.hasSounds, &c.hasPlacementMixes, &c.hasTakeMarks, &c.hasRecipes, &c.hasRecordingQuotes, &c.hasPronunciationNotes)
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'pronunciation_notes'),
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_budget')`).
+		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasRecordingReceipts, &c.hasPerformanceNames, &c.hasEditNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReferenceProvenance, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents, &c.hasRunReceipts, &c.hasStrategyChanges, &c.hasStrategies, &c.hasPerformanceEdits, &c.hasProposals, &c.hasProposalReceipts, &c.hasSounds, &c.hasPlacementMixes, &c.hasTakeMarks, &c.hasRecipes, &c.hasRecordingQuotes, &c.hasPronunciationNotes, &c.hasSpendLedger)
 	if err != nil {
 		c.close()
 		return nil, err

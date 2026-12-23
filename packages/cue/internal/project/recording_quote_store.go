@@ -29,9 +29,15 @@ CREATE TABLE IF NOT EXISTS recording_quotes (
 // RecordingQuote carries an immutable request until the command or run
 // succeeds. A summary without an ID has no catalog entry.
 type RecordingQuote struct {
-	summary RecordingQuoteSummary
-	sceneID string
-	request CompiledRequest
+	summary     RecordingQuoteSummary
+	sceneID     string
+	request     CompiledRequest
+	permissions []string
+}
+
+type recordingQuoteInputs struct {
+	compiledRequestInputs
+	PermissionRevisions []string `json:",omitempty"`
 }
 
 func (q RecordingQuote) SceneID() string { return q.sceneID }
@@ -93,12 +99,23 @@ func (q RecordingQuote) RetainedBytes() int {
 	return size
 }
 
-func freezeRecordingQuote(id string, request CompiledRequest, row RecordingQuoteSummary, now time.Time) RecordingQuote {
+func (v *Inspection) freezeRecordingQuote(id string, request CompiledRequest, row RecordingQuoteSummary, now time.Time) (RecordingQuote, error) {
+	permissions := make([]string, 0, len(row.References))
+	for _, ref := range row.References {
+		active, revision, err := v.tx.activeGenerationPermission(ref.Voice)
+		if err != nil {
+			return RecordingQuote{}, err
+		}
+		if active == nil || active.Digest != ref.Digest || revision == "" {
+			return RecordingQuote{}, sceneProblem(ErrGenerationReferenceRequired, ref.Voice, "refresh the quote with the active generation permission")
+		}
+		permissions = append(permissions, revision)
+	}
 	row.Quote = RecordingQuotePrefix + rand.Text()
 	expiresAt := now.Add(recordingQuoteLifetime).UnixMilli()
 	row.ExpiresAt = &expiresAt
 	row.Applicability = "applicable"
-	return RecordingQuote{summary: row, sceneID: id, request: request}
+	return RecordingQuote{summary: row, sceneID: id, request: request, permissions: permissions}, nil
 }
 
 func (p *Project) SaveRecordingQuotes(ctx context.Context, quotes []RecordingQuote) error {
@@ -141,7 +158,10 @@ func (tx *catalogTx) writeRecordingQuotes(quotes []RecordingQuote) error {
 		for _, ref := range quote.request.References {
 			request.References = append(request.References, CompiledReference{ReferenceSummary: ref.ReferenceSummary})
 		}
-		inputs, err := json.Marshal(compiledRequestInputs{Request: request, Route: request.route, Audition: request.audition})
+		inputs, err := json.Marshal(recordingQuoteInputs{
+			compiledRequestInputs: compiledRequestInputs{Request: request, Route: request.route, Audition: request.audition},
+			PermissionRevisions:   quote.permissions,
+		})
 		if err != nil {
 			return err
 		}
@@ -172,11 +192,12 @@ func (tx *catalogTx) recordingQuote(id, projectID string) (RecordingQuote, error
 	if err := json.Unmarshal([]byte(body), row); err != nil {
 		return quote, err
 	}
-	var frozen compiledRequestInputs
+	var frozen recordingQuoteInputs
 	if err := json.Unmarshal([]byte(inputs), &frozen); err != nil {
 		return quote, err
 	}
 	quote.request = frozen.Request
+	quote.permissions = frozen.PermissionRevisions
 	request := &quote.request
 	request.route, request.audition = frozen.Route, frozen.Audition
 	if row.ExpiresAt == nil || row.Quote != id || row.Job != request.Job ||
@@ -209,6 +230,17 @@ func (v *Inspection) InspectRecordingQuote(id string, now time.Time) (RecordingQ
 		row.Applicability = "expired"
 		row.Guidance = strings.TrimSpace(row.Guidance + " To refresh the expired quote, " + refresh + ".")
 		return quote, nil
+	}
+	for i, ref := range row.References {
+		active, revision, err := v.tx.activeGenerationPermission(ref.Voice)
+		if err != nil {
+			return RecordingQuote{}, err
+		}
+		if active == nil || i >= len(quote.permissions) || revision == "" || revision != quote.permissions[i] || active.Digest != ref.Digest {
+			row.Applicability = "stale"
+			row.Guidance = strings.TrimSpace(row.Guidance + " Check the current generation permission for voice " + ref.Voice + ", then " + refresh + ".")
+			return quote, nil
+		}
 	}
 	matches, err := v.matchesQuoteRequest(quote.sceneID, quote.request, *row, CompileOptions{})
 	if err != nil {

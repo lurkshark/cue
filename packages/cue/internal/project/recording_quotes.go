@@ -26,6 +26,7 @@ type RecordingQuoteSummary struct {
 	RequestTake    string             `json:"request_take,omitempty"`
 	EstimateMicros *int64             `json:"estimate_micros,omitempty"`
 	ReserveMicros  *int64             `json:"reserve_micros,omitempty"`
+	UnknownRate    bool               `json:"unknown_rate,omitempty"`
 	Action         string             `json:"action"`
 	Quote          string             `json:"quote,omitempty"`
 	ExpiresAt      *int64             `json:"expires_at,omitempty"`
@@ -42,7 +43,7 @@ type RecordingEstimate struct {
 	NewReserveMicros  int64                   `json:"new_reserve_micros"`
 }
 
-func (v *Inspection) EstimateRecordings(id string, now time.Time) (RecordingEstimate, []RecordingQuote, error) {
+func (v *Inspection) EstimateRecordings(id string, now time.Time, unknownRate bool) (RecordingEstimate, []RecordingQuote, error) {
 	scene, err := v.Scene(id)
 	if err != nil {
 		return RecordingEstimate{}, nil, err
@@ -115,13 +116,21 @@ func (v *Inspection) EstimateRecordings(id string, now time.Time) (RecordingEsti
 				return RecordingEstimate{}, nil, err
 			}
 			if row.Action == "record" {
-				if *row.EstimateMicros > math.MaxInt64-estimate.NewEstimateMicros ||
+				if unknownRate {
+					row.UnknownRate = true
+					row.EstimateMicros, row.ReserveMicros = nil, nil
+					row.Reason = "No usable provider rate was supplied."
+				} else if *row.EstimateMicros > math.MaxInt64-estimate.NewEstimateMicros ||
 					*row.ReserveMicros > math.MaxInt64-estimate.NewReserveMicros {
 					return RecordingEstimate{}, nil, sceneProblem(ErrScriptForecastRange, id, "shorten the new recording jobs to bring the scene subtotal into range")
+				} else {
+					estimate.NewEstimateMicros += *row.EstimateMicros
+					estimate.NewReserveMicros += *row.ReserveMicros
 				}
-				estimate.NewEstimateMicros += *row.EstimateMicros
-				estimate.NewReserveMicros += *row.ReserveMicros
-				quote := freezeRecordingQuote(id, request, row, now)
+				quote, err := v.freezeRecordingQuote(id, request, row, now)
+				if err != nil {
+					return RecordingEstimate{}, nil, err
+				}
 				quotes = append(quotes, quote)
 				row = quote.Summary()
 			}
@@ -153,7 +162,7 @@ func (v *Inspection) PrepareRecordingQuote(id string, request CompiledRequest, o
 		return RecordingQuote{summary: row}, nil
 	}
 	if request.audition != nil {
-		return freezeRecordingQuote(id, request, row, now), nil
+		return v.freezeRecordingQuote(id, request, row, now)
 	}
 	selections, err := v.tx.rawSelections()
 	if err != nil {
@@ -165,7 +174,7 @@ func (v *Inspection) PrepareRecordingQuote(id string, request CompiledRequest, o
 	if row.Action == "reuse" {
 		return RecordingQuote{summary: row}, nil
 	}
-	return freezeRecordingQuote(id, request, row, now), nil
+	return v.freezeRecordingQuote(id, request, row, now)
 }
 
 func summarizeQuote(request CompiledRequest) RecordingQuoteSummary {
@@ -219,7 +228,7 @@ func (v *Inspection) matchesQuoteRequest(id string, frozen CompiledRequest, quot
 			errors.Is(err, ErrSceneRetired) || errors.Is(err, ErrBriefMissing) {
 			return false, nil
 		}
-		return request.RequestDigest == quoted.RequestDigest, err
+		return request.RequestDigest == quoted.RequestDigest && slices.Equal(request.referenceSummaries(), quoted.References), err
 	}
 	requests, err := v.CompileScene(id, options)
 	if err != nil && !isCompileBlocker(err) && !errors.Is(err, ErrSceneMissing) &&

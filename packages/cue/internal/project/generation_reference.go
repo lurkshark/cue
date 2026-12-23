@@ -259,24 +259,29 @@ func (c *catalogTx) insertGenerationEvent(id, revision string, ref GenerationRef
 }
 
 func (c *catalogTx) activeGenerationReference(id string) (*GenerationReference, error) {
+	ref, _, err := c.activeGenerationPermission(id)
+	return ref, err
+}
+
+func (c *catalogTx) activeGenerationPermission(id string) (*GenerationReference, string, error) {
 	if !c.hasVoiceSamples {
-		return nil, nil
+		return nil, "", nil
 	}
 	var ref GenerationReference
 	var path []byte
-	var reason string
+	var revision, reason string
 	// A withdrawal is the latest event until the producer explicitly grants permission again.
-	err := c.QueryRow(`SELECT source_path, source_digest, digest, duration_ms, withdrawal_reason, `+c.referenceProvenanceColumns()+`
+	err := c.QueryRow(`SELECT revision, source_path, source_digest, digest, duration_ms, withdrawal_reason, `+c.referenceProvenanceColumns()+`
 		FROM voice_generation_events WHERE voice_id = ? ORDER BY position DESC LIMIT 1`, id).
-		Scan(&path, &ref.SourceDigest, &ref.Digest, &ref.DurationMS, &reason, &ref.SourceTake, &ref.SourceJob)
+		Scan(&revision, &path, &ref.SourceDigest, &ref.Digest, &ref.DurationMS, &reason, &ref.SourceTake, &ref.SourceJob)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return nil, "", nil
 	}
 	if err != nil || reason != "" {
-		return nil, err
+		return nil, "", err
 	}
 	ref.SourcePath = string(path)
-	return &ref, nil
+	return &ref, revision, nil
 }
 
 func (c *catalogTx) generationWithdrawals(id string) ([]GenerationWithdrawal, error) {

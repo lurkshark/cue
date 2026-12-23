@@ -28,7 +28,7 @@ func (v *Inspection) PrepareLineTest(sceneID, cueID, term string, now time.Time)
 	}
 	row := summarizeQuote(request)
 	row.LineTestSummary = &line
-	return freezeRecordingQuote(sceneID, request, row, now), nil
+	return v.freezeRecordingQuote(sceneID, request, row, now)
 }
 
 func (v *Inspection) compileLineTest(sceneID, cueID, term string, options CompileOptions) (CompiledRequest, LineTestSummary, error) {

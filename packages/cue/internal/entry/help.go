@@ -325,9 +325,24 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 		[]string{"cue add-scene 02 source:story"},
 	},
 	{
-		"estimate", []string{"cue [--project DIR] estimate SCENE", "cue [--project DIR] estimate --script"},
-		"Estimate a scene to see fresh work, matching recordings, exact duplicates, and unresolved jobs. Fresh priced jobs receive offline quotes that expire after one hour. Use cue show QUOTE to check applicability. Use --script to forecast one recording pass for the active script in integer USD micros using an offline historical rate preset. Directed drafts can be priced before generation references or Fish Audio IDs are available. Review missing bindings and blocked jobs separately. When a job is unpriced, use the known subtotal until its direction is complete. Suggested holds are informational. Casting, tests, and retakes are excluded. Scene estimates link retained pronunciation evidence and suggest optional line tests for uncovered speakers.",
-		[]string{"cue estimate scene:01", "cue estimate --script"},
+		"estimate", []string{"cue [--project DIR] estimate SCENE [--unknown-rate]", "cue [--project DIR] estimate --script"},
+		"Estimate a scene to see fresh work, matching recordings, exact duplicates, and unresolved jobs. Fresh priced jobs receive offline quotes that expire after one hour. Use --unknown-rate to quote eligible fresh requests without a price. Those quotes require explicit acknowledgment and a positive reservation when issuing a grant. Use cue show QUOTE to check applicability. Use --script to forecast one recording pass for the active script in integer USD micros using an offline historical rate preset. Directed drafts can be priced before generation references or Fish Audio IDs are available. Review missing bindings and blocked jobs separately. When a job is unpriced, use the known subtotal until its direction is complete. Suggested holds are informational. Casting, tests, and retakes are excluded. Scene estimates link retained pronunciation evidence and suggest optional line tests for uncovered speakers.",
+		[]string{"cue estimate scene:01", "cue estimate scene:01 --unknown-rate", "cue estimate --script"},
+	},
+	{
+		"budget", []string{budgetUsage},
+		"Show the cumulative project limit, confirmed charges, outstanding holds, unreserved unknowns, available funds, pending attempts, and overruns. Amounts use whole USD micros. Use --set MICROS to record the producer's limit. A zero limit stops future purchases and preserves existing charges and holds.",
+		[]string{"cue budget", "cue budget --set 250000"},
+	},
+	{
+		"grant", []string{grantUsage},
+		"Record the producer's authorization for a current quote, with a reservation, a future RFC 3339 UTC expiry, and a reason. Supply --ack-unknown-rate and a positive reservation for an unknown-rate quote. The grant binds the project, exact request, provider, and each attachment's current permission. Issuing a grant leaves the balance and job ledger intact. Run this command outside hosted scripts.",
+		[]string{`cue grant q_19cs --reserve 25000 --expires 2030-01-01T12:00:00Z --reason "Producer authorized the opening performance"`},
+	},
+	{
+		"jobs", []string{"cue [--project DIR] jobs"},
+		"List provider attempts in this project in recorded order. Use cue show JOB with a job reference from the list to inspect its ledger entry.",
+		[]string{"cue jobs"},
 	},
 	{
 		"prices", []string{pricesUsage},
@@ -469,6 +484,7 @@ func rootHelp() any {
 			"Use cue mark to confirm a line span or a named point on a take. Use cue impact to find unresolved anchors or preview how a line, voice direction, bible, or strategy change affects recordings and review.",
 			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",
 			"Use cue plan to identify a ready scene's recording jobs, cue prompts to inspect their inputs, and cue compile to export them locally. Use cue estimate SCENE to prepare offline recording quotes.",
+			"Use cue budget to inspect or set the project spending limit, cue grant to record the producer's authorization for an exact quote, and cue jobs to inspect provider attempts.",
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue takes to find earlier recordings, keep a performance with its script, and compare excerpts.",
 			"Use cue sound to save a reusable recording or excerpt and cue sounds to find it in a later session.",

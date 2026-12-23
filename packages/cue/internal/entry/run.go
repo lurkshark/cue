@@ -76,6 +76,8 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 	switch args[0] {
 	case "prices":
 		return pricesCommand(args[1:], handles.getenv, transport)
+	case "grant":
+		return grantCommand(override, args[1:], handles.now)
 	case "api":
 		if len(args) == 2 && (args[1] == "recipes" || args[1] == "libraries") {
 			return recipeCommand(override, args[1], "", hosted.EffectiveLimits(handles.getenv("CUE_HOST_LIMITS")))
@@ -223,8 +225,10 @@ func initProject(path string) (any, *commandError) {
 
 func validProjectArgs(args []string) bool {
 	switch args[0] {
-	case "next", "proposals", "sounds":
+	case "next", "proposals", "sounds", "jobs":
 		return len(args) == 1
+	case "budget":
+		return len(args) == 1 || len(args) == 3 && args[1] == "--set"
 	case "cache":
 		return len(args) == 1 || len(args) == 2 && (args[1] == "--verify" || args[1] == "--clear")
 	case "storage":
@@ -297,7 +301,11 @@ func validProjectArgs(args []string) bool {
 	case "plan", "prompts":
 		return len(args) == 2 && args[1] != "" && !strings.HasPrefix(args[1], "--")
 	case "estimate":
-		return len(args) == 2 && (args[1] == "--script" || args[1] != "" && !strings.HasPrefix(args[1], "--"))
+		if len(args) == 2 && args[1] == "--script" {
+			return true
+		}
+		return (len(args) == 2 || len(args) == 3 && args[2] == "--unknown-rate") &&
+			args[1] != "" && !strings.HasPrefix(args[1], "--")
 	case "compile":
 		if len(args) < 2 || args[1] == "" || strings.HasPrefix(args[1], "--") {
 			return false
@@ -334,6 +342,10 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 	var result any
 	var err error
 	switch args[0] {
+	case "budget":
+		return budgetCommand(p, override, args[1:])
+	case "jobs":
+		return spendJobsCommand(p, override)
 	case "cast":
 		return castCommand(p, override, args[1], args[2], args[3], handles.now())
 	case "test-line":
@@ -344,7 +356,7 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		if args[1] == "--script" {
 			return scriptForecastCommand(p, override)
 		}
-		return estimateRecordingsCommand(p, override, args[1], handles.now())
+		return estimateRecordingsCommand(p, override, args[1], handles.now(), len(args) == 3)
 	case "next":
 		state, readErr := p.Resume(handles.now())
 		if readErr != nil {
@@ -754,6 +766,12 @@ func show(p *project.Project, args, next []string) (any, error) {
 	case strings.HasPrefix(ref, project.TakePrefix):
 		identity, take, err := p.ShowTake(ref)
 		return takeResult{projectResult{identity, next}, take}, err
+	case strings.HasPrefix(ref, project.JobPrefix):
+		identity, job, err := p.ShowSpendAttempt(ref)
+		return struct {
+			projectResult
+			project.SpendAttempt
+		}{projectResult{identity, next}, job}, err
 	case strings.HasPrefix(ref, project.EditPrefix):
 		identity, edit, err := p.ShowPerformanceEdit(ref)
 		return struct {
@@ -1127,6 +1145,24 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "INVALID_RECORDING_RECEIPT", Message: message, Hint: "Use the full job from cue compile and the original audio digest from cue show take:ID."}
 	case errors.Is(err, project.ErrRecordingQuoteMissing):
 		return &commandError{Code: "QUOTE_NOT_FOUND", Message: message, Hint: "Use a quote issued in this project or run cue estimate SCENE, cue cast, or cue test-line."}
+	case errors.Is(err, project.ErrSpendAmount):
+		return &commandError{Code: "INVALID_SPEND_AMOUNT", Message: message, Hint: "Use a whole number from 0 through 9223372036854775807."}
+	case errors.Is(err, project.ErrGrantReason):
+		return &commandError{Code: "GRANT_REASON_REQUIRED", Message: message, Hint: "Pass --reason TEXT with the producer's reason for authorizing this recording."}
+	case errors.Is(err, project.ErrGrantExpired):
+		return &commandError{Code: "GRANT_EXPIRED", Message: message, Hint: "Pass a future UTC deadline with --expires."}
+	case errors.Is(err, project.ErrQuoteExpired):
+		return &commandError{Code: "QUOTE_EXPIRED", Message: message, Hint: "Use cue show QUOTE for the command to refresh the expired quote."}
+	case errors.Is(err, project.ErrQuoteStale):
+		return &commandError{Code: "QUOTE_STALE", Message: message, Hint: "Use cue show QUOTE for guidance on refreshing the request and its generation permissions."}
+	case errors.Is(err, project.ErrGrantReservation):
+		return &commandError{Code: "INSUFFICIENT_RESERVATION", Message: message, Hint: "Check cue show QUOTE and supply a sufficient --reserve amount."}
+	case errors.Is(err, project.ErrUnknownRate):
+		return &commandError{Code: "UNKNOWN_RATE_ACK_REQUIRED", Message: message, Hint: "With the producer's authorization, pass --ack-unknown-rate and a positive --reserve amount."}
+	case errors.Is(err, project.ErrBudgetUnavailable):
+		return &commandError{Code: "INSUFFICIENT_BUDGET", Message: message, Hint: "Review cue budget and use cue budget --set MICROS with the producer's approved limit."}
+	case errors.Is(err, project.ErrJobMissing):
+		return &commandError{Code: "JOB_NOT_FOUND", Message: message, Hint: "Use a job reference listed by cue jobs in this project."}
 	case errors.Is(err, project.ErrWireQuoteType):
 		return &commandError{Code: "INVALID_WIRE_QUOTE", Message: message, Hint: "Use a quote from cue cast or cue test-line, or compile the scene by its scene ID."}
 	case errors.Is(err, project.ErrWireReferences):

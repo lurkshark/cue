@@ -9,13 +9,13 @@ import (
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
-func estimateRecordingsCommand(p *project.Project, override, ref string, now time.Time) (any, *commandError) {
+func estimateRecordingsCommand(p *project.Project, override, ref string, now time.Time, unknownRate bool) (any, *commandError) {
 	ctx := context.Background()
 	view, err := p.Inspect(ctx)
 	if err != nil {
 		return nil, projectCommandError(err)
 	}
-	estimate, quotes, err := view.EstimateRecordings(strings.TrimPrefix(ref, project.ScenePrefix), now)
+	estimate, quotes, err := view.EstimateRecordings(strings.TrimPrefix(ref, project.ScenePrefix), now, unknownRate)
 	if err != nil {
 		view.Close()
 		diagnostic := projectCommandError(err)
@@ -143,6 +143,9 @@ func showRecordingQuoteCommand(p *project.Project, override, id string, now time
 		}
 	} else if summary.Applicability != "applicable" {
 		next = scopedArgs(override, "estimate", scene)
+		if summary.UnknownRate {
+			next = append(next, "--unknown-rate")
+		}
 	}
 	return struct {
 		projectResult

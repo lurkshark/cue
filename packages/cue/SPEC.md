@@ -569,6 +569,12 @@ For OpenRouter, Cue MUST issue only GET https://openrouter.ai/api/v1/models?outp
 ### CUE-187
 Missing credentials for authenticated calls, invalid currency or units, absent model and malformed responses MUST yield actionable provider-specific diagnostics without disclosing secrets or mutating offline rates. Reject redirects and bound response bytes and wait time.
 
+### CUE-188
+Persist nonnegative cumulative project limit in integer USD micros, default zero. Show confirmed, held, unreserved unknowns, available, pending and overrun separately across restarts. Setting zero MUST stop future purchases without deleting charges or unsettled holds. Reject overflow, negative and fractional values.
+
+### CUE-189
+A grant MUST bind project, request digest, provider, exact permitted attachments, amount, reason and expiry. Reject stale or foreign quotes, insufficient reservation, expired grants or missing authority. Require explicit acknowledgment of unknown rates. Creating a grant alone never initiates an attempt. Expose no grant-minting or submission capability to hosted code. Bind each attachment to its permission revision independently of the audio digest. Saved copies inherit no usable grant or budget.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1424,3 +1430,17 @@ Missing credentials for authenticated calls, invalid currency or units, absent m
 - provider-prices: Pricing errors identify the provider in `error.subject`. Missing fal credentials point to `FAL_KEY`, and missing catalog entries identify the model or endpoint to check. A lookup reads at most 1 MiB of response data plus one byte to detect overflow, with a five-second deadline through the body read.
 
 - provider-prices: Multiple catalog entries for the same configured model or endpoint return an ambiguity diagnostic.
+
+- spend-policy: The budget receipt uses top-level `confirmed_micros`, `overrun_micros`, `pending`, and `unreserved_unknowns` alongside the existing limit, held, and available field decisions. Pending counts unsettled attempts, unreserved unknowns counts those without a hold, and overrun sums the excess of settled charges over their respective holds.
+
+- spend-policy: Spend operations preserve the content revision. Issuing a grant leaves the available balance and job ledger intact. Available micros floor at zero after deducting confirmed charges and outstanding holds from the limit.
+
+- spend-policy: The grant receipt identifies the project and returns `id`, `request_digest`, `provider`, `reserve_micros`, `reason`, `expires_at` in Unix milliseconds, and the quote's ordered `references` with a separate `permission_revision` on each. Grant deadlines use RFC 3339 UTC input and are exclusive. Submission at an expired grant's deadline reports `GRANT_EXPIRED` with that grant ID as the subject.
+
+- spend-policy: `cue estimate SCENE --unknown-rate` lets a caller treat otherwise eligible exact requests as having no usable price, while ordinary estimates keep their historical pricing and out-of-range requests stay ineligible. Grants for these quotes require `--ack-unknown-rate` and a positive explicit reservation.
+
+- spend-policy: `cue jobs` exposes the project's attempts in `jobs`. Each attempt has its showable job reference in `ref`.
+
+- spend-policy: A known-rate grant requires a reservation at least as large as the quoted estimate. The larger suggested hold remains advisory. The project must have a positive limit and enough available funds for the requested reservation when the grant is issued.
+
+- spend-policy: A retained quote with attachments and no permission revisions must be refreshed before it can authorize a purchase.
