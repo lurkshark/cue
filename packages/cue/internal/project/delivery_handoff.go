@@ -71,7 +71,7 @@ func (v *Inspection) deliveryInputs(plan ProgramPlan) (deliveryInputs, error) {
 		selected := view.selections[id]
 		jobs := map[string]string{performanceJob: selected[performanceJob]}
 		var editRef string
-		if view.strategy == "integrated-scene@1" {
+		if view.strategy.Layout == integratedLayout {
 			edit, err := v.tx.performanceEdit("scene_id", id)
 			if err != nil {
 				return result, err
@@ -91,7 +91,7 @@ func (v *Inspection) deliveryInputs(plan ProgramPlan) (deliveryInputs, error) {
 			gap = plan.GapMS
 		}
 		result.Chapters[scene.Ref] = deliveryChapterInputs{
-			Chapter:  fingerprint(view.strategy, jobs, editRef, settings),
+			Chapter:  fingerprint(view.strategy.layoutKey(), jobs, editRef, settings),
 			Assembly: fingerprint(index, gap, plan.DryPins[id], transitions[id], byChapter[id], byChapter[""]),
 		}
 	}

@@ -94,7 +94,7 @@ func (v *Inspection) layeredMixScene(id string) (InspectionScene, *approvalView,
 	if err != nil {
 		return scene, nil, err
 	}
-	if view.strategy != "layered-scene@1" {
+	if view.strategy.Layout != layeredLayout {
 		return scene, nil, sceneProblem(ErrMixStrategy, scene.Ref, "choose a layered scene for this draft")
 	}
 	return scene, view, nil

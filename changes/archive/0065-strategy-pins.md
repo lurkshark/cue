@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: impl
+phase: applied
 run: 20261223T022950-bdb8a3906534dbbf7fd62e43
 ---
 
@@ -37,6 +37,8 @@ Preview and activate a new version without changing canonical cues, source, voic
 - Routes use `adapter`, `via`, `model`, `supplier`, and `template`. The adapters are `seed-scene`, `drama`, and `seed-sound`. Templates use literal `{{field}}` placeholders. The offline fixtures use the model IDs from the wire-inputs change and the supplier identifiers `bytedance` and `fish-audio`.
 - An equivalent definition imported under the same ID is idempotent. Invalid definitions and IDs return `INVALID_STRATEGY`. Attempts to replace a registered definition or built-in return `STRATEGY_VERSION_CONFLICT` with the versioned ID as the subject.
 - Strategy impact uses the existing recording dependency report and exposes missing bindings in `impact.missing_bindings` with `scene`, `job`, `voice`, and `field`. Scene and voice use catalog references. A missing Drama voice binding reports `fish_id` and can be supplied after selecting the strategy.
+- Registering a strategy version adds it to the project's catalog at the current content revision. Selecting a different version changes the content revision.
+- Strategy impact reports an absent or withdrawn Seed generation permission under `generation_reference`. Layered sound cues still have local recording jobs when their optional generation route is absent.
 
 ## Notes
 
@@ -46,6 +48,9 @@ Preview and activate a new version without changing canonical cues, source, voic
 - Implementation-writable command dispatch and help are in `packages/cue/internal/entry/run.go` and `help.go`. Definition storage and validation can live in a new disposable file under `packages/cue/internal/project/` beside `catalog.go`. Intake and pinning connect to `interview.go`, `setup.go`, and `scene_context.go`. Layout and impact connect to `recording_check.go`, `impact.go`, `approval.go`, and `script_authoring.go` in that package. Hosted dispatch already enters through `packages/cue/internal/hosted/script_authoring.go`. The retained facade needs no stub.
 - Added individual CUE-162 import cases for missing `sounds` and `notes` in integrated Seed, `direction` and `delivery` in Drama, and `description` in both Seed sound routes. The focused CGO-disabled offline run reached all six assertions and returned `USAGE` instead of `INVALID_STRATEGY` for each case. CUE-161 and CUE-163 still reached their fail-first assertions. The existing CUE-007, CUE-009, CUE-057 strategy impact, and CUE-080 strategy change controls passed.
 - After the audit additions, `CGO_ENABLED=0 GOPROXY=off fireweed verify strategy-pins` passed the evals phase with the same five B02 case-count warnings.
+- All six focused CUE-161–163 evals passed with CGO disabled and the injected offline transport. CLI and hosted previews agreed, guidance-only activation preserved take approvals, and changing an effect's route or template affected only its job.
+- `CGO_ENABLED=0 GOPROXY=off fireweed verify strategy-pins` passed the implementation phase with the same five B02 case-count warnings.
+- An offline CLI smoke check verified that a fresh project can register a custom strategy at its initial revision, rejects a linked definition file, presents the registered version during intake, and preserves the pinned definition in a saved copy after removal of the original JSON.
 ## Audit
 
 No findings; checked CUE-161, CUE-162, CUE-163
@@ -55,4 +60,5 @@ No findings; checked CUE-161, CUE-162, CUE-163
 - audit 2026-12-23T02:40:11.468564Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-23T02:44:29.471772Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1049 failing=11 passing=1036
 - audit 2026-12-23T02:44:55.136175Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-23T02:52:54.101085Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1052 failing=0 passing=1050
 

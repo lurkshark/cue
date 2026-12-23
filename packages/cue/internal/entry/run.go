@@ -84,7 +84,15 @@ func dispatch(args []string, in io.Reader, handles audioHandles) (any, *commandE
 			return nil, &commandError{Code: "USAGE", Message: "Register requires one project recipe reference.", Hint: registerRecipeUsage}
 		}
 		return recipeCommand(override, args[0], args[1], hosted.EffectiveLimits(handles.getenv("CUE_HOST_LIMITS")))
+	case "strategies":
+		if len(args) != 1 {
+			return nil, usageError()
+		}
+		return strategyCommand(override, "")
 	case "show":
+		if len(args) == 2 && strings.HasPrefix(args[1], project.StrategyPrefix) {
+			return strategyCommand(override, args[1])
+		}
 		if len(args) == 2 && namedRecipeRef(args[1]) {
 			return recipeCommand(override, args[0], args[1], hosted.EffectiveLimits(handles.getenv("CUE_HOST_LIMITS")))
 		}
@@ -254,7 +262,7 @@ func validProjectArgs(args []string) bool {
 			return false
 		}
 		switch args[1] {
-		case "source":
+		case "source", "strategy":
 			return len(args) == 5
 		case "voice", "scene", "document":
 			return len(args) == 5 || len(args) == 7 && args[5] == "--base" && args[6] != ""
@@ -611,6 +619,12 @@ func importFile(p *project.Project, override string, args, next []string) (any, 
 		base = args[6]
 	}
 	switch args[1] {
+	case "strategy":
+		identity, strategy, err := p.ImportStrategy(args[2], args[4])
+		return struct {
+			projectResult
+			Ref string `json:"ref"`
+		}{projectResult{identity, scopedArgs(override, "show", strategy.Ref)}, strategy.Ref}, err
 	case "transcript":
 		identity, ref, err := p.ImportTranscript(args[2], args[4])
 		return struct {
@@ -762,12 +776,13 @@ type intakeResult struct {
 }
 
 type productionStep struct {
-	Stage              string              `json:"stage"`
-	Question           string              `json:"question,omitempty"`
-	Task               string              `json:"task"`
-	NextArgs           []string            `json:"next_args"`
-	Uncovered          *project.ReviewSpan `json:"uncovered,omitempty"`
-	VerificationWindow *verificationWindow `json:"verification_window,omitempty"`
+	Strategies         []project.StrategySummary `json:"strategies,omitempty"`
+	Stage              string                    `json:"stage"`
+	Question           string                    `json:"question,omitempty"`
+	Task               string                    `json:"task"`
+	NextArgs           []string                  `json:"next_args"`
+	Uncovered          *project.ReviewSpan       `json:"uncovered,omitempty"`
+	VerificationWindow *verificationWindow       `json:"verification_window,omitempty"`
 }
 
 func nextIntake(override string, state project.Production) intakeResult {
@@ -829,7 +844,8 @@ func nextIntake(override string, state project.Production) intakeResult {
 		result.Question = question.Question
 		result.Task = "Discuss the adaptation intent in the producer conversation and replace <answer> with the producer's answer."
 		if question.Field == "strategy" {
-			result.Task = "Ask the producer to choose a strategy. integrated-scene@1 records the full scene as one performance, so changing one element may require a new recording. layered-scene@1 keeps dialogue, effects, and ambience separate for independent edits and requires assembling the mix. Replace <answer> with the producer's chosen strategy."
+			result.Strategies = state.Strategies
+			result.Task = "Ask the producer to choose a versioned strategy. Integrated strategies record the full scene as one performance, so changing one element may require a new recording. Layered strategies keep dialogue, effects, and ambience separate for independent edits and require assembling the mix. Replace <answer> with the producer's chosen strategy ID."
 		}
 		result.NextArgs = scopedArgs(override, "answer", question.Field, "<answer>")
 	}
@@ -1005,8 +1021,10 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "INVALID_IMPACT_CUE", Message: message, Hint: "Use cue show scene:ID to find dialogue cue IDs."}
 	case errors.Is(err, project.ErrImpactText):
 		return &commandError{Code: "INVALID_IMPACT_TEXT", Message: message, Hint: "Pass the proposed text as one UTF-8 argument. Ready scenes and voice directions require nonblank text."}
-	case errors.Is(err, project.ErrImpactStrategy):
-		return &commandError{Code: "INVALID_STRATEGY", Message: message, Hint: "Use cue impact strategy integrated-scene@1 or cue impact strategy layered-scene@1."}
+	case errors.Is(err, project.ErrInvalidStrategy):
+		return &commandError{Code: "INVALID_STRATEGY", Message: message, Hint: "Run cue strategies to find valid IDs or cue help import strategy to check a custom definition."}
+	case errors.Is(err, project.ErrStrategyConflict):
+		return &commandError{Code: "STRATEGY_VERSION_CONFLICT", Message: message, Hint: "Import the changed definition under a new versioned ID."}
 	case errors.Is(err, project.ErrSceneID):
 		return &commandError{Code: "INVALID_SCENE_ID", Message: message, Hint: "Use an ID starting with an ASCII letter or digit, followed by letters, digits, underscores or hyphens. Use scene:ID with show, retire, or restore."}
 	case errors.Is(err, project.ErrSceneConflict):

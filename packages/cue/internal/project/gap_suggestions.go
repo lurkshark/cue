@@ -49,7 +49,7 @@ func (p *Project) SuggestGaps(ref, template string) (GapSuggestions, error) {
 	if err != nil {
 		return GapSuggestions{}, err
 	}
-	if strategy != "layered-scene@1" {
+	if strategy.Layout != layeredLayout {
 		return GapSuggestions{}, sceneProblem(ErrMixStrategy, stored.Ref, "choose a layered scene to suggest effect inserts")
 	}
 	scene, err := stored.document()

@@ -67,16 +67,12 @@ func (p *Project) SceneContext(id string) (Identity, SceneContext, error) {
 	if view.Pronunciations, err = tx.pronunciations(); err != nil {
 		return Identity{}, SceneContext{}, err
 	}
-	view.Strategy, err = tx.recordingStrategy()
+	strategy, err := tx.recordingStrategy()
 	if err != nil {
 		return Identity{}, SceneContext{}, err
 	}
-	switch view.Strategy {
-	case "integrated-scene@1":
-		view.Guidance = "Direct the full scene as a single performance. Use the sound cues to describe what should happen around the dialogue."
-	case "layered-scene@1":
-		view.Guidance = "Direct separate dialogue, effects, ambience, and music layers. Use the timed cues to guide assembly of the mix."
-	}
+	view.Strategy = strategy.id()
+	view.Guidance = strategy.Guidance
 	identity, err := tx.identity(p.initial)
 	return identity, view, err
 }
@@ -88,7 +84,15 @@ CREATE TABLE IF NOT EXISTS strategy_changes (
 	strategy TEXT NOT NULL
 ) STRICT;`
 
-func (c *catalogTx) recordingStrategy() (string, error) {
+func (c *catalogTx) recordingStrategy() (Strategy, error) {
+	id, err := c.recordingStrategyID()
+	if err != nil {
+		return Strategy{}, err
+	}
+	return c.strategy(id)
+}
+
+func (c *catalogTx) recordingStrategyID() (string, error) {
 	if c == nil || !c.versioned {
 		return "", sql.ErrNoRows
 	}
@@ -106,7 +110,7 @@ func (c *catalogTx) authoringStrategy() (string, error) {
 	if c == nil {
 		return "", nil
 	}
-	strategy, err := c.recordingStrategy()
+	strategy, err := c.recordingStrategyID()
 	if !errors.Is(err, sql.ErrNoRows) {
 		return strategy, err
 	}

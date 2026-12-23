@@ -32,6 +32,7 @@ type Production struct {
 	DeliveryDiagnostic error
 	DeliveryReview     []ReviewCoverage
 	ReusableRecordings []Performance
+	Strategies         []StrategySummary
 }
 
 func (p Production) FirstSource() string {
@@ -79,6 +80,15 @@ func (p *Project) production(mode ProductionView, now time.Time) (Production, er
 			state.Approvals = []ApprovalStatus{}
 		}
 		return state, nil
+	}
+	if mode == ProductionResume && !state.HasBrief && state.FirstSource() != "" {
+		remaining := state.Interview.Remaining(state.FirstSource())
+		if len(remaining) > 0 && remaining[0].Field == "strategy" {
+			state.Strategies, err = tx.strategies()
+			if err != nil {
+				return state, err
+			}
+		}
 	}
 	if err := p.resumeIssues(tx, &state); err != nil {
 		return state, err
@@ -193,6 +203,9 @@ func (p *Project) Setup() (Identity, error) {
 			keys = append(keys, question.Field)
 		}
 		return Identity{}, fmt.Errorf("%w: answer %s", ErrSetupIncomplete, strings.Join(keys, ", "))
+	}
+	if _, err := tx.strategy(state.Interview.Answers["strategy"]); err != nil {
+		return Identity{}, err
 	}
 	if err := tx.recordRevision(&state.Identity, nil); err != nil {
 		return Identity{}, err

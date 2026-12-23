@@ -73,7 +73,7 @@ func (v *Inspection) sceneStatus(scene Scene, view *approvalView) (SceneStatus, 
 	return status, nil
 }
 
-func (c *catalogTx) sceneStatus(scene Scene, strategy string, selections map[string]string, staged stagedPerformance) (SceneStatus, error) {
+func (c *catalogTx) sceneStatus(scene Scene, strategy Strategy, selections map[string]string, staged stagedPerformance) (SceneStatus, error) {
 	status, err := c.recordingSceneStatus(scene, strategy, selections, staged)
 	if err != nil || scene.Retired {
 		return status, err
@@ -87,14 +87,14 @@ func (c *catalogTx) sceneStatus(scene Scene, strategy string, selections map[str
 	return status, err
 }
 
-func (c *catalogTx) recordingSceneStatus(scene Scene, strategy string, selections map[string]string, staged stagedPerformance) (SceneStatus, error) {
+func (c *catalogTx) recordingSceneStatus(scene Scene, strategy Strategy, selections map[string]string, staged stagedPerformance) (SceneStatus, error) {
 	status := SceneStatus{SceneSummary: scene.SceneSummary, Review: []ReviewCoverage{}}
 	if scene.Retired {
 		status.Readiness = SceneRetired
 		status.Blockers = []string{"Restore the scene to return it to active work."}
 		return status, nil
 	}
-	if !scene.Draft && strategy == "" {
+	if !scene.Draft && strategy.Layout == "" {
 		status.Readiness = SceneAwaitingRecording
 		status.Blockers = []string{"The scene is missing a recording."}
 		return status, nil

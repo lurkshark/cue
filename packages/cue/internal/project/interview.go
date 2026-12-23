@@ -79,11 +79,7 @@ type Answer struct {
 	Field, Value string
 }
 
-func validStrategy(value string) bool {
-	return value == "integrated-scene@1" || value == "layered-scene@1"
-}
-
-func (i Interview) validate(answers []Answer, reason string) error {
+func (i Interview) validate(tx *catalogTx, answers []Answer, reason string) error {
 	seen := make(map[string]bool, len(answers))
 	var problems []string
 	for _, answer := range answers {
@@ -103,8 +99,8 @@ func (i Interview) validate(answers []Answer, reason string) error {
 				problems = append(problems, "editorial_policy must be delegated, consultative, or autonomous")
 			}
 		case "strategy":
-			if !validStrategy(value) {
-				problems = append(problems, "strategy must be integrated-scene@1 or layered-scene@1")
+			if _, err := tx.strategy(value); err != nil {
+				return err
 			}
 		default:
 			known := false
@@ -132,7 +128,7 @@ func (p *Project) Answer(answers []Answer, reason string) (Production, error) {
 	}
 	if tx == nil {
 		// Check an empty project before opening SQLite in create mode.
-		if err := (Interview{}).validate(answers, reason); err != nil {
+		if err := (Interview{}).validate(nil, answers, reason); err != nil {
 			return Production{}, err
 		}
 		tx, err = p.beginCatalog(catalogCreate)
@@ -146,7 +142,7 @@ func (p *Project) Answer(answers []Answer, reason string) (Production, error) {
 		return Production{}, err
 	}
 	i := &state.Interview
-	if err := i.validate(answers, reason); err != nil {
+	if err := i.validate(tx, answers, reason); err != nil {
 		return Production{}, err
 	}
 

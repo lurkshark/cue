@@ -11,6 +11,7 @@ const (
 	importSceneUsage      = "cue [--project DIR] import scene FILE --id ID [--base REV]"
 	importDocumentUsage   = "cue [--project DIR] import document PATH --id brief --base REV"
 	importTakeUsage       = "cue [--project DIR] import take FILE --scene ID --job JOB --id TAKE"
+	importStrategyUsage   = "cue [--project DIR] import strategy FILE --id NAME@N"
 	importTranscriptUsage = "cue [--project DIR] import transcript FILE --take ID"
 )
 
@@ -96,9 +97,14 @@ var helpEntries = []helpEntry{
 		[]string{"cue api", "cue api limits", "cue api project", "cue api Scene.take", "cue api report", "cue api recipes", "cue api libraries"},
 	},
 	{
-		"import", []string{importSourceUsage, importVoiceUsage, importSceneUsage, importDocumentUsage, importTakeUsage, importTranscriptUsage},
-		"Commit a source, voice card, scene, revised brief, recorded take, or transcript from a file. Paths are relative to the caller's working directory unless absolute. Use cue help import KIND for the file requirements.",
+		"import", []string{importSourceUsage, importVoiceUsage, importSceneUsage, importDocumentUsage, importTakeUsage, importTranscriptUsage, importStrategyUsage},
+		"Commit a source, voice card, scene, revised brief, recorded take, transcript, or strategy from a file. Paths are relative to the caller's working directory unless absolute. Use cue help import KIND for the file requirements.",
 		[]string{"cue import source story.txt --id story"},
+	},
+	{
+		"import strategy", []string{importStrategyUsage},
+		"Register an immutable project-local strategy from UTF-8 JSON. Supply version 1, layout integrated or layered, literal guidance, and a performance route. Optional cost_basis, reference_requirements, and limitations describe the choice for intake. An integrated strategy uses seed-scene for performance. A layered strategy uses drama for performance and can add seed-sound routes in sfx and ambience. Each route gives adapter, via, model, supplier, and template. Use each required {{field}} once. Seed scene requires cast, sounds, and notes. Drama requires direction, delivery, and reading. Seed sound requires seconds and description. Inspect a bundled definition with cue show strategy:ID for a supported model and route, then use a new NAME@N for each revision.",
+		[]string{"cue show strategy:layered-scene@1", "cue import strategy studio.json --id studio@1"},
 	},
 	{
 		"import source", []string{importSourceUsage},
@@ -248,13 +254,18 @@ var helpEntries = []helpEntry{
 		[]string{"cue sounds", "cue show sound:bell", "cue listen sound:bell", "cue export sound:bell bell.wav"},
 	},
 	{
-		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|edit:ID|alignment:ID|sound:ID|program|delivery:ID}", "cue [--project DIR] show brief --at REV", "cue [--project DIR] show scene:ID --at REV", "cue [--project DIR] show revision:NAME", "cue [--project DIR] show HANDLE", "cue [--project DIR] show PAGE", "cue [--project DIR] show PROPOSAL", "cue [--project DIR] show @project/NAME|@project/lib/NAME|@builtin/review-joins"},
-		"Read the committed source, voice card, brief, scene, take, or sound metadata. Use cue show program to recover the latest program render and its input revision. Pass a delivery:ID from cue status or cue history to recover its media digest, settings, and render manifest. Pass an edit:ID from cue takes SCENE to read its digest, frame count, and timing map on the 48 kHz edit clock. Pass the alignment reference from cue import transcript to see the original segments, cue matches, and unmatched words. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief for brief revisions. Use the scene_revision from a script or scene decision in cue history for a historical scene document. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry. Open a hosted audition in its issuing project or a saved copy that retained it. Use cue show revision:NAME to find the absolute project root of a saved copy. Pass a returned page: continuation in the originating project to read the next part of a hosted report. Pass a saved proposal ID to inspect its captured operations, impact, repair decisions, playback windows, and siblings. Pass a recipe or library reference to inspect its header, exact source, and digest. Registered recipes also show their pinned dependency digests.",
+		"strategies", []string{"cue [--project DIR] strategies"},
+		"Compare bundled strategies and any definitions imported into the current project. The options include layout, cost basis, reference requirements, limitations, and guidance. Use cue show strategy:ID for the full definition. During intake, use cue answer strategy ID. To change a project's pinned version, use cue impact strategy ID and project.set_strategy(ID) in a hosted run.",
+		[]string{"cue strategies", "cue show strategy:integrated-fal@1", "cue impact strategy layered-fal@1"},
+	},
+	{
+		"show", []string{"cue [--project DIR] show {source:ID|voice:ID|brief|scene:ID|take:ID|edit:ID|alignment:ID|sound:ID|strategy:ID|program|delivery:ID}", "cue [--project DIR] show brief --at REV", "cue [--project DIR] show scene:ID --at REV", "cue [--project DIR] show revision:NAME", "cue [--project DIR] show HANDLE", "cue [--project DIR] show PAGE", "cue [--project DIR] show PROPOSAL", "cue [--project DIR] show @project/NAME|@project/lib/NAME|@builtin/review-joins"},
+		"Read the committed source, voice card, brief, scene, take, or sound metadata. Pass strategy:ID to inspect a versioned strategy definition. Use cue show program to recover the latest program render and its input revision. Pass a delivery:ID from cue status or cue history to recover its media digest, settings, and render manifest. Pass an edit:ID from cue takes SCENE to read its digest, frame count, and timing map on the 48 kHz edit clock. Pass the alignment reference from cue import transcript to see the original segments, cue matches, and unmatched words. A voice card shows its current generation eligibility and prior withdrawals. Use cue history brief for brief revisions. Use the scene_revision from a script or scene decision in cue history for a historical scene document. Pass a returned audio: handle to inspect its source digest, stage, time origin, duration, and expiry. Open a hosted audition in its issuing project or a saved copy that retained it. Use cue show revision:NAME to find the absolute project root of a saved copy. Pass a returned page: continuation in the originating project to read the next part of a hosted report. Pass a saved proposal ID to inspect its captured operations, impact, repair decisions, playback windows, and siblings. Pass a recipe or library reference to inspect its header, exact source, and digest. Registered recipes also show their pinned dependency digests.",
 		[]string{"cue show scene:01", `cue show scene:01 --at "$SCENE_REVISION"`, "cue show voice:narrator", "cue show take:local-01", `cue show "$EDIT_REF"`, "cue show brief --at r42", "cue show program", `cue show "$DELIVERY_REF"`, `cue show "$ALIGNMENT"`, `cue show "$HANDLE"`, `cue show "$PROPOSAL"`, "cue show revision:alternate", "cue show @project/room", "cue show @project/lib/acoustics"},
 	},
 	{
 		"answer", []string{"cue [--project DIR] answer KEY VALUE ... [--reason TEXT]"},
-		"Record one or more producer answers in one command. The required fields are title, audience, treatment, narrator, sound, and strategy. Strategy accepts integrated-scene@1 or layered-scene@1. A change to editorial_policy requires --reason with the producer's rationale.",
+		"Record one or more producer answers in one command. The required fields are title, audience, treatment, narrator, sound, and strategy. Use a versioned strategy ID from cue strategies. A change to editorial_policy requires --reason with the producer's rationale.",
 		[]string{`cue answer title "First Light" sound "A distant bell"`, `cue answer editorial_policy consultative --reason "The producer will choose revisions"`},
 	},
 	{
@@ -285,7 +296,7 @@ var helpEntries = []helpEntry{
 			"cue [--project DIR] impact bible TEXT",
 			"cue [--project DIR] impact strategy ID",
 		},
-		"Run without arguments to find unresolved placement anchors. Preview a line rewrite, voice direction, production bible, or strategy change with the corresponding subcommand. See affected scenes, recording dependencies, decisions that lose coverage, retained approvals, and listening work. An imported take without a provider receipt has unassessed request identity.",
+		"Run without arguments to find unresolved placement anchors. Preview a line rewrite, voice direction, production bible, or strategy change with the corresponding subcommand. See affected scenes, recording dependencies, decisions that lose coverage, retained approvals, and listening work. A strategy preview reports missing voice bindings and distinguishes changed job routes from guidance changes. An imported take without a provider receipt has unassessed request identity.",
 		[]string{"cue impact", `cue impact line 01 first "The light is still on."`, `cue impact voice narrator "Leave room for a breath."`,
 			`cue impact bible "$(cat revised-bible.md)"`, "cue impact strategy layered-scene@1"},
 	},

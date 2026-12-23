@@ -1,6 +1,7 @@
 package project
 
 import (
+	"database/sql"
 	"errors"
 	"maps"
 	"slices"
@@ -9,9 +10,8 @@ import (
 )
 
 var (
-	ErrImpactCue      = errors.New("impact requires a dialogue cue")
-	ErrImpactText     = errors.New("invalid impact text")
-	ErrImpactStrategy = errors.New("unknown production strategy")
+	ErrImpactCue  = errors.New("impact requires a dialogue cue")
+	ErrImpactText = errors.New("invalid impact text")
 )
 
 type ImpactEdit struct {
@@ -26,10 +26,17 @@ type ImpactSummary struct {
 	AddedVoices                []string                    `json:"added_voices,omitempty"`
 	AddedSounds                []string                    `json:"added_sounds,omitempty"`
 	Recordings                 []ImpactRecording           `json:"recordings"`
+	MissingBindings            []StrategyBinding           `json:"missing_bindings"`
 	StaleDecisions             []string                    `json:"stale_decisions"`
 	RetainedApprovals          []string                    `json:"retained_approvals"`
 	Listening                  []ImpactJob                 `json:"listening"`
 	UnresolvedPlacements       []UnresolvedPlacement       `json:"unresolved_placements,omitempty"`
+}
+
+type StrategyBinding struct {
+	ImpactJob
+	Voice string `json:"voice"`
+	Field string `json:"field"`
 }
 
 type ImpactJob struct {
@@ -47,7 +54,7 @@ type ImpactRecording struct {
 func EmptyImpact() ImpactSummary {
 	return ImpactSummary{
 		ChangedFields: []string{}, AffectedScenes: []string{}, Recordings: []ImpactRecording{},
-		StaleDecisions: []string{}, RetainedApprovals: []string{}, Listening: []ImpactJob{},
+		StaleDecisions: []string{}, RetainedApprovals: []string{}, Listening: []ImpactJob{}, MissingBindings: []StrategyBinding{},
 	}
 }
 
@@ -157,23 +164,24 @@ func (c *catalogTx) proposeImpact(edit ImpactEdit) (impactProposal, error) {
 			return impactProposal{}, nil
 		}
 	case "strategy":
-		if !validStrategy(edit.Value) {
-			return impactProposal{}, sceneProblem(ErrImpactStrategy, edit.Value, "choose integrated-scene@1 or layered-scene@1")
+		strategy, err := c.strategy(edit.Value)
+		if err != nil {
+			return impactProposal{}, err
 		}
-		if c != nil {
-			strategy, _, err := c.recordingState()
-			if err != nil {
+		current, err := c.authoringStrategy()
+		if err != nil {
+			return impactProposal{}, err
+		}
+		if edit.Value == current {
+			return impactProposal{}, nil
+		}
+		scenes, err := c.activeSceneDocuments(true)
+		if err != nil {
+			return impactProposal{}, err
+		}
+		for _, scene := range scenes {
+			if _, err := recordingJobs(scene, strategy); err != nil {
 				return impactProposal{}, err
-			}
-			if strategy == "" {
-				interview, err := c.interview()
-				if err != nil {
-					return impactProposal{}, err
-				}
-				strategy = interview.Answers["strategy"]
-			}
-			if edit.Value == strategy {
-				return impactProposal{}, nil
 			}
 		}
 		proposal.strategy = edit.Value
@@ -255,7 +263,10 @@ func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []st
 		after.readings = proposal.readings
 	}
 	if proposal.strategy != "" {
-		after.strategy = proposal.strategy
+		after.strategy, err = tx.strategy(proposal.strategy)
+		if err != nil {
+			return summary, err
+		}
 	}
 	var targets []string
 	for _, id := range slices.Sorted(maps.Keys(proposal.voices)) {
@@ -277,6 +288,11 @@ func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []st
 			return summary, err
 		}
 		summary.AffectedScenes = append(summary.AffectedScenes, proposed.Ref)
+		if proposal.strategy != "" && !proposed.Retired {
+			if err := summary.recordMissingBindings(after, proposed); err != nil {
+				return summary, err
+			}
+		}
 		if err := summary.compareRecordings(before, after, id, original, proposed, reviewBible, proposal.changesVoice(proposed.Scene)); err != nil {
 			return summary, err
 		}
@@ -297,6 +313,17 @@ func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []st
 		ref := ScenePrefix + id
 		summary.AddedScenes = append(summary.AddedScenes, ref)
 		summary.AffectedScenes = append(summary.AffectedScenes, ref)
+		if proposal.strategy != "" {
+			scene, err := after.scene(id)
+			if err != nil {
+				return summary, err
+			}
+			if !scene.Retired {
+				if err := summary.recordMissingBindings(after, scene); err != nil {
+					return summary, err
+				}
+			}
+		}
 		if _, placed := proposal.placements[id]; placed {
 			summary.Listening = append(summary.Listening, ImpactJob{Scene: ref})
 		}
@@ -325,12 +352,14 @@ func (s *ImpactSummary) compareRecordings(before, after *approvalView, id string
 		switch {
 		case !slices.Contains(original.jobs, job):
 			entry.Dependency = "added"
-		case !stillNeeded || before.strategy != after.strategy || job == performanceJob && voiceChanged:
+		case !stillNeeded || job == performanceJob && voiceChanged:
 			entry.Dependency = "changed"
 		default:
 			oldScript, oldSpeech := original.recordingScript(job, before.strategy)
 			newScript, newSpeech := proposed.recordingScript(job, after.strategy)
-			if fingerprint(oldScript, oldSpeech) != fingerprint(newScript, newSpeech) {
+			oldDependency := before.strategy.recordingDependency(original.Cues, job)
+			newDependency := after.strategy.recordingDependency(proposed.Cues, job)
+			if fingerprint(oldDependency, oldScript, oldSpeech) != fingerprint(newDependency, newScript, newSpeech) {
 				entry.Dependency = "changed"
 			}
 		}
@@ -355,6 +384,45 @@ func (s *ImpactSummary) compareRecordings(before, after *approvalView, id string
 		s.Recordings = append(s.Recordings, entry)
 		if stillNeeded && needsListening {
 			s.Listening = append(s.Listening, entry.ImpactJob)
+		}
+	}
+	return nil
+}
+
+func (s *ImpactSummary) recordMissingBindings(view *approvalView, scene approvalScene) error {
+	for _, id := range scene.voices {
+		var field string
+		switch view.strategy.Performance.Adapter {
+		case drama:
+			voice, edited := view.voiceEdits[id]
+			if !edited {
+				var err error
+				voice, err = view.tx.voice(id)
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return err
+				}
+			}
+			if strings.TrimSpace(voice.FishID) == "" {
+				field = "fish_id"
+			}
+		case seedScene:
+			if view.tx == nil {
+				field = "generation_reference"
+				break
+			}
+			ref, err := view.tx.activeGenerationReference(id)
+			if err != nil {
+				return err
+			}
+			if ref == nil {
+				field = "generation_reference"
+			}
+		}
+		if field != "" {
+			s.MissingBindings = append(s.MissingBindings, StrategyBinding{
+				ImpactJob: ImpactJob{Scene: scene.Ref, Job: performanceJob},
+				Voice:     VoicePrefix + id, Field: field,
+			})
 		}
 	}
 	return nil

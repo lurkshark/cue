@@ -113,6 +113,10 @@ func decodeTranscript(body []byte) (transcriptInput, error) {
 
 // Require each field exactly once so a later key cannot replace a time or digest.
 func requiredJSONFields(body []byte, fields map[string]any) error {
+	return decodeJSONFields(body, fields, nil)
+}
+
+func decodeJSONFields(body []byte, fields, optional map[string]any) error {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
 		return errors.New("expected a JSON object")
@@ -125,6 +129,9 @@ func requiredJSONFields(body []byte, fields map[string]any) error {
 		name, _ := key.(string)
 		dest, ok := fields[name]
 		if !ok {
+			dest, ok = optional[name]
+		}
+		if !ok {
 			return fmt.Errorf("unexpected or repeated field %q", name)
 		}
 		var value json.RawMessage
@@ -135,6 +142,7 @@ func requiredJSONFields(body []byte, fields map[string]any) error {
 			return fmt.Errorf("invalid value for %q", name)
 		}
 		delete(fields, name)
+		delete(optional, name)
 	}
 	if token, err := dec.Token(); err != nil || token != json.Delim('}') {
 		return errors.New("expected the end of the JSON object")

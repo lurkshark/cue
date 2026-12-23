@@ -158,7 +158,7 @@ func (w *WorkingCopy) stageScene(id string, scene InspectionScene) error {
 
 func (w *WorkingCopy) UpdateBrief(title, bible *string) error {
 	if title != nil {
-		if err := (Interview{}).validate([]Answer{{Field: "title", Value: *title}}, ""); err != nil {
+		if err := (Interview{}).validate(nil, []Answer{{Field: "title", Value: *title}}, ""); err != nil {
 			return sceneProblem(err, "title", "supply a nonblank UTF-8 working title")
 		}
 	}

@@ -44,7 +44,10 @@ func (w *WorkingCopy) validateRunAuthority(tx *catalogTx, policy string, issues 
 			return nil, err
 		}
 		if w.edits.strategy != "" {
-			strategy = w.edits.strategy
+			strategy, err = tx.strategy(w.edits.strategy)
+			if err != nil {
+				return nil, err
+			}
 		}
 		retired := scene.retired
 		if event, ok := w.edits.membership[id]; ok {

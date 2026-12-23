@@ -488,6 +488,15 @@ Connected copies MUST reuse verified identical dry masters across processes, rep
 ### CUE-160
 A missing or invalid share MUST fall back to safe local computation and report scope. A child clear MUST preserve the owner's cache. A detached copy and a full bypass MUST produce identical audio and retain access to local inputs.
 
+### CUE-161
+Cue MUST ship versioned integrated-scene@1 and layered-scene@1 via OpenRouter and integrated-fal@1 and layered-fal@1 with Seed jobs routed through fal. List layout, cost basis, reference requirements, limitations and agent guidance during intake. Let custom definitions work without rebuilding the binary. Pin the chosen definition to the project.
+
+### CUE-162
+Cue MUST validate route adapter, via, model, supplier and required placeholders. Integrated Seed uses cast, sounds and notes fields. Layered Drama uses direction, delivery and reading. Seed sound uses seconds and description. Reject missing, duplicated, unsupported fields, mixed layouts, unsafe paths and mutation of an existing version. Treat guidance as data.
+
+### CUE-163
+Preview and activate a new version without changing canonical cues, source, voice IDs or prior selections. Detect missing bindings and changes to effective job dependencies. Guidance alone MUST NOT force regeneration. Never execute a project strategy or contact a service during selection.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1221,3 +1230,17 @@ A missing or invalid share MUST fall back to safe local computation and report s
 - family-cache: Cache reports expose `scope` and `owner_project`. A connected copy reports `family` and the cache owner's project ID. The owner and a copy using local fallback report `local` and their own project ID. The existing inventory paths remain relative to the selected project.
 
 - family-cache: A clear reports `local` and the selected project's ID because that operation is scoped to the selected project's replaceable cache.
+
+- strategy-pins: `strategies` can list built-ins outside a project. Its `strategies` rows and the strategy-choice `next` receipt use `ref`, `layout`, `cost_basis`, `reference_requirements`, `limitations`, and `guidance`. `show strategy:ID` returns the full definition at the top level with its `ref`.
+
+- strategy-pins: The JSON `version` is the definition format version, currently 1. The positive integer after `@` versions the named definition. Imports register project-local definitions under bare `NAME@N` IDs and resolve the input file from the caller's directory.
+
+- strategy-pins: Routes use `adapter`, `via`, `model`, `supplier`, and `template`. The adapters are `seed-scene`, `drama`, and `seed-sound`. Templates use literal `{{field}}` placeholders. The offline fixtures use the model IDs from the wire-inputs change and the supplier identifiers `bytedance` and `fish-audio`.
+
+- strategy-pins: An equivalent definition imported under the same ID is idempotent. Invalid definitions and IDs return `INVALID_STRATEGY`. Attempts to replace a registered definition or built-in return `STRATEGY_VERSION_CONFLICT` with the versioned ID as the subject.
+
+- strategy-pins: Strategy impact uses the existing recording dependency report and exposes missing bindings in `impact.missing_bindings` with `scene`, `job`, `voice`, and `field`. Scene and voice use catalog references. A missing Drama voice binding reports `fish_id` and can be supplied after selecting the strategy.
+
+- strategy-pins: Registering a strategy version adds it to the project's catalog at the current content revision. Selecting a different version changes the content revision.
+
+- strategy-pins: Strategy impact reports an absent or withdrawn Seed generation permission under `generation_reference`. Layered sound cues still have local recording jobs when their optional generation route is absent.

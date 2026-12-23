@@ -166,7 +166,7 @@ func (v *Inspection) walkProgram(plan ProgramPlan, options programAudioOptions, 
 	return position.end, nil
 }
 
-func (v *Inspection) walkProgramChapter(chapter programScene, strategy string, plan ProgramPlan, position *programPosition,
+func (v *Inspection) walkProgramChapter(chapter programScene, strategy Strategy, plan ProgramPlan, position *programPosition,
 	options programAudioOptions, visit programChapterVisitor) error {
 	if err := options.check(); err != nil {
 		return err
@@ -218,7 +218,7 @@ func (v *Inspection) walkProgramChapter(chapter programScene, strategy string, p
 	report := ProgramChapter{Scene: chapter.scene.Ref, SceneRevision: chapter.scene.Revision,
 		DryDigest: dryDigest, StartFrame: start, EndFrame: position.end, Placements: placements}
 	if options.measureDry {
-		report.inputs = fingerprint(strategy, inputs)
+		report.inputs = fingerprint(strategy.layoutKey(), inputs)
 	}
 	if options.capture != nil {
 		if err := options.capture(chapter, report, audio); err != nil {
@@ -396,7 +396,7 @@ func programOverload() error {
 	return sceneProblem(ErrMixOverload, "program", "reduce transition or program placement levels before rendering")
 }
 
-func (v *Inspection) programSceneAudio(chapter programScene, strategy string, start int64, options programAudioOptions) (media.Audio, string, error) {
+func (v *Inspection) programSceneAudio(chapter programScene, strategy Strategy, start int64, options programAudioOptions) (media.Audio, string, error) {
 	scene, id := chapter.scene, chapter.id
 	load, reserve, check := options.load, options.reserve, options.check
 	if err := checkMixSceneReadiness(scene.SceneSummary, scene.Retired); err != nil {
@@ -418,8 +418,8 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy string, st
 		options.trackInput(programMediaInput{edit.Ref, editWAVName(edit.Ref), edit.Digest})
 	}
 
-	switch strategy {
-	case "layered-scene@1":
+	switch strategy.Layout {
+	case layeredLayout:
 		if settings.Layered == nil {
 			return media.Audio{}, "", sceneProblem(ErrMixStrategy, scene.Ref, "commit the active layered mix with SceneMix.set_layers")
 		}
@@ -451,7 +451,7 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy string, st
 			options.cache.trackChapter(scene.Ref, mix.Frames(), options.cache.dryHits() > hits && !staged)
 		}
 		return mix, digest, err
-	case "integrated-scene@1":
+	case integratedLayout:
 	default:
 		return media.Audio{}, "", sceneProblem(ErrMixStrategy, scene.Ref, "choose an integrated or layered scene")
 	}

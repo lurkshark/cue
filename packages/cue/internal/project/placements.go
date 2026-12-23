@@ -257,7 +257,7 @@ func (v *Inspection) placementPerformance(scene InspectionScene) (Take, *Perform
 		return Take{}, nil, nil
 	}
 	take, err := v.tx.take(selected)
-	if err != nil || view.strategy != "integrated-scene@1" {
+	if err != nil || view.strategy.Layout != integratedLayout {
 		return take, nil, err
 	}
 	edit, err := v.tx.currentEdit(take)

@@ -11,7 +11,7 @@ import (
 // Only these production tables are portable. Live spending authority,
 // provider queue state, caches, and the parent's other copies stay local.
 var savedCatalogTables = []string{
-	"sources", "content_revisions", "brief", "brief_replacements", "strategy_changes",
+	"sources", "content_revisions", "brief", "brief_replacements", "strategy_changes", "strategy_definitions",
 	"voices", "voice_listening_samples", "voice_generation_events",
 	"scenes", "scene_book", "scene_documents", "scene_membership", "pronunciations",
 	"recording_takes", "raw_recordings", "recording_switches", "performance_names", "performance_edit_names",

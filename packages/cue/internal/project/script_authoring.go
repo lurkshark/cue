@@ -10,9 +10,10 @@ import (
 
 var ErrVoiceConflict = errors.New("voice ID is already in use")
 
-func (w *WorkingCopy) SetStrategy(strategy string) error {
-	if !validStrategy(strategy) {
-		return sceneProblem(ErrImpactStrategy, strategy, "choose integrated-scene@1 or layered-scene@1")
+func (w *WorkingCopy) SetStrategy(id string) error {
+	strategy, err := w.tx.strategy(id)
+	if err != nil {
+		return err
 	}
 	base, err := w.tx.authoringStrategy()
 	if err != nil {
@@ -22,7 +23,7 @@ func (w *WorkingCopy) SetStrategy(strategy string) error {
 	if current == "" {
 		current = base
 	}
-	if strategy == current {
+	if id == current {
 		return nil
 	}
 	scenes, err := w.Scenes()
@@ -34,8 +35,8 @@ func (w *WorkingCopy) SetStrategy(strategy string) error {
 			return err
 		}
 	}
-	w.edits.strategy = strategy
-	if strategy == base {
+	w.edits.strategy = id
+	if id == base {
 		w.edits.strategy = ""
 	}
 	w.approval = nil
@@ -157,15 +158,19 @@ func (w *WorkingCopy) AppendCue(id string, cue Cue, delivery string) error {
 }
 
 func (w *WorkingCopy) validateSceneJobs(scene Scene) error {
-	strategy := w.edits.strategy
-	if strategy == "" {
+	id := w.edits.strategy
+	if id == "" {
 		var err error
-		strategy, err = w.tx.authoringStrategy()
-		if err != nil {
+		id, err = w.tx.authoringStrategy()
+		if err != nil || id == "" {
 			return err
 		}
 	}
-	_, err := recordingJobs(scene, strategy)
+	strategy, err := w.tx.strategy(id)
+	if err != nil {
+		return err
+	}
+	_, err = recordingJobs(scene, strategy)
 	return err
 }
 

@@ -53,7 +53,7 @@ var families = []family{
 		runMember("add_sound", "add_sound(id: string, audio: Audio)", "Sound",
 			"Stage an immutable stereo sound. Use run --apply to save it.",
 			`report(project.add_sound("bell-copy", project.sound("bell").audio))`, "Import a sound with ID bell and use an unused sound ID bell-copy.", projectAddSound),
-		runMember("set_strategy", "set_strategy(strategy: string)", "None", "Stage a production strategy and validate the active scripts against it.",
+		runMember("set_strategy", "set_strategy(strategy: string)", "None", "Stage a versioned strategy from cue strategies and validate the active scripts against it. Preview impact to see changed jobs and missing bindings.",
 			`project.set_strategy("integrated-scene@1")`, "", projectSetStrategy),
 		runMember("add_voice", "add_voice(id: string, name: string, direction: string, character: string = \"\")", "Voice",
 			"Create a voice card with optional character notes.",

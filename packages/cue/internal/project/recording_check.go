@@ -26,9 +26,9 @@ const (
 	RecordingUsable   = "usable"
 )
 
-func recordingJobs(scene Scene, strategy string) ([]string, error) {
+func recordingJobs(scene Scene, strategy Strategy) ([]string, error) {
 	jobs := []string{performanceJob}
-	if strategy == "layered-scene@1" {
+	if strategy.Layout == layeredLayout {
 		for _, cue := range scene.Cues {
 			switch cue.Kind {
 			case "sfx", "ambience", "music":
@@ -161,16 +161,16 @@ func (p *Project) checkOriginal(take Take) string {
 	}
 }
 
-func (c *catalogTx) recordingState() (string, map[string]map[string]string, error) {
-	if !c.versioned {
-		return "", nil, nil
+func (c *catalogTx) recordingState() (Strategy, map[string]map[string]string, error) {
+	if c == nil || !c.versioned {
+		return Strategy{}, nil, nil
 	}
 	strategy, err := c.recordingStrategy()
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil, nil
+		return Strategy{}, nil, nil
 	}
 	if err != nil {
-		return "", nil, err
+		return Strategy{}, nil, err
 	}
 	selections, err := c.rawSelections()
 	return strategy, selections, err

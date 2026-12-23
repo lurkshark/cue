@@ -15,7 +15,7 @@ const scriptPrefix = "script:"
 type approvalView struct {
 	project          *Project
 	tx               *catalogTx
-	strategy         string
+	strategy         Strategy
 	selections       map[string]map[string]string
 	readings         readingMatcher
 	scenes           map[string]approvalScene
@@ -94,7 +94,7 @@ func (v *approvalView) describeScene(doc Scene, revision string) approvalScene {
 		spoken, _ := v.readings.render(cue.Text, projectSpeech(cue.Text))
 		scene.spoken = append(scene.spoken, spoken)
 	}
-	if v.strategy == "" {
+	if v.strategy.Layout == "" {
 		scene.jobBlocker = "Freeze the production brief to establish the required recording jobs."
 	} else {
 		var err error
@@ -205,11 +205,11 @@ func (v *approvalView) takeInputs(target string, status *ApprovalStatus) error {
 	}
 
 	jobScript, spoken := scene.recordingScript(take.Job, v.strategy)
-	status.inputs = fingerprint(take.Scene, take.Job, v.strategy, take.Digest, scene.Source, jobScript, spoken, status.Blockers)
+	status.inputs = fingerprint(take.Scene, take.Job, v.strategy.recordingDependency(scene.Cues, take.Job), take.Digest, scene.Source, jobScript, spoken, status.Blockers)
 	return nil
 }
 
-func (scene approvalScene) recordingScript(job, strategy string) (SceneScript, []string) {
+func (scene approvalScene) recordingScript(job string, strategy Strategy) (SceneScript, []string) {
 	// Layered sound takes depend on their own sound cue. Performances cover the
 	// spoken lines and direction, plus the sounds when the strategy is integrated.
 	jobScript := scene.SceneScript
@@ -224,7 +224,7 @@ func (scene approvalScene) recordingScript(job, strategy string) (SceneScript, [
 		}
 	} else {
 		spoken = scene.spoken
-		if strategy == "layered-scene@1" {
+		if strategy.Layout == layeredLayout {
 			jobScript.Cues = slices.DeleteFunc(slices.Clone(jobScript.Cues), isTimingSound)
 		}
 	}
@@ -253,7 +253,7 @@ func (v *approvalView) sceneInputs(id string, script bool, status *ApprovalStatu
 		return nil
 	}
 
-	dependencies := []string{v.strategy, scene.jobBlocker}
+	dependencies := []string{v.strategy.layoutKey(), scene.jobBlocker}
 	if scene.jobBlocker != "" {
 		status.Blockers = append(status.Blockers, scene.jobBlocker)
 	}
@@ -290,7 +290,7 @@ func (v *approvalView) sceneInputs(id string, script bool, status *ApprovalStatu
 			return err
 		}
 	}
-	if v.strategy == "integrated-scene@1" {
+	if v.strategy.Layout == integratedLayout {
 		if staged, ok := v.performanceEdits[id]; ok {
 			dependencies = append(dependencies, "staged edit", staged.audio.Metadata().Digest)
 		} else {

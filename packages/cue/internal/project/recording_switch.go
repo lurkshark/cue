@@ -184,7 +184,7 @@ func namedPerformance(items []sceneTake, name string) (sceneTake, error) {
 	return sceneTake{}, sceneProblem(ErrPerformanceMissing, name, "choose a saved name from cue takes SCENE")
 }
 
-func (c *catalogTx) switchDocument(stored storedScene, strategy string) (Scene, []string, error) {
+func (c *catalogTx) switchDocument(stored storedScene, strategy Strategy) (Scene, []string, error) {
 	switch {
 	case stored.retired:
 		return Scene{}, nil, sceneProblem(ErrSceneRetired, stored.Ref, "return the scene to active work before switching takes")
@@ -192,7 +192,7 @@ func (c *catalogTx) switchDocument(stored storedScene, strategy string) (Scene, 
 		return Scene{}, nil, sceneProblem(ErrSceneDraft, stored.Ref, "finish the scene document before switching takes")
 	case !stored.script.Valid:
 		return Scene{}, nil, sceneProblem(ErrSceneRevision, stored.Ref, "recover the scene document at "+stored.revision)
-	case strategy == "":
+	case strategy.Layout == "":
 		return Scene{}, nil, ErrBriefMissing
 	}
 	scene, err := stored.document()

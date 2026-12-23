@@ -166,13 +166,13 @@ func (p *Project) prepareSceneMix(tx *catalogTx, ref, draftPath string, final, s
 	if err := checkMixSceneReadiness(scene.SceneSummary, scene.retired); err != nil {
 		return SceneMix{}, err
 	}
-	if stems && strategy != "layered-scene@1" {
+	if stems && strategy.Layout != layeredLayout {
 		return SceneMix{}, sceneProblem(ErrMixStrategy, scene.Ref, "use --stems with a layered scene and draft")
 	}
-	if strategy == "layered-scene@1" {
+	if strategy.Layout == layeredLayout {
 		return p.prepareLayeredScene(tx, scene, id, selections[id], draftPath, stems, refinement)
 	}
-	if strategy != "integrated-scene@1" {
+	if strategy.Layout != integratedLayout {
 		return SceneMix{}, sceneProblem(ErrMixStrategy, scene.Ref, "choose an integrated or layered scene")
 	}
 	if refinement.Requested() {
@@ -266,11 +266,11 @@ func (p *Project) mixSelection(tx *catalogTx, id, takeID string, activeEdit, fin
 	return identity, take, edit, err
 }
 
-func checkMixScene(scene SceneSummary, retired bool, strategy string) error {
+func checkMixScene(scene SceneSummary, retired bool, strategy Strategy) error {
 	if err := checkMixSceneReadiness(scene, retired); err != nil {
 		return err
 	}
-	if strategy != "integrated-scene@1" {
+	if strategy.Layout != integratedLayout {
 		return sceneProblem(ErrMixStrategy, scene.Ref, "use a scene with a selected integrated performance")
 	}
 	return nil

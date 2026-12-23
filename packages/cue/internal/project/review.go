@@ -252,7 +252,7 @@ func (c *catalogTx) reviewCueIDs(source ReviewSource, span ReviewSpan) ([]string
 		}
 	}
 	for _, cue := range scene.Cues {
-		if strategy == "layered-scene@1" && cue.Kind != "dialogue" && cue.Kind != "pause" {
+		if strategy.Layout == layeredLayout && cue.Kind != "dialogue" && cue.Kind != "pause" {
 			continue
 		}
 		if cue.StartMS != nil {
@@ -397,13 +397,13 @@ func (c *catalogTx) takeCoverage(take Take) (ReviewCoverage, error) {
 	return c.reviewCoverage(rawReviewSource(take))
 }
 
-func (c *catalogTx) appendSelectionCoverage(list []ReviewCoverage, take Take, strategy string) ([]ReviewCoverage, error) {
+func (c *catalogTx) appendSelectionCoverage(list []ReviewCoverage, take Take, strategy Strategy) ([]ReviewCoverage, error) {
 	raw, err := c.takeCoverage(take)
 	if err != nil {
 		return nil, err
 	}
 	list = append(list, raw)
-	if take.Job != performanceJob || strategy != "integrated-scene@1" {
+	if take.Job != performanceJob || strategy.Layout != integratedLayout {
 		return list, nil
 	}
 	edit, err := c.currentEdit(take)

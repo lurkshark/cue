@@ -205,7 +205,10 @@ func (v *Inspection) approvals() (*approvalView, error) {
 			view.performanceEdits = v.edits.performance
 			view.placementEdits = v.edits.placements
 			if v.edits.strategy != "" {
-				view.strategy = v.edits.strategy
+				view.strategy, err = v.tx.strategy(v.edits.strategy)
+				if err != nil {
+					return nil, err
+				}
 			}
 		}
 		v.approval = view
