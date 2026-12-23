@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: audit
 run: 20261223T034436-84daa3c835a48c6299da3b5e
 ---
 
@@ -43,11 +43,7 @@ For compiled jobs, setting or removing a pronunciation MUST preview the exact ch
 - The baseline passed the listening-sample and local-edit identity check, the unchanged spoken reading check, and the acting-tag conflict check. The pronunciation scenario also reached the committed change and confirmed the expected approval token changes and unchanged sound request digests. All fixtures use local WAVs, compile exports, and the injected offline transport.
 - Implementation can extend `packages/cue/internal/entry/compile.go` and `run.go` for plan, check, and receipt routing, and `packages/cue/internal/project/compile_scene.go`, `recording.go`, and `recording_check.go` for matching and persistence. The existing `reference.go`, `generation_reference.go`, `impact.go`, and `glossary.go` paths are writable for attachment and pronunciation impact. The retained `api.go` boundary needs no stub or interface change.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify request-reuse` passed the evals phase with the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
-## Audit
-
-No findings; checked CUE-171, CUE-172, CUE-173
 ## Provenance
 
 - evals 2026-12-23T03:56:12.167695Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1111 failing=11 passing=1098
-- audit 2026-12-23T03:56:37.493282Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
