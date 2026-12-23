@@ -42,6 +42,7 @@ type Audio struct {
 	origin     int64
 	gap        bool
 	spans      []AudioSpan // In the composed audio's original clock.
+	joins      []AudioJoin // In the same clock as spans.
 	warnings   []CutWarning
 	reelLayout *ReelLayout
 	reelReport *ReelReport
@@ -265,6 +266,7 @@ func (a Audio) SamePCM(b Audio, start, end int64) bool {
 func (a Audio) WithEditMap(stage, digest string, spans []AudioSpan, warnings []CutWarning) Audio {
 	a.reelLayout, a.reelReport = nil, nil
 	a.origin, a.stage, a.spans, a.warnings = 0, stage, spans, warnings
+	a.joins = nil
 	a.source = audioInfo{Digest: digest, SampleRate: StereoRate, Channels: 2, Frames: a.Frames()}
 	return a
 }

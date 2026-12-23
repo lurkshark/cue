@@ -53,6 +53,9 @@ func takeAudio(o *object) (starlark.Value, error) {
 }
 
 func (e *execution) loadAudio(ref string, info media.ProbeResult, load func() (media.Audio, error)) (media.Audio, error) {
+	if err := e.requireCapability(project.RecipeAudioCapability); err != nil {
+		return media.Audio{}, err
+	}
 	if source, ok := e.audio.sources[ref]; ok {
 		return source, nil
 	}
@@ -195,9 +198,6 @@ func (e *execution) listen(_ *starlark.Thread, b *starlark.Builtin, args starlar
 }
 
 func (e *execution) audition(audio media.Audio, label string) error {
-	if err := e.checkModuleEffect(); err != nil {
-		return err
-	}
 	if err := e.requireCapability(project.RecipeAudioCapability); err != nil {
 		return err
 	}

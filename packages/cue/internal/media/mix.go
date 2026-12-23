@@ -195,10 +195,8 @@ func (m Mix) TimeMap(start, end int64) MixTimeMap {
 func (m Mix) JoinWindow(name string) (join string, start, end int64, ok bool) {
 	for _, join := range m.joins {
 		if name == "" || join.Name == name {
-			length := min(m.frames, mixWindowFrames)
-			middle := join.Start + (join.End-join.Start)/2
-			start := min(max(0, middle-length/2), m.frames-length)
-			return join.Name, start, start + length, true
+			start, end := JoinContextWindow(m.frames, join.Start, join.End)
+			return join.Name, start, end, true
 		}
 	}
 	return "", 0, 0, false

@@ -24,6 +24,7 @@ func (e *Error) Unwrap() error { return e.Err }
 type execution struct {
 	view             *project.Inspection
 	header           *project.RecipeHeader
+	caller           Capabilities
 	moduleDepth      int
 	editorial        EditorialContext
 	working          *project.WorkingCopy
@@ -37,8 +38,8 @@ type execution struct {
 	placementRenders map[string]placementRender
 }
 
-func Eval(view *project.Inspection, expression string, limits Limits, deadline time.Time, editorial EditorialContext) (Report, error) {
-	e := &execution{view: view, editorial: editorial, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}}
+func Eval(view *project.Inspection, expression string, caller Capabilities, limits Limits, deadline time.Time, editorial EditorialContext) (Report, error) {
+	e := &execution{view: view, caller: caller, editorial: editorial, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}}
 	thread, done := scriptThread(limits, deadline)
 	defer done()
 	globals := e.globals()
@@ -68,8 +69,8 @@ type RunOutput struct {
 	Nominations []Nomination
 }
 
-func Run(view *project.Inspection, working *project.WorkingCopy, script *Script, header *project.RecipeHeader, arguments map[string]any, directApply bool, limits Limits, deadline time.Time, editorial EditorialContext) (RunOutput, error) {
-	e := &execution{view: view, header: header, editorial: editorial, working: working, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}, directApply: directApply}
+func Run(view *project.Inspection, working *project.WorkingCopy, script *Script, header *project.RecipeHeader, arguments map[string]any, caller Capabilities, directApply bool, limits Limits, deadline time.Time, editorial EditorialContext) (RunOutput, error) {
+	e := &execution{view: view, header: header, caller: caller, editorial: editorial, working: working, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}, directApply: directApply}
 	thread, done := scriptThread(limits, deadline)
 	defer done()
 	globals := e.globals()

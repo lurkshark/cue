@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -51,6 +52,28 @@ var (
 type EditTiming struct {
 	Spans    []media.AudioSpan  `json:"spans"`
 	Warnings []media.CutWarning `json:"warnings,omitempty"`
+	Joins    *[]media.AudioJoin `json:"joins,omitempty"`
+}
+
+func (timing EditTiming) describeAudio(value media.Audio, stage, digest string) media.Audio {
+	value = value.WithEditMap(stage, digest, timing.Spans, timing.Warnings)
+	if timing.Joins != nil {
+		return value.WithJoins(*timing.Joins)
+	}
+	// Earlier edits only stored their contributor map. Recover cuts at
+	// touching spans and overlaps between consecutive contributors.
+	var joins []media.AudioJoin
+	for i := 1; i < len(timing.Spans); i++ {
+		prior, incoming := timing.Spans[i-1], timing.Spans[i]
+		if prior.ResultStart <= incoming.ResultStart && prior.ResultEnd >= incoming.ResultStart &&
+			prior.ResultEnd <= incoming.ResultEnd {
+			joins = append(joins, media.AudioJoin{Start: incoming.ResultStart, End: prior.ResultEnd})
+		}
+	}
+	slices.SortStableFunc(joins, func(a, b media.AudioJoin) int {
+		return cmp.Compare(a.Start, b.Start)
+	})
+	return value.WithJoins(joins)
 }
 
 type PerformanceEdit struct {
@@ -202,6 +225,13 @@ func (edit PerformanceEdit) validateSource(take Take) error {
 			return stale()
 		}
 	}
+	if edit.Joins != nil {
+		for _, join := range *edit.Joins {
+			if join.Start < 0 || join.End < join.Start || join.End > edit.Frames {
+				return stale()
+			}
+		}
+	}
 	return nil
 }
 
@@ -248,7 +278,7 @@ func (v *Inspection) ReadSavedPerformance(saved SavedPerformance, check func() e
 	if err != nil {
 		return media.Audio{}, sceneProblem(ErrReviewSource, saved.Ref, err.Error())
 	}
-	return audio.WithEditMap("preview", saved.Digest, saved.Spans, saved.Warnings), nil
+	return saved.describeAudio(audio, "preview", saved.Digest), nil
 }
 
 func editWAVName(ref string) string { return "edit-" + strings.TrimPrefix(ref, EditPrefix) + ".wav" }
@@ -315,7 +345,7 @@ func (p *Project) readPerformanceEdit(edit PerformanceEdit, check func() error) 
 	if err != nil {
 		return media.Audio{}, sceneProblem(errors.Join(ErrReviewSource, err), edit.Ref, "restore the retained edit WAV")
 	}
-	return value.WithEditMap(EditReviewStage, edit.Digest, edit.Spans, edit.Warnings), nil
+	return edit.describeAudio(value, EditReviewStage, edit.Digest), nil
 }
 
 func (edit PerformanceEdit) Probe() media.ProbeResult {
@@ -334,7 +364,8 @@ func (w *WorkingCopy) stagePerformanceEdit(take Take, previous *PerformanceEdit,
 	if audio.Frames() == 0 {
 		return stagedPerformance{}, sceneProblem(ErrInvalidPerformanceEdit, take.Scene, "stage at least one frame of performance audio")
 	}
-	timing := EditTiming{Warnings: audio.Metadata().Warnings}
+	joins := []media.AudioJoin{}
+	timing := EditTiming{Warnings: audio.Metadata().Warnings, Joins: &joins}
 	for span := range audio.Contributors() {
 		if span.SourceDigest != "" && (span.SourceRef != take.Ref || span.SourceDigest != take.Digest) {
 			return stagedPerformance{}, sceneProblem(ErrInvalidPerformanceEdit, take.Scene,
@@ -344,6 +375,12 @@ func (w *WorkingCopy) stagePerformanceEdit(take Take, previous *PerformanceEdit,
 			return stagedPerformance{}, err
 		}
 		timing.Spans = append(timing.Spans, span)
+	}
+	for join := range audio.Joins() {
+		if err := reserve(32); err != nil {
+			return stagedPerformance{}, err
+		}
+		joins = append(joins, join)
 	}
 	if issueID != "" {
 		issue, err := w.requireIssue(issueID)
@@ -371,7 +408,8 @@ func (w *WorkingCopy) stagePerformanceEdit(take Take, previous *PerformanceEdit,
 
 func (edit stagedPerformance) unchanged() bool {
 	return edit.before.Frames() == edit.audio.Frames() && edit.audio.SamePCM(edit.before, 0, edit.audio.Frames()) &&
-		!edit.audio.HasClipping() && slices.Equal(edit.timing.Spans, slices.Collect(edit.before.Contributors()))
+		!edit.audio.HasClipping() && slices.Equal(edit.timing.Spans, slices.Collect(edit.before.Contributors())) &&
+		slices.Equal(slices.Collect(edit.audio.Joins()), slices.Collect(edit.before.Joins()))
 }
 
 func (edit *stagedPerformance) identifyPreview() error {
@@ -379,7 +417,7 @@ func (edit *stagedPerformance) identifyPreview() error {
 	if err := edit.audio.WriteWAV(hasher); err != nil {
 		return err
 	}
-	edit.audio = edit.audio.WithEditMap("preview", fmt.Sprintf("%x", hasher.Sum(nil)), edit.timing.Spans, edit.timing.Warnings)
+	edit.audio = edit.timing.describeAudio(edit.audio, "preview", fmt.Sprintf("%x", hasher.Sum(nil)))
 	return nil
 }
 

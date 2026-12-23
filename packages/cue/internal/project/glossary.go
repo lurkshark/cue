@@ -139,7 +139,7 @@ func (p *Project) EditReading(term string, reading *string, apply bool, base str
 	if apply {
 		mode = catalogWrite
 	} else {
-		impact := emptyImpact()
+		impact := EmptyImpact()
 		preview.Impact = &impact
 	}
 	tx, err := p.beginCatalog(mode)

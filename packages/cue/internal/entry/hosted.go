@@ -47,6 +47,11 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	if argumentBytes > limits.ArgumentBytes {
 		return nil, scriptError(hosted.LimitError("argument_bytes"))
 	}
+	caller, err := hosted.CallerCapabilities(pages.getenv("CUE_HOST_CAPABILITIES"))
+	if err != nil {
+		return nil, &commandError{Code: "INVALID_HOST_CAPABILITIES", Message: err.Error(),
+			Hint: "Use a JSON array containing project.read, audio.render, and/or project.edit."}
+	}
 
 	p, diagnostic := resolveProject(override)
 	if diagnostic != nil {
@@ -55,7 +60,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	defer p.Close()
 
 	var source []byte
-	named := mode == "run" && strings.HasPrefix(input, project.RecipePrefix)
+	named := mode == "run" && namedRecipeRef(input)
 	if mode == "run" && !named {
 		var err error
 		source, err = readScript(input, in, limits.ProgramBytes)
@@ -83,7 +88,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 
 	editorial := hosted.EditorialContext{Root: p.RootPath(), Override: override, Now: pages.now}
 	if mode == "eval" {
-		value, err := hosted.Eval(view, input, limits, deadline, editorial)
+		value, err := hosted.Eval(view, input, caller, limits, deadline, editorial)
 		if err != nil {
 			return nil, scriptError(err)
 		}
@@ -97,13 +102,13 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	readModule := p.ReadRecipeModule
 	var pin project.RecipePin
 	if named {
-		pin, err = view.Recipe(input)
+		pin, source, err = loadNamedRecipe(view, input, limits.ProgramBytes)
 		if err != nil {
 			return nil, recipeCommandError(err, deadline)
 		}
-		source, err = view.RecipeBytes(input, pin.Digest, limits.ProgramBytes)
-		if err != nil {
-			return nil, recipeCommandError(err, deadline)
+		if strings.HasPrefix(input, builtinRecipePrefix) && (request.apply || request.propose) {
+			return nil, &commandError{Code: "RUN_MODE_CONFLICT", Subject: input, Message: "This built-in runs in preview mode.",
+				Hint: "Run cue run @builtin/review-joins --arg scene=ID."}
 		}
 		readModule = func(module string, remaining int) ([]byte, error) {
 			digest, ok := pin.Dependencies[module]
@@ -129,6 +134,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	inputs := project.RunInputs{
 		Key: request.key, Actor: "agent", Reason: request.reason,
 		ScriptDigest: project.RecipeDigest(source), Arguments: arguments,
+		CapabilityRestrictions: caller.Restrictions(header),
 	}
 	script, err := hosted.CompileScript(filename, source, readModule, limits, deadline)
 	if err != nil {
@@ -162,7 +168,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	}
 
 	working := view.WorkingCopy()
-	output, err := hosted.Run(view, working, script, header, arguments, request.apply, limits, deadline, editorial)
+	output, err := hosted.Run(view, working, script, header, arguments, caller, request.apply, limits, deadline, editorial)
 	if err != nil {
 		return nil, scriptError(err)
 	}
@@ -180,9 +186,12 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		view.Close()
 		return saveProposals(ctx, p, view.Identity, output, source, pages, limits, deadline)
 	}
-	impact, err := working.Impact()
-	if err != nil {
-		return nil, hostedRunError(err, deadline)
+	impact := project.EmptyImpact()
+	if caller.CanReadProject(header) {
+		impact, err = working.Impact()
+		if err != nil {
+			return nil, hostedRunError(err, deadline)
+		}
 	}
 	view.Close()
 	handles := audioHandles(pages)
@@ -447,7 +456,7 @@ func scriptAPI(args []string, getenv func(string) string) (any, *commandError) {
 				ResultNesting int           `json:"result_nesting"`
 				Guidance      string        `json:"guidance"`
 			}{topic, hosted.EffectiveLimits(getenv("CUE_HOST_LIMITS")), hosted.SnapshotBytes, hosted.ResultNesting,
-				"Set CUE_HOST_LIMITS to a JSON object to lower individual limits with positive integers. Program bytes cover the explicit source and every distinct imported library. Argument bytes cover separate run or eval operands, including recipe inputs, a script path, and any project override. Result bytes cover the complete run, eval, or report page receipt. Time limits measure computation after the program is read. Audio limits count decoded source frames, cumulative scratch allocations, and stereo audition frames across all listen calls."}, nil
+				"Set CUE_HOST_LIMITS to a JSON object to lower individual limits with positive integers. Program bytes cover the explicit source and every distinct imported library. Imported libraries are separately capped at 16 files and 256 KiB in total. Argument bytes cover separate run or eval operands, including recipe inputs, a script path, and any project override. Result bytes cover the complete run, eval, or report page receipt. Time limits measure computation after the program is read. Audio limits count decoded source frames, cumulative scratch allocations, and stereo audition frames across all listen calls."}, nil
 		}
 		if symbols := hosted.Symbols(topic); topic != "" && len(symbols) > 0 {
 			return struct {

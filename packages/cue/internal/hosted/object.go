@@ -24,7 +24,12 @@ type object struct {
 	data     any
 }
 
-func (o *object) String() string       { return fmt.Sprintf("%s(%q)", o.family, o.id) }
+func (o *object) String() string {
+	if o.family == "project" && o.host.requireCapability(project.RecipeReadCapability) != nil {
+		return o.family
+	}
+	return fmt.Sprintf("%s(%q)", o.family, o.id)
+}
 func (o *object) Type() string         { return o.family }
 func (o *object) Truth() starlark.Bool { return starlark.True }
 func (o *object) Freeze()              {}
@@ -52,6 +57,11 @@ func (o *object) CompareSameType(op syntax.Token, value starlark.Value, _ int) (
 }
 
 func (o *object) MarshalJSON() ([]byte, error) {
+	if o.family == "project" {
+		if err := o.host.requireCapability(project.RecipeReadCapability); err != nil {
+			return nil, err
+		}
+	}
 	if o.family == "Placement" {
 		p, err := o.view().PlacementPosition(o.scope, o.id)
 		if err != nil {
@@ -94,9 +104,14 @@ func (o *object) Attr(name string) (starlark.Value, error) {
 
 func (o *object) checkMemberCapability(m member) error {
 	switch {
-	case o.family == "project", o.family == "review" && m.Name == "term_matches":
-		return o.host.requireCapability(project.RecipeReadCapability)
-	case o.family == "audio", o.family == "Audio", o.family == "review", m.Returns == "Audio":
+	case o.family == "audio", o.family == "Audio", o.family == "review" && m.Name != "term_matches":
+		return o.host.requireCapability(project.RecipeAudioCapability)
+	}
+	if err := o.host.requireCapability(project.RecipeReadCapability); err != nil {
+		return err
+	}
+	if m.Returns == "Audio" || o.family == "Scene" && m.Name == "edit_at" ||
+		o.family == "SceneEdit" && (m.Name == "duration_ms" || m.Name == "joins") {
 		return o.host.requireCapability(project.RecipeAudioCapability)
 	}
 	return nil

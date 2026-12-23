@@ -91,11 +91,8 @@ func showRecipe(p *project.Project, view *project.Inspection, override, ref stri
 		source, err = p.ReadRecipe(ref, maxBytes)
 		pin.Digest = project.RecipeDigest(source)
 	} else {
-		pin, err = view.Recipe(ref)
-		if err == nil {
-			source, err = view.RecipeBytes(ref, pin.Digest, maxBytes)
-			dependencies = &pin.Dependencies
-		}
+		pin, source, err = loadNamedRecipe(view, ref, maxBytes)
+		dependencies = &pin.Dependencies
 	}
 	if err != nil {
 		return nil, recipeCommandError(err, deadline)
@@ -140,7 +137,7 @@ func recipeError(err error) *commandError {
 	case errors.Is(err, project.ErrRecipeArgument):
 		code, hint = "INVALID_RECIPE_ARGUMENT", "Inspect the recipe with cue show @project/NAME and pass each input as --arg KEY=VALUE."
 	case errors.Is(err, hosted.ErrRecipeCapability):
-		code, hint = "RECIPE_CAPABILITY_REQUIRED", "Inspect the recipe capabilities and declare the required scope before registering it again."
+		code, hint = "RECIPE_CAPABILITY_REQUIRED", "Check the required scope in the recipe header and in the caller's CUE_HOST_CAPABILITIES."
 	default:
 		return nil
 	}

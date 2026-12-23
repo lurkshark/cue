@@ -2,6 +2,7 @@ package hosted
 
 import (
 	"errors"
+	"fmt"
 
 	"go.starlark.net/starlark"
 
@@ -53,6 +54,9 @@ func currentPerformance(o *object) (media.Audio, error) {
 func loadPerformance(o *object, take project.Take, edit *project.PerformanceEdit) (media.Audio, error) {
 	if edit != nil {
 		return o.host.loadAudio(edit.Ref, edit.Probe(), func() (media.Audio, error) {
+			if err := o.host.debitScratch(160 * int64(len(edit.Spans))); err != nil {
+				return media.Audio{}, err
+			}
 			return o.view().ReadPerformanceEdit(take, *edit, o.host.checkTime)
 		})
 	}
@@ -75,6 +79,33 @@ func editDuration(o *object) (starlark.Value, error) {
 		return nil, err
 	}
 	return starlark.MakeInt64(media.DurationMS(value.Frames(), media.StereoRate)), nil
+}
+
+func editJoins(o *object) (starlark.Value, error) {
+	return bind(o, "joins", func(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		if err := starlark.UnpackArgs(b.Name(), args, kwargs); err != nil {
+			return nil, err
+		}
+		value, err := currentPerformance(o)
+		if err != nil {
+			return nil, err
+		}
+		type contextWindow struct {
+			media.AudioJoin
+			Label       string `json:"label"`
+			OutputStart int64  `json:"output_start_frame"`
+			OutputEnd   int64  `json:"output_end_frame"`
+		}
+		windows := []contextWindow{}
+		for join := range value.Joins() {
+			if err := o.host.debitScratch(256); err != nil {
+				return nil, err
+			}
+			start, end := media.JoinContextWindow(value.Frames(), join.Start, join.End)
+			windows = append(windows, contextWindow{join, fmt.Sprintf("Join %d", len(windows)+1), start, end})
+		}
+		return summaryValue(thread, windows)
+	})
 }
 
 func renderSceneMix(o *object) (starlark.Value, error) {

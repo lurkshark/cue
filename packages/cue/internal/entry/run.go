@@ -85,7 +85,7 @@ func dispatch(args []string, in io.Reader, handles audioHandles) (any, *commandE
 		}
 		return recipeCommand(override, args[0], args[1], hosted.EffectiveLimits(handles.getenv("CUE_HOST_LIMITS")))
 	case "show":
-		if len(args) == 2 && strings.HasPrefix(args[1], project.RecipePrefix) {
+		if len(args) == 2 && namedRecipeRef(args[1]) {
 			return recipeCommand(override, args[0], args[1], hosted.EffectiveLimits(handles.getenv("CUE_HOST_LIMITS")))
 		}
 	case "eval", "run":

@@ -268,6 +268,7 @@ report(i.verify("pass", r["ref"], r["start_ms"], r["end_ms"], version=i.issue_ve
 			`project.scene("01").edit.audio`, "48 kHz working frames", editAudio), "Select an integrated performance in scene 01."),
 		withPrerequisite(property("duration_ms", "int", "Read this version's duration rounded up to a whole millisecond.",
 			`project.scene("01").edit.duration_ms`, "milliseconds", editDuration), "Select an integrated performance in scene 01."),
+		editJoinsMember(),
 	}},
 	{"Program", []member{
 		programEditMember(),
@@ -443,12 +444,19 @@ func scriptSummaryMember() member {
 	return m
 }
 
+func editJoinsMember() member {
+	m := property("joins", "list[dict]", "List cuts and overlaps in playback order with labeled stereo context ranges.",
+		`project.scene("01").edit.joins()`, "48 kHz edit frames", editJoins)
+	m.Signature = "joins()"
+	return withPrerequisite(m, "Select an integrated performance in scene 01.")
+}
+
 func FamilyNames() []string {
 	names := make([]string, 0, len(families)+3)
 	for _, f := range families {
 		names = append(names, f.name)
 	}
-	return append(names, reportSymbol.Name, listenSymbol.Name, "limits")
+	return append(names, reportSymbol.Name, listenSymbol.Name, "limits", "treatments")
 }
 
 // Symbols returns the whole registry for an empty topic.
@@ -458,7 +466,7 @@ func Symbols(topic string) []Symbol {
 		for _, m := range f.members {
 			symbol := m.Symbol
 			symbol.Name = f.name + "." + symbol.Name
-			if topic == "" || topic == f.name || topic == symbol.Name {
+			if topic == "" || topic == f.name || topic == symbol.Name || topic == "treatments" && symbol.Name == "audio.treat" {
 				symbol.Signature = f.name + "." + symbol.Signature
 				symbols = append(symbols, symbol)
 			}

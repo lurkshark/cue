@@ -1,6 +1,7 @@
 package media
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"iter"
 	"math"
+	"slices"
 )
 
 type AudioSpan struct {
@@ -136,6 +138,14 @@ func JoinAudio(parts []JoinPart, reserve func(int64) error, check func() error) 
 		source: audioInfo{SampleRate: StereoRate, Channels: 2, Frames: frames},
 	}
 	var end int64
+	addJoin := func(start, end int64) error {
+		// Account for spare capacity in the growing slice.
+		if err := reserve(32); err != nil {
+			return err
+		}
+		result.joins = append(result.joins, AudioJoin{start, end})
+		return nil
+	}
 	for _, part := range parts {
 		// Include spare capacity from growing the span slice.
 		const spanScratchBytes = 160
@@ -145,6 +155,21 @@ func JoinAudio(parts []JoinPart, reserve func(int64) error, check func() error) 
 				return Audio{}, err
 			}
 			result.spans = append(result.spans, AudioSpan{ResultStart: end, ResultEnd: start})
+			if end > 0 {
+				if err := addJoin(end, end); err != nil {
+					return Audio{}, err
+				}
+			}
+		}
+		if part.Audio.Frames() > 0 && end+part.Gap > 0 {
+			if err := addJoin(start, end+part.Gap); err != nil {
+				return Audio{}, err
+			}
+		}
+		for join := range part.Audio.Joins() {
+			if err := addJoin(start+join.Start, start+join.End); err != nil {
+				return Audio{}, err
+			}
 		}
 		if err := result.splicePCM(part.Audio, start, part.Overlap, reserve, check); err != nil {
 			return Audio{}, err
@@ -159,6 +184,9 @@ func JoinAudio(parts []JoinPart, reserve func(int64) error, check func() error) 
 		}
 		end = start + part.Audio.Frames()
 	}
+	slices.SortStableFunc(result.joins, func(a, b AudioJoin) int {
+		return cmp.Compare(a.Start, b.Start)
+	})
 	digest := sha256.New()
 	header := result.wavHeader()
 	digest.Write(header[:])

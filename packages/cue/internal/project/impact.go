@@ -44,7 +44,7 @@ type ImpactRecording struct {
 	RequestIdentity string `json:"request_identity,omitempty"`
 }
 
-func emptyImpact() ImpactSummary {
+func EmptyImpact() ImpactSummary {
 	return ImpactSummary{
 		ChangedFields: []string{}, AffectedScenes: []string{}, Recordings: []ImpactRecording{},
 		StaleDecisions: []string{}, RetainedApprovals: []string{}, Listening: []ImpactJob{},
@@ -79,7 +79,7 @@ func (p *Project) PreviewImpact(edit ImpactEdit) (Identity, ImpactSummary, error
 	if err != nil {
 		return identity, ImpactSummary{}, err
 	}
-	summary := emptyImpact()
+	summary := EmptyImpact()
 	if len(proposal.fields) != 0 {
 		ids, err := proposal.sceneIDs(tx)
 		if err != nil {
@@ -242,7 +242,7 @@ func (proposal impactProposal) sceneIDs(tx *catalogTx) ([]string, error) {
 // Compare the same snapshot with and without the proposal. Staged content lives
 // in the proposed view, and both views use the committed selections and ledger.
 func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []string) (ImpactSummary, error) {
-	summary := emptyImpact()
+	summary := EmptyImpact()
 	summary.ChangedFields = append(summary.ChangedFields, proposal.fields...)
 	before, err := p.approvalView(tx)
 	if err != nil {

@@ -443,6 +443,12 @@ Read a # cue JSON header with API version, description, capabilities and typed a
 ### CUE-145
 Cue MUST validate required string, bool, int and number arguments with defaults and numeric ranges before calling the recipe. Treat argument values only as data. Reject repeated, extra, missing and incompatible parameters. Include the effective arguments and dependency identities in receipts and retry checks.
 
+### CUE-146
+Provide pure setting factories with explicit imports. Load from project libraries only within their namespace. Reject cycles, traversal, symlink escapes, unknown versions, host effects at module load and dependencies beyond 16 libraries or 256 KiB. Calling the same factory twice MUST leave the original settings independent.
+
+### CUE-147
+Intersect declared, caller and mode capabilities for project.read, audio.render and project.edit. An import cannot widen privileges. A pinned review-joins built-in MUST list and audition actual join contexts without applying changes. Project recipes cannot shadow built-ins.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1118,3 +1124,15 @@ Cue MUST validate required string, bool, int and number arguments with defaults 
 - named-recipes: Registration changes the named binding without advancing the production content revision. A named invocation reads the binding and its pins in the same catalog snapshot as its starting project state.
 
 - named-recipes: The run program byte budget covers the entry script and each distinct imported library. Import traversal allows up to 128 nested libraries.
+
+- safe-treatments: The caller may narrow hosted capabilities with a JSON array in `CUE_HOST_CAPABILITIES` supplied by the host environment lookup. An unset value preserves the default CLI grant.
+
+- safe-treatments: The 256 KiB library limit counts the original bytes of each distinct direct or transitive dependency once. The separate program limit still covers the entry script and its dependencies.
+
+- safe-treatments: `cue api treatments` documents the existing `audio.treat` callable. `cue show @builtin/review-joins` exposes its pinned recipe source and digest using the existing recipe inspection fields.
+
+- safe-treatments: The built-in's preview returns one report containing the joins of the active scene performance edit in playback order, with its matching labeled audio handles in the same order. Each join reports its `start_frame` and `end_frame` and the audition's `output_start_frame` and `output_end_frame` on the 48 kHz edit clock, with equal join bounds for a plain cut.
+
+- safe-treatments: A malformed caller grant returns `INVALID_HOST_CAPABILITIES`. A change to the caller's effective restriction changes the apply request identity, and a run without `project.read` returns an empty impact summary.
+
+- safe-treatments: The built-in runs in preview mode and uses the existing 3,500 ms join audition window. New edits retain their splice boundaries, and earlier edits recover join positions from adjacent contributors in their stored timing map.

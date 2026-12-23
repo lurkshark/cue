@@ -38,6 +38,7 @@ type RunInputs struct {
 	Key, Actor, Reason, ScriptDigest string
 	Imports                          map[string]string
 	Arguments                        map[string]any
+	CapabilityRestrictions           []string `json:",omitempty"`
 }
 
 type RunReceipt struct {

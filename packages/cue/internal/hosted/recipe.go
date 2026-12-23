@@ -15,7 +15,10 @@ import (
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
-const maxModuleDepth = 128
+const (
+	MaxLibraries    = 16
+	MaxLibraryBytes = 256 << 10
+)
 
 type Script struct {
 	program *starlark.Program
@@ -38,8 +41,9 @@ func CompileScript(filename string, source []byte, readModule func(string, int) 
 	active := make(map[string]bool)
 	exports := make(map[string]map[string]bool)
 	remaining := limits.ProgramBytes
-	var compile func(string, []byte, int) (*starlark.Program, error)
-	compile = func(name string, source []byte, depth int) (*starlark.Program, error) {
+	libraryBytes := MaxLibraryBytes
+	var compile func(string, []byte, bool) (*starlark.Program, error)
+	compile = func(name string, source []byte, library bool) (*starlark.Program, error) {
 		if err := CheckDeadline(deadline); err != nil {
 			return nil, err
 		}
@@ -72,18 +76,22 @@ func CompileScript(filename string, source []byte, readModule func(string, int) 
 				return nil, loadError(errors.New("cyclic project library import"))
 			}
 			if script.modules[module] == nil {
-				if depth >= maxModuleDepth {
-					return nil, loadError(LimitError("module_depth"))
+				if len(script.modules)+len(active) >= MaxLibraries {
+					return nil, loadError(LimitError("libraries"))
 				}
-				body, err := readModule(module, remaining)
+				body, err := readModule(module, min(remaining, libraryBytes))
 				if err != nil {
+					if errors.Is(err, project.ErrRecipeSize) && libraryBytes < remaining {
+						err = LimitError("library_bytes")
+					}
 					return nil, loadError(err)
 				}
+				libraryBytes -= len(body)
 				if _, err := project.ParseRecipeHeader(module, body, true); err != nil {
 					return nil, loadError(err)
 				}
 				active[module] = true
-				compiled, err := compile(module, body, depth+1)
+				compiled, err := compile(module, body, true)
 				delete(active, module)
 				if err != nil {
 					return nil, err
@@ -97,7 +105,7 @@ func CompileScript(filename string, source []byte, readModule func(string, int) 
 				}
 			}
 		}
-		if depth != 0 {
+		if library {
 			names := make(map[string]bool)
 			for _, binding := range file.Module.(*resolve.Module).Globals {
 				names[binding.First.Name] = true
@@ -108,7 +116,7 @@ func CompileScript(filename string, source []byte, readModule func(string, int) 
 	}
 
 	var err error
-	script.program, err = compile(filename, source, 0)
+	script.program, err = compile(filename, source, false)
 	if err == nil {
 		err = CheckDeadline(deadline)
 	}
@@ -136,18 +144,9 @@ func recipeArgs(values map[string]any) *starlark.Dict {
 	return args
 }
 
-var ErrRecipeCapability = errors.New("recipe capability required")
-
-func (e *execution) requireCapability(capability string) error {
-	if e.header != nil && !slices.Contains(e.header.Capabilities, capability) {
-		return fmt.Errorf("%w: declare %s in the recipe header", ErrRecipeCapability, capability)
-	}
-	return nil
-}
-
 func (e *execution) checkModuleEffect() error {
 	if e.moduleDepth > 0 {
-		return errors.New("project library initialization cannot change the working copy or emit output")
+		return errors.New("project library initialization cannot use host operations or emit output")
 	}
 	return nil
 }

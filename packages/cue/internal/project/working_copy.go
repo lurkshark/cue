@@ -227,7 +227,7 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 	if layersChanged {
 		proposal.fields = append(proposal.fields, "layers")
 	}
-	summary := emptyImpact()
+	summary := EmptyImpact()
 	if len(proposal.fields) != 0 {
 		ids, err := proposal.sceneIDs(w.tx)
 		if err != nil {

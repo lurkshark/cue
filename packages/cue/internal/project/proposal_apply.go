@@ -314,7 +314,7 @@ func (p *Project) validateProposal(tx *catalogTx, live Identity, interview Inter
 				op.Spans[i].SourceRef = take.Ref
 			}
 		}
-		audio = audio.WithEditMap("preview", digest, op.Spans, op.Warnings)
+		audio = op.describeAudio(audio, "preview", digest)
 		work.edits.performance[scene] = stagedPerformance{take, prior, before, audio, op.EditTiming}
 	}
 	if len(work.edits.performance) != len(ops.Performance) {

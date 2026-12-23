@@ -144,9 +144,6 @@ func (o *object) requireWorking() error {
 	if o.base || o.host.working == nil {
 		return fmt.Errorf("this handle is read-only. Edit the working project in cue run")
 	}
-	if err := o.host.checkModuleEffect(); err != nil {
-		return err
-	}
 	return o.host.requireCapability(project.RecipeEditCapability)
 }
 
