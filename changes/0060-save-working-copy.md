@@ -1,7 +1,7 @@
 ---
 audit_rounds: 2
 module: cue
-phase: audit
+phase: evals
 run: 20261223T001208-b7e765831abc10099d0998b5
 ---
 
@@ -39,18 +39,13 @@ Copy pending comparisons with their complete frozen evidence. Applicable choices
 
 - `cue show revision:NAME` reports the saved project's absolute root in `path`, which a caller can use as its working directory or pass to `--project`.
 - A retained direct audition can be replayed in the saved project through its original `audio:` reference during the original lifetime.
-- For change 0076, `cue budget` exposes `limit_micros`, `available_micros`, and `held_micros` as top-level integer USD micros, including explicit zeroes. `cue grant` exposes the issued grant in top-level `id`.
-- For change 0071, `cue estimate SCENE` exposes per-job quote information in `jobs`. Eligible rows include the submit-ready ID in `quote`, the compiled fingerprint in `request_digest`, the route in `provider` (such as `openrouter`), and the suggested hold in integer USD micros in `reserve_micros`.
-- For change 0077, passing a grant from another project to `cue submit` returns `GRANT_NOT_FOUND` with the supplied grant ID in `error.subject`.
 
 ## Notes
 
 - The public-boundary evals use synthetic PCM, an injected clock and HTTP transport, and fresh subprocesses. They exercise a two-generation save with three pending options and two windows per option. They replay the frozen stereo windows, apply a child-local choice, and check both ancestors' edits, approvals, issue history, and pending options. Separate cases cover independent post-save commits, direct audition replay after withholding the parent cache and rejection at the original expiration, staged review invalidation, missing and tampered evidence, and rejected saves.
-- The CUE-148 balance eval activates with change 0076 and checks the funded parent's balance before and after saving and the child's initial zero limit, available balance, and holds. The grant eval activates with change 0077. It issues a live grant before saving, separately funds the child, and estimates the same committed request in the child. Submitting that fresh quote with the parent grant must return the grant diagnostic with zero intercepted HTTP calls, unchanged balances and no new holds or jobs. Issuing a child-local grant for the same quote confirms eligibility. Both gates require an unknown help topic and unknown command dispatch to skip.
+- The CUE-148 spending audit remains open. The retained CLI cannot create or inspect a live grant or a nonzero balance in this phase. Change 0076 adds `budget` and `grant` and repeats the saved-copy requirement. Its public eval can compare the parent's available balance before and after saving and confirm the child starts at zero. Change 0077 adds `submit`, which can test that a live parent grant cannot fund an otherwise eligible child quote and that the injected transport receives no request. The current credential exclusion check covers local file retention under CUE-149.
 - In the post-audit rerun, `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(148|149|150|151)_' -count=1` built and produced the expected fail-first results for all four IDs. All seven top-level tests reached the save command. The current parser returns `USAGE` for `--save` before staged execution, repair authorization, or evidence validation can run.
 - The post-audit rerun of `CGO_ENABLED=0 GOPROXY=off fireweed verify save-working-copy` passed the evals phase with existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
-- With the deferred spending evals added, `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(148|149|150|151)_' -count=1 -v` compiled and reproduced the seven expected save failures across all four IDs. It skipped the two new evals after confirming that `budget` and `submit` are still absent from the public CLI.
-- `CGO_ENABLED=0 GOPROXY=off fireweed verify save-working-copy` passed with the new spending evals and the restored saved-evidence assertions. The same five B02 warnings remained.
 - The retained facade builds without a stub. Save parsing and execution can extend `packages/cue/internal/entry/hosted.go`, and revision lookup can extend `packages/cue/internal/entry/run.go`. The save transaction, frozen evidence and remapping belong in writable files under `packages/cue/internal/project`, alongside the catalog, run commit, proposal, recipe and media stores. Direct audition retention can use `packages/cue/internal/entry/hosted_audio.go`.
 ## Audit
 
@@ -61,5 +56,4 @@ Copy pending comparisons with their complete frozen evidence. Applicable choices
 - audit 2026-12-23T00:22:34.890146Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-23T00:27:12.709002Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=998 failing=11 passing=987
 - audit 2026-12-23T00:27:40.996201Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
-- evals 2026-12-23T00:41:05.284189Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1000 failing=11 passing=987
 
