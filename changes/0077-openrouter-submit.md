@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: impl
+phase: audit
 run: 20261223T064710-1cc889c1f12f5bbf716db720
 ---
 
@@ -47,11 +47,10 @@ Persist a verified, nonsilent MP3 and receipt before marking ready. Reopen as a 
 - After the audit follow-up, `CGO_ENABLED=0 GOPROXY=off fireweed verify openrouter-submit` passed the evals phase with the same five B02 case-count warnings.
 ## Audit
 
-No findings; checked CUE-190, CUE-191, CUE-192
+- CUE-191: "Use the same adapter for the built binary and RunWith." - The evals assert the intercepted submission through RunWith only. No assertion checks that the built Cue binary uses the same OpenRouter submission adapter.
 ## Provenance
 
 - evals 2026-12-23T07:01:07.209156Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1243 failing=25 passing=1211
 - audit 2026-12-23T07:02:10.407784Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-23T07:10:07.480142Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1244 failing=26 passing=1211
-- audit 2026-12-23T07:10:34.997971Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
