@@ -341,12 +341,17 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"submit", []string{submitUsage},
-		"Submit an OpenRouter quote with its spending grant. Cue returns a matching retained attempt or verified delivery. New purchases require OPENROUTER_API_KEY, current request inputs and generation permission, applicable producer authorization, available funds, and no unsettled provider costs without holds. Follow next_args to recover an interrupted order or use cue budget to inspect its hold.",
+		"Submit an OpenRouter or fal quote with its spending grant. New purchases require OPENROUTER_API_KEY or FAL_KEY for the quote's provider, current request inputs and generation permission, applicable producer authorization, available funds, and no unsettled provider costs without holds. Cue reuses a matching retained attempt or verified delivery. Follow next_args to poll a queued job or recover an interrupted order.",
 		[]string{"cue submit q_19cs --grant g_6k"},
 	},
 	{
+		"poll", []string{pollUsage},
+		"Check a queued fal job using FAL_KEY. Follow next_args to poll again while it is queued or in progress. Once Cue verifies the recording, use the returned take to listen. A ready job reuses its local recording. Verify the actual cost with the provider and use cue charge to settle the hold.",
+		[]string{"cue poll job:j_28"},
+	},
+	{
 		"jobs", []string{"cue [--project DIR] jobs"},
-		"List provider attempts in this project in recorded order. Use cue show JOB to inspect the attempt, original hold, and generation ID. Settled jobs show the confirmed charge and any overrun in whole USD micros. A ready attempt links its verified recording in take. An uncertain attempt retains its failure code and any observed HTTP status.",
+		"List provider attempts in this project in recorded order. Use cue show JOB to inspect the attempt, original hold, and provider request or generation ID. Settled jobs show the confirmed charge and any overrun in whole USD micros. A ready attempt links its verified recording in take. An uncertain attempt retains its failure code and any observed HTTP status.",
 		[]string{"cue jobs", "cue show job:j_28"},
 	},
 	{
@@ -505,7 +510,7 @@ func rootHelp() any {
 			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",
 			"Use cue plan to identify a ready scene's recording jobs, cue prompts to inspect their inputs, and cue compile to export them locally. Use cue estimate SCENE to prepare offline recording quotes.",
 			"Use cue budget to inspect or set the project spending limit, cue grant to record the producer's authorization for an exact quote, and cue jobs to inspect provider attempts.",
-			"Use cue submit QUOTE --grant ID to order an authorized OpenRouter recording. Open the retained job with cue show to find its take. Use cue recover JOB to finish an interrupted delivery from saved evidence.",
+			"Use cue submit QUOTE --grant ID to order an authorized recording. Use cue poll JOB to check queued fal work and cue show JOB to find a ready take. Use cue recover JOB to finish an interrupted delivery from saved evidence.",
 			"Use cue sync-cost JOB or cue sync-cost --pending to reconcile OpenRouter billing. For manual settlement, verify the provider charge and run cue charge JOB MICROS --reason TEXT.",
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue takes to find earlier recordings, keep a performance with its script, and compare excerpts.",

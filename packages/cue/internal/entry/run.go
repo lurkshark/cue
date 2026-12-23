@@ -81,6 +81,8 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 		return grantCommand(override, args[1:], handles.now)
 	case "submit":
 		return submitCommand(override, args[1:], handles.getenv, handles.now, transport)
+	case "poll":
+		return pollCommand(override, args[1:], handles.getenv, transport)
 	case "sync-cost":
 		return syncCostCommand(override, args[1:], handles.getenv, transport)
 	case "api":
@@ -364,7 +366,7 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 	case "charge":
 		return chargeCommand(p, override, args[1:])
 	case "recover":
-		identity, attempt, recoverErr := p.RecoverOpenRouter(args[1])
+		identity, attempt, recoverErr := p.RecoverProviderDelivery(args[1])
 		if recoverErr != nil {
 			return nil, projectCommandError(recoverErr)
 		}
@@ -930,6 +932,11 @@ func nextIntake(override string, state project.Production) intakeResult {
 				}
 				if scene.MissingJob != "" {
 					result.Stage = scene.Readiness
+					if scene.QueuedJob != "" {
+						result.Task = "The director checks the queued fal recording for " + scene.Ref + " job " + scene.MissingJob + ". Poll the retained job to see whether its audio is available."
+						result.NextArgs = scopedArgs(override, "poll", scene.QueuedJob)
+						return result
+					}
 					if scene.RecoveryJob != "" {
 						result.Task = "The director checks the interrupted order for " + scene.Ref + " job " + scene.MissingJob + ". Run recovery against the retained local evidence and keep the hold pending provider reconciliation."
 						result.NextArgs = scopedArgs(override, "recover", scene.RecoveryJob)
@@ -1208,7 +1215,9 @@ func projectError(err error) *commandError {
 	case errors.Is(err, project.ErrQuotePermission):
 		return &commandError{Code: "QUOTE_PERMISSION_CHANGED", Message: message, Hint: "Recast the affected voice or use cue reference with fresh generation permission, then obtain a new quote and grant."}
 	case errors.Is(err, project.ErrSubmissionRoute):
-		return &commandError{Code: "UNSUPPORTED_SUBMISSION_PROVIDER", Message: message, Hint: "Use a quote routed through OpenRouter for live submission."}
+		return &commandError{Code: "UNSUPPORTED_SUBMISSION_PROVIDER", Message: message, Hint: "Use a quote routed through OpenRouter or fal for submission."}
+	case errors.Is(err, project.ErrFalJobNotPollable):
+		return &commandError{Code: "FAL_JOB_NOT_POLLABLE", Message: message, Hint: "Use a queued or ready fal job from cue jobs."}
 	case errors.Is(err, project.ErrSubmissionReuse):
 		return &commandError{Code: "RECORDING_ALREADY_AVAILABLE", Message: message, Hint: "Use cue listen with the matching take."}
 	case errors.Is(err, project.ErrSubmissionRecovery):

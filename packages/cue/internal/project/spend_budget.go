@@ -129,6 +129,7 @@ type SpendAttempt struct {
 	EstimateMicros *int64  `json:"estimate_micros"`
 	Take           string  `json:"take,omitempty"`
 	GenerationID   *string `json:"generation_id"`
+	RequestID      string  `json:"request_id,omitempty"`
 	FailureCode    string  `json:"failure_code,omitempty"`
 	HTTPStatus     *int    `json:"http_status,omitempty"`
 }
@@ -136,16 +137,22 @@ type SpendAttempt struct {
 func (tx *catalogTx) spendAttemptQuery() string {
 	const fields = `SELECT a.ref, a.quote_id, a.grant_id, a.hold_micros, a.charge_micros, `
 	if !tx.hasSpendSubmissions {
-		return fields + `'reserved', '', '', '', NULL, '', NULL, '', NULL FROM spend_attempts a`
+		return fields + `'reserved', '', '', '', NULL, '', NULL, '', NULL, '' FROM spend_attempts a`
 	}
 	const submission = `COALESCE(s.job, ''), COALESCE(s.request_digest, ''),
 		COALESCE(s.provider, ''), s.estimate_micros, COALESCE(s.take, ''), s.generation_id, `
-	const attempts = ` FROM spend_attempts a LEFT JOIN spend_submissions s ON s.ref = a.ref`
+	attempts := ` FROM spend_attempts a LEFT JOIN spend_submissions s ON s.ref = a.ref`
+	queueStatus, requestID := "", "''"
+	if tx.hasFalQueue {
+		attempts += ` LEFT JOIN spend_fal_queue q ON q.ref = s.ref`
+		queueStatus = `WHEN s.status = 'reserved' AND q.ref IS NOT NULL THEN 'queued' `
+		requestID = `COALESCE(q.request_id, '')`
+	}
 	if !tx.hasSpendDelivery {
-		return fields + `COALESCE(s.status, 'reserved'), ` + submission + `'', NULL` + attempts
+		return fields + `COALESCE(s.status, 'reserved'), ` + submission + `'', NULL, ''` + attempts
 	}
 	return fields + `CASE WHEN s.status = 'reserved' AND f.ref IS NOT NULL THEN 'uncertain'
-		ELSE COALESCE(s.status, 'reserved') END, ` + submission + `COALESCE(f.failure_code, ''), f.http_status` +
+		` + queueStatus + `ELSE COALESCE(s.status, 'reserved') END, ` + submission + `COALESCE(f.failure_code, ''), f.http_status, ` + requestID +
 		attempts + ` LEFT JOIN spend_submission_failures f ON f.ref = s.ref`
 }
 
@@ -217,7 +224,7 @@ func scanSpendAttempt(row interface{ Scan(...any) error }) (SpendAttempt, error)
 	var attempt SpendAttempt
 	err := row.Scan(&attempt.Ref, &attempt.Quote, &attempt.Grant, &attempt.HoldMicros, &attempt.ChargeMicros,
 		&attempt.Status, &attempt.Job, &attempt.RequestDigest, &attempt.Provider, &attempt.EstimateMicros, &attempt.Take, &attempt.GenerationID,
-		&attempt.FailureCode, &attempt.HTTPStatus)
+		&attempt.FailureCode, &attempt.HTTPStatus, &attempt.RequestID)
 	if err == nil && attempt.ChargeMicros != nil {
 		overrun := *attempt.ChargeMicros
 		if attempt.HoldMicros != nil {

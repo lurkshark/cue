@@ -11,11 +11,11 @@ import (
 )
 
 var (
-	ErrSubmissionRoute    = errors.New("live submission requires an OpenRouter quote")
+	ErrSubmissionRoute    = errors.New("live submission requires a supported provider quote")
 	ErrSubmissionReuse    = errors.New("a verified recording already matches this request")
 	ErrSubmissionRecovery = errors.New("the retained delivery for this request needs recovery")
-	ErrSubmissionAudio    = errors.New("OpenRouter did not deliver a complete, nonsilent MP3")
-	ErrSubmissionDelivery = errors.New("could not retain the OpenRouter recording")
+	ErrSubmissionAudio    = errors.New("the provider did not deliver a complete, nonsilent MP3")
+	ErrSubmissionDelivery = errors.New("could not retain the provider recording")
 )
 
 const spendSubmissionSchema = `
@@ -35,12 +35,13 @@ CREATE TABLE IF NOT EXISTS spend_submissions (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS spend_submissions_by_request ON spend_submissions(request_digest);`
 
-// OpenRouterSubmission returns a retained attempt or a new durable reservation.
+// ProviderSubmission returns a retained attempt or a new durable reservation.
 // Only a new reservation carries a body to send.
-type OpenRouterSubmission struct {
+type ProviderSubmission struct {
 	Identity
 	SpendAttempt
 	Body          []byte
+	Endpoint      string
 	quote         RecordingQuote
 	sceneRevision string
 }
@@ -61,94 +62,94 @@ func (tx *catalogTx) ensureSpendSubmissionSchema() error {
 	return nil
 }
 
-func (p *Project) PrepareOpenRouter(quoteID, grantID string, now func() time.Time, checkTransport func() error) (OpenRouterSubmission, error) {
+func (p *Project) PrepareSubmission(quoteID, grantID string, now func() time.Time, checkTransport func(string) error) (ProviderSubmission, error) {
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	}
 	if tx != nil {
 		defer tx.close()
 	}
 	identity, err := tx.identity(p.initial)
 	if err != nil {
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	}
 	quote, err := tx.recordingQuote(quoteID, identity.Project)
 	if err != nil {
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	}
 	terms, err := tx.submissionGrant(grantID, quote)
 	if err != nil {
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	}
-	if quote.summary.Provider != openRouter {
-		return OpenRouterSubmission{}, sceneProblem(ErrSubmissionRoute, quoteID, "use an OpenRouter quote")
+	if quote.summary.Provider != openRouter && quote.summary.Provider != fal {
+		return ProviderSubmission{}, sceneProblem(ErrSubmissionRoute, quoteID, "use an OpenRouter or fal quote")
 	}
 	view := Inspection{Identity: identity, project: p, tx: tx}
 	existing, err := view.replaySubmission(quote, grantID)
 	if err != nil {
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	}
 	if existing.Ref != "" {
-		return OpenRouterSubmission{Identity: identity, SpendAttempt: existing}, nil
+		return ProviderSubmission{Identity: identity, SpendAttempt: existing}, nil
 	}
 	if err := view.checkSubmissionReuse(quote); err != nil {
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	}
 	at := now()
 	if at.UnixMilli() >= *quote.summary.ExpiresAt {
-		return OpenRouterSubmission{}, sceneProblem(ErrQuoteExpired, quoteID, quote.refreshInstruction())
+		return ProviderSubmission{}, sceneProblem(ErrQuoteExpired, quoteID, quote.refreshInstruction())
 	}
 	if err := tx.checkQuotePermissions(quote); err != nil {
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	}
 	if !at.Before(terms.ExpiresAt) {
-		return OpenRouterSubmission{}, sceneProblem(ErrGrantExpired, grantID, "obtain a new grant with a future deadline")
+		return ProviderSubmission{}, sceneProblem(ErrGrantExpired, grantID, "obtain a new grant with a future deadline")
 	}
 	if err := tx.checkSubmissionPolicy(grantID); err != nil {
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	}
-	if err := checkTransport(); err != nil {
-		return OpenRouterSubmission{}, err
+	if err := checkTransport(quote.summary.Provider); err != nil {
+		return ProviderSubmission{}, err
 	}
 	request, err := view.currentQuoteRequest(quote.sceneID, quote.request, CompileOptions{IncludeAudio: true})
 	switch {
 	case isQuoteInputBlocker(err):
-		return OpenRouterSubmission{}, sceneProblem(ErrQuoteStale, quoteID, err.Error()+". To refresh, "+quote.refreshInstruction())
+		return ProviderSubmission{}, sceneProblem(ErrQuoteStale, quoteID, err.Error()+". To refresh, "+quote.refreshInstruction())
 	case err != nil:
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	case !matchesQuotedInputs(request, quote.summary):
-		return OpenRouterSubmission{}, sceneProblem(ErrQuoteStale, quoteID, quote.refreshInstruction())
+		return ProviderSubmission{}, sceneProblem(ErrQuoteStale, quoteID, quote.refreshInstruction())
 	}
 	wire, err := encodeWireJob(request)
 	if err != nil {
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	}
 	body, err := json.Marshal(wire.Body)
 	if err != nil {
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	}
 	scene, err := tx.scene(quote.sceneID)
 	if err != nil {
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	}
 	budget, err := tx.spendBudget()
 	if err != nil {
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	}
 	at = now()
 	if !at.Before(terms.ExpiresAt) {
-		return OpenRouterSubmission{}, sceneProblem(ErrGrantExpired, grantID, "obtain a new grant with a future deadline")
+		return ProviderSubmission{}, sceneProblem(ErrGrantExpired, grantID, "obtain a new grant with a future deadline")
 	}
 	if err := quote.checkGrantTerms(terms, at); err != nil {
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	}
 	if budget.UnreservedUnknowns != 0 {
-		return OpenRouterSubmission{}, sceneProblem(ErrUnreservedSpend, grantID,
+		return ProviderSubmission{}, sceneProblem(ErrUnreservedSpend, grantID,
 			fmt.Sprintf("reconcile %d unsettled attempts without holds before placing a new order", budget.UnreservedUnknowns))
 	}
 	if budget.LimitMicros == 0 || terms.ReserveMicros > budget.AvailableMicros {
-		return OpenRouterSubmission{}, sceneProblem(ErrBudgetUnavailable, grantID,
+		return ProviderSubmission{}, sceneProblem(ErrBudgetUnavailable, grantID,
 			fmt.Sprintf("the grant requires %d micros and the project has %d available", terms.ReserveMicros, budget.AvailableMicros))
 	}
 	attempt := SpendAttempt{
@@ -157,21 +158,21 @@ func (p *Project) PrepareOpenRouter(quoteID, grantID string, now func() time.Tim
 		Provider: request.Via, EstimateMicros: quote.summary.EstimateMicros,
 	}
 	if err := tx.ensureSpendSubmissionSchema(); err != nil {
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	}
 	if _, err := tx.Exec(`INSERT INTO spend_attempts (ref, project_id, quote_id, grant_id, hold_micros)
 		VALUES (?, ?, ?, ?, ?)`, attempt.Ref, identity.Project, quoteID, grantID, terms.ReserveMicros); err != nil {
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	}
 	if _, err := tx.Exec(`INSERT INTO spend_submissions (ref, job, provider, request_digest, estimate_micros, status)
 		VALUES (?, ?, ?, ?, ?, ?)`, attempt.Ref, attempt.Job, attempt.Provider, attempt.RequestDigest, attempt.EstimateMicros, attempt.Status); err != nil {
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return OpenRouterSubmission{}, err
+		return ProviderSubmission{}, err
 	}
-	return OpenRouterSubmission{
-		Identity: identity, SpendAttempt: attempt, Body: body, quote: quote,
+	return ProviderSubmission{
+		Identity: identity, SpendAttempt: attempt, Body: body, Endpoint: wire.Endpoint, quote: quote,
 		sceneRevision: scene.revision,
 	}, nil
 }
@@ -219,7 +220,7 @@ func (v *Inspection) checkSubmissionReuse(quote RecordingQuote) error {
 	return nil
 }
 
-func (p *Project) FailOpenRouter(ref, code string, httpStatus *int, generationID *string, rejected bool) error {
+func (p *Project) FailSubmission(ref, code string, httpStatus *int, generationID *string, rejected bool) error {
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
 		return err
@@ -229,7 +230,7 @@ func (p *Project) FailOpenRouter(ref, code string, httpStatus *int, generationID
 	}
 	defer tx.close()
 	attempt, err := tx.spendAttempt(ref)
-	if err != nil || attempt.Status == "ready" {
+	if err != nil || attempt.Status != "reserved" {
 		return err
 	}
 	// A rejection has an explicit HTTP outcome. For ambiguous exchanges,

@@ -611,6 +611,15 @@ Cue MUST attempt each unsettled OpenRouter remote ID, persist successes immediat
 ### CUE-201
 Report holds, charges, overruns and actionable recovery from the same ledger in hosted summaries and resume guidance. A zeroed project MUST still permit reconciliation. Neither remote lookup errors nor an interrupted batch release unresolved funds.
 
+### CUE-202
+For an authorized fal quote, Cue MUST require FAL_KEY and send the validated body to https://queue.fal.run/bytedance/seed-audio-1.5/text-to-audio with Key authentication under the same reservation rules. Validate request_id and persist queued state without a second submission on retry. The same attachment authorization checks apply before enqueueing. Reject withdrawn references without a request.
+
+### CUE-203
+Cue MUST use GET under https://queue.fal.run/bytedance/seed-audio-1.5/requests/ID/status and preserve queued work on IN_QUEUE or IN_PROGRESS. Verify identity and fetch the corresponding result only on COMPLETED. Reject unknown or conflicting states without inventing completion.
+
+### CUE-204
+Accept only HTTPS audio.url at fal.media or a true subdomain with no credentials, explicit port or redirects. Send no provider authorization to the media host. Bound and verify audio before binding its receipt. Keep the cost outstanding until confirmed manually. Repeated polls MUST reuse the local result.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1516,3 +1525,11 @@ Report holds, charges, overruns and actionable recovery from the same ledger in 
 - pending-billing: The batch accepts whole seconds for `--wait` and defaults to zero. Timed batches make an initial pass in ledger order and pause 250 ms between retry rounds, with HTTP 500, 502, 503, and 504 treated as transient server errors.
 
 - pending-billing: Batch receipts list jobs in ledger order and include the latest lookup diagnostic for each outstanding job whose lookup failed.
+
+- fal-queue: Poll uses the retained request ID as a single path segment at `/bytedance/seed-audio-1.5/requests/ID` on the queue origin. The status response identifies that request with `request_id`.
+
+- fal-queue: Poll returns the retained job with local status `queued` during both `IN_QUEUE` and `IN_PROGRESS`.
+
+- fal-queue: Apply the existing 64 MiB speech response limit to fal media downloads, including responses without a declared length.
+
+- fal-queue: Accept fal request IDs of 1–256 ASCII letters, digits, underscores, or hyphens. If the result includes a request ID or status, it must agree with the completed request.

@@ -25,6 +25,7 @@ type SceneStatus struct {
 	Review      []ReviewCoverage `json:"review"`
 	MissingJob  string           `json:"-"`
 	RecoveryJob string           `json:"-"`
+	QueuedJob   string           `json:"-"`
 	Approvals   []ApprovalStatus `json:"approvals,omitempty"`
 }
 

@@ -35,59 +35,89 @@ CREATE TABLE provider_recording_takes (
 	job_ref TEXT NOT NULL UNIQUE
 ) STRICT;`
 
-func (p *Project) AcceptOpenRouter(sub OpenRouterSubmission, data []byte, generationID *string) (Identity, SpendAttempt, error) {
-	if err := p.saveOpenRouterDelivery(sub, data, generationID); err != nil {
-		return Identity{}, SpendAttempt{}, err
-	}
-	return p.RecoverOpenRouter(sub.Ref)
-}
-
-func (p *Project) saveOpenRouterDelivery(sub OpenRouterSubmission, data []byte, generationID *string) error {
-	facts, err := media.Inspect(bytes.NewReader(data), "OpenRouter speech.mp3")
+func (p *Project) AcceptProviderDelivery(sub ProviderSubmission, data []byte, generationID *string) (Identity, SpendAttempt, error) {
+	facts, err := media.Inspect(bytes.NewReader(data), "provider recording.mp3")
 	if err != nil || facts.Format != "mp3" || facts.Peak == 0 {
-		return ErrSubmissionAudio
+		return Identity{}, SpendAttempt{}, ErrSubmissionAudio
 	}
 	stage := "recording-stage-" + rand.Text()
 	if err := p.stageMedia(stage, func(file *os.File) error {
 		_, err := file.Write(data)
 		return err
 	}); err != nil {
-		return ErrSubmissionDelivery
+		return Identity{}, SpendAttempt{}, ErrSubmissionDelivery
 	}
 	defer p.metadata.Remove(stage)
+	identity, attempt, err := p.saveProviderDelivery(sub, stage, facts.Digest, generationID)
+	if err != nil || sub.Provider == fal {
+		return identity, attempt, err
+	}
+	return p.RecoverProviderDelivery(sub.Ref)
+}
+
+func (p *Project) saveProviderDelivery(sub ProviderSubmission, stage, digest string, generationID *string) (Identity, SpendAttempt, error) {
 	inputs, err := json.Marshal(sub.quote.request.receiptInputs())
 	if err != nil {
-		return err
+		return Identity{}, SpendAttempt{}, err
 	}
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
-		return err
+		return Identity{}, SpendAttempt{}, err
 	}
 	if tx != nil {
 		defer tx.close()
 	}
 	attempt, err := tx.spendAttempt(sub.Ref)
 	if err != nil {
-		return err
+		return Identity{}, SpendAttempt{}, err
 	}
-	if attempt.Status != "reserved" {
-		return sceneProblem(ErrSubmissionRecovery, sub.Ref, "the job is no longer reserved for this delivery")
+	identity, err := tx.identity(p.initial)
+	if err != nil {
+		return Identity{}, SpendAttempt{}, err
 	}
-	if _, err := tx.Exec(`UPDATE spend_submissions SET generation_id = ? WHERE ref = ?`, generationID, sub.Ref); err != nil {
-		return err
+	changed := sceneProblem(ErrSubmissionRecovery, sub.Ref, "the job is no longer awaiting this delivery")
+	if attempt.Provider != sub.Provider {
+		return Identity{}, SpendAttempt{}, changed
+	}
+	view := Inspection{Identity: identity, project: p, tx: tx}
+	expectedStatus := "reserved"
+	if sub.Provider == fal {
+		if sub.RequestID != attempt.RequestID || !ValidFalRequestID(attempt.RequestID) {
+			return Identity{}, SpendAttempt{}, changed
+		}
+		if attempt.Status == "ready" {
+			// A concurrent poll already retained the original result.
+			return view.finalizeProviderDelivery(attempt)
+		}
+		expectedStatus = "queued"
+	}
+	if attempt.Status != expectedStatus {
+		return Identity{}, SpendAttempt{}, changed
+	}
+	if generationID != nil {
+		if _, err := tx.Exec(`UPDATE spend_submissions SET generation_id = ? WHERE ref = ?`, generationID, sub.Ref); err != nil {
+			return Identity{}, SpendAttempt{}, err
+		}
 	}
 	if _, err := tx.Exec(`INSERT INTO spend_delivery_receipts (ref, scene_revision, provider, generation_id, audio_sha256, inputs)
-		VALUES (?, ?, ?, ?, ?, ?)`, sub.Ref, sub.sceneRevision, sub.Provider, generationID, facts.Digest, string(inputs)); err != nil {
-		return err
+		VALUES (?, ?, ?, ?, ?, ?)`, sub.Ref, sub.sceneRevision, sub.Provider, generationID, digest, string(inputs)); err != nil {
+		return Identity{}, SpendAttempt{}, err
 	}
-	if err := p.publishMedia(stage, recordingMediaName(facts.Digest, "mp3"), facts.Digest); err != nil {
-		return err
+	if err := p.publishMedia(stage, recordingMediaName(digest, "mp3"), digest); err != nil {
+		return Identity{}, SpendAttempt{}, err
 	}
-	// The original and its receipt survive an interruption during finalization.
-	return tx.Commit()
+	if sub.Provider == fal {
+		// A completed poll installs the receipt and take in the same catalog transaction.
+		identity, attempt, err = view.finalizeProviderDelivery(attempt)
+		if err != nil {
+			return Identity{}, SpendAttempt{}, err
+		}
+	}
+	// OpenRouter retains its original and receipt before a separate recovery step.
+	return identity, attempt, tx.Commit()
 }
 
-func (p *Project) RecoverOpenRouter(ref string) (Identity, SpendAttempt, error) {
+func (p *Project) RecoverProviderDelivery(ref string) (Identity, SpendAttempt, error) {
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
 		return Identity{}, SpendAttempt{}, err
@@ -104,20 +134,21 @@ func (p *Project) RecoverOpenRouter(ref string) (Identity, SpendAttempt, error) 
 		return Identity{}, SpendAttempt{}, err
 	}
 	view := Inspection{Identity: identity, project: p, tx: tx}
-	identity, attempt, err = view.finalizeOpenRouter(attempt)
+	identity, attempt, err = view.finalizeProviderDelivery(attempt)
 	if err != nil {
 		return Identity{}, SpendAttempt{}, err
 	}
 	return identity, attempt, tx.Commit()
 }
 
-func (v *Inspection) finalizeOpenRouter(attempt SpendAttempt) (Identity, SpendAttempt, error) {
+func (v *Inspection) finalizeProviderDelivery(attempt SpendAttempt) (Identity, SpendAttempt, error) {
 	ref := attempt.Ref
 	missing := func(detail string) (Identity, SpendAttempt, error) {
 		return Identity{}, SpendAttempt{}, sceneProblem(ErrSubmissionRecovery, ref, detail)
 	}
 	tx := v.tx
-	if !tx.hasSpendDelivery || attempt.Provider != openRouter || attempt.Status == "failed" {
+	if !tx.hasSpendDelivery || attempt.Status == "failed" || attempt.Provider != openRouter &&
+		(attempt.Provider != fal || !ValidFalRequestID(attempt.RequestID) || attempt.GenerationID != nil) {
 		return missing("the attempt has no complete local delivery receipt")
 	}
 	var provider, digest, sceneRevision, inputs string
@@ -151,7 +182,7 @@ func (v *Inspection) finalizeOpenRouter(attempt SpendAttempt) (Identity, SpendAt
 	if err != nil || scene.revision != sceneRevision {
 		return missing("the receipt's scene revision is unavailable")
 	}
-	facts, err := v.project.verifyOpenRouterAudio(digest)
+	facts, err := v.project.verifyProviderAudio(digest)
 	if err != nil {
 		return missing("the receipt needs the exact retained, decodable, nonsilent MP3")
 	}
@@ -182,7 +213,7 @@ func (v *Inspection) finalizeOpenRouter(attempt SpendAttempt) (Identity, SpendAt
 	return v.Identity, attempt, nil
 }
 
-func (p *Project) verifyOpenRouterAudio(digest string) (media.ProbeResult, error) {
+func (p *Project) verifyProviderAudio(digest string) (media.ProbeResult, error) {
 	take := Take{Format: "mp3"}
 	take.Digest = digest
 	file, err := p.OpenTakeOriginal(take)
@@ -268,38 +299,41 @@ func (p *Project) resumeRecordingRecovery(tx *catalogTx, state *Production) erro
 			continue
 		}
 		view := Inspection{Identity: state.Identity, project: p, tx: tx}
-		ref, err := view.interruptedRecording(strings.TrimPrefix(scene.Ref, ScenePrefix), scene.MissingJob)
-		scene.RecoveryJob = ref
+		attempt, err := view.pendingProviderRecording(strings.TrimPrefix(scene.Ref, ScenePrefix), scene.MissingJob)
+		if attempt.Status == "queued" {
+			scene.QueuedJob = attempt.Ref
+		} else {
+			scene.RecoveryJob = attempt.Ref
+		}
 		return err
 	}
 	return nil
 }
 
-func (v *Inspection) interruptedRecording(sceneID, job string) (string, error) {
-	const pending = ` FROM spend_submissions s JOIN spend_attempts a ON a.ref = s.ref
-		WHERE a.project_id = ? AND s.provider = ? AND s.status = 'reserved'`
+func (v *Inspection) pendingProviderRecording(sceneID, job string) (SpendAttempt, error) {
+	const pending = ` WHERE a.project_id = ? AND s.status = 'reserved'`
 	var exists bool
-	if err := v.tx.QueryRow(`SELECT EXISTS(SELECT 1`+pending+`)`, v.Project, openRouter).Scan(&exists); err != nil || !exists {
-		return "", err
+	if err := v.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM spend_submissions s JOIN spend_attempts a ON a.ref = s.ref`+
+		pending+`)`, v.Project).Scan(&exists); err != nil || !exists {
+		return SpendAttempt{}, err
 	}
 	requests, err := v.CompileScene(sceneID, CompileOptions{})
 	if isQuoteInputBlocker(err) {
-		return "", nil
+		return SpendAttempt{}, nil
 	}
 	if err != nil {
-		return "", err
+		return SpendAttempt{}, err
 	}
 	for _, request := range requests {
-		if request.Job != job || request.Via != openRouter {
+		if request.Job != job {
 			continue
 		}
-		var ref string
-		err := v.tx.QueryRow(`SELECT s.ref`+pending+` AND s.request_digest = ? ORDER BY a.position LIMIT 1`,
-			v.Project, openRouter, request.RequestDigest).Scan(&ref)
+		attempt, err := scanSpendAttempt(v.tx.QueryRow(v.tx.spendAttemptQuery()+pending+
+			` AND s.provider = ? AND s.request_digest = ? ORDER BY a.position LIMIT 1`, v.Project, request.Via, request.RequestDigest))
 		if errors.Is(err, sql.ErrNoRows) {
-			return "", nil
+			return SpendAttempt{}, nil
 		}
-		return ref, err
+		return attempt, err
 	}
-	return "", nil
+	return SpendAttempt{}, nil
 }

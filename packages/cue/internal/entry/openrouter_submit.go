@@ -5,118 +5,32 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"mime"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
-const (
-	submitUsage        = "cue [--project DIR] submit QUOTE --grant ID"
-	recoverUsage       = "cue [--project DIR] recover JOB"
-	openRouterSpeech   = "https://openrouter.ai/api/v1/audio/speech"
-	openRouterDeadline = 2 * time.Minute
-	openRouterMaxAudio = 64 << 20
-)
+const openRouterSpeech = "https://openrouter.ai/api/v1/audio/speech"
 
-var (
-	errOpenRouterAuth      = errors.New("OpenRouter submission requires a valid API key")
-	errOpenRouterTransport = errors.New("OpenRouter submission needs an HTTP transport")
-)
-
-func submitCommand(override string, args []string, getenv func(string) string, now func() time.Time, transport http.RoundTripper) (any, *commandError) {
-	operand := func(value string) bool {
-		return strings.TrimSpace(value) != "" && !strings.HasPrefix(value, "--")
-	}
-	if len(args) != 3 || args[1] != "--grant" || !operand(args[0]) || !operand(args[2]) {
-		return nil, &commandError{Code: "USAGE", Message: "Submit requires a quote and its spending grant.", Hint: submitUsage}
-	}
-	p, diagnostic := resolveProject(override)
-	if diagnostic != nil {
-		return nil, diagnostic
-	}
-	defer p.Close()
-	var key string
-	sub, err := p.PrepareOpenRouter(args[0], args[2], now, func() error {
-		key = openRouterKey(getenv)
-		if key == "" {
-			return errOpenRouterAuth
-		}
-		if transport == nil {
-			return errOpenRouterTransport
-		}
-		return nil
-	})
-	switch {
-	case errors.Is(err, errOpenRouterAuth):
-		return nil, &commandError{Code: "OPENROUTER_AUTH_REQUIRED", Message: errOpenRouterAuth.Error() + ".",
-			Hint: "Set OPENROUTER_API_KEY in the environment and retry the submission.", Subject: "openrouter"}
-	case errors.Is(err, errOpenRouterTransport):
-		return nil, &commandError{Code: "OPENROUTER_UNAVAILABLE", Message: errOpenRouterTransport.Error() + ".",
-			Hint: "Supply an HTTP transport before submitting the quote.", Subject: "openrouter"}
-	case err != nil:
-		return nil, projectCommandError(err)
-	case len(sub.Body) == 0:
-		return openRouterSubmissionResult(override, sub.Identity, sub.SpendAttempt), nil
-	}
+func submitOpenRouter(p *project.Project, override string, sub project.ProviderSubmission, key string, transport http.RoundTripper) (any, *commandError) {
 	delivery, diagnostic := sendOpenRouterSpeech(transport, key, sub.Ref, sub.Body)
 	if diagnostic == nil {
-		identity, attempt, err := p.AcceptOpenRouter(sub, delivery.data, delivery.generationID)
+		identity, attempt, err := p.AcceptProviderDelivery(sub, delivery.data, delivery.generationID)
 		if err == nil {
-			return openRouterSubmissionResult(override, identity, attempt), nil
+			return providerSubmissionResult(override, identity, attempt), nil
 		}
 		if errors.Is(err, project.ErrSubmissionAudio) {
-			diagnostic = openRouterDeliveryError(sub.Ref, "OPENROUTER_INVALID_AUDIO", err.Error()+".")
+			diagnostic = openRouterDeliveryError(sub.Ref, "OPENROUTER_INVALID_AUDIO", "OpenRouter did not deliver a complete, nonsilent MP3.")
 		} else {
 			diagnostic = openRouterDeliveryError(sub.Ref, "OPENROUTER_RECORDING_STORE_FAILED", "Cue could not retain the verified recording.")
 		}
 	}
-	if err := p.FailOpenRouter(sub.Ref, diagnostic.Code, delivery.httpStatus, delivery.generationID, delivery.rejected); err != nil {
-		diagnostic.Message += " Cue could not update the reserved attempt."
-	}
-	return struct {
-		Error    *commandError `json:"error"`
-		NextArgs []string      `json:"next_args"`
-	}{diagnostic, scopedArgs(override, "recover", sub.Ref)}, diagnostic
+	return submissionFailure(p, override, diagnostic, delivery.httpStatus, delivery.generationID, delivery.rejected)
 }
 
 func openRouterKey(getenv func(string) string) string {
-	if getenv == nil {
-		return ""
-	}
-	key := strings.TrimSpace(getenv("OPENROUTER_API_KEY"))
-	if strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r >= 127 }) {
-		return ""
-	}
-	return key
-}
-
-func openRouterSubmissionResult(override string, identity project.Identity, attempt project.SpendAttempt) any {
-	action := "show"
-	if attempt.Status == "uncertain" || attempt.Status == "reserved" {
-		action = "recover"
-	}
-	return providerJobResult(identity, attempt, scopedArgs(override, action, attempt.Ref))
-}
-
-func providerJobResult(identity project.Identity, attempt project.SpendAttempt, next []string) any {
-	return struct {
-		projectResult
-		project.SpendAttempt
-	}{projectResult{identity, next}, attempt}
-}
-
-func providerJobDetail(root string, identity project.Identity, attempt project.SpendAttempt, next []string) any {
-	switch {
-	case attempt.Take != "":
-		next = scopedArgs(root, "listen", attempt.Take)
-	case attempt.Status == "uncertain" || attempt.Status == "reserved":
-		next = scopedArgs(root, "recover", attempt.Ref)
-	}
-	return providerJobResult(identity, attempt, next)
+	return providerKey(getenv, "OPENROUTER_API_KEY")
 }
 
 type openRouterSpeechResponse struct {
@@ -127,7 +41,7 @@ type openRouterSpeechResponse struct {
 }
 
 func sendOpenRouterSpeech(transport http.RoundTripper, key, ref string, body []byte) (openRouterSpeechResponse, *commandError) {
-	ctx, cancel := context.WithTimeout(context.Background(), openRouterDeadline)
+	ctx, cancel := context.WithTimeout(context.Background(), speechDeadline)
 	defer cancel()
 	var delivery openRouterSpeechResponse
 	failure := func(code, message string) (openRouterSpeechResponse, *commandError) {
@@ -174,24 +88,11 @@ func sendOpenRouterSpeech(transport http.RoundTripper, key, ref string, body []b
 	case invalidGenerationID:
 		return failure("OPENROUTER_INVALID_RESPONSE", "OpenRouter supplied an invalid or conflicting generation ID.")
 	}
-	contentType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if err != nil || contentType != "audio/mpeg" && contentType != "audio/mp3" || resp.Body == nil {
-		return failure("OPENROUTER_INVALID_AUDIO", "OpenRouter did not return an MP3 response.")
-	}
-	if resp.ContentLength > openRouterMaxAudio {
-		return failure("OPENROUTER_AUDIO_TOO_LARGE", "The OpenRouter response exceeds 64 MiB.")
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, openRouterMaxAudio+1))
-	switch {
-	case ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded):
-		return failure("OPENROUTER_TIMEOUT", "Reading the OpenRouter response timed out.")
-	case err != nil || resp.ContentLength > 0 && int64(len(data)) != resp.ContentLength:
-		return failure("OPENROUTER_INTERRUPTED", "Cue could not read the complete OpenRouter response.")
-	case len(data) > openRouterMaxAudio:
-		return failure("OPENROUTER_AUDIO_TOO_LARGE", "The OpenRouter response exceeds 64 MiB.")
-	}
-	delivery.data = data
-	return delivery, nil
+	var diagnostic *commandError
+	delivery.data, diagnostic = readProviderMP3(ctx, resp, "OpenRouter", func(code, message string) *commandError {
+		return openRouterDeliveryError(ref, "OPENROUTER_"+code, message)
+	})
+	return delivery, diagnostic
 }
 
 func openRouterDeliveryError(ref, code, message string) *commandError {
