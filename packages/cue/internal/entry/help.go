@@ -274,6 +274,24 @@ var helpEntries = []helpEntry{
 		[]string{"cue setup --preview", "cue setup"},
 	},
 	{
+		"adapt", []string{"cue help adapt"},
+		`Start the brief with fidelity and a target duration for the whole story. For a faithful reading, preserve the original wording in the narrator's lines and direct the pacing. For a dramatization, agree with the producer on what can be condensed, recast as dialogue, or conveyed through sound. Budget time for the spoken words, pauses, and effects, then read each scene aloud to check its share of the runtime.
+
+Plan named voices and their roles, including the narrator. Record each recurring motif and what it signals. Keep a pronunciation glossary for names, places, and unusual words, and preserve their spelling in the script. Carry these choices forward in the brief as you draft later scenes. Use cue export brief to make a working copy and cue help import document to commit a revision.
+
+For each scene, select a source excerpt, cite its imported source, and track the passage and the beat it serves. Decide what the listener can learn through audible action, dialogue, or narration. Name each speaker and assign the voice ID to each dialogue cue. Give the location a recognizable acoustic character, and carry its room tone and recurring sounds between scenes until the story gives the listener a reason to hear a change.
+
+Example for a dramatization. On the page, Mara sees a key slide under the locked door. Let the key scrape across the tile, then give Mara the line “You found the key.” The scrape establishes the action and her response identifies what arrived. In a faithful reading, have the narrator read the original sentence about Mara seeing the key.
+
+Open cue context 01 for the brief, source, and current scene. Use cue help import scene for the scene document and cue help direct for delivery and sound direction.`,
+		[]string{"cue setup --preview", "cue context 01", "cue export brief bible.md"},
+	},
+	{
+		"direct", []string{"cue help direct"},
+		"Open cue context 01 while drafting a scene. It shows the current strategy's coaching and the adapter's direction guide. Use the guide to write delivery notes, cue timing, and sound descriptions. An integrated Seed scene is directed as one performance. A layered scene uses ordered Drama dialogue turns, separate effects and ambience, and timing for the mix. When the scene is ready and its voice bindings are in place, run cue prompts 01 to inspect the exact model-facing text and any reference identities. Both commands run locally.",
+		[]string{"cue context 01", "cue prompts 01"},
+	},
+	{
 		"add-scene", []string{"cue [--project DIR] add-scene ID SOURCE_REF"},
 		"Append a draft using an unused scene ID and the reference of an imported source.",
 		[]string{"cue add-scene 02 source:story"},
@@ -295,7 +313,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"context", []string{"cue [--project DIR] context ID"},
-		"Read the scene's brief, cited source text, script, used voice cards, and strategy guidance. Supply the bare scene ID.",
+		"Read the scene's brief, cited source text, script, used voice cards, strategy guidance, and adapter direction guide. Supply the bare scene ID.",
 		[]string{"cue context 01"},
 	},
 	{
@@ -404,6 +422,7 @@ func rootHelp() any {
 		Discovery: "Cue searches upward from the physical working directory and opens the nearest .cue/project.json marker. Use --project PATH to select an exact root. Use cue init PATH to create a project. Help works from any directory.",
 		Workflow: []string{
 			"Start with cue init and cue import source. Use cue next to work through the producer interview, then cue setup --preview and cue setup to review and freeze the brief.",
+			"Use cue help adapt to plan the adaptation and cue help direct to find direction and prompt examples.",
 			"Use cue status to see scene readiness and cue context to adapt and cast a scene from its brief and source. Use cue help import scene and cue help import voice for the JSON formats.",
 			"Use cue eval for a read-only production query, cue run for scripted reports, and cue api to find script operations, examples, and registered recipes.",
 			"Use cue terms to find pronunciations to check and preview reading changes across active scenes.",

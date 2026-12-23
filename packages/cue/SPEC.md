@@ -512,6 +512,12 @@ Cue MUST generate one fish-audio/drama-3 performance of ordered voice and direct
 ### CUE-168
 Generate one Seed job per sfx or ambience cue keyed by cue ID with decimal seconds and description via its own route. Omit pauses and score from purchases. A changed sound template, duration or route MUST invalidate exactly the affected jobs. Editing speech MUST leave unchanged sound jobs reusable.
 
+### CUE-169
+Guidance MUST walk a director from fidelity, duration, voices, recurring motifs and pronunciation through source excerpts, audible action, named speakers and location continuity. Distinguish a faithful reading from dramatization. Include a concrete example of adapting a visual action for the ear.
+
+### CUE-170
+Context MUST explain the selected adapter's prompt structure, inline acting notes, timing, effects, prohibited markup and attachment rules. Show one valid example and one correction for the current layout. Changing only the agent guidance MUST affect the next context without inserting guidance in the model request.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1281,3 +1287,5 @@ Generate one Seed job per sfx or ambience cue keyed by cue ID with decimal secon
 - drama-and-sound: Layered compilation returns the performance first, followed by sound jobs in cue order for cue kinds with a configured route.
 
 - drama-and-sound: A Drama template receives bracketed card direction and bracketed whole-turn delivery. For inline delivery, the reading carries the acting tags and the delivery field is empty.
+
+- direction-guides: Context exposes adapter instructions and examples as `direction_guide`. The existing `guidance` field continues to carry the pinned strategy's coaching.

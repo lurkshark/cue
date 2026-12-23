@@ -20,6 +20,7 @@ type SceneContext struct {
 	Pronunciations []Pronunciation `json:"pronunciations"`
 	Strategy       string          `json:"strategy"`
 	Guidance       string          `json:"guidance"`
+	DirectionGuide string          `json:"direction_guide"`
 }
 
 func (p *Project) SceneContext(id string) (Identity, SceneContext, error) {
@@ -73,6 +74,7 @@ func (p *Project) SceneContext(id string) (Identity, SceneContext, error) {
 	}
 	view.Strategy = strategy.id()
 	view.Guidance = strategy.Guidance
+	view.DirectionGuide = strategy.directionGuide()
 	identity, err := tx.identity(p.initial)
 	return identity, view, err
 }
