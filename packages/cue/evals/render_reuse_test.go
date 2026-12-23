@@ -99,6 +99,31 @@ scene.set_edit(raw.clip_frames(24, %d))
 	assertProgramRejection(t, reopenRenderCache(t, f, "program", "--check"), "STALE_AUDIO_SOURCE", alternate.Ref)
 }
 
+func Test_CUE_154_RendererVersionChangeInvalidatesDryChapters(t *testing.T) {
+	f := newProgramFixture(t, "integrated-scene@1")
+	check := func(version string) commandResult {
+		return runRenderCacheWithEnv(t, f, "CUE_RENDERER_VERSION", version, "program", "--check")
+	}
+
+	previous := check("renderer-v1")
+	warmPrevious := check("renderer-v1")
+	upgraded := check("renderer-v2")
+	warmUpgraded := check("renderer-v2")
+
+	want := readCachedProgramCheck(t, f, previous)
+	assertProgramTimeline(t, want, f.current, f.scenes, []int{0, 0, 0})
+	for _, result := range []commandResult{warmPrevious, upgraded, warmUpgraded} {
+		if got := readCachedProgramCheck(t, f, result); !reflect.DeepEqual(got, want) {
+			t.Fatalf("changing only the renderer version tag must preserve the program and chapter manifest, got %s", result.body)
+		}
+	}
+	chapters := len(f.scenes)
+	assertRenderCacheStats(t, previous, chapters, 0, false)
+	assertRenderCacheStats(t, warmPrevious, 0, chapters, true)
+	assertRenderCacheStats(t, upgraded, chapters, 0, false)
+	assertRenderCacheStats(t, warmUpgraded, 0, chapters, true)
+}
+
 func Test_CUE_155_VerifyAndRecoverCorruptOrMissingCacheAudio(t *testing.T) {
 	f := newProgramFixture(t, "layered-scene@1")
 	want := f.check(t)
@@ -233,10 +258,15 @@ func reopenRenderCache(t *testing.T, f programFixture, args ...string) commandRe
 
 func bypassRenderCache(t *testing.T, f programFixture, args ...string) commandResult {
 	t.Helper()
+	return runRenderCacheWithEnv(t, f, "CUE_NO_CACHE", "1", args...)
+}
+
+func runRenderCacheWithEnv(t *testing.T, f programFixture, name, value string, args ...string) commandResult {
+	t.Helper()
 	var stdout, stderr bytes.Buffer
 	status := cue.RunWith(append([]string{"--project", f.root}, args...), strings.NewReader(""), &stdout, &stderr, func(key string) string {
-		if key == "CUE_NO_CACHE" {
-			return "1"
+		if key == name {
+			return value
 		}
 		return playbackEnv(f.cache)(key)
 	}, func() time.Time { return f.now }, recordingOfflineTransport{t})
