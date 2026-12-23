@@ -303,6 +303,11 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 		[]string{"cue add-scene 02 source:story"},
 	},
 	{
+		"estimate", []string{"cue [--project DIR] estimate --script"},
+		"Forecast one recording pass for the active script in integer USD micros using an offline historical rate preset. Directed drafts can be priced before generation references or Fish Audio IDs are available. Review missing bindings and blocked jobs separately. When a job is unpriced, use the known subtotal until its direction is complete. Suggested holds are informational. Casting, tests, and retakes are excluded.",
+		[]string{"cue estimate --script"},
+	},
+	{
 		"plan", []string{"cue [--project DIR] plan SCENE"},
 		"Show the ordered job IDs, request digests, and recording reuse for a ready scene. A matched request identifies a verified take, which may be an alternate or belong to another scene. Use cue check for the current local selection. Supply a bare scene ID or scene:ID. Integrated Seed requires a verified, permitted generation reference for each speaking voice. Layered Drama requires fish_id on each speaking voice card and adds isolated effect and ambience jobs when routes are configured.",
 		[]string{"cue plan 01"},
@@ -432,6 +437,7 @@ func rootHelp() any {
 			"Use cue status to see scene readiness and cue context to adapt and cast a scene from its brief and source. Use cue help import scene and cue help import voice for the JSON formats.",
 			"Use cue eval for a read-only production query, cue run for scripted reports, and cue api to find script operations, examples, and registered recipes.",
 			"Use cue terms to find pronunciations to check and preview reading changes across active scenes.",
+			"Use cue estimate --script to forecast a directed script before attaching recordings to the cast.",
 			"Use cue mark to confirm a line span or a named point on a take. Use cue impact to find unresolved anchors or preview how a line, voice direction, bible, or strategy change affects recordings and review.",
 			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",
 			"Use cue plan to identify a ready scene's recording jobs, cue prompts to inspect their inputs, and cue compile to export them locally.",

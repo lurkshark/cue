@@ -527,6 +527,15 @@ Reverting a prompt MUST rediscover an intact matching earlier recording. Detect 
 ### CUE-173
 For compiled jobs, setting or removing a pronunciation MUST preview the exact changed and reusable requests by job and the associated approval and review impact. Unaffected sound jobs remain reusable. An unchanged spoken result preserves the request. Report conflicts between pronunciation and acting tags before applying.
 
+### CUE-174
+Cue MUST price Seed performance as 2500 micros per second rounded up to a whole micro. Estimate milliseconds as 500 per spoken word after pronunciation, plus 1000 per dialogue line, pauses and sfx durations, at least through the latest timed effect or ambience end. Price isolated Seed sounds by requested duration only. Show the basis.
+
+### CUE-175
+Cue MUST price Drama using 10 micros per UTF-8 byte of directed text, including acting tags. Aggregate per-job and per-scene amounts in scene order across both layouts, before reuse. Require directed text but no voice attachments, Fish IDs, credentials or network. Disclose missing bindings, drafts and exclusions for cast, tests and retakes. Price fully directed active drafts and flag them. Exclude retired scenes. Incomplete direction yields a separate blocker.
+
+### CUE-176
+Cue MUST report partial known totals, blocked scenes and unknown job counts. Withhold a complete total when any are unpriced. Show suggested holds with 50 percent extra for duration jobs rounded up and exact text price otherwise. Never reserve funds or mint submittable requests here.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1308,3 +1317,17 @@ For compiled jobs, setting or removing a pronunciation MUST preview the exact ch
 - request-reuse: An imported receipt must match the take's current compiled job at binding time. An identical import reuses the history entry and preserves the content revision.
 
 - request-reuse: When several intact takes match, prefer the selected take and then the earliest validated matching receipt.
+
+- script-forecast: The forecast lists active `scenes` in playback order and priced `jobs` within each scene in performance and then cue order. Scene rows use the `scene` reference, `draft`, and `known_micros`.
+
+- script-forecast: Priced job rows use `estimate_micros`, `reserve_micros`, and a `basis` of `duration` with `duration_ms` or `utf8_bytes` with `utf8_bytes`. The historical Seed preset uses the same 2,500 micros per second for performance and isolated sound jobs.
+
+- script-forecast: The project receipt uses `known_micros`, `total_micros`, and `unknown_jobs`. An incomplete total is omitted or null. Independent priced jobs still contribute when another job in their scene is blocked.
+
+- script-forecast: `blocked_scenes` entries identify `scene`, `job`, `subject`, and `reason`. `missing_bindings` uses the existing strategy impact entries, and `exclusions` includes `cast`, `tests`, and `retakes`. The `rate_preset` label identifies the rates as offline and historical.
+
+- script-forecast: The forecast follows the saved chapter order when present and appends newly active chapters in source order. Isolated jobs participate when the pinned strategy configures their generation route.
+
+- script-forecast: Seed counts words with the transcript tokenizer after applying pronunciations and removing acting tags. Drama uses an empty card direction for a directed draft line whose voice is still unassigned.
+
+- script-forecast: A Seed job whose estimate or suggested hold would exceed the integer USD micros range is blocked. An overflowing project subtotal returns `SCRIPT_FORECAST_RANGE`.

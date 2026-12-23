@@ -471,42 +471,49 @@ func (v *approvalView) selectedRequestIdentity(take Take, digest string, options
 }
 
 func (s *ImpactSummary) recordMissingBindings(view *approvalView, scene approvalScene) error {
-	for _, id := range scene.voices {
+	bindings, err := view.tx.missingStrategyBindings(view.strategy, scene.Ref, scene.voices, view.voiceEdits)
+	s.MissingBindings = append(s.MissingBindings, bindings...)
+	return err
+}
+
+func (c *catalogTx) missingStrategyBindings(strategy Strategy, scene string, voices []string, voiceEdits map[string]Voice) ([]StrategyBinding, error) {
+	var bindings []StrategyBinding
+	for _, id := range voices {
 		var field string
-		switch view.strategy.Performance.Adapter {
+		switch strategy.Performance.Adapter {
 		case drama:
-			voice, edited := view.voiceEdits[id]
+			voice, edited := voiceEdits[id]
 			if !edited {
 				var err error
-				voice, err = view.tx.voice(id)
+				voice, err = c.voice(id)
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
-					return err
+					return nil, err
 				}
 			}
 			if strings.TrimSpace(voice.FishID) == "" {
 				field = "fish_id"
 			}
 		case seedScene:
-			if view.tx == nil {
+			if c == nil {
 				field = "generation_reference"
 				break
 			}
-			ref, err := view.tx.activeGenerationReference(id)
+			ref, err := c.activeGenerationReference(id)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if ref == nil {
 				field = "generation_reference"
 			}
 		}
 		if field != "" {
-			s.MissingBindings = append(s.MissingBindings, StrategyBinding{
-				ImpactJob: ImpactJob{Scene: scene.Ref, Job: performanceJob},
+			bindings = append(bindings, StrategyBinding{
+				ImpactJob: ImpactJob{Scene: scene, Job: performanceJob},
 				Voice:     VoicePrefix + id, Field: field,
 			})
 		}
 	}
-	return nil
+	return bindings, nil
 }
 
 func (s *ImpactSummary) compareDecisions(before, after *approvalView, ids, targets []string) error {

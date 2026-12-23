@@ -276,6 +276,8 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 2
 	case "plan", "prompts":
 		return len(args) == 2 && args[1] != "" && !strings.HasPrefix(args[1], "--")
+	case "estimate":
+		return len(args) == 2 && args[1] == "--script"
 	case "compile":
 		return len(args) == 4 && args[1] != "" && !strings.HasPrefix(args[1], "--") && args[2] == "--out" && args[3] != ""
 	case "program":
@@ -307,6 +309,8 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 	switch args[0] {
 	case "plan", "prompts", "compile":
 		return compileCommand(p, override, args)
+	case "estimate":
+		return scriptForecastCommand(p, override)
 	case "next":
 		state, readErr := p.Resume(handles.now())
 		if readErr != nil {
@@ -1009,6 +1013,8 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "SETUP_INCOMPLETE", Message: message, Hint: "Run cue next for the next intake step or cue setup --preview to review the remaining questions."}
 	case errors.Is(err, project.ErrBriefMissing):
 		return &commandError{Code: "BRIEF_NOT_FOUND", Message: message, Hint: "Run cue setup --preview to review the interview, then run cue setup once intake is complete."}
+	case errors.Is(err, project.ErrScriptForecastRange):
+		return &commandError{Code: "SCRIPT_FORECAST_RANGE", Message: message, Hint: "Shorten the priced durations and rerun cue estimate --script."}
 	case errors.Is(err, project.ErrBriefRevision):
 		return &commandError{Code: "BRIEF_REVISION_NOT_FOUND", Message: message, Hint: "Run cue history brief for the revisions available to cue show brief --at REV."}
 	case errors.Is(err, project.ErrDocumentRef):

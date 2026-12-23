@@ -79,18 +79,26 @@ func (v *Inspection) directSeed(scene Scene, readings readingMatcher, check func
 func seedSlot(number int) string { return fmt.Sprintf("@Audio%d", number) }
 
 func directSeedLine(cue Cue, delivery string, readings readingMatcher) (string, error) {
+	line, instruction, err := seedReading(cue, delivery, readings)
+	if err != nil {
+		return "", err
+	}
+	if instruction != "" {
+		line = "[" + instruction + "] " + line
+	}
+	return line, nil
+}
+
+func seedReading(cue Cue, delivery string, readings readingMatcher) (line, instruction string, err error) {
 	directed, reason := projectDirectedLine(cue.Text, delivery)
 	if reason != "" {
-		return "", sceneProblem(ErrSeedDirection, cue.ID, reason)
+		return "", "", sceneProblem(ErrSeedDirection, cue.ID, reason)
 	}
 	line, blocked := readings.render(directed.source, directed.speech)
 	if blocked != "" {
-		return "", sceneProblem(ErrSeedDirection, cue.ID, blocked)
+		return "", "", sceneProblem(ErrSeedDirection, cue.ID, blocked)
 	}
-	if directed.instruction != "" {
-		line = "[" + directed.instruction + "] " + line
-	}
-	return line, nil
+	return line, directed.instruction, nil
 }
 
 func seedNotes(scene Scene) string {
