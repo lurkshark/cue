@@ -226,7 +226,10 @@ func Test_CUE_150_SavePreservesEvidenceAndStalesOnlyDependentReviews(t *testing.
 	if got := exportSavedAudition(t, child, audition.Handle); !bytes.Equal(got, wantAudition) {
 		t.Error("direct audition replay in the saved copy changed its WAV bytes")
 	}
-	expired := child.reopen(t, child.root, time.UnixMilli(audition.ExpiresAt), "show", audition.Handle)
+	deadline := time.UnixMilli(audition.ExpiresAt)
+	lastValid := child.reopen(t, child.root, deadline.Add(-time.Millisecond), "show", audition.Handle)
+	assertLedgerSuccess(t, lastValid, child.current)
+	expired := child.reopen(t, child.root, deadline, "show", audition.Handle)
 	assertPlaybackFailure(t, expired, "AUDIO_HANDLE_EXPIRED")
 	assertSceneErrorSubject(t, expired, audition.Handle)
 	assertSavedRecipe(t, child, pinned)
@@ -268,23 +271,34 @@ func Test_CUE_150_DamagedReferencedEvidencePreventsPublication(t *testing.T) {
 
 func Test_CUE_151_SaveTwiceReplaysAllWindowsAndAppliesOnlyTheLocalChoice(t *testing.T) {
 	parent := newStagePerformance(t)
-	edit, _, _ := prepareSaveEvidence(t, parent)
+	edit, audition, _ := prepareSaveEvidence(t, parent)
 	approveTarget(t, parent.current, func(args ...string) commandResult { return parent.call(t, args...) }, "script:01")
 	pinned := pinSavedRecipe(t, parent)
 	originals := proposeSavedOptions(t, parent)
+	wantAudition := exportSavedAudition(t, parent, audition.Handle)
+	parentBefore := snapshotSaveState(t, parent)
 	first := saveWorkingCopy(t, parent, "first-copy", saveScript(t, saveNoChanges))
+	assertSaveState(t, parent, parentBefore)
 	copies := assertCopiedOptions(t, parent, first, originals, "applicable")
+	firstBefore := snapshotSaveState(t, first)
+	assertForeignSaveOptions(t, first, originals)
 	grandchild := saveWorkingCopy(t, first, "second-copy", saveScript(t, saveNoChanges))
 	if grandchild.current.Project == parent.current.Project || grandchild.root == parent.root {
 		t.Fatal("the second save reused the original project")
 	}
+	assertSaveState(t, first, firstBefore)
 	grandchildren := assertCopiedOptions(t, first, grandchild, copies, "applicable")
 	assertSavedRecipe(t, grandchild, pinned)
+	t.Run("direct audition without ancestor caches", func(t *testing.T) {
+		withholdSavedEvidence(t, parent.cache)
+		withholdSavedEvidence(t, first.cache)
+		if got := exportSavedAudition(t, grandchild, audition.Handle); !bytes.Equal(got, wantAudition) {
+			t.Error("grandchild changed the original direct audition's WAV bytes")
+		}
+	})
 
-	for _, ancestor := range append(slices.Clone(originals), copies...) {
-		assertPlaybackFailure(t, grandchild.call(t, "show", ancestor.ID), "PROPOSAL_NOT_FOUND")
-		assertPlaybackFailure(t, grandchild.call(t, frozenApplyArgs(ancestor.ID)...), "PROPOSAL_NOT_FOUND")
-	}
+	assertForeignSaveOptions(t, grandchild, originals)
+	assertForeignSaveOptions(t, grandchild, copies)
 	for _, ancestor := range []*stagePerformanceFixture{parent, first, grandchild} {
 		if got := ancestor.currentEdit(t); got.Digest != edit.Digest || got.TotalFrames != edit.TotalFrames {
 			t.Errorf("save or rejected selection changed the prior direct edit in %s: %+v", ancestor.root, got)
@@ -298,13 +312,6 @@ func Test_CUE_151_SaveTwiceReplaysAllWindowsAndAppliesOnlyTheLocalChoice(t *test
 	}
 	assertFrozenApplyRejection(t, grandchild.reopen(t, grandchild.root, expiry, frozenApplyArgs(grandchildren[0].ID)...), "(?i)expired|expir")
 
-	watched := [][]string{{"status", "01"}, {"proposals"}, {"history"}, {"history", "issue:signal"}}
-	before := make([][]commandResult, 2)
-	for i, ancestor := range []*stagePerformanceFixture{parent, first} {
-		for _, args := range watched {
-			before[i] = append(before[i], ancestor.call(t, args...))
-		}
-	}
 	chosen := grandchildren[2]
 	parts := make([]listenView, 0, 2)
 	for args := []string{"listen", chosen.ID}; len(args) > 0; {
@@ -316,6 +323,9 @@ func Test_CUE_151_SaveTwiceReplaysAllWindowsAndAppliesOnlyTheLocalChoice(t *test
 		if len(parts) > 2 {
 			t.Fatalf("the selected option returned more than its two saved windows: %s", result.body)
 		}
+	}
+	if len(parts) != 2 {
+		t.Fatalf("the selected option returned %d of two saved windows", len(parts))
 	}
 	receipt := grandchild.applyChoice(t, chosen)
 	assertFrozenChoiceHistory(t, grandchild, chosen, receipt)
@@ -332,11 +342,8 @@ func Test_CUE_151_SaveTwiceReplaysAllWindowsAndAppliesOnlyTheLocalChoice(t *test
 	for _, sibling := range grandchildren[:2] {
 		assertFrozenApplyRejection(t, grandchild.call(t, frozenApplyArgs(sibling.ID)...), siblingConflict)
 	}
-	for i, ancestor := range []*stagePerformanceFixture{parent, first} {
-		for j, args := range watched {
-			assertEquivalentWorkflowResults(t, before[i][j], ancestor.call(t, args...))
-		}
-	}
+	assertSaveState(t, parent, parentBefore)
+	assertSaveState(t, first, firstBefore)
 }
 
 func Test_CUE_151_StagedEditLeavesInvalidatedOptionsPlayableButStale(t *testing.T) {
@@ -358,6 +365,33 @@ func Test_CUE_151_StagedEditLeavesInvalidatedOptionsPlayableButStale(t *testing.
 	}
 	if got := assertProposalCount(t, first.call(t, "proposals"), first.current, 3); !reflect.DeepEqual(got, firstOptions) {
 		t.Errorf("staged child changed the first copy's pending comparison: %+v", got)
+	}
+}
+
+func snapshotSaveState(t *testing.T, f *stagePerformanceFixture) []commandResult {
+	t.Helper()
+	queries := [][]string{{"status", "01"}, {"takes", "01"}, {"proposals"}, {"history"}, {"history", "issue:signal"}}
+	state := make([]commandResult, 0, len(queries))
+	for _, args := range queries {
+		result := f.call(t, args...)
+		assertLedgerSuccess(t, result, f.current)
+		state = append(state, result)
+	}
+	return state
+}
+
+func assertSaveState(t *testing.T, f *stagePerformanceFixture, before []commandResult) {
+	t.Helper()
+	for i, result := range snapshotSaveState(t, f) {
+		assertEquivalentWorkflowResults(t, before[i], result)
+	}
+}
+
+func assertForeignSaveOptions(t *testing.T, f *stagePerformanceFixture, options []frozenSummary) {
+	t.Helper()
+	for _, option := range options {
+		assertPlaybackFailure(t, f.call(t, "show", option.ID), "PROPOSAL_NOT_FOUND")
+		assertPlaybackFailure(t, f.call(t, frozenApplyArgs(option.ID)...), "PROPOSAL_NOT_FOUND")
 	}
 }
 
