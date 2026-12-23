@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261223T014401-f843535962ee71138342c37c
 ---
 
@@ -42,7 +42,11 @@ A short audition of a long program MUST succeed within a documented working audi
 - The long fixture has six generated 31-second stereo chapters plus one final frame. A 16 MiB scratch limit is below its 35,712,004 decoded PCM16 bytes. The first window crosses the last chapter boundary at 155 seconds. The second includes the final frame. The cleanup eval isolates the temporary directory and playback cache, and checks failed runs for stray files, partial receipts and unchanged selections.
 - The implementation-writable paths for rendering, cache ranges and invalidation are `packages/cue/internal/project/program.go`, `program_cache.go`, `program_pcm.go` and `program_artifact.go` in the same directory. Candidate windowing, accounting and receipt handling are reachable through `packages/cue/internal/project/candidate.go`, `program_repair.go` in the same directory, `packages/cue/internal/hosted/candidate.go`, `audio.go` and `limits.go` in that directory, and `packages/cue/internal/entry/hosted.go` and `hosted_results.go` in that directory. The retained command boundary already dispatches these paths.
 - `CGO_ENABLED=0 fireweed verify incremental-ranges` passed evals verification. Fireweed reported existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060 and CUE-117.
+## Audit
+
+No findings; checked CUE-156, CUE-157, CUE-158
 ## Provenance
 
 - evals 2026-12-23T01:53:41.656425Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1029 failing=6 passing=1021
+- audit 2026-12-23T01:54:30.526231Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
