@@ -10,8 +10,9 @@ import (
 var ErrScriptForecastRange = errors.New("script forecast exceeds the supported USD micros range")
 
 const (
-	seedMicrosPerSecond = 2500
-	dramaMicrosPerByte  = 10
+	seedMicrosPerSecond  = 2500
+	dramaMicrosPerByte   = 10
+	historicalRatePreset = "offline-historical-v1"
 	// Limit the base price so its rounded 50 percent hold also fits.
 	maxSeedForecastMS = (math.MaxInt64 * 2 / 3) * 1000 / seedMicrosPerSecond
 )
@@ -64,7 +65,7 @@ func (v *Inspection) ScriptForecast() (ScriptForecast, error) {
 		return ScriptForecast{}, err
 	}
 	report := ScriptForecast{
-		RatePreset:      "offline-historical-v1",
+		RatePreset:      historicalRatePreset,
 		Scenes:          make([]scriptForecastScene, 0, len(program.Order)),
 		BlockedScenes:   []scriptForecastBlock{},
 		MissingBindings: []StrategyBinding{},
@@ -169,19 +170,15 @@ func (v *Inspection) forecastPerformance(scene Scene, route strategyRoute, readi
 		if err != nil {
 			return scriptForecastJob{}, err
 		}
-		var size int64
-		for _, turn := range turns {
-			size += int64(len(turn.Text))
-		}
-		estimate := size * dramaMicrosPerByte
-		return scriptForecastJob{Job: performanceJob, Basis: "utf8_bytes", UTF8Bytes: size, EstimateMicros: estimate, ReserveMicros: estimate}, nil
+		return forecastDramaTurns(performanceJob, turns)
 	default:
 		return scriptForecastJob{}, sceneProblem(ErrCompileStrategy, scene.Ref, "select an integrated Seed or layered Drama strategy")
 	}
 }
 
 func forecastSeedPerformance(scene Scene, deliveries map[string]string, readings readingMatcher) (int64, error) {
-	var duration, latestEnd, foregroundStart int64
+	var duration seedPerformanceDuration
+	var foregroundStart int64
 	for _, cue := range scene.Cues {
 		if cue.Kind == "music" {
 			continue
@@ -189,40 +186,81 @@ func forecastSeedPerformance(scene Scene, deliveries map[string]string, readings
 		if err := validateCueTiming(cue, &foregroundStart, ErrSeedDirection); err != nil {
 			return 0, err
 		}
-		var added int64
-		switch cue.Kind {
-		case "dialogue":
-			reading, _, err := seedReading(cue, deliveries[cue.ID], readings)
+		var reading string
+		if cue.Kind == "dialogue" {
+			var err error
+			reading, _, err = seedReading(cue, deliveries[cue.ID], readings)
 			if err != nil {
 				return 0, err
 			}
-			words := len(transcriptWords(projectSpeech(reading).text, 0))
-			added = 500*int64(words) + 1000
-		case "pause", "sfx":
-			added = cue.DurationMS
 		}
-		if added > maxSeedForecastMS-duration {
+		duration.add(cue, reading)
+		if duration.overflow || duration.spokenAndPauses > maxSeedForecastMS {
 			return 0, sceneProblem(ErrScriptForecastRange, cue.ID, "shorten the cue durations to price this performance")
 		}
-		duration += added
-		if cue.StartMS != nil && (cue.Kind == "sfx" || cue.Kind == "ambience") {
-			end := *cue.StartMS + cue.DurationMS
-			if end > maxSeedForecastMS {
-				return 0, sceneProblem(ErrScriptForecastRange, cue.ID, "move the cue earlier or shorten it to price this performance")
-			}
-			latestEnd = max(latestEnd, end)
+		if duration.latestSoundEnd > maxSeedForecastMS {
+			return 0, sceneProblem(ErrScriptForecastRange, cue.ID, "move the cue earlier or shorten it to price this performance")
 		}
 	}
-	return max(duration, latestEnd), nil
+	return duration.milliseconds(), nil
+}
+
+type seedPerformanceDuration struct {
+	spokenAndPauses int64
+	latestSoundEnd  int64
+	overflow        bool
+}
+
+// Timing has already been validated. Count the actual reading outside acting tags.
+func (d *seedPerformanceDuration) add(cue Cue, reading string) {
+	var added int64
+	switch cue.Kind {
+	case "dialogue":
+		words := len(transcriptWords(projectSpeech(reading).text, 0))
+		added = 500*int64(words) + 1000
+	case "pause", "sfx":
+		added = cue.DurationMS
+	}
+	if added > math.MaxInt64-d.spokenAndPauses {
+		d.overflow = true
+	} else {
+		d.spokenAndPauses += added
+	}
+	if cue.StartMS != nil && (cue.Kind == "sfx" || cue.Kind == "ambience") {
+		d.latestSoundEnd = max(d.latestSoundEnd, *cue.StartMS+cue.DurationMS)
+	}
+}
+
+func (d seedPerformanceDuration) milliseconds() int64 {
+	if d.overflow {
+		return -1
+	}
+	return max(d.spokenAndPauses, d.latestSoundEnd)
 }
 
 func forecastSeedDuration(id string, ms int64) (scriptForecastJob, error) {
-	if ms > maxSeedForecastMS {
-		return scriptForecastJob{}, sceneProblem(ErrScriptForecastRange, id, "shorten the requested duration to price this job")
+	job := scriptForecastJob{Job: id, Basis: "duration", DurationMS: max(0, ms)}
+	if ms < 0 || ms > maxSeedForecastMS {
+		return job, sceneProblem(ErrScriptForecastRange, id, "shorten the requested duration to price this job")
 	}
 	estimate := ms/1000*seedMicrosPerSecond + (ms%1000*seedMicrosPerSecond+999)/1000
-	return scriptForecastJob{
-		Job: id, Basis: "duration", DurationMS: ms,
-		EstimateMicros: estimate, ReserveMicros: estimate + (estimate+1)/2,
-	}, nil
+	job.EstimateMicros, job.ReserveMicros = estimate, estimate+(estimate+1)/2
+	return job, nil
+}
+
+func forecastDramaTurns(id string, turns []DramaTurn) (scriptForecastJob, error) {
+	job := scriptForecastJob{Job: id, Basis: "utf8_bytes"}
+	for _, turn := range turns {
+		if int64(len(turn.Text)) > math.MaxInt64-job.UTF8Bytes {
+			job.UTF8Bytes = 0
+			return job, sceneProblem(ErrScriptForecastRange, id, "shorten the directed text to price this job")
+		}
+		job.UTF8Bytes += int64(len(turn.Text))
+	}
+	if job.UTF8Bytes > math.MaxInt64/dramaMicrosPerByte {
+		return job, sceneProblem(ErrScriptForecastRange, id, "shorten the directed text to price this job")
+	}
+	job.EstimateMicros = job.UTF8Bytes * dramaMicrosPerByte
+	job.ReserveMicros = job.EstimateMicros
+	return job, nil
 }

@@ -298,10 +298,18 @@ listen(s.mix.render(), label="Dialogue")`, "Select a performance in a ready laye
 	{"Placement", placementMembers()},
 	{"production", []member{
 		withPrerequisite(productionCompileMember(), compilePrerequisite),
+		runMember("quote", "quote(request: Request)", "Quote",
+			"Prepare an offline quote or reuse summary. Only requests matching committed inputs can receive a quote ID.",
+			quoteExample, compilePrerequisite, productionQuote),
 	}},
 	{"Request", []member{
 		withPrerequisite(reviewMember("summary", "summary()", "Return the job ID and stable request digest.",
 			`production.compile(project.scene("01"))[0].summary()`, "", requestSummary), compilePrerequisite),
+	}},
+	{"Quote", []member{
+		withUnits(runMember("summary", "summary()", "dict",
+			"Return the route, request fingerprint, references, historical price, suggested reserve, and applicability.",
+			quoteExample, compilePrerequisite, quoteSummary), "milliseconds, UTF-8 bytes, and integer USD micros"),
 	}},
 	{"Candidate", []member{
 		withUnits(runMember("listen", "listen(start: int, end: int)", "None",

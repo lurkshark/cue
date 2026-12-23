@@ -536,6 +536,12 @@ Cue MUST price Drama using 10 micros per UTF-8 byte of directed text, including 
 ### CUE-176
 Cue MUST report partial known totals, blocked scenes and unknown job counts. Withhold a complete total when any are unpriced. Show suggested holds with 50 percent extra for duration jobs rounded up and exact text price otherwise. Never reserve funds or mint submittable requests here.
 
+### CUE-177
+Cue MUST return per-job model, provider, duration or bytes, references, fingerprint, estimate, proposed reserve and action. Freeze a retrievable expiring quote for eligible committed requests. Group exact duplicates and exclude reuse, duplicates and unresolved jobs from new spend. Distinguish zero cost, unknown cost and blocked work.
+
+### CUE-178
+Recheck current committed request and attachment inputs on quote inspection. A stale, expired or preview-only quote MUST explain how to refresh and cannot be submitted. A staged hosted quote MUST reveal impact without making a purchase or granting authority.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1331,3 +1337,17 @@ Cue MUST report partial known totals, blocked scenes and unknown job counts. Wit
 - script-forecast: Seed counts words with the transcript tokenizer after applying pronunciations and removing acting tags. Drama uses an empty card direction for a directed draft line whose voice is still unassigned.
 
 - script-forecast: A Seed job whose estimate or suggested hold would exceed the integer USD micros range is blocked. An overflowing project subtotal returns `SCRIPT_FORECAST_RANGE`.
+
+- recording-quotes: Scene estimates list performance and configured sound jobs in cue order. `action` uses `record` for fresh work, `reuse` with `request_take` for a verified match, `duplicate` for repeated fingerprints, `blocked` for unresolved inputs, and `unpriced` for a compiled request whose historical price cannot be represented. Use `reason` on blocked and unpriced rows.
+
+- recording-quotes: Keep the historical `basis`, `estimate_micros`, and `reserve_micros` on priced rows, including matches and duplicates. The estimate's `new_estimate_micros` and `new_reserve_micros` sum only fresh priced work, including an explicit zero when no such work exists. An unpriceable amount is null or omitted and an unrepresentable price cannot produce a purchase quote.
+
+- recording-quotes: Group duplicates by exact request digest in an estimate. The first occurrence owns any new quote, later duplicates may refer to that same quote, and a verified match from any scene needs no new quote.
+
+- recording-quotes: `show QUOTE` returns the frozen job summary at the top level with the original `quote` and `expires_at` in Unix milliseconds. Use `applicability` values `applicable`, `stale`, and `expired`, and return scene estimate `next_args` on stale or expired quotes. A quote expires when the supplied clock reaches its deadline, and an unrelated listening-only change does not stale matching inputs.
+
+- recording-quotes: The hosted `production.quote(request).summary()` uses the same job summary. A quote for staged request inputs reports `applicability: "preview_only"` with guidance to commit and refresh, has no submission ID, and exposes the usual run impact in the receipt.
+
+- recording-quotes: Recording quote IDs are scoped to their issuing project and expire one hour after issuance on the host clock.
+
+- recording-quotes: A draft scene estimate lists its configured jobs as blocked until the scene is ready. It includes any historical pricing that can already be calculated.

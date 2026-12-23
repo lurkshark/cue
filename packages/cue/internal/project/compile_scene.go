@@ -29,6 +29,7 @@ type CompiledRequest struct {
 	Turns      []DramaTurn         `json:"turns,omitempty"`
 	References []CompiledReference `json:"references"`
 	route      strategyRoute
+	durationMS int64
 }
 
 func (r CompiledRequest) withIdentity(job string, route strategyRoute) CompiledRequest {
@@ -63,11 +64,15 @@ func RequestSummaries(requests []CompiledRequest) []RequestSummary {
 }
 
 func (r CompiledRequest) PromptView() RequestPrompt {
+	return RequestPrompt{Job: r.Job, Prompt: r.Prompt, Turns: r.Turns, References: r.referenceSummaries()}
+}
+
+func (r CompiledRequest) referenceSummaries() []ReferenceSummary {
 	references := make([]ReferenceSummary, 0, len(r.References))
 	for _, ref := range r.References {
 		references = append(references, ref.ReferenceSummary)
 	}
-	return RequestPrompt{Job: r.Job, Prompt: r.Prompt, Turns: r.Turns, References: references}
+	return references
 }
 
 type CompileOptions struct {

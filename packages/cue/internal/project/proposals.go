@@ -145,7 +145,7 @@ func (p PendingProposal) Summary() ProposalSummary { return p.record.ProposalSum
 
 // SaveProposals publishes a complete comparison against the live catalog.
 // Audio is synced before the transaction makes its references visible.
-func (p *Project) SaveProposals(ctx context.Context, pending []PendingProposal) error {
+func (p *Project) SaveProposals(ctx context.Context, pending []PendingProposal, quotes []RecordingQuote) error {
 	tx, err := p.beginCatalogContext(ctx, catalogWrite)
 	if err != nil {
 		return err
@@ -258,6 +258,9 @@ func (p *Project) SaveProposals(ctx context.Context, pending []PendingProposal) 
 			}
 			published = append(published, name)
 		}
+	}
+	if err := tx.writeRecordingQuotes(quotes); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err

@@ -128,7 +128,7 @@ func (w *WorkingCopy) PrepareSave(name string, inputs RunInputs, recordedAt int6
 func (c SaveCommit) ResultIdentity() Identity { return c.run.ResultIdentity() }
 func (c SaveCommit) Receipt() RunReceipt      { return c.run.Receipt() }
 
-func (c SaveCommit) Commit(ctx context.Context, result []byte, auditions []RunAudition) error {
+func (c SaveCommit) Commit(ctx context.Context, result []byte, auditions []RunAudition, quotes []RecordingQuote) error {
 	parent := c.run.work.project
 	name := strings.TrimPrefix(c.Ref, SavedCopyPrefix)
 	if err := parent.CheckSaveName(name); err != nil {
@@ -155,7 +155,7 @@ func (c SaveCommit) Commit(ctx context.Context, result []byte, auditions []RunAu
 	if err != nil {
 		return err
 	}
-	err = c.build(ctx, parent, child, result, auditions)
+	err = c.build(ctx, parent, child, result, auditions, quotes)
 	child.Close()
 	if err != nil {
 		return err
@@ -163,7 +163,7 @@ func (c SaveCommit) Commit(ctx context.Context, result []byte, auditions []RunAu
 	return parent.publishSavedCopy(ctx, stage, name)
 }
 
-func (c SaveCommit) build(ctx context.Context, parent, child *Project, result []byte, auditions []RunAudition) error {
+func (c SaveCommit) build(ctx context.Context, parent, child *Project, result []byte, auditions []RunAudition, quotes []RecordingQuote) error {
 	if err := parent.copySaveCatalog(ctx, child); err != nil {
 		return err
 	}
@@ -179,7 +179,7 @@ func (c SaveCommit) build(ctx context.Context, parent, child *Project, result []
 	work.project, work.tx, work.Identity = child, nil, identity
 	c.run.work = work
 	var published []string
-	if _, err := c.run.commit(ctx, result, auditions, &published); err != nil {
+	if _, err := c.run.commit(ctx, result, auditions, quotes, &published); err != nil {
 		return err
 	}
 	if err := storage.addPublished(ctx, child, published); err != nil {

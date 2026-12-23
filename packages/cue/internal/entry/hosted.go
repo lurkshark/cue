@@ -212,8 +212,13 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		if diagnostic != nil {
 			return nil, diagnostic
 		}
-		if _, diagnostic := handles.saveAuditions(p, view.Identity, audio, output.Auditions, deadline); diagnostic != nil {
+		cleanup, diagnostic := handles.saveAuditions(p, view.Identity, audio, output.Auditions, deadline)
+		if diagnostic != nil {
 			return nil, diagnostic
+		}
+		if err := p.SaveRecordingQuotes(ctx, output.Quotes); err != nil {
+			cleanup()
+			return nil, hostedRunError(err, deadline)
 		}
 		return result, nil
 	}
@@ -231,7 +236,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		if diagnostic != nil {
 			return nil, diagnostic
 		}
-		if err := copy.Commit(ctx, encoded, auditions); err != nil {
+		if err := copy.Commit(ctx, encoded, auditions, output.Quotes); err != nil {
 			return nil, hostedRunError(err, deadline)
 		}
 		return encoded, nil
@@ -244,7 +249,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
-	result, err := commit.Commit(ctx, encoded, auditions)
+	result, err := commit.Commit(ctx, encoded, auditions, output.Quotes)
 	if err != nil {
 		return nil, hostedRunError(err, deadline)
 	}

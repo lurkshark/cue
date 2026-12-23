@@ -9,15 +9,15 @@ import (
 var ErrSeedDirection = errors.New("invalid Seed direction")
 
 func (v *Inspection) compileSeedScene(scene Scene, route strategyRoute, readings readingMatcher, options CompileOptions) ([]CompiledRequest, error) {
-	cast, timeline, err := v.directSeed(scene, readings, options.Check)
+	direction, err := v.directSeed(scene, readings, options.Check)
 	if err != nil {
 		return nil, err
 	}
 	prompt := strings.NewReplacer(
-		"{{cast}}", cast.text, "{{sounds}}", timeline, "{{notes}}", seedNotes(scene),
+		"{{cast}}", direction.cast, "{{sounds}}", direction.timeline, "{{notes}}", seedNotes(scene),
 	).Replace(route.Template)
-	request := CompiledRequest{Prompt: prompt}
-	for i, voice := range cast.voices {
+	request := CompiledRequest{Prompt: prompt, durationMS: direction.duration.milliseconds()}
+	for i, voice := range direction.voices {
 		ref, err := v.compileReference(voice, seedSlot(i+1), options)
 		if err != nil {
 			return nil, err
@@ -27,21 +27,22 @@ func (v *Inspection) compileSeedScene(scene Scene, route strategyRoute, readings
 	return []CompiledRequest{request.withIdentity(performanceJob, route)}, nil
 }
 
-type seedCast struct {
-	voices []string
-	text   string
+type seedDirection struct {
+	voices         []string
+	cast, timeline string
+	duration       seedPerformanceDuration
 }
 
-func (v *Inspection) directSeed(scene Scene, readings readingMatcher, check func() error) (seedCast, string, error) {
+func (v *Inspection) directSeed(scene Scene, readings readingMatcher, check func() error) (seedDirection, error) {
 	turns := scene.deliveries()
-	var cast seedCast
+	var direction seedDirection
 	var castLines, timeline []string
 	slots := make(map[string]string)
 	var foregroundStart int64
 	for _, cue := range scene.Cues {
 		if check != nil {
 			if err := check(); err != nil {
-				return seedCast{}, "", err
+				return seedDirection{}, err
 			}
 		}
 		if cue.Kind == "music" {
@@ -49,45 +50,40 @@ func (v *Inspection) directSeed(scene Scene, readings readingMatcher, check func
 		}
 		timing, err := seedCueTiming(cue, &foregroundStart)
 		if err != nil {
-			return seedCast{}, "", err
+			return seedDirection{}, err
 		}
 		if cue.Kind != "dialogue" {
+			direction.duration.add(cue, "")
 			timeline = append(timeline, fmt.Sprintf("%s%s: %s", timing, seedCueLabel(cue.Kind), cue.Description))
 			continue
 		}
-		line, err := directSeedLine(cue, turns[cue.ID], readings)
+		line, instruction, err := seedReading(cue, turns[cue.ID], readings)
 		if err != nil {
-			return seedCast{}, "", err
+			return seedDirection{}, err
+		}
+		direction.duration.add(cue, line)
+		if instruction != "" {
+			line = "[" + instruction + "] " + line
 		}
 		slot, ok := slots[cue.Voice]
 		if !ok {
 			voice, err := v.Voice(cue.Voice)
 			if err != nil {
-				return seedCast{}, "", sceneProblem(err, cue.Voice, "choose an existing voice card")
+				return seedDirection{}, sceneProblem(err, cue.Voice, "choose an existing voice card")
 			}
-			cast.voices = append(cast.voices, cue.Voice)
-			slot = seedSlot(len(cast.voices))
+			direction.voices = append(direction.voices, cue.Voice)
+			slot = seedSlot(len(direction.voices))
 			slots[cue.Voice] = slot
 			castLines = append(castLines, fmt.Sprintf("%s %s: %s", slot, voice.Name, voice.Direction))
 		}
 		timeline = append(timeline, fmt.Sprintf("%s%s: %s", timing, slot, line))
 	}
-	cast.text = strings.Join(castLines, "\n")
-	return cast, strings.Join(timeline, "\n"), nil
+	direction.cast = strings.Join(castLines, "\n")
+	direction.timeline = strings.Join(timeline, "\n")
+	return direction, nil
 }
 
 func seedSlot(number int) string { return fmt.Sprintf("@Audio%d", number) }
-
-func directSeedLine(cue Cue, delivery string, readings readingMatcher) (string, error) {
-	line, instruction, err := seedReading(cue, delivery, readings)
-	if err != nil {
-		return "", err
-	}
-	if instruction != "" {
-		line = "[" + instruction + "] " + line
-	}
-	return line, nil
-}
 
 func seedReading(cue Cue, delivery string, readings readingMatcher) (line, instruction string, err error) {
 	directed, reason := projectDirectedLine(cue.Text, delivery)

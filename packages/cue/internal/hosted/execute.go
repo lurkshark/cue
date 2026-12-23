@@ -29,6 +29,7 @@ type execution struct {
 	editorial         EditorialContext
 	working           *project.WorkingCopy
 	reports           []Report
+	quotes            []project.RecordingQuote
 	remaining         int
 	deadline          time.Time
 	audio             audioExecution
@@ -70,6 +71,7 @@ type RunOutput struct {
 	Reports           []Report
 	Auditions         []Audition
 	Nominations       []Nomination
+	Quotes            []project.RecordingQuote
 	Program           ProgramUsage
 	programCandidates []*project.Candidate
 }
@@ -114,7 +116,7 @@ func Run(view *project.Inspection, working *project.WorkingCopy, script *Script,
 			return RunOutput{}, err
 		}
 	}
-	output := RunOutput{Reports: e.reports, Auditions: e.audio.auditions, programCandidates: e.programCandidates}
+	output := RunOutput{Reports: e.reports, Auditions: e.audio.auditions, Quotes: e.quotes, programCandidates: e.programCandidates}
 	for _, c := range e.programCandidates {
 		if output.Program.Cache == nil {
 			output.Program.Cache = new(project.ProgramCacheStats)

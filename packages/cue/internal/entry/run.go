@@ -277,7 +277,7 @@ func validProjectArgs(args []string) bool {
 	case "plan", "prompts":
 		return len(args) == 2 && args[1] != "" && !strings.HasPrefix(args[1], "--")
 	case "estimate":
-		return len(args) == 2 && args[1] == "--script"
+		return len(args) == 2 && (args[1] == "--script" || args[1] != "" && !strings.HasPrefix(args[1], "--"))
 	case "compile":
 		return len(args) == 4 && args[1] != "" && !strings.HasPrefix(args[1], "--") && args[2] == "--out" && args[3] != ""
 	case "program":
@@ -310,7 +310,10 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 	case "plan", "prompts", "compile":
 		return compileCommand(p, override, args)
 	case "estimate":
-		return scriptForecastCommand(p, override)
+		if args[1] == "--script" {
+			return scriptForecastCommand(p, override)
+		}
+		return estimateRecordingsCommand(p, override, args[1], handles.now())
 	case "next":
 		state, readErr := p.Resume(handles.now())
 		if readErr != nil {
@@ -509,6 +512,9 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 			NextArgs []string `json:"next_args"`
 		}{history, next}, historyErr
 	case "show":
+		if strings.HasPrefix(args[1], project.RecordingQuotePrefix) {
+			return showRecordingQuoteCommand(p, override, args[1], handles.now())
+		}
 		if strings.HasPrefix(args[1], project.DeliveryPrefix) {
 			identity, delivery, showErr := p.ShowDelivery(args[1])
 			result, err = deliveryResult(identity, delivery, override), showErr
@@ -1071,6 +1077,8 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "TAKE_NOT_FOUND", Message: message, Hint: "Use the take reference returned by cue import take or cue check in this project."}
 	case errors.Is(err, project.ErrRecordingReceipt):
 		return &commandError{Code: "INVALID_RECORDING_RECEIPT", Message: message, Hint: "Use the full job from cue compile and the original audio digest from cue show take:ID."}
+	case errors.Is(err, project.ErrRecordingQuoteMissing):
+		return &commandError{Code: "QUOTE_NOT_FOUND", Message: message, Hint: "Use a quote issued in this project or run cue estimate SCENE."}
 	case errors.Is(err, project.ErrRecordingJob):
 		return &commandError{Code: "INVALID_RECORDING_JOB", Message: message, Hint: "Use performance for the performance or dialogue recording. In a layered scene, use a distinct sound cue ID for each isolated recording."}
 	case errors.Is(err, project.ErrSceneDraft):

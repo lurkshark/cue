@@ -43,6 +43,10 @@ func (v *Inspection) PlanRecordings(id string) ([]PlannedRecording, error) {
 }
 
 func (v *Inspection) requestReuse(sceneID, selected string, request CompiledRequest, integrity map[string]string) (RequestReuse, error) {
+	return v.inspectRequestReuse(sceneID, selected, request, integrity, false, CompileOptions{})
+}
+
+func (v *Inspection) inspectRequestReuse(sceneID, selected string, request CompiledRequest, integrity map[string]string, matchesOnly bool, options CompileOptions) (RequestReuse, error) {
 	result := RequestReuse{RequestDigest: request.RequestDigest, RequestStatus: requestMissing}
 	if selected != "" {
 		result.RequestStatus = requestUnassessed
@@ -55,13 +59,13 @@ func (v *Inspection) requestReuse(sceneID, selected string, request CompiledRequ
 		SELECT position FROM recording_receipts WHERE request_digest = ?
 		UNION
 		SELECT r.position FROM recording_takes t JOIN recording_receipts r ON r.take_id = t.id
-		WHERE t.scene_id = ? AND t.job = ?
+		WHERE NOT ? AND t.scene_id = ? AND t.job = ?
 	)
 	SELECT t.id, t.job, t.digest, t.format, r.request_digest, r.provider, r.audio_sha256, r.inputs
 	FROM candidates c JOIN recording_receipts r ON r.position = c.position
 	JOIN recording_takes t ON t.id = r.take_id
 	ORDER BY (r.request_digest = ?) DESC, (t.id = ?) DESC, r.position`,
-		request.RequestDigest, sceneID, request.Job, request.RequestDigest, selected)
+		request.RequestDigest, matchesOnly, sceneID, request.Job, request.RequestDigest, selected)
 	if err != nil {
 		return result, err
 	}
@@ -77,9 +81,15 @@ func (v *Inspection) requestReuse(sceneID, selected string, request CompiledRequ
 		}
 		take.Ref = TakePrefix + id
 		matching := receipt.RequestDigest == request.RequestDigest
-		var inputs receiptInputs
-		valid := json.Unmarshal([]byte(body), &inputs) == nil && inputs.verifies(receipt, take) &&
-			v.project.originalIntegrity(take, integrity) == RecordingUsable
+		var inputs compiledRequestInputs
+		valid := json.Unmarshal([]byte(body), &inputs) == nil && inputs.verifies(receipt, take)
+		if valid {
+			status, err := v.project.inspectOriginalOnce(take, integrity, options)
+			if err != nil {
+				return result, err
+			}
+			valid = status == RecordingUsable
+		}
 		switch {
 		case matching && valid:
 			result.RequestStatus, result.RequestTake = requestMatched, take.Ref
@@ -105,11 +115,19 @@ func (v *Inspection) requestReuse(sceneID, selected string, request CompiledRequ
 
 // Multiple jobs can refer to the same immutable original in one inspection.
 func (p *Project) originalIntegrity(take Take, inspected map[string]string) string {
+	status, _ := p.inspectOriginalOnce(take, inspected, CompileOptions{})
+	return status
+}
+
+func (p *Project) inspectOriginalOnce(take Take, inspected map[string]string, options CompileOptions) (string, error) {
 	key := take.originalName()
 	if status, ok := inspected[key]; ok {
-		return status
+		return status, nil
 	}
-	status := p.checkOriginal(take)
+	status, err := p.inspectOriginal(take, options)
+	if err != nil {
+		return "", err
+	}
 	inspected[key] = status
-	return status
+	return status, nil
 }

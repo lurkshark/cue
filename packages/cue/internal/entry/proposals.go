@@ -86,7 +86,7 @@ func saveProposals(ctx context.Context, p *project.Project, identity project.Ide
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
-	if err := p.SaveProposals(ctx, pending); err != nil {
+	if err := p.SaveProposals(ctx, pending, output.Quotes); err != nil {
 		cleanup()
 		return nil, hostedRunError(err, deadline)
 	}

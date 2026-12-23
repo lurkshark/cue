@@ -34,7 +34,7 @@ type RecordingReceipt struct {
 // Retain the effective inputs and route needed to reproduce the fingerprint.
 // The reference digests pin the already verified attachments without copying
 // WAV bytes into the catalog.
-type receiptInputs struct {
+type compiledRequestInputs struct {
 	Request CompiledRequest
 	Route   strategyRoute
 }
@@ -115,7 +115,7 @@ func (p *Project) ImportRecordingReceipt(path, takeID string) (Identity, Recordi
 	if receipt.RequestDigest != request.RequestDigest || receipt.RequestDigest != current.RequestDigest {
 		return invalid("the request digest must match the canonical model inputs")
 	}
-	inputs, err := json.Marshal(receiptInputs{Request: request, Route: current.route})
+	inputs, err := json.Marshal(compiledRequestInputs{Request: request, Route: current.route})
 	if err != nil {
 		return Identity{}, RecordingReceipt{}, err
 	}
@@ -154,7 +154,7 @@ func (c *catalogTx) recordingReceiptHistory(takeID string) ([]RecordingReceipt, 
 	return receipts, rows.Err()
 }
 
-func (inputs receiptInputs) verifies(receipt RecordingReceipt, take Take) bool {
+func (inputs compiledRequestInputs) verifies(receipt RecordingReceipt, take Take) bool {
 	request, route := inputs.Request, inputs.Route
 	return request.Job == take.Job && request.Via == route.Via && request.Model == route.Model &&
 		request.Via == receipt.Provider && request.RequestDigest == receipt.RequestDigest &&
