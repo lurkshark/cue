@@ -7,11 +7,5 @@ func compileSeedSound(cue Cue, route strategyRoute) CompiledRequest {
 		"{{seconds}}", seedSeconds(cue.DurationMS),
 		"{{description}}", cue.Description,
 	).Replace(route.Template)
-	return CompiledRequest{
-		RequestSummary: RequestSummary{
-			Job:           cue.ID,
-			RequestDigest: fingerprint(route, prompt),
-		},
-		Via: route.Via, Model: route.Model, Prompt: prompt,
-	}
+	return CompiledRequest{Prompt: prompt}.withIdentity(cue.ID, route)
 }

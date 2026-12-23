@@ -73,12 +73,13 @@ func parseReference(args []string) (referenceRequest, *commandError) {
 
 func reference(p *project.Project, override string, req referenceRequest) (any, *commandError) {
 	var identity project.Identity
+	var impact project.ImpactSummary
 	var err error
 	switch {
 	case req.withdraw:
-		identity, err = p.WithdrawGenerationReference(req.voice, req.base, req.reason)
+		identity, impact, err = p.WithdrawGenerationReference(req.voice, req.base, req.reason)
 	case req.purpose == "generation":
-		identity, err = p.PermitGenerationReference(req.voice, req.file)
+		identity, impact, err = p.PermitGenerationReference(req.voice, req.file)
 	default:
 		identity, err = p.AttachListeningSample(req.voice, req.file)
 	}
@@ -95,8 +96,13 @@ func reference(p *project.Project, override string, req referenceRequest) (any, 
 		}
 	}
 	ref := project.VoicePrefix + req.voice
+	var generationImpact *project.ImpactSummary
+	if req.withdraw || req.purpose == "generation" {
+		generationImpact = &impact
+	}
 	return struct {
 		projectResult
-		Ref string `json:"ref"`
-	}{projectResult{identity, scopedArgs(override, "show", ref)}, ref}, nil
+		Ref    string                 `json:"ref"`
+		Impact *project.ImpactSummary `json:"impact,omitempty"`
+	}{projectResult{identity, scopedArgs(override, "show", ref)}, ref, generationImpact}, nil
 }

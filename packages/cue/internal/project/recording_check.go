@@ -17,6 +17,7 @@ type RecordingJob struct {
 	Job    string `json:"job"`
 	Status string `json:"status"`
 	Take   string `json:"take,omitempty"`
+	RequestReuse
 }
 
 const (
@@ -113,52 +114,72 @@ func (p *Project) CheckRecordings(id string) (Identity, RecordingCheck, error) {
 	if err != nil {
 		return Identity{}, RecordingCheck{}, err
 	}
+	view := Inspection{Identity: identity, tx: tx, project: p}
+	requests, err := view.CompileScene(id, CompileOptions{})
+	if err != nil && !isCompileBlocker(err) {
+		return Identity{}, RecordingCheck{}, err
+	}
+	compiled := make(map[string]CompiledRequest, len(requests))
+	for _, request := range requests {
+		compiled[request.Job] = request
+	}
 	report := RecordingCheck{Scene: ScenePrefix + id, Jobs: make([]RecordingJob, 0, len(jobs))}
-	takes := make(map[string]Take, len(jobs))
+	integrity := make(map[string]string, len(jobs))
 	for _, job := range jobs {
 		entry := RecordingJob{Job: job, Status: recordingMissing}
-		if selected := selections[id][job]; selected != "" {
+		selected := selections[id][job]
+		if selected != "" {
 			take, err := tx.take(selected)
 			if err != nil {
 				return Identity{}, RecordingCheck{}, err
 			}
 			entry.Take = take.Ref
-			takes[take.Ref] = take
+			entry.Status = p.originalIntegrity(take, integrity)
 			report.Review, err = tx.appendSelectionCoverage(report.Review, take, strategy)
+			if err != nil {
+				return Identity{}, RecordingCheck{}, err
+			}
+		}
+		if request, ok := compiled[job]; ok {
+			entry.RequestReuse, err = view.requestReuse(id, selected, request, integrity)
 			if err != nil {
 				return Identity{}, RecordingCheck{}, err
 			}
 		}
 		report.Jobs = append(report.Jobs, entry)
 	}
-	// The committed selection snapshot is complete. Release the catalog before
-	// decoding the immutable originals.
-	if err := tx.Commit(); err != nil {
-		return Identity{}, RecordingCheck{}, err
-	}
-	for i, entry := range report.Jobs {
-		if take, selected := takes[entry.Take]; selected {
-			report.Jobs[i].Status = p.checkOriginal(take)
-		}
-	}
 	return identity, report, nil
 }
 
 func (p *Project) checkOriginal(take Take) string {
+	status, _ := p.inspectOriginal(take, CompileOptions{})
+	return status
+}
+
+func (p *Project) inspectOriginal(take Take, options CompileOptions) (string, error) {
 	file, err := p.OpenTakeOriginal(take)
 	if err != nil {
-		return recordingBadHash
+		return recordingBadHash, nil
 	}
 	defer file.Close()
-	facts, err := media.Inspect(file, take.Ref)
-	switch {
-	case err != nil:
-		return recordingBadAudio
-	case facts.Digest != take.Digest:
-		return recordingBadHash
-	default:
-		return RecordingUsable
+	facts, err := media.InspectChecked(file, take.Ref, options.Check)
+	if options.Check != nil {
+		if err := options.Check(); err != nil {
+			return "", err
+		}
 	}
+	if err != nil {
+		return recordingBadAudio, nil
+	}
+	if options.DebitFrames != nil {
+		if err := options.DebitFrames(facts.Frames); err != nil {
+			return "", err
+		}
+	}
+	if facts.Digest != take.Digest {
+		return recordingBadHash, nil
+	}
+	return RecordingUsable, nil
 }
 
 func (c *catalogTx) recordingState() (Strategy, map[string]map[string]string, error) {

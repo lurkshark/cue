@@ -10,7 +10,12 @@ import (
 // WorkingCopy overlays private document edits on an open inspection snapshot.
 type WorkingCopy struct {
 	*Inspection
-	base *Inspection
+	base          *Inspection
+	impactCompile CompileOptions
+}
+
+func (w *WorkingCopy) SetImpactCompileOptions(options CompileOptions) {
+	w.impactCompile = options
 }
 
 func (w *WorkingCopy) snapshot() *WorkingCopy {
@@ -35,7 +40,7 @@ func (w *WorkingCopy) snapshot() *WorkingCopy {
 	edits.placements = maps.Clone(edits.placements)
 	edits.placementMixes = maps.Clone(edits.placementMixes)
 	view.edits, view.approval = &edits, nil
-	return &WorkingCopy{Inspection: &view, base: w.base}
+	return &WorkingCopy{Inspection: &view, base: w.base, impactCompile: w.impactCompile}
 }
 
 type workingEdits struct {
@@ -190,6 +195,7 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 		scenes: scenes, voices: w.edits.voices, strategy: w.edits.strategy,
 		newScenes: w.edits.newScenes, newVoices: w.edits.newVoices,
 		performance: w.edits.performance, placements: w.edits.placements,
+		compile: w.impactCompile,
 	}
 	if w.Title != w.base.Title {
 		proposal.fields = append(proposal.fields, "title")

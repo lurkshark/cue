@@ -13,6 +13,7 @@ const (
 	importTakeUsage       = "cue [--project DIR] import take FILE --scene ID --job JOB --id TAKE"
 	importStrategyUsage   = "cue [--project DIR] import strategy FILE --id NAME@N"
 	importTranscriptUsage = "cue [--project DIR] import transcript FILE --take ID"
+	importReceiptUsage    = "cue [--project DIR] import receipt FILE --take ID"
 )
 
 type helpEntry struct {
@@ -97,8 +98,8 @@ var helpEntries = []helpEntry{
 		[]string{"cue api", "cue api limits", "cue api project", "cue api Scene.take", "cue api report", "cue api recipes", "cue api libraries"},
 	},
 	{
-		"import", []string{importSourceUsage, importVoiceUsage, importSceneUsage, importDocumentUsage, importTakeUsage, importTranscriptUsage, importStrategyUsage},
-		"Commit a source, voice card, scene, revised brief, recorded take, transcript, or strategy from a file. Paths are relative to the caller's working directory unless absolute. Use cue help import KIND for the file requirements.",
+		"import", []string{importSourceUsage, importVoiceUsage, importSceneUsage, importDocumentUsage, importTakeUsage, importTranscriptUsage, importReceiptUsage, importStrategyUsage},
+		"Commit a source, voice card, scene, revised brief, recorded take, transcript, recording receipt, or strategy from a file. Paths are relative to the caller's working directory unless absolute. Use cue help import KIND for the file requirements.",
 		[]string{"cue import source story.txt --id story"},
 	},
 	{
@@ -139,6 +140,11 @@ var helpEntries = []helpEntry{
 		"Attach optional transcript evidence to a performance take. Supply the bare take ID and use the digest from cue show take:ID as audio_sha256. Give each ordered segment start_ms, end_ms, and text. Ranges use whole milliseconds in the original take and may touch at their boundaries. Follow the returned alignment reference or run cue review take:ID --diff to hear discrepancies. Import again after a scene document edit to align the transcript to the current script.",
 		[]string{"cue import transcript opening-transcript.json --take local-01",
 			`opening-transcript.json contains {"audio_sha256":"DIGEST_FROM_SHOW_TAKE","segments":[{"start_ms":710,"end_ms":2600,"text":"A light came on."}]}`},
+	},
+	{
+		"import receipt", []string{importReceiptUsage},
+		"Bind a recording receipt to an imported take. The JSON object must contain request (one complete job object from cue compile), provider (the job's via value), and audio_sha256 (the original recording digest from cue show take:ID). Use cue history take:ID for validated receipt summaries.",
+		[]string{"cue import receipt opening-receipt.json --take local-01"},
 	},
 	{
 		"reference", []string{
@@ -298,7 +304,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"plan", []string{"cue [--project DIR] plan SCENE"},
-		"Show the ordered job IDs and request digests for a ready scene. Supply a bare scene ID or scene:ID. Integrated Seed requires a verified, permitted generation reference for each speaking voice. Layered Drama requires fish_id on each speaking voice card and adds isolated effect and ambience jobs when routes are configured.",
+		"Show the ordered job IDs, request digests, and recording reuse for a ready scene. A matched request identifies a verified take, which may be an alternate or belong to another scene. Use cue check for the current local selection. Supply a bare scene ID or scene:ID. Integrated Seed requires a verified, permitted generation reference for each speaking voice. Layered Drama requires fish_id on each speaking voice card and adds isolated effect and ambience jobs when routes are configured.",
 		[]string{"cue plan 01"},
 	},
 	{

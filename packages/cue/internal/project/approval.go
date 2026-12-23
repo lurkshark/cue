@@ -24,6 +24,7 @@ type approvalView struct {
 	sceneEdits       map[string]InspectionScene
 	performanceEdits map[string]stagedPerformance
 	placementEdits   map[string]stagedPlacements
+	generation       *generationChange
 }
 
 type approvalScene struct {
@@ -156,26 +157,23 @@ func (v *approvalView) voiceInputs(id string, status *ApprovalStatus) error {
 			status.Blockers = append(status.Blockers, "Restore the damaged listening sample "+sample.SourceDigest+".")
 		}
 	}
-	if v.tx.hasVoiceSamples {
-		var revision string
-		err := v.tx.QueryRow(`SELECT COALESCE((
+	var revision string
+	if v.generation != nil && v.generation.voice == id {
+		revision = v.generation.revision
+	} else if v.tx.hasVoiceSamples {
+		if err := v.tx.QueryRow(`SELECT COALESCE((
 			SELECT revision FROM voice_generation_events WHERE voice_id = ? ORDER BY position DESC LIMIT 1
-		), '')`, id).Scan(&revision)
-		if err != nil {
+		), '')`, id).Scan(&revision); err != nil {
 			return err
 		}
-		key = append(key, revision)
-		ref, err := v.tx.activeGenerationReference(id)
-		if err != nil {
-			return err
-		}
-		if ref != nil {
-			if err := v.project.verifyMedia(ref.filename(), ref.Digest); err != nil {
-				status.Blockers = append(status.Blockers, "Restore the damaged generation reference "+ref.Digest+".")
-			}
-		}
-	} else {
-		key = append(key, "") // No generation event for this voice.
+	}
+	key = append(key, revision)
+	ref, filename, err := v.tx.generationBinding(id, v.generation)
+	if err != nil {
+		return err
+	}
+	if ref != nil && v.project.verifyMedia(filename, ref.Digest) != nil {
+		status.Blockers = append(status.Blockers, "Restore the damaged generation reference "+ref.Digest+".")
 	}
 	status.inputs = fingerprint(key, status.Blockers)
 	return nil

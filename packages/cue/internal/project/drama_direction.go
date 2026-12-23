@@ -16,28 +16,44 @@ type DramaTurn struct {
 }
 
 func (v *Inspection) compileLayeredScene(scene Scene, strategy Strategy, readings readingMatcher, check func() error) ([]CompiledRequest, error) {
-	route := strategy.Performance
-	deliveries := scene.deliveries()
-	voices := make(map[string]Voice)
-	var turns []DramaTurn
-	requests := make([]CompiledRequest, 1)
-	var foregroundStart int64
+	performance, err := v.compileDramaPerformance(scene, strategy.Performance, readings, check)
+	var requests []CompiledRequest
+	if err == nil {
+		requests = append(requests, performance)
+	} else if !isCompileBlocker(err) {
+		return nil, err
+	}
 	for _, cue := range scene.Cues {
 		if check != nil {
 			if err := check(); err != nil {
 				return nil, err
 			}
 		}
+		if route := strategy.soundRoute(cue.Kind); route.Adapter == seedSound {
+			requests = append(requests, compileSeedSound(cue, route))
+		}
+	}
+	return requests, err
+}
+
+func (v *Inspection) compileDramaPerformance(scene Scene, route strategyRoute, readings readingMatcher, check func() error) (CompiledRequest, error) {
+	deliveries := scene.deliveries()
+	voices := make(map[string]Voice)
+	var turns []DramaTurn
+	var foregroundStart int64
+	for _, cue := range scene.Cues {
+		if check != nil {
+			if err := check(); err != nil {
+				return CompiledRequest{}, err
+			}
+		}
 		if cue.Kind == "music" {
 			continue
 		}
 		if err := validateCueTiming(cue, &foregroundStart, ErrDramaDirection); err != nil {
-			return nil, err
+			return CompiledRequest{}, err
 		}
 		if cue.Kind != "dialogue" {
-			if soundRoute := strategy.soundRoute(cue.Kind); soundRoute.Adapter == seedSound {
-				requests = append(requests, compileSeedSound(cue, soundRoute))
-			}
 			continue
 		}
 		voice, ok := voices[cue.Voice]
@@ -45,27 +61,20 @@ func (v *Inspection) compileLayeredScene(scene Scene, strategy Strategy, reading
 			var err error
 			voice, err = v.Voice(cue.Voice)
 			if err != nil {
-				return nil, sceneProblem(err, cue.Voice, "choose an existing voice card")
+				return CompiledRequest{}, sceneProblem(err, cue.Voice, "choose an existing voice card")
 			}
 			if strings.TrimSpace(voice.FishID) == "" {
-				return nil, sceneProblem(ErrFishIDRequired, cue.Voice, "set fish_id on the speaking voice card")
+				return CompiledRequest{}, sceneProblem(ErrFishIDRequired, cue.Voice, "set fish_id on the speaking voice card")
 			}
 			voices[cue.Voice] = voice
 		}
 		text, err := renderDramaTurn(cue, voice.Direction, deliveries[cue.ID], route.Template, readings)
 		if err != nil {
-			return nil, err
+			return CompiledRequest{}, err
 		}
 		turns = append(turns, DramaTurn{Voice: voice.FishID, Text: text})
 	}
-	requests[0] = CompiledRequest{
-		RequestSummary: RequestSummary{
-			Job:           performanceJob,
-			RequestDigest: fingerprint(route.Via, route.Supplier, route.Model, turns),
-		},
-		Via: route.Via, Model: route.Model, Turns: turns,
-	}
-	return requests, nil
+	return CompiledRequest{Turns: turns}.withIdentity(performanceJob, route), nil
 }
 
 func renderDramaTurn(cue Cue, direction, delivery, template string, readings readingMatcher) (string, error) {

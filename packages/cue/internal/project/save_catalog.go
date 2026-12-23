@@ -14,7 +14,7 @@ var savedCatalogTables = []string{
 	"sources", "content_revisions", "brief", "brief_replacements", "strategy_changes", "strategy_definitions",
 	"voices", "voice_listening_samples", "voice_generation_events",
 	"scenes", "scene_book", "scene_documents", "scene_membership", "pronunciations",
-	"recording_takes", "raw_recordings", "recording_switches", "performance_names", "performance_edit_names",
+	"recording_takes", "recording_receipts", "raw_recordings", "recording_switches", "performance_names", "performance_edit_names",
 	"transcript_alignments", "take_marks",
 	"review_decisions", "review_observations", "review_issues", "issue_resolutions", "issue_outcome_events",
 	"run_receipts", "retained_auditions", "performance_edits", "performance_repair_links",

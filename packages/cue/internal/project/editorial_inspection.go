@@ -162,7 +162,7 @@ func (v *Inspection) DecisionHistory(scene, target string) (DecisionHistory, err
 			return history, err
 		}
 		history.Decisions = []DecisionEvent{}
-		history.Observations, history.RecordingSwitches = nil, nil
+		history.Observations, history.RecordingSwitches, history.Receipts = nil, nil, nil
 		return history, nil
 	}
 	filtered := []DecisionEvent{}

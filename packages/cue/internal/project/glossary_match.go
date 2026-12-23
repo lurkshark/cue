@@ -163,6 +163,11 @@ func (m readingMatcher) render(source string, speech spokenProjection) (string, 
 			continue
 		}
 		end := start + len(entry.Term)
+		if entry.Reading == entry.Term {
+			// An identity reading still takes precedence over shorter matches.
+			start = end
+			continue
+		}
 		gap := sort.Search(len(speech.gaps), func(i int) bool { return speech.gaps[i].offset > start })
 		switch {
 		case speech.malformed, gap < len(speech.gaps) && speech.gaps[gap].offset < end:

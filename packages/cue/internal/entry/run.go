@@ -255,7 +255,7 @@ func validProjectArgs(args []string) bool {
 		if len(args) >= 2 && args[1] == "take" {
 			return len(args) == 9 && args[3] == "--scene" && args[5] == "--job" && args[7] == "--id" && args[2] != ""
 		}
-		if len(args) >= 2 && args[1] == "transcript" {
+		if len(args) >= 2 && (args[1] == "transcript" || args[1] == "receipt") {
 			return len(args) == 5 && args[3] == "--take" && args[2] != "" && args[4] != ""
 		}
 		if len(args) < 5 || args[3] != "--id" {
@@ -640,6 +640,14 @@ func importFile(p *project.Project, override string, args, next []string) (any, 
 	case "take":
 		identity, take, err := p.ImportTake(args[2], args[4], args[6], args[8])
 		return takeResult{projectResult{identity, next}, take}, err
+	case "receipt":
+		ref := project.TakePrefix + strings.TrimPrefix(args[4], project.TakePrefix)
+		identity, receipt, err := p.ImportRecordingReceipt(args[2], ref)
+		return struct {
+			projectResult
+			Ref string `json:"ref"`
+			project.RecordingReceipt
+		}{projectResult{identity, scopedArgs(override, "history", ref)}, ref, receipt}, err
 	case "document":
 		identity, revision, err := p.ImportBrief(args[2], args[4], base)
 		return struct {
@@ -1055,6 +1063,8 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "TAKE_ID_CONFLICT", Message: message, Hint: "Choose an unused take ID for a different recording, scene, or job."}
 	case errors.Is(err, project.ErrTakeMissing):
 		return &commandError{Code: "TAKE_NOT_FOUND", Message: message, Hint: "Use the take reference returned by cue import take or cue check in this project."}
+	case errors.Is(err, project.ErrRecordingReceipt):
+		return &commandError{Code: "INVALID_RECORDING_RECEIPT", Message: message, Hint: "Use the full job from cue compile and the original audio digest from cue show take:ID."}
 	case errors.Is(err, project.ErrRecordingJob):
 		return &commandError{Code: "INVALID_RECORDING_JOB", Message: message, Hint: "Use performance for the performance or dialogue recording. In a layered scene, use a distinct sound cue ID for each isolated recording."}
 	case errors.Is(err, project.ErrSceneDraft):

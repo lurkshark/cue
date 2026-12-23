@@ -14,10 +14,11 @@ type Inspection struct {
 	Identity
 	Title string
 
-	tx       *catalogTx
-	project  *Project
-	approval *approvalView
-	edits    *workingEdits
+	tx         *catalogTx
+	project    *Project
+	approval   *approvalView
+	edits      *workingEdits
+	generation *generationChange
 }
 
 type InspectionScene struct {

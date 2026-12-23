@@ -72,6 +72,7 @@ type DecisionHistory struct {
 	Ref               string               `json:"ref,omitempty"`
 	Decisions         []DecisionEvent      `json:"decisions"`
 	Observations      *[]ReviewObservation `json:"observations,omitempty"`
+	Receipts          *[]RecordingReceipt  `json:"receipts,omitempty"`
 	RecordingSwitches []RecordingSwitch    `json:"recording_switches,omitempty"`
 	Deliveries        *[]DeliveryRef       `json:"deliveries,omitempty"`
 	Approval          *ApprovalStatus      `json:"approval,omitempty"`
@@ -218,6 +219,13 @@ func (tx *catalogTx) decisionHistory(identity Identity, target string) (Decision
 			return history, err
 		}
 		history.Observations = observations
+		if takeID, ok := strings.CutPrefix(target, TakePrefix); ok {
+			receipts, err := tx.recordingReceiptHistory(takeID)
+			if err != nil {
+				return history, err
+			}
+			history.Receipts = &receipts
+		}
 		if strings.HasPrefix(target, ScenePrefix) {
 			history.RecordingSwitches, err = tx.recordingSwitchHistory(target)
 			if err != nil {

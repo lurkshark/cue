@@ -26,16 +26,20 @@ func compileCommand(p *project.Project, override string, args []string) (any, *c
 			Jobs []project.RequestSummary `json:"jobs"`
 		}{result, args[3], jobs}, nil
 	}
-	requests, err := view.CompileScene(id, project.CompileOptions{})
-	if err != nil {
-		return nil, projectCommandError(err)
-	}
 	if args[0] == "plan" {
+		jobs, err := view.PlanRecordings(id)
+		if err != nil {
+			return nil, projectCommandError(err)
+		}
 		result.NextArgs = scopedArgs(override, "prompts", args[1])
 		return struct {
 			projectResult
-			Jobs []project.RequestSummary `json:"jobs"`
-		}{result, project.RequestSummaries(requests)}, nil
+			Jobs []project.PlannedRecording `json:"jobs"`
+		}{result, jobs}, nil
+	}
+	requests, err := view.CompileScene(id, project.CompileOptions{})
+	if err != nil {
+		return nil, projectCommandError(err)
 	}
 	prompts := make([]project.RequestPrompt, 0, len(requests))
 	for _, request := range requests {

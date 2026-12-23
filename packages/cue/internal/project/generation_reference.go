@@ -38,6 +38,25 @@ type GenerationWithdrawal struct {
 	Reference GenerationReference `json:"reference"`
 }
 
+// A generation change supplies one proposed binding in the same catalog
+// snapshot used to compute its editorial and request impact.
+type generationChange struct {
+	voice, revision, filename string
+	reference                 *GenerationReference
+	requestChanged            bool
+}
+
+func (c *catalogTx) generationBinding(voice string, change *generationChange) (*GenerationReference, string, error) {
+	if change != nil && change.voice == voice {
+		return change.reference, change.filename, nil
+	}
+	ref, err := c.activeGenerationReference(voice)
+	if ref == nil || err != nil {
+		return ref, "", err
+	}
+	return ref, ref.filename(), nil
+}
+
 type ReferenceSummary struct {
 	Slot   string `json:"slot"`
 	Voice  string `json:"voice"`
@@ -50,7 +69,7 @@ type CompiledReference struct {
 }
 
 func (v *Inspection) compileReference(voice, slot string, options CompileOptions) (CompiledReference, error) {
-	binding, err := v.tx.activeGenerationReference(voice)
+	binding, filename, err := v.tx.generationBinding(voice, v.generation)
 	if err != nil {
 		return CompiledReference{}, err
 	}
@@ -60,7 +79,12 @@ func (v *Inspection) compileReference(voice, slot string, options CompileOptions
 	if !validMediaDigest(binding.Digest) {
 		return CompiledReference{}, sceneProblem(ErrInvalidGenerationReference, voice, "the active binding has an invalid WAV digest")
 	}
-	file, err := v.project.openStoredMedia(binding.filename())
+	key := filename + ":" + binding.Digest
+	summary := ReferenceSummary{Slot: slot, Voice: voice, Digest: binding.Digest}
+	if !options.IncludeAudio && options.references[key] {
+		return CompiledReference{ReferenceSummary: summary}, nil
+	}
+	file, err := v.project.openStoredMedia(filename)
 	if err != nil {
 		return CompiledReference{}, sceneProblem(ErrInvalidGenerationReference, voice, err.Error())
 	}
@@ -93,24 +117,27 @@ func (v *Inspection) compileReference(voice, slot string, options CompileOptions
 	case info.Peak == 0:
 		return CompiledReference{}, sceneProblem(ErrInvalidGenerationReference, voice, "the retained WAV has no nonzero samples")
 	}
-	return CompiledReference{ReferenceSummary{Slot: slot, Voice: voice, Digest: info.Digest}, data.Bytes()}, nil
+	if !options.IncludeAudio && options.references != nil {
+		options.references[key] = true
+	}
+	return CompiledReference{ReferenceSummary: summary, Data: data.Bytes()}, nil
 }
 
-func (p *Project) PermitGenerationReference(id, path string) (Identity, error) {
+func (p *Project) PermitGenerationReference(id, path string) (Identity, ImpactSummary, error) {
 	sourcePath, err := absoluteAudioPath(path)
 	if err != nil {
-		return Identity{}, &AudioInputError{err}
+		return Identity{}, ImpactSummary{}, &AudioInputError{err}
 	}
 	take, err := media.ReadWholeTake(sourcePath)
 	if err != nil {
-		return Identity{}, &AudioInputError{err}
+		return Identity{}, ImpactSummary{}, &AudioInputError{err}
 	}
 	stage := "voice-generation-stage-" + rand.Text()
 	digest := sha256.New()
 	if err := p.stageMedia(stage, func(file *os.File) error {
 		return take.WriteStereoTake(io.MultiWriter(file, digest))
 	}); err != nil {
-		return Identity{}, fmt.Errorf("%w: %w", ErrVoiceSampleStore, err)
+		return Identity{}, ImpactSummary{}, fmt.Errorf("%w: %w", ErrVoiceSampleStore, err)
 	}
 	defer p.metadata.Remove(stage)
 	reference := GenerationReference{
@@ -120,54 +147,79 @@ func (p *Project) PermitGenerationReference(id, path string) (Identity, error) {
 
 	tx, identity, err := p.beginVoiceSampleWrite(id)
 	if err != nil {
-		return Identity{}, err
+		return Identity{}, ImpactSummary{}, err
 	}
 	defer tx.close()
 	if err := tx.ensureVoiceSamples(); err != nil {
-		return Identity{}, err
+		return Identity{}, ImpactSummary{}, err
 	}
 	current, err := tx.activeGenerationReference(id)
 	if err != nil {
-		return Identity{}, err
+		return Identity{}, ImpactSummary{}, err
 	}
+	impact := EmptyImpact()
 	if current == nil || *current != reference {
-		if err := tx.recordGenerationEvent(&identity, id, reference, ""); err != nil {
-			return Identity{}, err
+		change := generationChange{
+			voice: id, revision: newContentRevision(), filename: stage, reference: &reference,
+			requestChanged: current == nil || current.Digest != reference.Digest,
+		}
+		impact, err = p.generationImpact(tx, change)
+		if err != nil {
+			return Identity{}, ImpactSummary{}, err
+		}
+		identity.Revision = change.revision
+		if err := tx.recordGenerationEvent(identity, id, reference, ""); err != nil {
+			return Identity{}, ImpactSummary{}, err
 		}
 	}
 	if err := p.publishMedia(stage, reference.filename(), reference.Digest); err != nil {
-		return Identity{}, fmt.Errorf("%w: %w", ErrVoiceSampleStore, err)
+		return Identity{}, ImpactSummary{}, fmt.Errorf("%w: %w", ErrVoiceSampleStore, err)
 	}
-	return identity, tx.Commit()
+	return identity, impact, tx.Commit()
 }
 
-func (p *Project) WithdrawGenerationReference(id, base, reason string) (Identity, error) {
+func (p *Project) WithdrawGenerationReference(id, base, reason string) (Identity, ImpactSummary, error) {
 	if strings.TrimSpace(reason) == "" || !utf8.ValidString(reason) {
-		return Identity{}, ErrReferenceReason
+		return Identity{}, ImpactSummary{}, ErrReferenceReason
 	}
 	tx, identity, err := p.beginVoiceSampleWrite(id)
 	if err != nil {
-		return Identity{}, err
+		return Identity{}, ImpactSummary{}, err
 	}
 	defer tx.close()
 	if base != identity.Revision {
-		return Identity{}, fmt.Errorf("%w %s", ErrStaleReference, identity.Revision)
+		return Identity{}, ImpactSummary{}, fmt.Errorf("%w %s", ErrStaleReference, identity.Revision)
 	}
 	reference, err := tx.activeGenerationReference(id)
 	if err != nil {
-		return Identity{}, err
+		return Identity{}, ImpactSummary{}, err
 	}
 	if reference == nil {
-		return Identity{}, ErrNoGenerationBinding
+		return Identity{}, ImpactSummary{}, ErrNoGenerationBinding
 	}
-	if err := tx.recordGenerationEvent(&identity, id, *reference, reason); err != nil {
-		return Identity{}, err
+	change := generationChange{voice: id, revision: newContentRevision(), requestChanged: true}
+	impact, err := p.generationImpact(tx, change)
+	if err != nil {
+		return Identity{}, ImpactSummary{}, err
 	}
-	return identity, tx.Commit()
+	identity.Revision = change.revision
+	if err := tx.recordGenerationEvent(identity, id, *reference, reason); err != nil {
+		return Identity{}, ImpactSummary{}, err
+	}
+	return identity, impact, tx.Commit()
 }
 
-func (c *catalogTx) recordGenerationEvent(identity *Identity, id string, ref GenerationReference, reason string) error {
-	if err := c.recordRevision(identity, nil); err != nil {
+func (p *Project) generationImpact(tx *catalogTx, change generationChange) (ImpactSummary, error) {
+	proposal := impactProposal{fields: []string{"generation_reference"}, generation: &change}
+	ids, err := proposal.sceneIDs(tx)
+	if err != nil {
+		return ImpactSummary{}, err
+	}
+	return p.compareImpact(tx, proposal, ids)
+}
+
+func (c *catalogTx) recordGenerationEvent(identity Identity, id string, ref GenerationReference, reason string) error {
+	if err := c.insertRevision(identity.Revision, nil); err != nil {
 		return err
 	}
 	_, err := c.Exec(`INSERT INTO voice_generation_events

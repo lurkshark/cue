@@ -22,6 +22,7 @@ type ImpactSummary struct {
 	UnresolvedProgramOverrides []unresolvedProgramOverride `json:"unresolved_program_overrides,omitempty"`
 	ChangedFields              []string                    `json:"changed_fields"`
 	AffectedScenes             []string                    `json:"affected_scenes"`
+	AffectedVoices             []string                    `json:"affected_voices,omitempty"`
 	AddedScenes                []string                    `json:"added_scenes,omitempty"`
 	AddedVoices                []string                    `json:"added_voices,omitempty"`
 	AddedSounds                []string                    `json:"added_sounds,omitempty"`
@@ -46,9 +47,11 @@ type ImpactJob struct {
 
 type ImpactRecording struct {
 	ImpactJob
-	Take            string `json:"take,omitempty"`
-	Dependency      string `json:"dependency"`
-	RequestIdentity string `json:"request_identity,omitempty"`
+	Take                string `json:"take,omitempty"`
+	Dependency          string `json:"dependency"`
+	RequestIdentity     string `json:"request_identity,omitempty"`
+	BeforeRequestDigest string `json:"before_request_digest,omitempty"`
+	AfterRequestDigest  string `json:"after_request_digest,omitempty"`
 }
 
 func EmptyImpact() ImpactSummary {
@@ -66,6 +69,8 @@ type impactProposal struct {
 	voices      map[string]Voice
 	strategy    string
 	readings    readingMatcher
+	generation  *generationChange
+	compile     CompileOptions
 	newScenes   []string
 	newVoices   []string
 }
@@ -218,9 +223,16 @@ func (proposal impactProposal) changesVoice(scene Scene) bool {
 	})
 }
 
+func (proposal impactProposal) affectsVoice(scene Scene) bool {
+	return proposal.changesVoice(scene) || proposal.generation != nil && slices.ContainsFunc(scene.Cues, func(cue Cue) bool {
+		return cue.Kind == "dialogue" && cue.Voice == proposal.generation.voice
+	})
+}
+
 func (proposal impactProposal) sceneIDs(tx *catalogTx) ([]string, error) {
 	allScenes := slices.Contains(proposal.fields, "bible") || proposal.strategy != ""
-	if tx == nil || !allScenes && len(proposal.scenes) == 0 && len(proposal.voices) == 0 && len(proposal.performance) == 0 && len(proposal.placements) == 0 {
+	voiceChanged := len(proposal.voices) != 0 || proposal.generation != nil
+	if tx == nil || !allScenes && len(proposal.scenes) == 0 && !voiceChanged && len(proposal.performance) == 0 && len(proposal.placements) == 0 {
 		return nil, nil
 	}
 	scenes, err := tx.orderedScenes(true, len(proposal.scenes) != 0)
@@ -234,12 +246,12 @@ func (proposal impactProposal) sceneIDs(tx *catalogTx) ([]string, error) {
 		_, placementsEdited := proposal.placements[id]
 		if _, edited := proposal.scenes[id]; edited || audioEdited || placementsEdited || !stored.retired && allScenes {
 			ids = append(ids, id)
-		} else if !stored.retired && len(proposal.voices) != 0 {
+		} else if !stored.retired && voiceChanged {
 			scene, err := stored.document()
 			if err != nil {
 				return nil, err
 			}
-			if proposal.changesVoice(scene) {
+			if proposal.affectsVoice(scene) {
 				ids = append(ids, id)
 			}
 		}
@@ -259,6 +271,7 @@ func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []st
 	after := before.withEdits(proposal.scenes, proposal.voices)
 	after.performanceEdits = proposal.performance
 	after.placementEdits = proposal.placements
+	after.generation = proposal.generation
 	if proposal.readings != nil {
 		after.readings = proposal.readings
 	}
@@ -269,6 +282,11 @@ func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []st
 		}
 	}
 	var targets []string
+	if proposal.generation != nil {
+		ref := VoicePrefix + proposal.generation.voice
+		summary.AffectedVoices = append(summary.AffectedVoices, ref)
+		targets = append(targets, ref)
+	}
 	for _, id := range slices.Sorted(maps.Keys(proposal.voices)) {
 		if !slices.Contains(proposal.newVoices, id) {
 			targets = append(targets, proposal.voices[id].Ref)
@@ -278,6 +296,8 @@ func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []st
 		summary.AddedVoices = append(summary.AddedVoices, VoicePrefix+id)
 	}
 	reviewBible := slices.Contains(proposal.fields, "bible")
+	compile := proposal.compile
+	compile.references = make(map[string]bool)
 	for _, id := range ids {
 		original, err := before.scene(id)
 		if err != nil {
@@ -293,7 +313,7 @@ func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []st
 				return summary, err
 			}
 		}
-		if err := summary.compareRecordings(before, after, id, original, proposed, reviewBible, proposal.changesVoice(proposed.Scene)); err != nil {
+		if err := summary.compareRecordings(before, after, id, original, proposed, reviewBible, proposal.changesVoice(proposed.Scene), compile); err != nil {
 			return summary, err
 		}
 		if _, edited := proposal.performance[id]; edited {
@@ -332,7 +352,7 @@ func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []st
 	return summary, err
 }
 
-func (s *ImpactSummary) compareRecordings(before, after *approvalView, id string, original, proposed approvalScene, reviewBible, voiceChanged bool) error {
+func (s *ImpactSummary) compareRecordings(before, after *approvalView, id string, original, proposed approvalScene, reviewBible, voiceChanged bool, compile CompileOptions) error {
 	if reviewBible {
 		s.Listening = append(s.Listening, ImpactJob{Scene: original.Ref})
 	}
@@ -342,17 +362,35 @@ func (s *ImpactSummary) compareRecordings(before, after *approvalView, id string
 			jobs = append(jobs, job)
 		}
 	}
+	if after.generation != nil && after.strategy.Performance.Adapter != seedScene {
+		return nil
+	}
+	generationChanged := after.generation != nil && after.generation.requestChanged
+	oldRequests, err := before.impactRequestDigests(original, compile)
+	if err != nil {
+		return err
+	}
+	newRequests, err := after.impactRequestDigests(proposed, compile)
+	if err != nil {
+		return err
+	}
 	for _, job := range jobs {
+		if after.generation != nil && job != performanceJob {
+			continue
+		}
 		selected := before.selections[id][job]
 		if original.Draft && selected == "" {
 			continue
 		}
-		entry := ImpactRecording{ImpactJob: ImpactJob{Scene: original.Ref, Job: job}, Dependency: "unchanged"}
+		entry := ImpactRecording{
+			ImpactJob: ImpactJob{Scene: original.Ref, Job: job}, Dependency: "unchanged",
+			BeforeRequestDigest: oldRequests[job], AfterRequestDigest: newRequests[job],
+		}
 		stillNeeded := slices.Contains(proposed.jobs, job)
 		switch {
 		case !slices.Contains(original.jobs, job):
 			entry.Dependency = "added"
-		case !stillNeeded || job == performanceJob && voiceChanged:
+		case !stillNeeded || job == performanceJob && (voiceChanged || generationChanged):
 			entry.Dependency = "changed"
 		default:
 			oldScript, oldSpeech := original.recordingScript(job, before.strategy)
@@ -370,8 +408,9 @@ func (s *ImpactSummary) compareRecordings(before, after *approvalView, id string
 				return err
 			}
 			entry.Take = take.Ref
-			if take.Origin == "imported" {
-				entry.RequestIdentity = "unassessed"
+			entry.RequestIdentity, err = before.selectedRequestIdentity(take, entry.AfterRequestDigest, compile)
+			if err != nil {
+				return err
 			}
 			if !needsListening && !reviewBible {
 				coverage, err := before.tx.takeCoverage(take)
@@ -387,6 +426,48 @@ func (s *ImpactSummary) compareRecordings(before, after *approvalView, id string
 		}
 	}
 	return nil
+}
+
+func (v *approvalView) impactRequestDigests(scene approvalScene, options CompileOptions) (map[string]string, error) {
+	if scene.Draft || scene.Retired || v.strategy.Layout == "" {
+		return nil, nil
+	}
+	view := Inspection{project: v.project, tx: v.tx, generation: v.generation, edits: &workingEdits{voices: v.voiceEdits}}
+	requests, err := view.compileRequests(scene.Scene, v.strategy, v.readings, options)
+	if err != nil && !isCompileBlocker(err) {
+		return nil, err
+	}
+	digests := make(map[string]string, len(requests))
+	for _, request := range requests {
+		digests[request.Job] = request.RequestDigest
+	}
+	return digests, nil
+}
+
+func (v *approvalView) selectedRequestIdentity(take Take, digest string, options CompileOptions) (string, error) {
+	receipts, err := v.tx.recordingReceiptHistory(strings.TrimPrefix(take.Ref, TakePrefix))
+	if err != nil {
+		return "", err
+	}
+	if len(receipts) == 0 {
+		return requestUnassessed, nil
+	}
+	if digest == "" {
+		return "", nil
+	}
+	status, err := v.project.inspectOriginal(take, options)
+	if err != nil {
+		return "", err
+	}
+	if status != RecordingUsable {
+		return requestInvalid, nil
+	}
+	if slices.ContainsFunc(receipts, func(receipt RecordingReceipt) bool {
+		return receipt.RequestDigest == digest && receipt.AudioSHA256 == take.Digest
+	}) {
+		return requestMatched, nil
+	}
+	return requestStale, nil
 }
 
 func (s *ImpactSummary) recordMissingBindings(view *approvalView, scene approvalScene) error {

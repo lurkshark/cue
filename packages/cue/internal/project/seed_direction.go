@@ -16,21 +16,15 @@ func (v *Inspection) compileSeedScene(scene Scene, route strategyRoute, readings
 	prompt := strings.NewReplacer(
 		"{{cast}}", cast.text, "{{sounds}}", timeline, "{{notes}}", seedNotes(scene),
 	).Replace(route.Template)
-	request := CompiledRequest{Via: route.Via, Model: route.Model, Prompt: prompt}
-	digests := make([]string, 0, len(cast.voices))
+	request := CompiledRequest{Prompt: prompt}
 	for i, voice := range cast.voices {
 		ref, err := v.compileReference(voice, seedSlot(i+1), options)
 		if err != nil {
 			return nil, err
 		}
 		request.References = append(request.References, ref)
-		digests = append(digests, ref.Digest)
 	}
-	request.RequestSummary = RequestSummary{
-		Job:           performanceJob,
-		RequestDigest: fingerprint(route.Via, route.Supplier, route.Model, prompt, digests),
-	}
-	return []CompiledRequest{request}, nil
+	return []CompiledRequest{request.withIdentity(performanceJob, route)}, nil
 }
 
 type seedCast struct {

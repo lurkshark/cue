@@ -518,6 +518,15 @@ Guidance MUST walk a director from fidelity, duration, voices, recurring motifs 
 ### CUE-170
 Context MUST explain the selected adapter's prompt structure, inline acting notes, timing, effects, prohibited markup and attachment rules. Show one valid example and one correction for the current layout. Changing only the agent guidance MUST affect the next context without inserting guidance in the model request.
 
+### CUE-171
+Cue MUST match a compiled request and recording only after recomputing request and byte identities and checking decode. Report per-job matched, missing, stale and invalid distinctly. An external take without a receipt stays playable and unassessed for remote reuse. Reject mismatched receipts without binding them.
+
+### CUE-172
+Reverting a prompt MUST rediscover an intact matching earlier recording. Detect identical jobs across scenes without duplicate work. Changing a listening sample or local edit leaves request identities unchanged. Changing a permitted generation attachment MUST list only dependent speakers, scenes, recordings and downstream review impact. Withdrawing permission blocks fresh compilation for dependent roles. Preserve existing takes and historical receipts without treating them as current authorization.
+
+### CUE-173
+For compiled jobs, setting or removing a pronunciation MUST preview the exact changed and reusable requests by job and the associated approval and review impact. Unaffected sound jobs remain reusable. An unchanged spoken result preserves the request. Report conflicts between pronunciation and acting tags before applying.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1289,3 +1298,13 @@ Context MUST explain the selected adapter's prompt structure, inline acting note
 - drama-and-sound: A Drama template receives bracketed card direction and bracketed whole-turn delivery. For inline delivery, the reading carries the acting tags and the delivery field is empty.
 
 - direction-guides: Context exposes adapter instructions and examples as `direction_guide`. The existing `guidance` field continues to carry the pinned strategy's coaching.
+
+- request-reuse: Receipt input uses `request` for one full job object from the compile export, `provider` for its provider route, and `audio_sha256` for the original recording bytes. A mismatch returns `INVALID_RECORDING_RECEIPT` with the take reference as subject, and take history exposes validated receipt summaries under `receipts` with `request_digest`, `provider`, and `audio_sha256`.
+
+- request-reuse: For compiled jobs, plan and check expose `request_digest` and `request_status` with values `matched`, `missing`, `stale`, `invalid`, or `unassessed`. A matched row gives `request_take`, which can identify an earlier take or one from an identical job in another scene while `check` continues to report the local selection and its integrity in `take` and `status`.
+
+- request-reuse: Impact recording rows expose `before_request_digest` and `after_request_digest` when the respective request compiles. Generation attachment and withdrawal results expose the usual `impact` object with the affected speaker references in `affected_voices`.
+
+- request-reuse: An imported receipt must match the take's current compiled job at binding time. An identical import reuses the history entry and preserves the content revision.
+
+- request-reuse: When several intact takes match, prefer the selected take and then the earliest validated matching receipt.

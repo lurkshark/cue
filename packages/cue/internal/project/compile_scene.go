@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"math"
+	"strings"
 )
 
 var ErrCompileStrategy = errors.New("the selected strategy does not support request compilation")
@@ -27,6 +28,30 @@ type CompiledRequest struct {
 	Prompt     string              `json:"prompt,omitempty"`
 	Turns      []DramaTurn         `json:"turns,omitempty"`
 	References []CompiledReference `json:"references"`
+	route      strategyRoute
+}
+
+func (r CompiledRequest) withIdentity(job string, route strategyRoute) CompiledRequest {
+	r.Job, r.Via, r.Model, r.route = job, route.Via, route.Model, route
+	r.RequestDigest = r.digest(route)
+	return r
+}
+
+func (r CompiledRequest) digest(route strategyRoute) string {
+	switch route.Adapter {
+	case seedScene:
+		digests := make([]string, 0, len(r.References))
+		for _, ref := range r.References {
+			digests = append(digests, ref.Digest)
+		}
+		return fingerprint(r.Via, route.Supplier, r.Model, r.Prompt, digests)
+	case drama:
+		return fingerprint(r.Via, route.Supplier, r.Model, r.Turns)
+	case seedSound:
+		return fingerprint(route, r.Prompt)
+	default:
+		return ""
+	}
 }
 
 func RequestSummaries(requests []CompiledRequest) []RequestSummary {
@@ -49,6 +74,7 @@ type CompileOptions struct {
 	IncludeAudio bool
 	Check        func() error
 	DebitFrames  func(int64) error
+	references   map[string]bool
 }
 
 // CompileScene uses the same snapshot for the script, route, voice cards,
@@ -72,16 +98,28 @@ func (v *Inspection) CompileScene(id string, options CompileOptions) ([]Compiled
 	if err != nil {
 		return nil, err
 	}
-	matcher := compileReadings(readings)
+	return v.compileRequests(scene.Scene, strategy, compileReadings(readings), options)
+}
+
+func (v *Inspection) compileRequests(scene Scene, strategy Strategy, readings readingMatcher, options CompileOptions) ([]CompiledRequest, error) {
 	route := strategy.Performance
 	switch {
 	case strategy.Layout == integratedLayout && route.Adapter == seedScene:
-		return v.compileSeedScene(scene.Scene, route, matcher, options)
+		return v.compileSeedScene(scene, route, readings, options)
 	case strategy.Layout == layeredLayout && route.Adapter == drama:
-		return v.compileLayeredScene(scene.Scene, strategy, matcher, options.Check)
+		return v.compileLayeredScene(scene, strategy, readings, options.Check)
 	default:
-		return nil, sceneProblem(ErrCompileStrategy, id, "select an integrated Seed or layered Drama strategy")
+		return nil, sceneProblem(ErrCompileStrategy, strings.TrimPrefix(scene.Ref, ScenePrefix), "select an integrated Seed or layered Drama strategy")
 	}
+}
+
+// A blocked generation request does not prevent inspecting local audio or
+// reporting the other jobs that were able to compile.
+func isCompileBlocker(err error) bool {
+	return errors.Is(err, ErrSeedDirection) || errors.Is(err, ErrDramaDirection) ||
+		errors.Is(err, ErrFishIDRequired) || errors.Is(err, ErrGenerationReferenceRequired) ||
+		errors.Is(err, ErrInvalidGenerationReference) || errors.Is(err, ErrCompileStrategy) ||
+		errors.Is(err, ErrVoiceMissing)
 }
 
 func (v *Inspection) compileStrategy() (Strategy, error) {

@@ -187,13 +187,20 @@ func (p *Project) EditReading(term string, reading *string, apply bool, base str
 		return preview, err
 	}
 	matcher := compileReadings(proposed)
-	preview.compare(scenes, compileReadings(current), matcher, strategy.Performance.Adapter == drama)
+	preview.compare(scenes, compileReadings(current), matcher,
+		strategy.Performance.Adapter == drama || strategy.Performance.Adapter == seedScene)
 	if !apply {
-		var ids []string
+		affected := make(map[string]bool)
 		for _, change := range preview.Changes {
-			id := strings.TrimPrefix(change.Scene, ScenePrefix)
-			if len(ids) == 0 || ids[len(ids)-1] != id {
-				ids = append(ids, id)
+			affected[change.Scene] = true
+		}
+		for _, blocked := range preview.Blocked {
+			affected[blocked.Scene] = true
+		}
+		var ids []string
+		for _, scene := range scenes {
+			if affected[scene.Ref] {
+				ids = append(ids, strings.TrimPrefix(scene.Ref, ScenePrefix))
 			}
 		}
 		impact, err := p.compareImpact(tx, impactProposal{fields: []string{"reading"}, readings: matcher}, ids)
@@ -254,10 +261,10 @@ func (c *catalogTx) saveReading(identity *Identity, term string, reading *string
 	return err
 }
 
-func (p *ReadingPreview) compare(scenes []Scene, current, proposed readingMatcher, useDramaDelivery bool) {
+func (p *ReadingPreview) compare(scenes []Scene, current, proposed readingMatcher, useDirectedDelivery bool) {
 	for _, scene := range scenes {
 		var deliveries map[string]string
-		if useDramaDelivery {
+		if useDirectedDelivery {
 			deliveries = scene.deliveries()
 		}
 		for _, cue := range scene.Cues {

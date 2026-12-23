@@ -87,6 +87,7 @@ func (o RunOutput) Close() {
 
 func Run(view *project.Inspection, working *project.WorkingCopy, script *Script, header *project.RecipeHeader, arguments map[string]any, caller Capabilities, directApply bool, limits Limits, deadline time.Time, editorial EditorialContext, cache project.ProgramCacheOptions) (_ RunOutput, err error) {
 	e := &execution{view: view, header: header, caller: caller, editorial: editorial, working: working, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}, directApply: directApply, programCache: cache}
+	working.SetImpactCompileOptions(project.CompileOptions{Check: e.checkTime, DebitFrames: e.debitDecodedFrames})
 	defer func() {
 		if err != nil {
 			for _, candidate := range e.programCandidates {
