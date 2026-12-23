@@ -154,7 +154,9 @@ func Test_CUE_162_ValidatesStrategyRoutesTemplatesAndPaths(t *testing.T) {
 		{"unsafe model path", replaceStrategyJSON(seed.Model, "../../outside")},
 		{"unsupported route field", replaceStrategyJSON(`"adapter":`, `"prompt_path":"../outside","adapter":`)},
 		{"duplicated JSON field", replaceStrategyJSON(`"via":"openrouter"`, `"via":"other-service","via":"openrouter"`)},
-		{"missing integrated field", replaceStrategyJSON("{{cast}}", "")},
+		{"missing integrated cast", replaceStrategyJSON("{{cast}}", "")},
+		{"missing integrated sounds", replaceStrategyJSON("{{sounds}}", "")},
+		{"missing integrated notes", replaceStrategyJSON("{{notes}}", "")},
 		{"duplicate integrated field", replaceStrategyJSON("{{sounds}}", "{{sounds}} {{sounds}}")},
 		{"unsupported integrated field", replaceStrategyJSON("{{notes}}", "{{notes}} {{reading}}")},
 		{"unknown format version", replaceStrategyJSON(`"version":1`, `"version":2`)},
@@ -186,16 +188,23 @@ func Test_CUE_162_ValidatesStrategyRoutesTemplatesAndPaths(t *testing.T) {
 		{"integrated with isolated sound route", strategyJSON(t, mixed)},
 		{"layered with integrated performance", strategyJSON(t, wrongPerformance)},
 		{"fal used for Drama", strings.Replace(layeredJSON, `"via":"openrouter"`, `"via":"fal"`, 1)},
+		{"missing Drama direction", strings.Replace(layeredJSON, "{{direction}}", "", 1)},
+		{"missing Drama delivery", strings.Replace(layeredJSON, "{{delivery}}", "", 1)},
 		{"missing Drama reading", strings.Replace(layeredJSON, "{{reading}}", "", 1)},
 		{"duplicate Drama delivery", strings.Replace(layeredJSON, "{{delivery}}", "{{delivery}} {{delivery}}", 1)},
 		{"unsupported Drama field", strings.Replace(layeredJSON, "{{direction}}", "{{direction}} {{sounds}}", 1)},
 		{"missing Seed sound duration", strings.Replace(layeredJSON, "{{seconds}}", "", 1)},
+		{"missing Seed sound description", strings.Replace(layeredJSON, "{{description}}", "", 1)},
 		{"duplicate Seed sound description", strings.Replace(layeredJSON, "{{description}}", "{{description}} {{description}}", 1)},
 		{"unsupported ambience field", replaceLastStrategyField(t, layeredJSON, "{{description}}", "{{description}} {{cast}}")},
 		{"ambience missing sound duration", replaceLastStrategyField(t, layeredJSON, "{{seconds}}", "")},
+		{"ambience missing sound description", replaceLastStrategyField(t, layeredJSON, "{{description}}", "")},
 	}
 	t.Run("layered routes and templates", func(t *testing.T) {
 		for _, tc := range layeredInvalid {
+			if tc.body == layeredJSON {
+				t.Fatalf("%s: invalid fixture failed to alter the definition", tc.name)
+			}
 			assertInvalid(t, tc.name, "validation@1", tc.body)
 		}
 	})
