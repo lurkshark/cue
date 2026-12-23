@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: audit
+phase: impl
 run: 20261223T042702-e2097f520e264f7bda8715c4
 ---
 
@@ -47,11 +47,11 @@ Recheck current committed request and attachment inputs on quote inspection. A s
 - The focused offline Go test command above rebuilt successfully after the audit follow-up. Five CLI cases failed at the missing `estimate` command with `USAGE`, and the hosted case failed at the missing `production.quote` method on line 2. The submission case reported an explicit skip because `cue submit` is unavailable. Offline Fireweed verification passed again with the same existing B02 warnings.
 ## Audit
 
-- CUE-178: "A stale, expired or preview-only quote MUST explain how to refresh and cannot be submitted." - The evals check applicability and refresh instructions for stale and expired quotes, but never assert that submission of either retained quote ID is rejected.
-- CUE-178: "A staged hosted quote MUST reveal impact without making a purchase or granting authority." - The hosted eval checks preview mode, impact and the absence of a staged quote ID, but never asserts that the run grants no purchase authority.
+No findings; checked CUE-177, CUE-178
 ## Provenance
 
 - evals 2026-12-23T04:36:49.897043Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1131 failing=6 passing=1123
 - audit 2026-12-23T04:37:29.812325Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-23T04:45:27.464029Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1132 failing=6 passing=1123
+- audit 2026-12-23T04:45:54.852479Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
