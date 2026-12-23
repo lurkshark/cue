@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261223T055213-5a7a33999ac900e6af2ad9ba
 ---
 
@@ -38,7 +38,11 @@ fal Seed MUST use endpoint bytedance/seed-audio-1.5/text-to-audio, prompt, outpu
 - Fixtures use a fixed clock, an injected transport that rejects HTTP, and synthetic WAVs. The size cases use a valid ancillary RIFF chunk and a matching retained digest so the byte ceiling is exercised independently of duration. Ordinary attachments normalize 30 seconds of 48 kHz stereo PCM16 to less than 15 MB.
 - Both IDs can extend the implementation-writable dispatch, help, and export paths in `packages/cue/internal/entry/run.go`, `compile.go`, `help.go`, and `packages/cue/internal/project/compile_export.go`. The latter can share verified model inputs from `compile_scene.go`, `generation_reference.go`, and `recording_quote_store.go` with a disposable wire encoder. The existing public boundary is sufficient and no stub is needed.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify wire-inputs` passed the evals phase with the final fixtures. Fireweed reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
+## Audit
+
+No findings; checked CUE-184, CUE-185
 ## Provenance
 
 - evals 2026-12-23T06:05:27.538605Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1177 failing=19 passing=1153
+- audit 2026-12-23T06:05:58.704148Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
