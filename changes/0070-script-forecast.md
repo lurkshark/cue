@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261223T041347-0739328d7ebca8f542c62a32
 ---
 
@@ -44,7 +44,11 @@ Cue MUST report partial known totals, blocked scenes and unknown job counts. Wit
 - The evals use public commands and a recording transport that fails on any HTTP request. Each forecast uses an empty environment lookup and checks the project files for changes.
 - Implementation can add a disposable forecast command and project calculator beside `packages/cue/internal/entry/compile.go` and `packages/cue/internal/project/compile_scene.go`. `packages/cue/internal/entry/run.go` and `help.go` are writable for routing and help. `packages/cue/internal/project/seed_direction.go`, `drama_direction.go`, and `seed_sound.go` are writable for sharing direction and duration inputs with compilation. The retained `api.go` boundary already accepts the command and needs no stub or interface change.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify script-forecast` passed the evals phase with the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
+## Audit
+
+No findings; checked CUE-174, CUE-175, CUE-176
 ## Provenance
 
 - evals 2026-12-23T04:21:03.49441Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1125 failing=12 passing=1111
+- audit 2026-12-23T04:21:28.668169Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
