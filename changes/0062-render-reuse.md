@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: audit
+phase: impl
 run: 20261223T011807-04ce70b537d5b230c0594d55
 ---
 
@@ -43,10 +43,11 @@ Verify MUST report corrupted entries. A hit with missing or corrupted data MUST 
 - Implementation can extend the disposable entry command and help files and the project program spool and chapter-loading paths in `program_artifact.go` and `program.go`. The retained facade already builds and dispatches its usage fallback, so no stub is needed.
 ## Audit
 
-- CUE-154: "Key on exact media, edits, settings and renderer version." - No assertion checks that changing only the renderer version prevents reuse of artifacts cached by the previous version.
+No findings; checked CUE-154, CUE-155
 ## Provenance
 
 - evals 2026-12-23T01:27:21.283755Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1019 failing=4 passing=1013
 - audit 2026-12-23T01:27:51.853204Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-23T01:32:41.732756Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1020 failing=5 passing=1013
+- audit 2026-12-23T01:33:11.77918Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
