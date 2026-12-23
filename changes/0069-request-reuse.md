@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261223T040929-6c7fc9793c1156f5fe3331ba
 ---
 
@@ -44,7 +44,11 @@ For compiled jobs, setting or removing a pronunciation MUST preview the exact ch
 - Implementation can extend `packages/cue/internal/entry/compile.go` and `run.go` for plan, check, and receipt routing, and `packages/cue/internal/project/compile_scene.go`, `recording.go`, and `recording_check.go` for matching and persistence. The existing `reference.go`, `generation_reference.go`, `impact.go`, and `glossary.go` paths are writable for attachment and pronunciation impact. The retained `api.go` boundary needs no stub or interface change.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify request-reuse` passed the evals phase with the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
 - The corruption fixture swaps in a read-only replacement and restores the original after each case. This exercises the digest and decode checks under ordinary temporary-directory permissions.
+## Audit
+
+No findings; checked CUE-171, CUE-172, CUE-173
 ## Provenance
 
 - evals 2026-12-23T04:11:50.984789Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1111 failing=11 passing=1098
+- audit 2026-12-23T04:12:12.740535Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
