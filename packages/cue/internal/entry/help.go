@@ -340,9 +340,14 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 		[]string{`cue grant q_19cs --reserve 25000 --expires 2030-01-01T12:00:00Z --reason "Producer authorized the opening performance"`},
 	},
 	{
+		"submit", []string{submitUsage},
+		"Order an OpenRouter recording for an exact current quote with a producer's spending grant. Set OPENROUTER_API_KEY in the environment. Cue checks current request inputs, generation permission, policy, and available budget before reserving funds. Use cue show JOB to find the verified take and cue budget to inspect the outstanding hold.",
+		[]string{"cue submit q_19cs --grant g_6k"},
+	},
+	{
 		"jobs", []string{"cue [--project DIR] jobs"},
-		"List provider attempts in this project in recorded order. Use cue show JOB with a job reference from the list to inspect its ledger entry.",
-		[]string{"cue jobs"},
+		"List provider attempts in this project in recorded order. Use cue show JOB to inspect the attempt, hold, and generation ID. A ready attempt links its verified recording in take.",
+		[]string{"cue jobs", "cue show job:j_28"},
 	},
 	{
 		"prices", []string{pricesUsage},
@@ -485,6 +490,7 @@ func rootHelp() any {
 			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",
 			"Use cue plan to identify a ready scene's recording jobs, cue prompts to inspect their inputs, and cue compile to export them locally. Use cue estimate SCENE to prepare offline recording quotes.",
 			"Use cue budget to inspect or set the project spending limit, cue grant to record the producer's authorization for an exact quote, and cue jobs to inspect provider attempts.",
+			"Use cue submit QUOTE --grant ID to order an authorized OpenRouter recording. Open the retained job with cue show to find its take.",
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue takes to find earlier recordings, keep a performance with its script, and compare excerpts.",
 			"Use cue sound to save a reusable recording or excerpt and cue sounds to find it in a later session.",

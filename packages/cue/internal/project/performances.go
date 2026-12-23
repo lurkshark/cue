@@ -404,6 +404,9 @@ func (c *catalogTx) recordedSceneTakes(scene string) ([]sceneTake, error) {
 			ORDER BY position DESC LIMIT 1
 		)`
 	}
+	if c.hasProviderRecordings {
+		revision = `COALESCE((SELECT scene_revision FROM provider_recording_takes WHERE take_id = t.id), ` + revision + `)`
+	}
 	rows, err := c.Query(`SELECT t.id, t.job, r.take_id IS NOT NULL, COALESCE(`+revision+`, '')
 	FROM recording_takes AS t
 	JOIN content_revisions AS imported ON imported.revision = t.revision

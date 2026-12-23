@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: impl
+phase: applied
 run: 20261223T064710-1cc889c1f12f5bbf716db720
 ---
 
@@ -37,6 +37,8 @@ Persist a verified, nonsilent MP3 and receipt before marking ready. Reopen as a 
 - An outstanding grant issued under delegated policy requires renewed producer authorization after the project switches to consultative policy.
 - `cue jobs` and `cue show JOB` expose `status`, with `ready` for a verified delivery. Job detail retains `job`, `provider`, `request_digest`, and `estimate_micros`, and links the playable result in `take`. `generation_id` is a string when the response includes `X-Generation-Id` and JSON null when it omits the header.
 
+- A submitted job starts as `reserved` and records `failed` when transport or delivery fails. Its hold stays pending until reconciliation, and the same quote or grant cannot create another attempt.
+
 ## Notes
 
 - `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(190|191|192)_' -count=1 -v` compiled and reached the public submit command for all three IDs. Valid submit invocations returned `USAGE` with zero transport calls. This leaves the preflight diagnostics, reserved POST, and playable result assertions red as expected.
@@ -47,6 +49,8 @@ Persist a verified, nonsilent MP3 and receipt before marking ready. Reopen as a 
 - After the audit follow-up, `CGO_ENABLED=0 GOPROXY=off fireweed verify openrouter-submit` passed the evals phase with the same five B02 case-count warnings.
 - Read the expected MP3 using its absolute path before creating the temporary project. The final assertion now compares playback to those original bytes across the working-directory change.
 
+- The first executable run reached the intercepted transport and reopened the ready job before the relative fixture read failed. Repeated verification uses the corrected fixture, simulated credentials, and intercepted transport with no source overlay.
+
 ## Audit
 
 No findings; checked CUE-190, CUE-191, CUE-192
@@ -56,4 +60,5 @@ No findings; checked CUE-190, CUE-191, CUE-192
 - audit 2026-12-23T07:02:10.407784Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-23T07:22:41.884901Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1244 failing=26 passing=1211
 - audit 2026-12-23T07:23:17.175125Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-23T07:25:13.117009Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1246 failing=0 passing=1245
 

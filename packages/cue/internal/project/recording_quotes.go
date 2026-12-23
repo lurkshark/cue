@@ -215,30 +215,36 @@ func (v *Inspection) checkQuoteReuse(id string, request CompiledRequest, selecte
 }
 
 func (v *Inspection) matchesQuoteRequest(id string, frozen CompiledRequest, quoted RecordingQuoteSummary, options CompileOptions) (bool, error) {
+	request, err := v.currentQuoteRequest(id, frozen, options)
+	if isQuoteInputBlocker(err) {
+		return false, nil
+	}
+	return matchesQuotedInputs(request, quoted), err
+}
+
+func isQuoteInputBlocker(err error) bool {
+	return isCompileBlocker(err) || errors.Is(err, ErrAuditionLine) || errors.Is(err, ErrTestTermMissing) ||
+		errors.Is(err, ErrTestTermAmbiguous) || errors.Is(err, ErrSceneMissing) ||
+		errors.Is(err, ErrSceneDraft) || errors.Is(err, ErrSceneRetired) || errors.Is(err, ErrBriefMissing)
+}
+
+func matchesQuotedInputs(request CompiledRequest, quoted RecordingQuoteSummary) bool {
+	return request.RequestDigest == quoted.RequestDigest && slices.Equal(request.referenceSummaries(), quoted.References)
+}
+
+func (v *Inspection) currentQuoteRequest(id string, frozen CompiledRequest, options CompileOptions) (CompiledRequest, error) {
 	if frozen.audition != nil {
-		var request CompiledRequest
-		var err error
 		if frozen.route.Adapter == seedLineTest {
-			request, _, err = v.compileLineTest(id, frozen.audition.Cue, frozen.audition.Term, options)
-		} else {
-			request, err = v.CompileAudition(id, *frozen.audition)
+			request, _, err := v.compileLineTest(id, frozen.audition.Cue, frozen.audition.Term, options)
+			return request, err
 		}
-		if isCompileBlocker(err) || errors.Is(err, ErrAuditionLine) || errors.Is(err, ErrTestTermMissing) ||
-			errors.Is(err, ErrTestTermAmbiguous) || errors.Is(err, ErrSceneMissing) ||
-			errors.Is(err, ErrSceneRetired) || errors.Is(err, ErrBriefMissing) {
-			return false, nil
-		}
-		return request.RequestDigest == quoted.RequestDigest && slices.Equal(request.referenceSummaries(), quoted.References), err
+		return v.CompileAudition(id, *frozen.audition)
 	}
 	requests, err := v.CompileScene(id, options)
-	if err != nil && !isCompileBlocker(err) && !errors.Is(err, ErrSceneMissing) &&
-		!errors.Is(err, ErrSceneDraft) && !errors.Is(err, ErrSceneRetired) && !errors.Is(err, ErrBriefMissing) {
-		return false, err
-	}
 	for _, request := range requests {
-		if request.Job == quoted.Job {
-			return request.RequestDigest == quoted.RequestDigest && slices.Equal(request.referenceSummaries(), quoted.References), nil
+		if request.Job == frozen.Job {
+			return request, nil
 		}
 	}
-	return false, nil
+	return CompiledRequest{}, err
 }

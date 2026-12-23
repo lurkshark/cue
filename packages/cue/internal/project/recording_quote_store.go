@@ -16,6 +16,7 @@ import (
 )
 
 var ErrRecordingQuoteMissing = errors.New("recording quote was not found in this project")
+var ErrQuotePermission = errors.New("generation permission no longer matches the recording quote")
 
 const recordingQuoteSchema = `
 CREATE TABLE IF NOT EXISTS recording_quotes (
@@ -220,27 +221,19 @@ func (v *Inspection) InspectRecordingQuote(id string, now time.Time) (RecordingQ
 		return RecordingQuote{}, err
 	}
 	row := &quote.summary
-	refresh := "run the scene estimate again"
-	if quote.IsLineTest() {
-		refresh = "prepare a new quote with cue test-line"
-	} else if quote.request.audition != nil {
-		refresh = "prepare a new quote with cue cast or production.audition"
-	}
+	refresh := quote.refreshInstruction()
 	if now.UnixMilli() >= *row.ExpiresAt {
 		row.Applicability = "expired"
 		row.Guidance = strings.TrimSpace(row.Guidance + " To refresh the expired quote, " + refresh + ".")
 		return quote, nil
 	}
-	for i, ref := range row.References {
-		active, revision, err := v.tx.activeGenerationPermission(ref.Voice)
-		if err != nil {
+	if err := v.tx.checkQuotePermissions(quote); err != nil {
+		if !errors.Is(err, ErrQuotePermission) {
 			return RecordingQuote{}, err
 		}
-		if active == nil || i >= len(quote.permissions) || revision == "" || revision != quote.permissions[i] || active.Digest != ref.Digest {
-			row.Applicability = "stale"
-			row.Guidance = strings.TrimSpace(row.Guidance + " Check the current generation permission for voice " + ref.Voice + ", then " + refresh + ".")
-			return quote, nil
-		}
+		row.Applicability = "stale"
+		row.Guidance = strings.TrimSpace(row.Guidance + " " + err.Error() + ".")
+		return quote, nil
 	}
 	matches, err := v.matchesQuoteRequest(quote.sceneID, quote.request, *row, CompileOptions{})
 	if err != nil {
@@ -251,4 +244,27 @@ func (v *Inspection) InspectRecordingQuote(id string, now time.Time) (RecordingQ
 		row.Guidance = strings.TrimSpace(row.Guidance + " Review the current request inputs, then " + refresh + ".")
 	}
 	return quote, nil
+}
+
+func (q RecordingQuote) refreshInstruction() string {
+	if q.IsLineTest() {
+		return "prepare a new quote with cue test-line"
+	}
+	if q.request.audition != nil {
+		return "prepare a new quote with cue cast or production.audition"
+	}
+	return "run the scene estimate again"
+}
+
+func (tx *catalogTx) checkQuotePermissions(quote RecordingQuote) error {
+	for i, ref := range quote.summary.References {
+		active, revision, err := tx.activeGenerationPermission(ref.Voice)
+		if err != nil {
+			return err
+		}
+		if active == nil || i >= len(quote.permissions) || revision == "" || revision != quote.permissions[i] || active.Digest != ref.Digest {
+			return sceneProblem(ErrQuotePermission, ref.Voice, "recast or confirm the current reference with fresh permission, then "+quote.refreshInstruction())
+		}
+	}
+	return nil
 }

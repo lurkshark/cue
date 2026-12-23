@@ -2,9 +2,11 @@ package project
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,6 +20,9 @@ var (
 	ErrGrantReservation  = errors.New("the proposed reservation is insufficient")
 	ErrUnknownRate       = errors.New("the quote has no usable rate")
 	ErrBudgetUnavailable = errors.New("the project budget cannot cover this reservation")
+	ErrGrantMissing      = errors.New("spending grant was not found in this project")
+	ErrGrantScope        = errors.New("the spending grant does not authorize this quote and its attachments")
+	ErrGrantPolicy       = errors.New("the current editorial policy requires renewed producer authorization")
 )
 
 type SpendReference struct {
@@ -81,14 +86,18 @@ func (p *Project) IssueSpendGrant(quoteID string, terms GrantTerms, now func() t
 	row := quote.Summary()
 	grant := SpendGrant{
 		ID: "g_" + rand.Text(), RequestDigest: row.RequestDigest, Provider: row.Provider,
-		References:    make([]SpendReference, 0, len(row.References)),
+		References:    quote.spendReferences(),
 		ReserveMicros: terms.ReserveMicros, Reason: terms.Reason, ExpiresAt: terms.ExpiresAt.UnixMilli(),
-	}
-	for i, ref := range row.References {
-		grant.References = append(grant.References, SpendReference{ref, quote.permissions[i]})
 	}
 	references, err := json.Marshal(grant.References)
 	if err != nil {
+		return Identity{}, SpendGrant{}, err
+	}
+	interview, err := tx.interview()
+	if err != nil {
+		return Identity{}, SpendGrant{}, err
+	}
+	if err := tx.ensureSpendSubmissionSchema(); err != nil {
 		return Identity{}, SpendGrant{}, err
 	}
 	_, err = tx.Exec(`INSERT INTO spend_grants (id, project_id, quote_id, request_digest, provider, attachments, reserve_micros, reason, expires_at, ack_unknown_rate)
@@ -97,7 +106,64 @@ func (p *Project) IssueSpendGrant(quoteID string, terms GrantTerms, now func() t
 	if err != nil {
 		return Identity{}, SpendGrant{}, err
 	}
+	if _, err := tx.Exec(`INSERT INTO spend_grant_policies (grant_id, policy) VALUES (?, ?)`, grant.ID, interview.Policy().Policy); err != nil {
+		return Identity{}, SpendGrant{}, err
+	}
 	return identity, grant, tx.Commit()
+}
+
+func (q RecordingQuote) spendReferences() []SpendReference {
+	refs := make([]SpendReference, 0, len(q.summary.References))
+	for i, ref := range q.summary.References {
+		refs = append(refs, SpendReference{ref, q.permissions[i]})
+	}
+	return refs
+}
+
+func (tx *catalogTx) submissionGrant(id string, quote RecordingQuote, now time.Time) (GrantTerms, error) {
+	missing := sceneProblem(ErrGrantMissing, id, "use a grant issued in this project for this quote")
+	if tx == nil || !tx.hasSpendLedger {
+		return GrantTerms{}, missing
+	}
+	var quoteID, digest, provider, attachments string
+	var terms GrantTerms
+	var expiresAt int64
+	err := tx.QueryRow(`SELECT quote_id, request_digest, provider, attachments, reserve_micros, expires_at, ack_unknown_rate
+		FROM spend_grants WHERE id = ? AND project_id = ?`, id, tx.projectID).
+		Scan(&quoteID, &digest, &provider, &attachments, &terms.ReserveMicros, &expiresAt, &terms.AckUnknownRate)
+	if errors.Is(err, sql.ErrNoRows) {
+		return GrantTerms{}, missing
+	}
+	if err != nil {
+		return GrantTerms{}, err
+	}
+	terms.ExpiresAt = time.UnixMilli(expiresAt)
+	if !now.Before(terms.ExpiresAt) {
+		return GrantTerms{}, sceneProblem(ErrGrantExpired, id, "obtain a new grant with a future deadline")
+	}
+	var refs []SpendReference
+	row := quote.Summary()
+	if quoteID != row.Quote || digest != row.RequestDigest || provider != row.Provider ||
+		json.Unmarshal([]byte(attachments), &refs) != nil || !slices.Equal(refs, quote.spendReferences()) {
+		return GrantTerms{}, sceneProblem(ErrGrantScope, id, "obtain a grant for the current quote and its exact generation permissions")
+	}
+	interview, err := tx.interview()
+	if err != nil {
+		return GrantTerms{}, err
+	}
+	if interview.Policy().Policy == "consultative" {
+		var policy string
+		if tx.hasSpendSubmissions {
+			err := tx.QueryRow(`SELECT policy FROM spend_grant_policies WHERE grant_id = ?`, id).Scan(&policy)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return GrantTerms{}, err
+			}
+		}
+		if policy != "consultative" {
+			return GrantTerms{}, sceneProblem(ErrGrantPolicy, id, "record a new producer grant under the consultative policy")
+		}
+	}
+	return terms, nil
 }
 
 func (q RecordingQuote) checkGrantTerms(terms GrantTerms, now time.Time) error {

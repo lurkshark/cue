@@ -121,9 +121,23 @@ type SpendAttempt struct {
 	Grant        string `json:"grant"`
 	HoldMicros   *int64 `json:"hold_micros"`
 	ChargeMicros *int64 `json:"charge_micros"`
+	Status       string `json:"status"`
+	RequestSummary
+	Provider       string  `json:"provider"`
+	EstimateMicros *int64  `json:"estimate_micros"`
+	Take           string  `json:"take,omitempty"`
+	GenerationID   *string `json:"generation_id"`
 }
 
-const spendAttemptFields = `ref, quote_id, grant_id, hold_micros, charge_micros`
+func (tx *catalogTx) spendAttemptQuery() string {
+	const fields = `SELECT a.ref, a.quote_id, a.grant_id, a.hold_micros, a.charge_micros, `
+	if !tx.hasSpendSubmissions {
+		return fields + `'reserved', '', '', '', NULL, '', NULL FROM spend_attempts a`
+	}
+	return fields + `COALESCE(s.status, 'reserved'), COALESCE(s.job, ''), COALESCE(s.request_digest, ''),
+		COALESCE(s.provider, ''), s.estimate_micros, COALESCE(s.take, ''), s.generation_id
+		FROM spend_attempts a LEFT JOIN spend_submissions s ON s.ref = a.ref`
+}
 
 func (p *Project) SpendAttempts() (Identity, []SpendAttempt, error) {
 	tx, err := p.beginCatalog(catalogRead)
@@ -141,7 +155,7 @@ func (p *Project) SpendAttempts() (Identity, []SpendAttempt, error) {
 	if tx == nil || !tx.hasSpendLedger {
 		return identity, attempts, nil
 	}
-	rows, err := tx.Query(`SELECT `+spendAttemptFields+` FROM spend_attempts WHERE project_id = ? ORDER BY position`, identity.Project)
+	rows, err := tx.Query(tx.spendAttemptQuery()+` WHERE a.project_id = ? ORDER BY a.position`, identity.Project)
 	if err != nil {
 		return Identity{}, nil, err
 	}
@@ -172,7 +186,7 @@ func (p *Project) ShowSpendAttempt(ref string) (Identity, SpendAttempt, error) {
 	if err != nil {
 		return Identity{}, SpendAttempt{}, err
 	}
-	attempt, err := scanSpendAttempt(tx.QueryRow(`SELECT `+spendAttemptFields+` FROM spend_attempts WHERE project_id = ? AND ref = ?`, identity.Project, ref))
+	attempt, err := scanSpendAttempt(tx.QueryRow(tx.spendAttemptQuery()+` WHERE a.project_id = ? AND a.ref = ?`, identity.Project, ref))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Identity{}, SpendAttempt{}, missing
 	}
@@ -181,6 +195,7 @@ func (p *Project) ShowSpendAttempt(ref string) (Identity, SpendAttempt, error) {
 
 func scanSpendAttempt(row interface{ Scan(...any) error }) (SpendAttempt, error) {
 	var attempt SpendAttempt
-	err := row.Scan(&attempt.Ref, &attempt.Quote, &attempt.Grant, &attempt.HoldMicros, &attempt.ChargeMicros)
+	err := row.Scan(&attempt.Ref, &attempt.Quote, &attempt.Grant, &attempt.HoldMicros, &attempt.ChargeMicros,
+		&attempt.Status, &attempt.Job, &attempt.RequestDigest, &attempt.Provider, &attempt.EstimateMicros, &attempt.Take, &attempt.GenerationID)
 	return attempt, err
 }

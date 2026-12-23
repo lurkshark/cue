@@ -93,6 +93,16 @@ func (p *Project) ImportAudition(path, quoteID, receiptPath string) (Identity, T
 }
 
 func (c *catalogTx) auditionTake(job string) (Take, error) {
+	if c != nil && c.hasProviderRecordings {
+		var id string
+		err := c.QueryRow(`SELECT take_id FROM provider_recording_takes WHERE job_ref = ?`, job).Scan(&id)
+		if err == nil {
+			return c.take(id)
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return Take{}, err
+		}
+	}
 	quoteID, ok := strings.CutPrefix(job, JobPrefix)
 	if !ok || !strings.HasPrefix(quoteID, RecordingQuotePrefix) || !validTakeID(quoteID) {
 		return Take{}, sceneProblem(ErrAuditionJob, job, "use the job reference from cue import audition")

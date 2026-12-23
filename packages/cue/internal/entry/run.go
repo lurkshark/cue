@@ -78,6 +78,8 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 		return pricesCommand(args[1:], handles.getenv, transport)
 	case "grant":
 		return grantCommand(override, args[1:], handles.now)
+	case "submit":
+		return submitCommand(override, args[1:], handles.getenv, handles.now, transport)
 	case "api":
 		if len(args) == 2 && (args[1] == "recipes" || args[1] == "libraries") {
 			return recipeCommand(override, args[1], "", hosted.EffectiveLimits(handles.getenv("CUE_HOST_LIMITS")))
@@ -768,6 +770,9 @@ func show(p *project.Project, args, next []string) (any, error) {
 		return takeResult{projectResult{identity, next}, take}, err
 	case strings.HasPrefix(ref, project.JobPrefix):
 		identity, job, err := p.ShowSpendAttempt(ref)
+		if job.Take != "" {
+			next = scopedArgs(p.RootPath(), "listen", job.Take)
+		}
 		return struct {
 			projectResult
 			project.SpendAttempt
@@ -1149,12 +1154,28 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "INVALID_SPEND_AMOUNT", Message: message, Hint: "Use a whole number from 0 through 9223372036854775807."}
 	case errors.Is(err, project.ErrGrantReason):
 		return &commandError{Code: "GRANT_REASON_REQUIRED", Message: message, Hint: "Pass --reason TEXT with the producer's reason for authorizing this recording."}
+	case errors.Is(err, project.ErrGrantMissing):
+		return &commandError{Code: "GRANT_NOT_FOUND", Message: message, Hint: "Use cue grant to record authorization in this project for the exact quote."}
+	case errors.Is(err, project.ErrGrantScope):
+		return &commandError{Code: "GRANT_SCOPE_MISMATCH", Message: message, Hint: "Obtain a fresh grant for the quote and its exact permitted attachments."}
+	case errors.Is(err, project.ErrGrantPolicy):
+		return &commandError{Code: "GRANT_POLICY_CHANGED", Message: message, Hint: "Record renewed producer authorization with cue grant under the current policy."}
 	case errors.Is(err, project.ErrGrantExpired):
 		return &commandError{Code: "GRANT_EXPIRED", Message: message, Hint: "Pass a future UTC deadline with --expires."}
 	case errors.Is(err, project.ErrQuoteExpired):
 		return &commandError{Code: "QUOTE_EXPIRED", Message: message, Hint: "Use cue show QUOTE for the command to refresh the expired quote."}
 	case errors.Is(err, project.ErrQuoteStale):
 		return &commandError{Code: "QUOTE_STALE", Message: message, Hint: "Use cue show QUOTE for guidance on refreshing the request and its generation permissions."}
+	case errors.Is(err, project.ErrQuotePermission):
+		return &commandError{Code: "QUOTE_PERMISSION_CHANGED", Message: message, Hint: "Recast the affected voice or use cue reference with fresh generation permission, then obtain a new quote and grant."}
+	case errors.Is(err, project.ErrSubmissionRoute):
+		return &commandError{Code: "UNSUPPORTED_SUBMISSION_PROVIDER", Message: message, Hint: "Use a quote routed through OpenRouter for live submission."}
+	case errors.Is(err, project.ErrSubmissionExists):
+		return &commandError{Code: "SUBMISSION_EXISTS", Message: message, Hint: "Use cue show JOB to inspect the existing submission before ordering again."}
+	case errors.Is(err, project.ErrSubmissionReuse):
+		return &commandError{Code: "RECORDING_ALREADY_AVAILABLE", Message: message, Hint: "Use cue listen with the matching take."}
+	case errors.Is(err, project.ErrSubmissionAudio):
+		return &commandError{Code: "OPENROUTER_INVALID_AUDIO", Message: message, Hint: "Inspect the job with cue show and reconcile its budget hold before ordering again."}
 	case errors.Is(err, project.ErrGrantReservation):
 		return &commandError{Code: "INSUFFICIENT_RESERVATION", Message: message, Hint: "Check cue show QUOTE and supply a sufficient --reserve amount."}
 	case errors.Is(err, project.ErrUnknownRate):

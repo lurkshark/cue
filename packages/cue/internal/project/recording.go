@@ -53,12 +53,14 @@ var (
 )
 
 type Take struct {
-	Ref        string `json:"ref"`
-	Scene      string `json:"scene"`
-	Job        string `json:"job"`
-	Origin     string `json:"origin"`
-	SourcePath string `json:"source_path"`
-	Format     string `json:"format"`
+	Ref         string `json:"ref"`
+	Scene       string `json:"scene"`
+	Job         string `json:"job"`
+	Origin      string `json:"origin"`
+	SourcePath  string `json:"source_path"`
+	Format      string `json:"format"`
+	Provider    string `json:"provider,omitempty"`
+	ProviderJob string `json:"provider_job,omitempty"`
 	media.ProbeResult
 	revision string
 }
@@ -126,8 +128,7 @@ func (p *Project) ImportTake(path, sceneID, job, id string) (Identity, Take, err
 	if err := tx.insertTake(&identity, &take); err != nil {
 		return Identity{}, Take{}, err
 	}
-	if _, err := tx.Exec(`INSERT INTO raw_recordings (scene_id, job, take_id)
-		VALUES (?, ?, ?) ON CONFLICT (scene_id, job) DO NOTHING`, sceneID, job, id); err != nil {
+	if err := tx.selectFirstRecording(sceneID, job, id); err != nil {
 		return Identity{}, Take{}, err
 	}
 	// Publish the complete original before committing any catalog reference to it.
@@ -135,6 +136,12 @@ func (p *Project) ImportTake(path, sceneID, job, id string) (Identity, Take, err
 		return Identity{}, Take{}, fmt.Errorf("%w: %w", ErrTakeStore, err)
 	}
 	return identity, take, tx.Commit()
+}
+
+func (tx *catalogTx) selectFirstRecording(sceneID, job, takeID string) error {
+	_, err := tx.Exec(`INSERT INTO raw_recordings (scene_id, job, take_id)
+		VALUES (?, ?, ?) ON CONFLICT (scene_id, job) DO NOTHING`, sceneID, job, takeID)
+	return err
 }
 
 func (tx *catalogTx) insertTake(identity *Identity, take *Take) error {
@@ -194,15 +201,28 @@ func (c *catalogTx) take(id string) (Take, error) {
 	take := Take{Ref: TakePrefix + id, Origin: "imported"}
 	var scene string
 	var path []byte
-	err := c.QueryRow(`SELECT scene_id, job, source_path, format, digest, sample_rate, channels,
-		frames, duration_ms, peak, downmixed_peak, revision FROM recording_takes WHERE id = ?`, id).
+	err := c.QueryRow(`SELECT t.scene_id, t.job, t.source_path, t.format, t.digest, t.sample_rate, t.channels,
+		t.frames, t.duration_ms, t.peak, t.downmixed_peak, t.revision FROM recording_takes t WHERE t.id = ?`, id).
 		Scan(&scene, &take.Job, &path, &take.Format, &take.Digest, &take.SampleRate, &take.Channels,
 			&take.Frames, &take.DurationMS, &take.Peak, &take.DownmixedPeak, &take.revision)
+	if err != nil {
+		return Take{}, err
+	}
 	take.Scene, take.SourcePath = ScenePrefix+scene, string(path)
 	if take.isAudition() {
 		take.Origin = "verified_audition"
 	}
-	return take, err
+	if c.hasProviderRecordings {
+		err := c.QueryRow(`SELECT provider, job_ref FROM provider_recording_takes WHERE take_id = ?`, id).
+			Scan(&take.Provider, &take.ProviderJob)
+		switch {
+		case err == nil:
+			take.Origin = "provider"
+		case !errors.Is(err, sql.ErrNoRows):
+			return Take{}, err
+		}
+	}
+	return take, nil
 }
 
 func (t Take) originalName() string { return recordingMediaName(t.Digest, t.Format) }

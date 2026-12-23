@@ -575,6 +575,15 @@ Persist nonnegative cumulative project limit in integer USD micros, default zero
 ### CUE-189
 A grant MUST bind project, request digest, provider, exact permitted attachments, amount, reason and expiry. Reject stale or foreign quotes, insufficient reservation, expired grants or missing authority. Require explicit acknowledgment of unknown rates. Creating a grant alone never initiates an attempt. Expose no grant-minting or submission capability to hosted code. Bind each attachment to its permission revision independently of the audio digest. Saved copies inherit no usable grant or budget.
 
+### CUE-190
+Before sending, Cue MUST revalidate quote, grant, attachment permission, policy, request fingerprint and available budget. Require OPENROUTER_API_KEY for new live work. On failure report the specific blocker with no POST or new hold. A provider-side cap is optional. A committed edit cannot trigger submission. Withdrawal invalidates affected outstanding quotes and grants even if identical bytes are later authorized again. Identify the affected voice and how to recast. Preserve unrelated permission and billing records.
+
+### CUE-191
+After durably reserving, Cue MUST send one POST to https://openrouter.ai/api/v1/audio/speech with Bearer authentication and only the exact compiled body. Use the same adapter for the built binary and RunWith. Demonstrate delivery only through an intercepted transport. Capture X-Generation-Id when supplied and explicitly record its absence otherwise. Retain provider, job, estimate and request identity. No credentials in output, history or receipts.
+
+### CUE-192
+Persist a verified, nonsilent MP3 and receipt before marking ready. Reopen as a playable take or casting/test result with provenance. Preserve prior selections and all component decisions. A new scene with no prior selection uses its matching take. Wrong content, invalid bytes, redirects and interrupted responses MUST NOT become ready or overwrite earlier files.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1444,3 +1453,9 @@ A grant MUST bind project, request digest, provider, exact permitted attachments
 - spend-policy: A known-rate grant requires a reservation at least as large as the quoted estimate. The larger suggested hold remains advisory. The project must have a positive limit and enough available funds for the requested reservation when the grant is issued.
 
 - spend-policy: A retained quote with attachments and no permission revisions must be refreshed before it can authorize a purchase.
+
+- openrouter-submit: An outstanding grant issued under delegated policy requires renewed producer authorization after the project switches to consultative policy.
+
+- openrouter-submit: `cue jobs` and `cue show JOB` expose `status`, with `ready` for a verified delivery. Job detail retains `job`, `provider`, `request_digest`, and `estimate_micros`, and links the playable result in `take`. `generation_id` is a string when the response includes `X-Generation-Id` and JSON null when it omits the header.
+
+- openrouter-submit: A submitted job starts as `reserved` and records `failed` when transport or delivery fails. Its hold stays pending until reconciliation, and the same quote or grant cannot create another attempt.
