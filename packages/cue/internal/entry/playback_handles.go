@@ -35,7 +35,8 @@ type playbackReceipt struct {
 	ExpiresAt      int64  `json:"expires_at"`
 	TakeRef        string `json:"take_ref,omitempty"` // Retained playback reference. Source is its project root.
 	PreparedReview bool   `json:"prepared_review,omitempty"`
-	PreviewDigest  string `json:"preview_digest,omitempty"` // Digest of the cached WAV.
+	PreviewDigest  string `json:"preview_digest,omitempty"` // Digest of the audition WAV.
+	retained       bool
 }
 
 func (r playbackReceipt) isReviewPage() bool {
@@ -140,13 +141,24 @@ func (h audioHandles) lookup(ref, override string) (playbackReceipt, *commandErr
 	if !cacheTokenID.MatchString(id) {
 		return playbackReceipt{}, invalid
 	}
-	cache := h.cacheDir()
-	if cache == "" {
-		return playbackReceipt{}, invalid
+	var data []byte
+	if cache := h.cacheDir(); cache != "" {
+		data, _ = os.ReadFile(filepath.Join(cache, id+".json"))
 	}
-	data, err := os.ReadFile(filepath.Join(cache, id+".json"))
+	if len(data) == 0 {
+		receipt, diagnostic := retainedAuditionReceipt(ref, override)
+		switch {
+		case diagnostic != nil:
+			return playbackReceipt{}, diagnostic
+		case receipt.retained:
+			return h.unexpired(ref, receipt)
+		default:
+			return playbackReceipt{}, invalid
+		}
+	}
 	var receipt playbackReceipt
-	if err != nil || json.Unmarshal(data, &receipt) != nil ||
+
+	if json.Unmarshal(data, &receipt) != nil ||
 		!filepath.IsAbs(string(receipt.Source)) || len(receipt.Digest) != 64 ||
 		(receipt.TakeRef != "" && (receipt.Identity == nil || !project.IsRetainedPlaybackRef(receipt.TakeRef))) ||
 		receipt.SourceSampleRate <= 0 || receipt.StartFrame < 0 || receipt.EndFrame <= receipt.StartFrame ||
@@ -167,6 +179,10 @@ func (h audioHandles) lookup(ref, override string) (playbackReceipt, *commandErr
 		receipt.Stage != "" && receipt.Stage != project.RawReviewStage && receipt.Stage != project.EditReviewStage && receipt.Stage != project.SoundStage && receipt.Stage != project.MixReviewStage && receipt.Stage != project.DeliveryReviewStage {
 		return playbackReceipt{}, invalid
 	}
+	return h.unexpired(ref, receipt)
+}
+
+func (h audioHandles) unexpired(ref string, receipt playbackReceipt) (playbackReceipt, *commandError) {
 	if h.now().UnixMilli() >= receipt.ExpiresAt {
 		hint := "Run cue listen on the source file to obtain a new handle."
 		if receipt.TakeRef != "" {

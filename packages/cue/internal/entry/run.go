@@ -654,6 +654,12 @@ func show(p *project.Project, args, next []string) (any, error) {
 		at = args[3]
 	}
 	switch {
+	case strings.HasPrefix(ref, project.SavedCopyPrefix):
+		identity, copy, err := p.ShowSavedCopy(ref)
+		return struct {
+			projectResult
+			project.SavedCopy
+		}{projectResult{identity, scopedArgs(copy.Path, "next")}, copy}, err
 	case strings.HasPrefix(ref, project.SoundPrefix):
 		identity, sound, err := p.ShowSound(ref)
 		return soundResult{projectResult{identity, scopedArgs(p.RootPath(), "listen", ref)}, sound}, err
@@ -878,6 +884,14 @@ func scopedArgs(override string, args ...string) []string {
 func projectError(err error) *commandError {
 	message := err.Error()
 	switch {
+	case errors.Is(err, project.ErrSaveName):
+		return &commandError{Code: "INVALID_SAVE_NAME", Message: message, Hint: "Pass a bare name to cue run --save NAME FILE."}
+	case errors.Is(err, project.ErrSaveExists):
+		return &commandError{Code: "SAVE_NAME_EXISTS", Message: message, Hint: "Use cue show revision:NAME to open the existing copy, or choose another name."}
+	case errors.Is(err, project.ErrSaveMissing):
+		return &commandError{Code: "SAVED_COPY_NOT_FOUND", Message: message, Hint: "Use a name saved from this project with cue run --save."}
+	case errors.Is(err, project.ErrSaveEvidence):
+		return &commandError{Code: "SAVE_EVIDENCE_INVALID", Message: message, Hint: "Restore the referenced evidence to its original bytes and retry the save."}
 	case errors.Is(err, project.ErrStaleRunBase):
 		return &commandError{Code: "STALE_RUN_BASE", Message: message, Hint: "Run a fresh preview against the current revision before saving alternatives or applying."}
 	case errors.Is(err, project.ErrProposalMissing):

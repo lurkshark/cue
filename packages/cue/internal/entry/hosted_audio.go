@@ -40,6 +40,20 @@ func auditionReceipts(auditions []hosted.Audition, now time.Time) []auditionRece
 	return receipts
 }
 
+func retainedRunAuditions(receipts []auditionReceipt, auditions []hosted.Audition) []project.RunAudition {
+	result := make([]project.RunAudition, len(receipts))
+	for i, reply := range receipts {
+		result[i] = project.RunAudition{
+			RetainedAudition: project.RetainedAudition{
+				Handle: reply.Handle, Label: reply.Label, SourceDigest: reply.Digest, Stage: reply.Stage,
+				StartFrame: reply.StartFrame, EndFrame: reply.EndFrame, ExpiresAt: reply.ExpiresAt,
+			},
+			Audio: auditions[i].Audio,
+		}
+	}
+	return result
+}
+
 func (h audioHandles) saveAuditions(p *project.Project, identity project.Identity, receipts []auditionReceipt, auditions []hosted.Audition, deadline time.Time) (func(), *commandError) {
 	var saved []string
 	cleanup := func() {
@@ -123,8 +137,48 @@ func (r playbackReceipt) checkAuditionScope(handle, override string) *commandErr
 		Message: "This audition belongs to a different project.", Hint: "Reopen the project that issued the handle or repeat the audition command."}
 }
 
+func retainedAuditionReceipt(ref, override string) (playbackReceipt, *commandError) {
+	p, err := project.Resolve(override)
+	if err != nil {
+		return playbackReceipt{}, nil
+	}
+	defer p.Close()
+	id, audition, err := p.RetainedAudition(ref)
+	if errors.Is(err, project.ErrAuditionMissing) {
+		return playbackReceipt{}, nil
+	}
+	if err != nil || audition.StartFrame < 0 || audition.EndFrame <= audition.StartFrame ||
+		audition.EndFrame-audition.StartFrame > hosted.MaxAuditionFrames || len(audition.WAVDigest) != 64 {
+		return playbackReceipt{}, staleAudition(ref)
+	}
+	return playbackReceipt{
+		listenResult: listenResult{
+			Identity: &id, Label: audition.Label, Digest: audition.SourceDigest, Stage: audition.Stage,
+			StartFrame: audition.StartFrame, EndFrame: audition.EndFrame,
+			DurationMS:       media.DurationMS(audition.EndFrame-audition.StartFrame, media.StereoRate),
+			SourceSampleRate: media.StereoRate, SampleRate: media.StereoRate, Channels: 2, Guidance: listenGuidance,
+		},
+		Source: []byte(p.RootPath()), PreviewDigest: audition.WAVDigest, ExpiresAt: audition.ExpiresAt, retained: true,
+	}, nil
+}
+
+func (h audioHandles) openAudition(r playbackReceipt, handle string) (*os.File, error) {
+	if !r.retained {
+		return media.OpenAudio(h.auditionPath(handle))
+	}
+	p, err := project.Resolve(string(r.Source))
+	if err != nil {
+		return nil, err
+	}
+	defer p.Close()
+	if p.ID() != r.Project {
+		return nil, project.ErrAuditionMissing
+	}
+	return p.OpenRetainedAudition(r.PreviewDigest)
+}
+
 func (h audioHandles) auditionWindow(r playbackReceipt, handle string) (media.Window, *commandError) {
-	file, err := media.OpenAudio(h.auditionPath(handle))
+	file, err := h.openAudition(r, handle)
 	if err != nil {
 		return media.Window{}, staleAudition(handle)
 	}

@@ -29,7 +29,7 @@ func collectionFromReport(report hosted.Report) (reportCollection, bool) {
 	return c, len(c.Values) > 1
 }
 
-func (h reportPages) receipt(p *project.Project, identity project.Identity, mode string, reports []hosted.Report, audio []auditionReceipt, impact *project.ImpactSummary, commit *project.RunReceipt, candidates []project.ProposalSummary, limits hosted.Limits, deadline time.Time) (json.RawMessage, *commandError) {
+func (h reportPages) receipt(root string, identity project.Identity, mode string, reports []hosted.Report, audio []auditionReceipt, impact *project.ImpactSummary, commit *project.RunReceipt, candidates []project.ProposalSummary, limits hosted.Limits, deadline time.Time) (json.RawMessage, *commandError) {
 	values := make([]json.RawMessage, len(reports))
 	var result any
 	if mode == "eval" {
@@ -37,6 +37,10 @@ func (h reportPages) receipt(p *project.Project, identity project.Identity, mode
 	} else {
 		for i, report := range reports {
 			values[i] = report.JSON
+		}
+		var next []string
+		if mode == "save" {
+			next = scopedArgs(root, "next")
 		}
 		result = struct {
 			project.Identity
@@ -46,7 +50,8 @@ func (h reportPages) receipt(p *project.Project, identity project.Identity, mode
 			Receipt    *project.RunReceipt       `json:"receipt,omitempty"`
 			Audio      []auditionReceipt         `json:"audio,omitempty"`
 			Candidates []project.ProposalSummary `json:"candidates,omitempty"`
-		}{identity, mode, values, impact, commit, audio, candidates}
+			NextArgs   []string                  `json:"next_args,omitempty"`
+		}{identity, mode, values, impact, commit, audio, candidates, next}
 	}
 	raw, err := json.Marshal(result)
 	if err != nil {
@@ -67,7 +72,7 @@ func (h reportPages) receipt(p *project.Project, identity project.Identity, mode
 	} else {
 		now = h.now()
 	}
-	snapshot := reportSnapshot{Identity: identity, Root: []byte(p.RootPath()),
+	snapshot := reportSnapshot{Identity: identity, Root: []byte(root),
 		ExpiresAt: now.Add(reportPageLifetime).UnixMilli(), Budget: limits.ResultBytes,
 		Collections: make(map[int]reportCollection)}
 	ref := func(i int) string { return reportPagePrefix + id + ":" + strconv.Itoa(i) }

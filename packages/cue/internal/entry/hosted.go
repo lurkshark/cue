@@ -1,7 +1,6 @@
 package entry
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -31,7 +30,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 			return nil, diagnostic
 		}
 		input = request.path
-		argumentBytes += len(input) + len(request.key) + len(request.reason)
+		argumentBytes += len(input) + len(request.key) + len(request.reason) + len(request.save)
 		for _, operand := range request.arguments {
 			argumentBytes += len(operand)
 		}
@@ -58,6 +57,12 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		return nil, diagnostic
 	}
 	defer p.Close()
+
+	if request.save != "" {
+		if err := p.CheckSaveName(request.save); err != nil {
+			return nil, projectCommandError(err)
+		}
+	}
 
 	var source []byte
 	named := mode == "run" && namedRecipeRef(input)
@@ -92,7 +97,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		if err != nil {
 			return nil, scriptError(err)
 		}
-		result, diagnostic := pages.receipt(p, view.Identity, mode, []hosted.Report{value}, nil, nil, nil, nil, limits, deadline)
+		result, diagnostic := pages.receipt(p.RootPath(), view.Identity, mode, []hosted.Report{value}, nil, nil, nil, nil, limits, deadline)
 		if diagnostic != nil {
 			return nil, diagnostic
 		}
@@ -106,7 +111,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		if err != nil {
 			return nil, recipeCommandError(err, deadline)
 		}
-		if strings.HasPrefix(input, builtinRecipePrefix) && (request.apply || request.propose) {
+		if strings.HasPrefix(input, builtinRecipePrefix) && (request.apply || request.propose || request.save != "") {
 			return nil, &commandError{Code: "RUN_MODE_CONFLICT", Subject: input, Message: "This built-in runs in preview mode.",
 				Hint: "Run cue run @builtin/review-joins --arg scene=ID."}
 		}
@@ -154,10 +159,10 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		return nil, diagnostic
 	}
 
+	if len(dependencies) != 0 {
+		inputs.Imports = dependencies
+	}
 	if request.apply {
-		if len(dependencies) != 0 {
-			inputs.Imports = dependencies
-		}
 		saved, err := view.RunRetry(inputs)
 		if err != nil {
 			return nil, hostedRunError(err, deadline)
@@ -168,7 +173,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	}
 
 	working := view.WorkingCopy()
-	output, err := hosted.Run(view, working, script, header, arguments, caller, request.apply, limits, deadline, editorial)
+	output, err := hosted.Run(view, working, script, header, arguments, caller, request.apply || request.save != "", limits, deadline, editorial)
 	if err != nil {
 		return nil, scriptError(err)
 	}
@@ -195,12 +200,12 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	}
 	view.Close()
 	handles := audioHandles(pages)
-	if !request.apply {
+	if !request.apply && request.save == "" {
 		var audio []auditionReceipt
 		if len(output.Auditions) != 0 {
 			audio = auditionReceipts(output.Auditions, pages.now())
 		}
-		result, diagnostic := pages.receipt(p, view.Identity, "preview", output.Reports, audio, &impact, nil, nil, limits, deadline)
+		result, diagnostic := pages.receipt(p.RootPath(), view.Identity, "preview", output.Reports, audio, &impact, nil, nil, limits, deadline)
 		if diagnostic != nil {
 			return nil, diagnostic
 		}
@@ -214,26 +219,31 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		return nil, scriptError(err)
 	}
 	now := pages.now()
-	commit := working.PrepareCommit(inputs, now.UnixMilli())
 	audio := auditionReceipts(output.Auditions, now)
+	auditions := retainedRunAuditions(audio, output.Auditions)
+	if request.save != "" {
+		copy := working.PrepareSave(request.save, inputs, now.UnixMilli())
+		receipt := copy.Receipt()
+		encoded, diagnostic := pages.receipt(copy.Path, copy.ResultIdentity(), "save", output.Reports, audio, &impact, &receipt, nil, limits, deadline)
+		if diagnostic != nil {
+			return nil, diagnostic
+		}
+		if err := copy.Commit(ctx, encoded, auditions); err != nil {
+			return nil, hostedRunError(err, deadline)
+		}
+		return encoded, nil
+	}
+
+	commit := working.PrepareCommit(inputs, now.UnixMilli())
 	receipt := commit.Receipt()
 	identity := commit.ResultIdentity()
-	encoded, diagnostic := pages.receipt(p, identity, "apply", output.Reports, audio, &impact, &receipt, nil, limits, deadline)
+	encoded, diagnostic := pages.receipt(p.RootPath(), identity, "apply", output.Reports, audio, &impact, &receipt, nil, limits, deadline)
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
-	cleanup, diagnostic := handles.saveAuditions(p, identity, audio, output.Auditions, deadline)
-	if diagnostic != nil {
-		return nil, diagnostic
-	}
-	result, err := commit.Commit(ctx, encoded)
+	result, err := commit.Commit(ctx, encoded, auditions)
 	if err != nil {
-		cleanup()
 		return nil, hostedRunError(err, deadline)
-	}
-	if !bytes.Equal(result, encoded) {
-		// A concurrent retry may have committed first and saved its own handles.
-		cleanup()
 	}
 	// The transaction handles the deadline before publication. After a successful
 	// commit, return its receipt even if encoding or scheduling used the last of the time budget.
@@ -241,15 +251,15 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 }
 
 type scriptRun struct {
-	path, key, reason string
-	apply, propose    bool
-	arguments         []string
+	path, key, reason, save string
+	apply, propose          bool
+	arguments               []string
 }
 
 func parseScriptRun(args []string) (scriptRun, *commandError) {
 	var run scriptRun
 	usage := func(message string) (scriptRun, *commandError) {
-		return scriptRun{}, &commandError{Code: "USAGE", Message: message, Hint: "Use cue run [--propose | --apply --key KEY --reason TEXT] FILE|-|@project/NAME [--arg KEY=VALUE]. Supply a nonblank key and reason to apply."}
+		return scriptRun{}, &commandError{Code: "USAGE", Message: message, Hint: "Use cue run [--save NAME | --propose | --apply --key KEY --reason TEXT] FILE|-|@project/NAME [--arg KEY=VALUE]. Supply a nonblank key and reason to apply."}
 	}
 	var keySet, reasonSet bool
 	for i := 0; i < len(args); i++ {
@@ -264,6 +274,12 @@ func parseScriptRun(args []string) (scriptRun, *commandError) {
 				return usage("Supply --propose once.")
 			}
 			run.propose = true
+		case "--save":
+			if run.save != "" || i+1 >= len(args) || args[i+1] == "" || strings.HasPrefix(args[i+1], "--") {
+				return usage("Supply --save with one project-copy name.")
+			}
+			i++
+			run.save = args[i]
 		case "--arg":
 			if i+1 >= len(args) {
 				diagnostic := recipeError(fmt.Errorf("%w: use --arg KEY=VALUE", project.ErrRecipeArgument))
@@ -294,8 +310,8 @@ func parseScriptRun(args []string) (scriptRun, *commandError) {
 	if run.path == "" {
 		return usage("Expected one file path, registered recipe reference, or - for stdin.")
 	}
-	if run.apply && run.propose {
-		return usage("Choose one of --apply or --propose.")
+	if run.apply && run.propose || run.save != "" && (run.apply || run.propose) {
+		return usage("Choose one of --apply, --propose, or --save.")
 	}
 	if !run.apply && (keySet || reasonSet) {
 		return usage("--key and --reason require --apply.")

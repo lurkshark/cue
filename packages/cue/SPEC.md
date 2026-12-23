@@ -449,6 +449,18 @@ Provide pure setting factories with explicit imports. Load from project librarie
 ### CUE-147
 Intersect declared, caller and mode capabilities for project.read, audio.render and project.edit. An import cannot widen privileges. A pinned review-joins built-in MUST list and audition actual join contexts without applying changes. Project recipes cannot shadow built-ins.
 
+### CUE-148
+Explicit save MUST create a named copy with staged local content, frozen provenance and reusable audio while preserving its parent. A new process MUST discover the copy as its own project. Further edits, choices, hearing notes and approvals in either copy cannot alter the other. No inherited live grant or duplicated spendable balance.
+
+### CUE-149
+Reject existing names, invalid paths, conflicting modes and failed or canceled recipes without publishing partial copies. Reading immutable data from the copy MUST remain possible when working independently of parent state. Exclude unreferenced temporary previews, credentials and disposable caches. Saving a staged correction requires the same authority as applying it.
+
+### CUE-150
+A saved copy MUST preserve decisions, approvals, hearing notes, issue history, verified cited audio, retained direct auditions and pinned recipe versions. Validate referenced evidence before exposing the copy. Corrupt or missing evidence fails the save with the affected reference. Staged edits invalidate only the dependent reviews in the child. Exclude unrelated scratch material.
+
+### CUE-151
+Copy pending comparisons with their complete frozen evidence. Applicable choices MUST receive child-local identities bound to the same inputs, authority requirements and original expiry. Remap local references without accepting parent IDs. Show invalidated choices as stale. Neither saving nor applying in the child changes parent selection or proposal state.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1136,3 +1148,17 @@ Intersect declared, caller and mode capabilities for project.read, audio.render 
 - safe-treatments: A malformed caller grant returns `INVALID_HOST_CAPABILITIES`. A change to the caller's effective restriction changes the apply request identity, and a run without `project.read` returns an empty impact summary.
 
 - safe-treatments: The built-in runs in preview mode and uses the existing 3,500 ms join audition window. New edits retain their splice boundaries, and earlier edits recover join positions from adjacent contributors in their stored timing map.
+
+- save-working-copy: `cue show revision:NAME` reports the saved project's absolute root in `path`, which a caller can use as its working directory or pass to `--project`.
+
+- save-working-copy: A retained direct audition can be replayed in the saved project through its original `audio:` reference during the original lifetime.
+
+- save-working-copy: For change 0076, `cue budget` exposes `limit_micros`, `available_micros`, and `held_micros` as top-level integer USD micros, including explicit zeroes. `cue grant` exposes the issued grant in top-level `id`.
+
+- save-working-copy: For change 0071, `cue estimate SCENE` exposes per-job quote information in `jobs`. Eligible rows include the submit-ready ID in `quote`, the compiled fingerprint in `request_digest`, the route in `provider` (such as `openrouter`), and the suggested hold in integer USD micros in `reserve_micros`.
+
+- save-working-copy: For change 0077, passing a grant from another project to `cue submit` returns `GRANT_NOT_FOUND` with the supplied grant ID in `error.subject`.
+
+- save-working-copy: A named copy lives at `revisions/NAME` beneath its parent. Names use the catalog ID format, and the copy has its own project marker and catalog.
+
+- save-working-copy: Save copies verified retained media byte-for-byte into the child. A save without content edits preserves the captured content revision, and the child has a new project ID in every save.

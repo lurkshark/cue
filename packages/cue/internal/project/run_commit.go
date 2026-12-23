@@ -118,7 +118,7 @@ func (c RunCommit) Receipt() RunReceipt      { return c.receipt }
 
 // Commit atomically publishes the working copy and its bounded result. The
 // starting read transaction must be released before opening the write catalog.
-func (c RunCommit) Commit(ctx context.Context, result []byte) ([]byte, error) {
+func (c RunCommit) Commit(ctx context.Context, result []byte, auditions []RunAudition) ([]byte, error) {
 	p := c.work.project
 	tx, err := p.beginCatalogContext(ctx, catalogWrite)
 	if err != nil {
@@ -168,6 +168,9 @@ func (c RunCommit) Commit(ctx context.Context, result []byte) ([]byte, error) {
 		if err := c.writeChanges(tx, interview, repairs, &published); err != nil {
 			return nil, err
 		}
+	}
+	if err := p.writeRunAuditions(tx, auditions, &published); err != nil {
+		return nil, err
 	}
 	if !tx.hasRunReceipts {
 		if _, err := tx.Exec(runReceiptsSchema); err != nil {
