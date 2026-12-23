@@ -1,6 +1,7 @@
 ---
+audit_rounds: 1
 module: cue
-phase: audit
+phase: evals
 run: 20261223T011807-04ce70b537d5b230c0594d55
 ---
 
@@ -38,7 +39,11 @@ Verify MUST report corrupted entries. A hit with missing or corrupted data MUST 
 - `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(154|155)_' -count=1 -v` compiled and produced four expected fail-first results. Both CUE-154 tests reached a valid program manifest without cache metrics. Both CUE-155 tests reached the cache command and received `USAGE`.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify render-reuse` passed the evals phase. Fireweed reported existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
 - Implementation can extend the disposable entry command and help files and the project program spool and chapter-loading paths in `program_artifact.go` and `program.go`. The retained facade already builds and dispatches its usage fallback, so no stub is needed.
+## Audit
+
+- CUE-154: "Key on exact media, edits, settings and renderer version." - No assertion checks that changing only the renderer version prevents reuse of artifacts cached by the previous version.
 ## Provenance
 
 - evals 2026-12-23T01:27:21.283755Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1019 failing=4 passing=1013
+- audit 2026-12-23T01:27:51.853204Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
