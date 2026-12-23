@@ -33,6 +33,8 @@ type Production struct {
 	DeliveryReview     []ReviewCoverage
 	ReusableRecordings []Performance
 	Strategies         []StrategySummary
+	Budget             SpendBudget
+	SpendAttempts      []SpendAttempt
 }
 
 func (p Production) FirstSource() string {
@@ -109,6 +111,12 @@ func (p *Project) production(mode ProductionView, now time.Time) (Production, er
 		return state, err
 	}
 	if mode == ProductionResume {
+		if state.Budget, err = tx.spendBudget(); err != nil {
+			return state, err
+		}
+		if state.SpendAttempts, err = tx.spendAttempts(); err != nil {
+			return state, err
+		}
 		state.RevisionRequest, err = view.firstRevisionRequest()
 		if err != nil {
 			return state, err

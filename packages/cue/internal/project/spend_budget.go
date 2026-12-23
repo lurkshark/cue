@@ -161,23 +161,28 @@ func (p *Project) SpendAttempts() (Identity, []SpendAttempt, error) {
 	if err != nil {
 		return Identity{}, nil, err
 	}
+	attempts, err := tx.spendAttempts()
+	return identity, attempts, err
+}
+
+func (tx *catalogTx) spendAttempts() ([]SpendAttempt, error) {
 	attempts := []SpendAttempt{}
 	if tx == nil || !tx.hasSpendLedger {
-		return identity, attempts, nil
+		return attempts, nil
 	}
-	rows, err := tx.Query(tx.spendAttemptQuery()+` WHERE a.project_id = ? ORDER BY a.position`, identity.Project)
+	rows, err := tx.Query(tx.spendAttemptQuery()+` WHERE a.project_id = ? ORDER BY a.position`, tx.projectID)
 	if err != nil {
-		return Identity{}, nil, err
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		attempt, err := scanSpendAttempt(rows)
 		if err != nil {
-			return Identity{}, nil, err
+			return nil, err
 		}
 		attempts = append(attempts, attempt)
 	}
-	return identity, attempts, rows.Err()
+	return attempts, rows.Err()
 }
 
 func (p *Project) ShowSpendAttempt(ref string) (Identity, SpendAttempt, error) {

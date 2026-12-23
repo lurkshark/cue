@@ -605,6 +605,12 @@ Cue MUST use an authenticated GET to https://openrouter.ai/api/v1/generation?id=
 ### CUE-199
 An explicitly verified manual charge MUST settle a missing ID, fal job or uncertain attempt once, including a confirmed zero. Reject conflicting settlement, missing reason and invalid amount. Replace the hold with the actual charge and show excess per job and in aggregate without double counting. Preserve uncertainty about delivery separately. A recovered delivery without a provider ID MUST skip remote lookup and offer manual settlement while remaining playable. Until settlement retain its full hold.
 
+### CUE-200
+Cue MUST attempt each unsettled OpenRouter remote ID, persist successes immediately and report skipped and outstanding jobs. Zero wait means one pass. Retry only billing GETs for delayed metadata, 404, 429 and transient server errors within one shared bounded deadline. A settled retry performs no request.
+
+### CUE-201
+Report holds, charges, overruns and actionable recovery from the same ledger in hosted summaries and resume guidance. A zeroed project MUST still permit reconciliation. Neither remote lookup errors nor an interrupted batch release unresolved funds.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1498,3 +1504,15 @@ An explicitly verified manual charge MUST settle a missing ID, fal job or uncert
 - settle-charges: OpenRouter billing accepts a JSON number or a string using JSON number syntax, including decimal exponent notation. Both the charge and the confirmed project total must fit in signed 64-bit micros.
 
 - settle-charges: An OpenRouter job with a retained generation ID uses `sync-cost` for initial settlement. An uncertain attempt also accepts a verified manual charge.
+
+- pending-billing: A pending batch returns job rows in `settled`, `skipped`, and `outstanding`. `settled` lists newly confirmed charges, `skipped` includes previously settled jobs and jobs without an eligible remote ID, and `outstanding` lists every still-unsettled job, including those skipped for manual settlement. An individual lookup failure or a batch deadline still returns the partial receipt.
+
+- pending-billing: Valid OpenRouter records whose cost is absent or null can be delayed metadata. A mismatched generation ID or malformed non-null amount is an invalid record and does not qualify for a timed retry.
+
+- pending-billing: `project.budget()` returns the budget fields as a dictionary and `project.jobs()` returns the ledger rows in recorded order. `cue next` exposes the corresponding `budget` and `jobs` under `billing` when there is billing activity, alongside the production handoff.
+
+- pending-billing: Unsettled job rows in hosted and resume summaries expose scoped `next_args`. Use `sync-cost JOB` for a remote lookup and `charge JOB <micros> --reason <verification reason>` when manual settlement is required.
+
+- pending-billing: The batch accepts whole seconds for `--wait` and defaults to zero. Timed batches make an initial pass in ledger order and pause 250 ms between retry rounds, with HTTP 500, 502, 503, and 504 treated as transient server errors.
+
+- pending-billing: Batch receipts list jobs in ledger order and include the latest lookup diagnostic for each outstanding job whose lookup failed.

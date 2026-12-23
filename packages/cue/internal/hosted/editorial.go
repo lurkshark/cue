@@ -41,6 +41,33 @@ func editorialQuery(name string, read func(*object, string, string) (any, error)
 	}
 }
 
+func billingQuery(name string, read func(*object) (any, error)) func(*object) (starlark.Value, error) {
+	return func(o *object) (starlark.Value, error) {
+		return bind(o, name, func(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			if err := starlark.UnpackArgs(b.Name(), args, kwargs); err != nil {
+				return nil, err
+			}
+			value, err := read(o)
+			if err != nil {
+				return nil, &Error{Operation: b.Name(), Err: err}
+			}
+			return summaryValue(thread, value)
+		})
+	}
+}
+
+func budgetQuery(o *object) (any, error) {
+	return o.view().Budget()
+}
+
+func jobsQuery(o *object) (any, error) {
+	attempts, err := o.view().SpendAttempts()
+	if err != nil {
+		return nil, err
+	}
+	return cliargs.BillingJobs(o.host.editorial.Root, attempts), nil
+}
+
 func statusQuery(o *object, scene, target string) (any, error) {
 	view := o.view()
 	next := editorialArgs(o.host.editorial.Override, "next")

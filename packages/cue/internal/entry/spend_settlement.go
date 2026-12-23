@@ -15,11 +15,13 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/lurkshark/cue/packages/cue/internal/cliargs"
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
 const (
 	syncCostUsage     = "cue [--project DIR] sync-cost JOB"
+	syncPendingUsage  = "cue [--project DIR] sync-cost --pending [--wait SECONDS]"
 	chargeUsage       = "cue [--project DIR] charge JOB MICROS --reason TEXT"
 	openRouterBilling = "https://openrouter.ai/api/v1/generation"
 	billingDeadline   = 5 * time.Second
@@ -39,8 +41,11 @@ func chargeCommand(p *project.Project, override string, args []string) (any, *co
 }
 
 func syncCostCommand(override string, args []string, getenv func(string) string, transport http.RoundTripper) (any, *commandError) {
+	if len(args) != 0 && args[0] == "--pending" {
+		return syncPendingCommand(override, args[1:], getenv, transport)
+	}
 	if len(args) != 1 || !strings.HasPrefix(args[0], project.JobPrefix) {
-		return nil, &commandError{Code: "USAGE", Message: "Sync-cost requires one provider job reference.", Hint: syncCostUsage}
+		return nil, &commandError{Code: "USAGE", Message: "Supply one provider job reference or --pending.", Hint: syncCostUsage + " or " + syncPendingUsage}
 	}
 	p, diagnostic := resolveProject(override)
 	if diagnostic != nil {
@@ -66,38 +71,47 @@ func syncCostCommand(override string, args []string, getenv func(string) string,
 		return struct {
 			Error    *commandError `json:"error"`
 			NextArgs []string      `json:"next_args"`
-		}{diagnostic, scopedArgs(override, "charge", ref, "<micros>", "--reason", "<verification reason>")}, diagnostic
+		}{diagnostic, cliargs.BillingNextArgs(override, attempt)}, diagnostic
 	}
-	key := openRouterKey(getenv)
-	if key == "" {
-		return nil, &commandError{Code: "OPENROUTER_AUTH_REQUIRED", Subject: ref, Message: "OpenRouter billing requires an API key.",
-			Hint: "Set OPENROUTER_API_KEY in the environment and retry cue sync-cost " + ref + "."}
+	ctx, cancel := context.WithTimeout(context.Background(), billingDeadline)
+	defer cancel()
+	micros, failure := fetchOpenRouterCost(ctx, transport, openRouterKey(getenv), ref, generationID)
+	if failure != nil {
+		return nil, failure.commandError
 	}
-	micros, diagnostic := fetchOpenRouterCost(transport, key, ref, generationID)
-	if diagnostic != nil {
-		return nil, diagnostic
-	}
-	identity, attempt, err = p.ConfirmOpenRouterCost(ref, generationID, micros)
+	identity, attempt, _, err = p.ConfirmOpenRouterCost(ref, generationID, micros)
 	if err != nil {
 		return nil, projectCommandError(err)
 	}
 	return providerJobResult(identity, attempt, next), nil
 }
 
-func fetchOpenRouterCost(transport http.RoundTripper, key, ref, generationID string) (int64, *commandError) {
-	failure := func(code, message string) (int64, *commandError) {
-		return 0, &commandError{Code: code, Message: message, Subject: ref,
-			Hint: "Check the OpenRouter billing record and retry cue sync-cost " + ref + "."}
+type billingLookupError struct {
+	*commandError
+	retryable bool
+}
+
+func fetchOpenRouterCost(ctx context.Context, transport http.RoundTripper, key, ref, generationID string) (int64, *billingLookupError) {
+	retryHint := "Check the OpenRouter billing record and retry cue sync-cost " + ref + "."
+	failure := func(code, message string, retryable bool) (int64, *billingLookupError) {
+		return 0, &billingLookupError{&commandError{Code: code, Message: message, Subject: ref, Hint: retryHint}, retryable}
+	}
+	if ctx.Err() != nil {
+		return failure("OPENROUTER_BILLING_TIMEOUT", "The OpenRouter billing deadline expired.", false)
+	}
+	if key == "" {
+		return 0, &billingLookupError{commandError: &commandError{
+			Code: "OPENROUTER_AUTH_REQUIRED", Subject: ref, Message: "OpenRouter billing requires an API key.",
+			Hint: "Set OPENROUTER_API_KEY in the environment and retry cue sync-cost " + ref + ".",
+		}}
 	}
 	if transport == nil {
-		return failure("OPENROUTER_BILLING_UNAVAILABLE", "OpenRouter billing requires an HTTP transport.")
+		return failure("OPENROUTER_BILLING_UNAVAILABLE", "OpenRouter billing requires an HTTP transport.", false)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), billingDeadline)
-	defer cancel()
 	endpoint := openRouterBilling + "?" + url.Values{"id": {generationID}}.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return failure("OPENROUTER_BILLING_UNAVAILABLE", "Cue could not prepare the billing request.")
+		return failure("OPENROUTER_BILLING_UNAVAILABLE", "Cue could not prepare the billing request.", false)
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	// A direct exchange keeps authentication on the configured endpoint.
@@ -107,25 +121,27 @@ func fetchOpenRouterCost(transport http.RoundTripper, key, ref, generationID str
 	}
 	switch {
 	case ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded):
-		return failure("OPENROUTER_BILLING_TIMEOUT", "The OpenRouter billing request timed out.")
+		return failure("OPENROUTER_BILLING_TIMEOUT", "The OpenRouter billing request timed out.", false)
 	case err != nil || resp == nil:
-		return failure("OPENROUTER_BILLING_UNAVAILABLE", "Cue could not reach the OpenRouter billing endpoint.")
+		return failure("OPENROUTER_BILLING_UNAVAILABLE", "Cue could not reach the OpenRouter billing endpoint.", false)
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return 0, &commandError{Code: "OPENROUTER_AUTH_REJECTED", Subject: ref, Message: "OpenRouter rejected billing authentication.",
-			Hint: "Check OPENROUTER_API_KEY and retry cue sync-cost " + ref + "."}
+		return 0, &billingLookupError{commandError: &commandError{
+			Code: "OPENROUTER_AUTH_REJECTED", Subject: ref, Message: "OpenRouter rejected billing authentication.",
+			Hint: "Check OPENROUTER_API_KEY and retry cue sync-cost " + ref + ".",
+		}}
 	case resp.StatusCode != http.StatusOK:
-		return failure("OPENROUTER_BILLING_UNAVAILABLE", fmt.Sprintf("The OpenRouter billing endpoint returned HTTP %d.", resp.StatusCode))
+		return failure("OPENROUTER_BILLING_UNAVAILABLE", fmt.Sprintf("The OpenRouter billing endpoint returned HTTP %d.", resp.StatusCode), retryableBillingStatus(resp.StatusCode))
 	case resp.Body == nil:
-		return failure("OPENROUTER_INVALID_COST", "OpenRouter returned an empty billing response.")
+		return failure("OPENROUTER_INVALID_COST", "OpenRouter returned an empty billing response.", false)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, billingBodyLimit+1))
 	switch {
 	case ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded):
-		return failure("OPENROUTER_BILLING_TIMEOUT", "Reading the OpenRouter billing response timed out.")
+		return failure("OPENROUTER_BILLING_TIMEOUT", "Reading the OpenRouter billing response timed out.", false)
 	case len(body) > billingBodyLimit:
-		return failure("OPENROUTER_INVALID_COST", "The OpenRouter billing response exceeds 1 MiB.")
+		return failure("OPENROUTER_INVALID_COST", "The OpenRouter billing response exceeds 1 MiB.", false)
 	case err != nil || resp.ContentLength > 0 && int64(len(body)) != resp.ContentLength:
-		return failure("OPENROUTER_BILLING_UNAVAILABLE", "Cue could not read the complete OpenRouter billing response.")
+		return failure("OPENROUTER_BILLING_UNAVAILABLE", "Cue could not read the complete OpenRouter billing response.", false)
 	}
 	var id string
 	var amount json.Number
@@ -133,19 +149,32 @@ func fetchOpenRouterCost(transport http.RoundTripper, key, ref, generationID str
 	record := map[string]json.RawMessage{"id": nil, "total_cost": nil}
 	if !utf8.Valid(body) || !json.Valid(body) || !readBillingFields(body, data) ||
 		!readBillingFields(data["data"], record) || json.Unmarshal(record["id"], &id) != nil || id == "" {
-		return failure("OPENROUTER_INVALID_COST", "OpenRouter did not return a complete billing record.")
+		return failure("OPENROUTER_INVALID_COST", "OpenRouter did not return a complete billing record.", false)
 	}
 	if id != generationID {
-		return failure("OPENROUTER_BILLING_ID_MISMATCH", "The OpenRouter billing record identifies a different generation.")
+		return failure("OPENROUTER_BILLING_ID_MISMATCH", "The OpenRouter billing record identifies a different generation.", false)
+	}
+	if len(record["total_cost"]) == 0 || bytes.Equal(record["total_cost"], []byte("null")) {
+		return failure("OPENROUTER_INVALID_COST", "OpenRouter has yet to report total_cost for this generation.", true)
 	}
 	if json.Unmarshal(record["total_cost"], &amount) != nil {
-		return failure("OPENROUTER_INVALID_COST", "OpenRouter returned an invalid total_cost.")
+		return failure("OPENROUTER_INVALID_COST", "OpenRouter returned an invalid total_cost.", false)
 	}
 	micros, ok := decimalCostMicros(amount)
 	if !ok {
-		return failure("OPENROUTER_INVALID_COST", "OpenRouter returned an invalid or out-of-range total_cost.")
+		return failure("OPENROUTER_INVALID_COST", "OpenRouter returned an invalid or out-of-range total_cost.", false)
 	}
 	return micros, nil
+}
+
+func retryableBillingStatus(status int) bool {
+	switch status {
+	case http.StatusNotFound, http.StatusTooManyRequests, http.StatusInternalServerError,
+		http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	default:
+		return false
+	}
 }
 
 // readBillingFields collects exact fields from a validated JSON object and

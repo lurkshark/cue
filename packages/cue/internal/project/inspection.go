@@ -56,6 +56,14 @@ func (v *Inspection) Close() {
 	}
 }
 
+func (v *Inspection) Budget() (SpendBudget, error) {
+	return v.tx.spendBudget()
+}
+
+func (v *Inspection) SpendAttempts() ([]SpendAttempt, error) {
+	return v.tx.spendAttempts()
+}
+
 func (v *Inspection) Scenes() ([]InspectionScene, error) {
 	stored, err := v.tx.orderedScenes(true, v.edits != nil && len(v.edits.membership) != 0)
 	if err != nil {

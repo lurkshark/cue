@@ -34,40 +34,41 @@ func (p *Project) ChargeSpendAttempt(ref string, micros int64, reason string) (I
 	if strings.TrimSpace(reason) == "" {
 		return Identity{}, SpendAttempt{}, ErrChargeReason
 	}
-	return p.settleSpendAttempt(ref, micros, "", reason)
+	identity, attempt, _, err := p.settleSpendAttempt(ref, micros, "", reason)
+	return identity, attempt, err
 }
 
-// ConfirmOpenRouterCost applies a verified lookup to the generation it read.
-func (p *Project) ConfirmOpenRouterCost(ref, generationID string, micros int64) (Identity, SpendAttempt, error) {
+// ConfirmOpenRouterCost applies a verified lookup and reports whether it recorded a new charge.
+func (p *Project) ConfirmOpenRouterCost(ref, generationID string, micros int64) (Identity, SpendAttempt, bool, error) {
 	return p.settleSpendAttempt(ref, micros, generationID, "")
 }
 
-func (p *Project) settleSpendAttempt(ref string, micros int64, generationID, reason string) (Identity, SpendAttempt, error) {
+func (p *Project) settleSpendAttempt(ref string, micros int64, generationID, reason string) (Identity, SpendAttempt, bool, error) {
 	if micros < 0 {
-		return Identity{}, SpendAttempt{}, ErrSpendAmount
+		return Identity{}, SpendAttempt{}, false, ErrSpendAmount
 	}
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
-		return Identity{}, SpendAttempt{}, err
+		return Identity{}, SpendAttempt{}, false, err
 	}
 	if tx != nil {
 		defer tx.close()
 	}
 	identity, err := tx.identity(p.initial)
 	if err != nil {
-		return Identity{}, SpendAttempt{}, err
+		return Identity{}, SpendAttempt{}, false, err
 	}
 	attempt, err := tx.spendAttempt(ref)
 	if err != nil {
-		return Identity{}, SpendAttempt{}, err
+		return Identity{}, SpendAttempt{}, false, err
 	}
 	manual := reason != ""
 	if !manual && (generationID == "" || generationID != attempt.BillingGenerationID()) {
-		return Identity{}, SpendAttempt{}, sceneProblem(ErrChargeLookup, ref, "retry the billing lookup with the current job")
+		return Identity{}, SpendAttempt{}, false, sceneProblem(ErrChargeLookup, ref, "retry the billing lookup with the current job")
 	}
 	if manual {
 		if _, err := tx.Exec(manualChargeSchema); err != nil {
-			return Identity{}, SpendAttempt{}, err
+			return Identity{}, SpendAttempt{}, false, err
 		}
 	}
 	if attempt.ChargeMicros != nil {
@@ -75,36 +76,37 @@ func (p *Project) settleSpendAttempt(ref string, micros int64, generationID, rea
 		if manual {
 			err := tx.QueryRow(`SELECT reason FROM spend_manual_charges WHERE ref = ?`, ref).Scan(&savedReason)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return Identity{}, SpendAttempt{}, err
+				return Identity{}, SpendAttempt{}, false, err
 			}
 		}
 		if *attempt.ChargeMicros != micros || manual && savedReason != reason {
-			return Identity{}, SpendAttempt{}, sceneProblem(ErrChargeConflict, ref, "inspect the confirmed charge with cue show "+ref)
+			return Identity{}, SpendAttempt{}, false, sceneProblem(ErrChargeConflict, ref, "inspect the confirmed charge with cue show "+ref)
 		}
-		return identity, attempt, nil
+		return identity, attempt, false, nil
 	}
 	if manual && attempt.BillingGenerationID() != "" && attempt.Status != "uncertain" {
-		return Identity{}, SpendAttempt{}, sceneProblem(ErrChargeUseLookup, ref, "use cue sync-cost "+ref)
+		return Identity{}, SpendAttempt{}, false, sceneProblem(ErrChargeUseLookup, ref, "use cue sync-cost "+ref)
 	}
 	budget, err := tx.spendBudget()
 	if err != nil {
-		return Identity{}, SpendAttempt{}, err
+		return Identity{}, SpendAttempt{}, false, err
 	}
 	if micros > math.MaxInt64-budget.ConfirmedMicros {
-		return Identity{}, SpendAttempt{}, sceneProblem(ErrChargeRange, ref, "check the total confirmed amount with cue budget")
+		return Identity{}, SpendAttempt{}, false, sceneProblem(ErrChargeRange, ref, "check the total confirmed amount with cue budget")
 	}
 	if _, err := tx.Exec(`UPDATE spend_attempts SET charge_micros = ? WHERE project_id = ? AND ref = ?`,
 		micros, identity.Project, ref); err != nil {
-		return Identity{}, SpendAttempt{}, err
+		return Identity{}, SpendAttempt{}, false, err
 	}
 	if manual {
 		if _, err := tx.Exec(`INSERT INTO spend_manual_charges (ref, reason) VALUES (?, ?)`, ref, reason); err != nil {
-			return Identity{}, SpendAttempt{}, err
+			return Identity{}, SpendAttempt{}, false, err
 		}
 	}
 	attempt, err = tx.spendAttempt(ref)
 	if err != nil {
-		return Identity{}, SpendAttempt{}, err
+		return Identity{}, SpendAttempt{}, false, err
 	}
-	return identity, attempt, tx.Commit()
+	err = tx.Commit()
+	return identity, attempt, err == nil, err
 }

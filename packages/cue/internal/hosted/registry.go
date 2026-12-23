@@ -76,6 +76,10 @@ var families = []family{
 		queryMember("history", "Return chronological decisions or the evidence history for a target.", historyQuery),
 		queryMember("issues", "Return ordered issue reports and verification evidence.", issuesQuery),
 		queryMember("proposals", "Return saved comparison summaries or detail for a proposal ID.", proposalsQuery),
+		billingMember("budget", "dict", "Read the project limit, confirmed charges, outstanding holds, availability, pending counts, and overruns.",
+			"integer USD micros and job counts", budgetQuery),
+		billingMember("jobs", "list[dict]", "Read provider jobs in recorded order with settlement amounts and recovery commands for outstanding charges.",
+			"integer USD micros", jobsQuery),
 		runMember("issue", "issue(scene: string, report: dict)", "Issue",
 			"Stage a command-format issue report or reopen the identical current issue.",
 			issueExample+"\nreport(i.issue_version)", issuePrerequisite, projectIssue),
@@ -338,6 +342,13 @@ i = project.issue("01", {k: r[k] for k in fields})`
 func queryMember(name, description string, read func(*object, string, string) (any, error)) member {
 	return reviewMember(name, name+"(scene: string = omitted, target: string = omitted)",
 		description, "project."+name+"()", "", editorialQuery(name, read))
+}
+
+func billingMember(name, returns, description, units string, read func(*object) (any, error)) member {
+	call := name + "()"
+	m := property(name, returns, description, "project."+call, units, billingQuery(name, read))
+	m.Signature = call
+	return m
 }
 
 func reviewMember(name, signature, description, example, units string, get func(*object) (starlark.Value, error)) member {

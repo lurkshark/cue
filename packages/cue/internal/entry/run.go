@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lurkshark/cue/packages/cue/internal/cliargs"
 	"github.com/lurkshark/cue/packages/cue/internal/hosted"
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/cue/internal/project"
@@ -387,6 +388,9 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		result := nextWithIssues(override, p.RootPath(), state)
 		result.deliveryHandoff = productionDelivery(p.RootPath(), state)
 		result.Approvals = state.Approvals
+		if state.Budget.LimitMicros != 0 || len(state.SpendAttempts) != 0 {
+			result.Billing = &billingHandoff{state.Budget, cliargs.BillingJobs(p.RootPath(), state.SpendAttempts)}
+		}
 		programCheck := result.VerificationWindow != nil && result.VerificationWindow.Clock == project.ProgramReviewStage
 		if !programCheck && (result.Delivery != nil || result.DeliveryDiagnostic != nil) {
 			if result.PlannedWork == nil {
@@ -868,6 +872,12 @@ type intakeResult struct {
 	PlannedWork    *productionStep           `json:"planned_work,omitempty"`
 	IssueOutcomes  []project.IssueOutcome    `json:"issue_outcomes,omitempty"`
 	PendingChoices []project.ProposalSummary `json:"pending_choices,omitempty"`
+	Billing        *billingHandoff           `json:"billing,omitempty"`
+}
+
+type billingHandoff struct {
+	Budget project.SpendBudget  `json:"budget"`
+	Jobs   []cliargs.BillingJob `json:"jobs"`
 }
 
 type productionStep struct {

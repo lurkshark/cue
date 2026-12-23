@@ -70,7 +70,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"next", []string{"cue [--project DIR] next"},
-		"Resume by listening to the saved program master when one exists. Cue flags changed chapters on a stale delivery and offers recovery if the master is damaged. The task explains who acts and why. Run next_args as arguments to cue after replacing any indicated placeholders. A pending issue leads to its evidence and remedy choices under the current editorial policy. A selected remedy leads to its follow-up task. The ordinary production step appears in planned_work. Current passing checks appear in issue_outcomes.",
+		"Resume by listening to the saved program master when one exists. Cue flags changed chapters on a stale delivery and offers recovery if the master is damaged. The task explains who acts and why. Run next_args as arguments to cue after replacing any indicated placeholders. A pending issue leads to its evidence and remedy choices under the current editorial policy. A selected remedy leads to its follow-up task. The ordinary production step appears in planned_work. Current passing checks appear in issue_outcomes. When there is billing activity, billing shows the budget, jobs, and recovery commands for outstanding charges.",
 		[]string{"cue --project ./production next"},
 	},
 	{
@@ -350,9 +350,9 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 		[]string{"cue jobs", "cue show job:j_28"},
 	},
 	{
-		"sync-cost", []string{syncCostUsage},
-		"Look up an unsettled OpenRouter job by its retained generation ID using OPENROUTER_API_KEY. Cue rounds the verified USD cost up to whole micros and reconciles the hold. A settled job returns its recorded cost. For a job without an OpenRouter generation ID, verify the actual cost with the provider and use cue charge.",
-		[]string{"cue sync-cost job:j_28"},
+		"sync-cost", []string{syncCostUsage, syncPendingUsage},
+		"Look up an unsettled OpenRouter job by its retained generation ID using OPENROUTER_API_KEY. Cue rounds the verified USD cost up to whole micros and reconciles the hold. A settled job returns its recorded cost. Use --pending to check all eligible jobs in one pass, or add --wait with positive whole seconds to poll delayed billing within a shared deadline. The batch lists settled, skipped, and outstanding jobs. For a job without an OpenRouter generation ID, verify the actual cost with the provider and use cue charge.",
+		[]string{"cue sync-cost job:j_28", "cue sync-cost --pending", "cue sync-cost --pending --wait 4"},
 	},
 	{
 		"charge", []string{chargeUsage},
@@ -506,7 +506,7 @@ func rootHelp() any {
 			"Use cue plan to identify a ready scene's recording jobs, cue prompts to inspect their inputs, and cue compile to export them locally. Use cue estimate SCENE to prepare offline recording quotes.",
 			"Use cue budget to inspect or set the project spending limit, cue grant to record the producer's authorization for an exact quote, and cue jobs to inspect provider attempts.",
 			"Use cue submit QUOTE --grant ID to order an authorized OpenRouter recording. Open the retained job with cue show to find its take. Use cue recover JOB to finish an interrupted delivery from saved evidence.",
-			"Use cue sync-cost JOB to reconcile OpenRouter billing. For manual settlement, verify the provider charge and run cue charge JOB MICROS --reason TEXT.",
+			"Use cue sync-cost JOB or cue sync-cost --pending to reconcile OpenRouter billing. For manual settlement, verify the provider charge and run cue charge JOB MICROS --reason TEXT.",
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue takes to find earlier recordings, keep a performance with its script, and compare excerpts.",
 			"Use cue sound to save a reusable recording or excerpt and cue sounds to find it in a later session.",
