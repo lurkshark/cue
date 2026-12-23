@@ -506,6 +506,12 @@ Cue MUST assign @Audio1 onward in first-speaking order, each voice once with dir
 ### CUE-166
 Prompts MUST show model-facing text and ordered reference digests without audio data or agent coaching. Explicit compile export MUST include full model inputs, including the reference data. Provider envelopes are a separate concern. plan and hosted values MUST expose an equal stable request digest sensitive to model, route, exact prompt and audio bytes, independent of file location, summary order and guidance. Keep exports local and avoid overwrite.
 
+### CUE-167
+Cue MUST generate one fish-audio/drama-3 performance of ordered voice and directed text pairs, bracketed acting direction and pronunciation-aware readings. Preserve canonical punctuation and words when stripping allowed acting tags. Reject changed speech, invalid nested tags, ambiguous beat syntax and missing fish_id. Reject acting markup inside a multiword pronunciation and retain valid tags adjacent to the phrase. Surface the affected turn in glossary previews.
+
+### CUE-168
+Generate one Seed job per sfx or ambience cue keyed by cue ID with decimal seconds and description via its own route. Omit pauses and score from purchases. A changed sound template, duration or route MUST invalidate exactly the affected jobs. Editing speech MUST leave unchanged sound jobs reusable.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1267,3 +1273,11 @@ Prompts MUST show model-facing text and ordered reference digests without audio 
 - seed-direction: Missing generation eligibility uses `GENERATION_REFERENCE_REQUIRED`. Missing, mismatched, or silent retained media for an active binding uses `INVALID_GENERATION_REFERENCE`. Both identify the affected voice.
 
 - seed-direction: Cues without explicit starts appear in order without inferred timestamps. Compiling a ready scene pinned to a layered strategy returns `COMPILE_STRATEGY_UNSUPPORTED` with the scene ID.
+
+- drama-and-sound: The Drama performance exposes ordered `turns` in prompts and the compile export. Each turn has `voice` holding the card's `fish_id` and `text` holding the full directed model input. Seed sound jobs use the existing `prompt` field.
+
+- drama-and-sound: Invalid Drama direction or ambiguous foreground beat order returns `INVALID_DRAMA_DIRECTION` with the affected cue ID. An unbound speaking voice returns `FISH_ID_REQUIRED` with the voice ID.
+
+- drama-and-sound: Layered compilation returns the performance first, followed by sound jobs in cue order for cue kinds with a configured route.
+
+- drama-and-sound: A Drama template receives bracketed card direction and bracketed whole-turn delivery. For inline delivery, the reading carries the acting tags and the delivery field is empty.

@@ -64,6 +64,26 @@ type spokenProjection struct {
 	malformed bool
 }
 
+type directedLine struct {
+	source      string
+	speech      spokenProjection
+	instruction string
+}
+
+func projectDirectedLine(text, delivery string) (directedLine, string) {
+	if strings.ContainsAny(text, "[]") {
+		return directedLine{}, "move acting tags out of the canonical text and into delivery"
+	}
+	if !strings.ContainsAny(delivery, "[]") {
+		return directedLine{text, spokenProjection{text: text}, delivery}, ""
+	}
+	speech := projectSpeech(delivery)
+	if speech.malformed || strings.TrimSpace(speech.text) != strings.TrimSpace(text) {
+		return directedLine{}, "use well-formed acting tags and preserve the canonical words and punctuation in the directed line"
+	}
+	return directedLine{source: delivery, speech: speech}, ""
+}
+
 // Project bracketed tags out of spoken text while retaining their positions in
 // the source. Spaces on both sides of an inline tag form one separator.
 func projectSpeech(text string) spokenProjection {

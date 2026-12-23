@@ -1,90 +1,20 @@
 package project
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
-	"math"
 	"strings"
 )
 
-var (
-	ErrSeedDirection   = errors.New("invalid Seed direction")
-	ErrCompileStrategy = errors.New("the selected strategy does not compile integrated Seed scenes")
-)
+var ErrSeedDirection = errors.New("invalid Seed direction")
 
-type RequestSummary struct {
-	Job           string `json:"job"`
-	RequestDigest string `json:"request_digest"`
-}
-
-type RequestPrompt struct {
-	Job        string             `json:"job"`
-	Prompt     string             `json:"prompt"`
-	References []ReferenceSummary `json:"references"`
-}
-
-type CompiledRequest struct {
-	RequestSummary
-	Via        string              `json:"via"`
-	Model      string              `json:"model"`
-	Prompt     string              `json:"prompt"`
-	References []CompiledReference `json:"references"`
-}
-
-func RequestSummaries(requests []CompiledRequest) []RequestSummary {
-	summaries := make([]RequestSummary, 0, len(requests))
-	for _, request := range requests {
-		summaries = append(summaries, request.RequestSummary)
-	}
-	return summaries
-}
-
-func (r CompiledRequest) PromptView() RequestPrompt {
-	references := make([]ReferenceSummary, 0, len(r.References))
-	for _, ref := range r.References {
-		references = append(references, ref.ReferenceSummary)
-	}
-	return RequestPrompt{Job: r.Job, Prompt: r.Prompt, References: references}
-}
-
-type CompileOptions struct {
-	IncludeAudio bool
-	Check        func() error
-	DebitFrames  func(int64) error
-}
-
-// CompileScene uses the same snapshot for the script, route, voice cards,
-// glossary and audio permissions. It has no provider or persistence effects.
-func (v *Inspection) CompileScene(id string, options CompileOptions) ([]CompiledRequest, error) {
-	scene, err := v.Scene(id)
-	if err != nil {
-		return nil, err
-	}
-	switch {
-	case scene.Retired:
-		return nil, sceneProblem(ErrSceneRetired, id, "restore the scene before compiling its performance")
-	case scene.Draft:
-		return nil, sceneProblem(ErrSceneDraft, id, "finish adaptation and mark the scene ready first")
-	}
-	strategy, err := v.compileStrategy()
-	if err != nil {
-		return nil, err
-	}
-	route := strategy.Performance
-	if strategy.Layout != integratedLayout || route.Adapter != seedScene {
-		return nil, sceneProblem(ErrCompileStrategy, id, "select an integrated Seed strategy to compile this scene")
-	}
-	readings, err := v.tx.pronunciations()
-	if err != nil {
-		return nil, err
-	}
-	cast, timeline, err := v.directSeed(scene.Scene, compileReadings(readings), options.Check)
+func (v *Inspection) compileSeedScene(scene Scene, route strategyRoute, readings readingMatcher, options CompileOptions) ([]CompiledRequest, error) {
+	cast, timeline, err := v.directSeed(scene, readings, options.Check)
 	if err != nil {
 		return nil, err
 	}
 	prompt := strings.NewReplacer(
-		"{{cast}}", cast.text, "{{sounds}}", timeline, "{{notes}}", seedNotes(scene.Scene),
+		"{{cast}}", cast.text, "{{sounds}}", timeline, "{{notes}}", seedNotes(scene),
 	).Replace(route.Template)
 	request := CompiledRequest{Via: route.Via, Model: route.Model, Prompt: prompt}
 	digests := make([]string, 0, len(cast.voices))
@@ -103,27 +33,13 @@ func (v *Inspection) CompileScene(id string, options CompileOptions) ([]Compiled
 	return []CompiledRequest{request}, nil
 }
 
-func (v *Inspection) compileStrategy() (Strategy, error) {
-	if v.edits != nil && v.edits.strategy != "" {
-		return v.tx.strategy(v.edits.strategy)
-	}
-	strategy, err := v.tx.recordingStrategy()
-	if errors.Is(err, sql.ErrNoRows) {
-		return Strategy{}, ErrBriefMissing
-	}
-	return strategy, err
-}
-
 type seedCast struct {
 	voices []string
 	text   string
 }
 
 func (v *Inspection) directSeed(scene Scene, readings readingMatcher, check func() error) (seedCast, string, error) {
-	turns := make(map[string]string, len(scene.Turns))
-	for _, turn := range scene.Turns {
-		turns[turn.Cue] = turn.Delivery
-	}
+	turns := scene.deliveries()
 	var cast seedCast
 	var castLines, timeline []string
 	slots := make(map[string]string)
@@ -169,25 +85,16 @@ func (v *Inspection) directSeed(scene Scene, readings readingMatcher, check func
 func seedSlot(number int) string { return fmt.Sprintf("@Audio%d", number) }
 
 func directSeedLine(cue Cue, delivery string, readings readingMatcher) (string, error) {
-	if strings.ContainsAny(cue.Text, "[]") {
-		return "", sceneProblem(ErrSeedDirection, cue.ID, "move acting tags out of the canonical text and into delivery")
+	directed, reason := projectDirectedLine(cue.Text, delivery)
+	if reason != "" {
+		return "", sceneProblem(ErrSeedDirection, cue.ID, reason)
 	}
-	source := cue.Text
-	speech := spokenProjection{text: source}
-	directed := strings.ContainsAny(delivery, "[]")
-	if directed {
-		source = delivery
-		speech = projectSpeech(source)
-		if speech.malformed || strings.TrimSpace(speech.text) != strings.TrimSpace(cue.Text) {
-			return "", sceneProblem(ErrSeedDirection, cue.ID, "use well-formed acting tags and keep the canonical words in the directed line")
-		}
-	}
-	line, blocked := readings.render(source, speech)
+	line, blocked := readings.render(directed.source, directed.speech)
 	if blocked != "" {
 		return "", sceneProblem(ErrSeedDirection, cue.ID, blocked)
 	}
-	if !directed {
-		line = "[" + delivery + "] " + line
+	if directed.instruction != "" {
+		line = "[" + directed.instruction + "] " + line
 	}
 	return line, nil
 }
@@ -211,19 +118,12 @@ func seedNotes(scene Scene) string {
 }
 
 func seedCueTiming(cue Cue, foregroundStart *int64) (string, error) {
+	if err := validateCueTiming(cue, foregroundStart, ErrSeedDirection); err != nil {
+		return "", err
+	}
 	var timing []string
 	if cue.StartMS != nil {
-		start := *cue.StartMS
-		if start > math.MaxInt64-cue.DurationMS {
-			return "", sceneProblem(ErrSeedDirection, cue.ID, "the cue end exceeds the supported timeline")
-		}
-		if cue.Kind != "ambience" {
-			if start < *foregroundStart {
-				return "", sceneProblem(ErrSeedDirection, cue.ID, "the foreground start reverses cue order")
-			}
-			*foregroundStart = start
-		}
-		timing = append(timing, "at "+seedSeconds(start)+" s")
+		timing = append(timing, "at "+seedSeconds(*cue.StartMS)+" s")
 	}
 	if cue.DurationMS > 0 {
 		timing = append(timing, "for "+seedSeconds(cue.DurationMS)+" s")

@@ -72,6 +72,14 @@ type Turn struct {
 	Delivery string `json:"delivery"`
 }
 
+func (s SceneScript) deliveries() map[string]string {
+	deliveries := make(map[string]string, len(s.Turns))
+	for _, turn := range s.Turns {
+		deliveries[turn.Cue] = turn.Delivery
+	}
+	return deliveries
+}
+
 type SceneEvent struct {
 	Action   string `json:"action"`
 	Revision string `json:"revision"`

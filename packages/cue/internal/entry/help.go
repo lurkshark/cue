@@ -280,17 +280,17 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"plan", []string{"cue [--project DIR] plan SCENE"},
-		"Show the ordered job IDs and request digests for a ready integrated Seed scene. Supply a bare scene ID or scene:ID. Each speaking voice needs a verified, permitted generation reference.",
+		"Show the ordered job IDs and request digests for a ready scene. Supply a bare scene ID or scene:ID. Integrated Seed requires a verified, permitted generation reference for each speaking voice. Layered Drama requires fish_id on each speaking voice card and adds isolated effect and ambience jobs when routes are configured.",
 		[]string{"cue plan 01"},
 	},
 	{
 		"prompts", []string{"cue [--project DIR] prompts SCENE"},
-		"Inspect the exact text for each compiled job and see the ordered generation reference slots, voice IDs, and WAV digests. Use cue compile to save the complete inputs locally.",
+		"Inspect each job's model-facing input. Seed jobs show prompt text and any ordered generation reference slots, voice IDs, and WAV digests. A Drama performance shows ordered Fish voice IDs and directed dialogue. Use cue compile to save the complete inputs locally.",
 		[]string{"cue prompts scene:01"},
 	},
 	{
 		"compile", []string{"cue [--project DIR] compile SCENE --out NEW.json"},
-		"Save the integrated Seed model inputs, including each permitted reference as base64 WAV, to a fresh JSON file. The destination is relative to the caller unless absolute. Compilation runs locally.",
+		"Save the complete model inputs to a fresh JSON file, including any permitted Seed references as base64 WAV. The destination is relative to the caller unless absolute. Compilation runs locally.",
 		[]string{"cue compile 01 --out scene-01-request.json"},
 	},
 	{
@@ -409,7 +409,7 @@ func rootHelp() any {
 			"Use cue terms to find pronunciations to check and preview reading changes across active scenes.",
 			"Use cue mark to confirm a line span or a named point on a take. Use cue impact to find unresolved anchors or preview how a line, voice direction, bible, or strategy change affects recordings and review.",
 			"Use cue reference to attach samples to a voice card, cue compare to hear its listening samples, and cue show voice:ID to inspect generation permission.",
-			"Use cue plan to identify a ready integrated Seed request, cue prompts to inspect it, and cue compile to export the model inputs locally.",
+			"Use cue plan to identify a ready scene's recording jobs, cue prompts to inspect their inputs, and cue compile to export them locally.",
 			"Use cue import take to register recordings, cue check to verify the selected scene inputs, and cue listen take:ID to hear a retained take.",
 			"Use cue takes to find earlier recordings, keep a performance with its script, and compare excerpts.",
 			"Use cue sound to save a reusable recording or excerpt and cue sounds to find it in a later session.",

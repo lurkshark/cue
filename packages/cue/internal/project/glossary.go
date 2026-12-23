@@ -1,6 +1,7 @@
 package project
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -181,8 +182,12 @@ func (p *Project) EditReading(term string, reading *string, apply bool, base str
 	if err != nil {
 		return preview, err
 	}
+	strategy, err := tx.recordingStrategy()
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return preview, err
+	}
 	matcher := compileReadings(proposed)
-	preview.compare(scenes, compileReadings(current), matcher)
+	preview.compare(scenes, compileReadings(current), matcher, strategy.Performance.Adapter == drama)
 	if !apply {
 		var ids []string
 		for _, change := range preview.Changes {
@@ -249,16 +254,31 @@ func (c *catalogTx) saveReading(identity *Identity, term string, reading *string
 	return err
 }
 
-func (p *ReadingPreview) compare(scenes []Scene, current, proposed readingMatcher) {
+func (p *ReadingPreview) compare(scenes []Scene, current, proposed readingMatcher, useDramaDelivery bool) {
 	for _, scene := range scenes {
+		var deliveries map[string]string
+		if useDramaDelivery {
+			deliveries = scene.deliveries()
+		}
 		for _, cue := range scene.Cues {
 			if cue.Kind != "dialogue" {
 				continue
 			}
 			line := GlossaryLine{scene.Ref, cue.ID, cue.Voice}
-			speech := projectSpeech(cue.Text)
-			before, _ := current.render(cue.Text, speech)
-			after, blocked := proposed.render(cue.Text, speech)
+			source := cue.Text
+			speech := projectSpeech(source)
+			if delivery := deliveries[cue.ID]; strings.ContainsAny(delivery, "[]") {
+				directed, reason := projectDirectedLine(source, delivery)
+				if reason != "" {
+					if after, blocked := proposed.render(source, speech); after != source || blocked != "" {
+						p.Blocked = append(p.Blocked, BlockedReading{line, reason})
+					}
+					continue
+				}
+				source, speech = directed.source, directed.speech
+			}
+			before, _ := current.render(source, speech)
+			after, blocked := proposed.render(source, speech)
 			if before != after {
 				p.Changes = append(p.Changes, GlossaryChange{line, before, after})
 			}

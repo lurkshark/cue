@@ -438,6 +438,7 @@ func scriptError(err error) *commandError {
 		errors.Is(err, project.ErrVoiceID), errors.Is(err, project.ErrVoiceConflict), errors.Is(err, project.ErrInvalidVoice),
 		errors.Is(err, project.ErrInvalidStrategy), errors.Is(err, project.ErrCompileStrategy),
 		errors.Is(err, project.ErrSeedDirection), errors.Is(err, project.ErrGenerationReferenceRequired),
+		errors.Is(err, project.ErrDramaDirection), errors.Is(err, project.ErrFishIDRequired),
 		errors.Is(err, project.ErrInvalidGenerationReference),
 		errors.Is(err, project.ErrImpactCue), errors.Is(err, project.ErrImpactText),
 		errors.Is(err, project.ErrInvalidBrief), errors.Is(err, project.ErrBriefMissing),

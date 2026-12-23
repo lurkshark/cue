@@ -130,16 +130,19 @@ func (s Strategy) route(cues []Cue, job string) strategyRoute {
 		return s.Performance
 	}
 	for _, cue := range cues {
-		if cue.ID != job {
-			continue
+		if cue.ID == job {
+			return s.soundRoute(cue.Kind)
 		}
-		switch {
-		case cue.Kind == "sfx" && s.SFX != nil:
-			return *s.SFX
-		case cue.Kind == "ambience" && s.Ambience != nil:
-			return *s.Ambience
-		}
-		break
+	}
+	return strategyRoute{}
+}
+
+func (s Strategy) soundRoute(kind string) strategyRoute {
+	switch {
+	case kind == "sfx" && s.SFX != nil:
+		return *s.SFX
+	case kind == "ambience" && s.Ambience != nil:
+		return *s.Ambience
 	}
 	return strategyRoute{}
 }

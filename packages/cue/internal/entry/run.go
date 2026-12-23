@@ -1061,8 +1061,12 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "SCENE_DRAFT", Message: message, Hint: "Use cue status SCENE to see what the draft needs, then mark the scene ready."}
 	case errors.Is(err, project.ErrSeedDirection):
 		return &commandError{Code: "INVALID_SEED_DIRECTION", Message: message, Hint: "Use cue show scene:ID to inspect the cue, then correct its timing or delivery in the scene document."}
+	case errors.Is(err, project.ErrDramaDirection):
+		return &commandError{Code: "INVALID_DRAMA_DIRECTION", Message: message, Hint: "Check the cue's timing, delivery, glossary readings, and strategy template. Keep the canonical words and punctuation outside the acting tags."}
+	case errors.Is(err, project.ErrFishIDRequired):
+		return &commandError{Code: "FISH_ID_REQUIRED", Message: message, Hint: "Export the speaking voice card, set fish_id, and import it with the current base revision."}
 	case errors.Is(err, project.ErrCompileStrategy):
-		return &commandError{Code: "COMPILE_STRATEGY_UNSUPPORTED", Message: message, Hint: "Run cue strategies to find an integrated Seed strategy."}
+		return &commandError{Code: "COMPILE_STRATEGY_UNSUPPORTED", Message: message, Hint: "Run cue strategies to find an integrated Seed or layered Drama strategy."}
 	case errors.Is(err, project.ErrGenerationReferenceRequired):
 		return &commandError{Code: "GENERATION_REFERENCE_REQUIRED", Message: message, Hint: "With the producer's permission, use cue reference FILE --voice ID --purpose generation --permit-generation."}
 	case errors.Is(err, project.ErrInvalidGenerationReference):

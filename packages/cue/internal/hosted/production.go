@@ -8,10 +8,10 @@ import (
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
-const compilePrerequisite = "Prepare a ready integrated Seed scene 01 with permitted generation references for its cast."
+const compilePrerequisite = "Prepare ready scene 01 with permitted WAV generation references for integrated Seed or a fish_id on each speaking voice card for layered Drama."
 
 func productionCompileMember() member {
-	m := property("compile", "list[Request]", "Compile a ready integrated Seed scene into immutable request values.",
+	m := property("compile", "list[Request]", "Compile a ready scene into immutable performance and configured sound requests.",
 		`production.compile(project.scene("01"))`, "", productionCompile)
 	m.Signature = "compile(scene: Scene)"
 	return m
