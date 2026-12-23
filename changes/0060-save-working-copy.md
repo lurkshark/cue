@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20261223T001208-b7e765831abc10099d0998b5
 ---
 
@@ -42,10 +42,10 @@ Copy pending comparisons with their complete frozen evidence. Applicable choices
 
 ## Notes
 
-- The public-boundary evals use synthetic PCM, an injected clock and HTTP transport, and fresh subprocesses. They exercise a two-generation save with three pending options and two windows per option. They replay the frozen stereo windows, apply a child-local choice, and check both ancestors' edits, approvals, issue history, and pending options. Separate cases cover staged review invalidation, missing and tampered evidence, and rejected saves.
-- Public creation and inspection of spending grants and balances arrive with the later spend-policy change, which includes the copy inheritance contract. These evals verify offline local execution with an injected fake provider credential and check that the copy excludes credential bytes and unrelated scratch material.
-- `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(148|149|150|151)_' -count=1` built and produced the expected fail-first results for all four IDs. The seven top-level tests reached the save command after creating their prerequisite state. The current parser returns `USAGE` for `--save` before the staged execution, repair authorization, or evidence validation can run.
-- `CGO_ENABLED=0 GOPROXY=off fireweed verify save-working-copy` passed the evals phase with existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
+- The public-boundary evals use synthetic PCM, an injected clock and HTTP transport, and fresh subprocesses. They exercise a two-generation save with three pending options and two windows per option. They replay the frozen stereo windows, apply a child-local choice, and check both ancestors' edits, approvals, issue history, and pending options. Separate cases cover independent post-save commits, direct audition replay after withholding the parent cache and rejection at the original expiration, staged review invalidation, missing and tampered evidence, and rejected saves.
+- The CUE-148 spending audit remains open. The retained CLI cannot create or inspect a live grant or a nonzero balance in this phase. Change 0076 adds `budget` and `grant` and repeats the saved-copy requirement. Its public eval can compare the parent's available balance before and after saving and confirm the child starts at zero. Change 0077 adds `submit`, which can test that a live parent grant cannot fund an otherwise eligible child quote and that the injected transport receives no request. The current credential exclusion check covers local file retention under CUE-149.
+- In the post-audit rerun, `CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(148|149|150|151)_' -count=1` built and produced the expected fail-first results for all four IDs. All seven top-level tests reached the save command. The current parser returns `USAGE` for `--save` before staged execution, repair authorization, or evidence validation can run.
+- The post-audit rerun of `CGO_ENABLED=0 GOPROXY=off fireweed verify save-working-copy` passed the evals phase with existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
 - The retained facade builds without a stub. Save parsing and execution can extend `packages/cue/internal/entry/hosted.go`, and revision lookup can extend `packages/cue/internal/entry/run.go`. The save transaction, frozen evidence and remapping belong in writable files under `packages/cue/internal/project`, alongside the catalog, run commit, proposal, recipe and media stores. Direct audition retention can use `packages/cue/internal/entry/hosted_audio.go`.
 ## Audit
 
@@ -54,4 +54,5 @@ Copy pending comparisons with their complete frozen evidence. Applicable choices
 
 - evals 2026-12-23T00:22:04.52067Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=998 failing=11 passing=987
 - audit 2026-12-23T00:22:34.890146Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- evals 2026-12-23T00:27:12.709002Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=998 failing=11 passing=987
 

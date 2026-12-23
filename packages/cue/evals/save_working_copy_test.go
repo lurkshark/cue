@@ -66,9 +66,14 @@ func Test_CUE_148_SaveStagesContentAndKeepsBothProjectsIndependent(t *testing.T)
 	reportRepairHeard(t, parent, parentNote)
 	assertRepairObservations(t, child, child.take.Ref, childNote)
 	assertRepairObservations(t, parent, parent.take.Ref, parentNote)
+	const childLine = "A fresh line for the child."
+	child.commit(t, "child-line", fmt.Sprintf(`project.scene("01").line("answer").set_text(%q)`, childLine)+"\n")
+	if got := savedLine(t, parent); got != line {
+		t.Errorf("child's later edit changed the parent's line to %q", got)
+	}
 	parent.commit(t, "parent-line", `project.scene("01").line("answer").set_text("A fresh line for the parent.")`+"\n")
-	if got := savedLine(t, child); got != workingLine {
-		t.Errorf("parent's later edit changed the child's line to %q", got)
+	if got := savedLine(t, child); got != childLine {
+		t.Errorf("child line after both commits = %q, want %q", got, childLine)
 	}
 }
 
@@ -216,9 +221,14 @@ func Test_CUE_150_SavePreservesEvidenceAndStalesOnlyDependentReviews(t *testing.
 	priorEdit := child.call(t, "listen", edit.Ref, "--stereo")
 	assertLedgerSuccess(t, priorEdit, child.current)
 	assertListenInterval(t, priorEdit, history[len(history)-1].Verification.AudioSHA256, reelRate, 0, edit.TotalFrames)
-	if got := exportSavedAudition(t, child, audition.Handle); !bytes.Equal(got, f.export(t, audition.Handle)) {
+	wantAudition := f.export(t, audition.Handle)
+	withholdSavedEvidence(t, f.cache)
+	if got := exportSavedAudition(t, child, audition.Handle); !bytes.Equal(got, wantAudition) {
 		t.Error("direct audition replay in the saved copy changed its WAV bytes")
 	}
+	expired := child.reopen(t, child.root, time.UnixMilli(audition.ExpiresAt), "show", audition.Handle)
+	assertPlaybackFailure(t, expired, "AUDIO_HANDLE_EXPIRED")
+	assertSceneErrorSubject(t, expired, audition.Handle)
 	assertSavedRecipe(t, child, pinned)
 }
 
