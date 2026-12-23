@@ -638,6 +638,12 @@ Cue MUST expose discoverable paths for adaptation, casting, optional term quotes
 ### CUE-210
 Offer executable embedded examples for a three-option repair, a location-dependent recurring sound and an audit of outdated voice attachments. Examples MUST run on documented synthetic data in preview without grants or prior scripts. Return labeled evidence and a bounded summary. Provide one-step lookup from related command help.
 
+### CUE-211
+Produce a compact verification report of chapter and master hashes, exact frames, selected take provenance, reused requests, unresolved issues, heard versus uncovered intervals, approval scope, holds and confirmed charges. A cold check MUST independently reproduce the selected output without modifying content, spending, decisions or selected versions. Report the policy and decision used for each repair and distinguish recovered audio with missing billing identity from settled work.
+
+### CUE-212
+A missing chapter, altered source, obsolete selection, stale approval and outstanding hold MUST be distinguishable with affected targets and recovery actions. A technically intact but artistically unapproved or incompletely reviewed delivery MUST remain identifiable as such. Do not equate an intact file with a human verdict.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1577,3 +1583,15 @@ Offer executable embedded examples for a three-option repair, a location-depende
 - agent-discovery: The voice attachment audit reports the selected takes with superseded attachment digests in `outdated` and local takes without a request receipt in `unassessed`. Evidence identifies the scene and take, and outdated rows include `used_digest` and `current_digest` for the audited `voice`.
 
 - agent-discovery: The attachment audit uses the most recently bound receipt when a take has several. It shows the first 20 rows per category in scene order and includes the full counts.
+
+- delivery-audit: Audit the saved delivery selected by the handoff. Return its verification in `master`, with `status: verified` for intact bytes, and ordered `chapters` with manifest bounds, hashes, `artifact_digest` and `selected_takes` in job order using the recording and request-match fields from take inspection and scene checks.
+
+- delivery-audit: Only `--cold` adds `cold` with the recomputed digest, frames and chapters using the saved mastering settings and current committed inputs. Report `reproduced` for an exact match even if a saved output is missing, and expose the actual new digest and frames if the selection has changed.
+
+- delivery-audit: Use `review` with half-open `heard` and `uncovered` frame intervals, `approvals` with the attributed decision when present, `open_issues` for unresolved evidence and `repairs` with the applicable resolution, prior choices and verification. Pending approval and partial review are independent of technical findings.
+
+- delivery-audit: Report `billing.budget` and `billing.jobs` using the ledger fields, adding `billing_state` to distinguish `missing_generation_id` from `settled`. Each finding in `findings` identifies its target and recovery hint, using `MISSING_CHAPTER` for the chapter artifact, `ALTERED_SOURCE` for the take, `OBSOLETE_SELECTION` for the scene, `STALE_APPROVAL` for the decision target and `OUTSTANDING_HOLD` for the job.
+
+- delivery-audit: Inspect the latest saved render, including an unpublished master or a missing output. Report technical failures with a nonzero exit and retain the full report. Stale approvals and billing holds supply separate recovery actions without making intact audio fail verification.
+
+- delivery-audit: Keep the take references used to render each chapter in the receipt. Show them in `rendered_takes` alongside the current selections so a changed recording can be traced.

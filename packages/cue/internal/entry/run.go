@@ -255,7 +255,7 @@ func resumeReadCommand(args []string) bool {
 		return !slices.Contains(args, "--out") && (args[0] == "listen" && len(args) > 1 && project.IsRetainedPlaybackRef(args[1]) ||
 			args[0] == "takes" && (len(args) == 2 || len(args) > 2 && args[2] == "--compare"))
 	case "check":
-		return len(args) == 2 && args[1] != "--lines"
+		return len(args) == 2 && args[1] != "--lines" || validAudit(args)
 	case "context", "history", "issues", "plan", "proposals", "show", "status":
 		return true
 	default:
@@ -362,7 +362,9 @@ func validProjectArgs(args []string) bool {
 		return len(args) == 3
 	case "show":
 		return len(args) == 2 || len(args) == 4 && (args[1] == "brief" || strings.HasPrefix(args[1], project.ScenePrefix)) && args[2] == "--at" && args[3] != ""
-	case "context", "check", "publish":
+	case "check":
+		return len(args) == 2 || validAudit(args)
+	case "context", "publish":
 		return len(args) == 2
 	case "cast":
 		return len(args) == 4 && args[1] != "" && args[2] != ""
@@ -515,6 +517,9 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		}{projectResult{identity, next}, context, productionBilling(p.RootPath(), context.Budget, context.SpendAttempts),
 			sceneContextHelp(context)}, contextErr
 	case "check":
+		if validAudit(args) {
+			return auditProgram(p, len(args) == 4)
+		}
 		return checkRecordings(p, override, args[1])
 	case "program":
 		result, err = programCommand(p, override, args[1:], project.MasterProfile{}, handles.getenv)

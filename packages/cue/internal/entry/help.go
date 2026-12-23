@@ -187,9 +187,9 @@ var helpEntries = []helpEntry{
 		[]string{"cue compare narrator", "cue compare narrator 01:first:700:2550 02:reply --level-match", `cue compare --term "night watch" --delivery --at 01:first:700:2550 --out readings.wav`},
 	},
 	{
-		"check", []string{"cue [--project DIR] check SCENE", checkLinesUsage, prepareLinesUsage},
-		"Verify the selected take for every recording job in a ready scene. Supply the bare scene ID. The report identifies missing selections, digest failures, decode failures, and usable recordings. After a successful check, follow next_args to start or resume any unfinished review in the scene. Outside a project, use --lines to check an ordered JSON line plan. Set draft to true or false and supply a lines array with speaker, text, and take for each line. Relative takes resolve from the plan directory. Use trim_head_ms and trim_tail_ms to trim, gap_ms or crossfade_ms before the line, and gain_db to adjust its level. Check reports source spans, output spans, duration, and peak without writing audio. Use --lines --source to prepare an editable draft JSON plan from prose on stdout.",
-		[]string{"cue check 01", "cue check --lines --source story.txt > lines.json", "cue check --lines lines.json"},
+		"check", []string{"cue [--project DIR] check SCENE", "cue [--project DIR] check program --audit [--cold]", checkLinesUsage, prepareLinesUsage},
+		"Verify the selected take for every recording job in a ready scene. Supply the bare scene ID. The report identifies missing selections, digest failures, decode failures, and usable recordings. After a successful check, follow next_args to start or resume any unfinished review in the scene. For a saved program, --audit checks the master, chapters, selections, repairs, review intervals, decisions and billing. Add --cold to rebuild from committed inputs without using the render cache or changing the project. Matching audio does not imply approval. Outside a project, use --lines to check an ordered JSON line plan. Set draft to true or false and supply a lines array with speaker, text, and take for each line. Relative takes resolve from the plan directory. Use trim_head_ms and trim_tail_ms to trim, gap_ms or crossfade_ms before the line, and gain_db to adjust its level. Check reports source spans, output spans, duration, and peak without writing audio. Use --lines --source to prepare an editable draft JSON plan from prose on stdout.",
+		[]string{"cue check 01", "cue check program --audit --cold", "cue check --lines --source story.txt > lines.json", "cue check --lines lines.json"},
 	},
 	{
 		"mix-check", []string{"cue [--project DIR] mix-check SCENE [DRAFT]"},
@@ -527,7 +527,7 @@ func rootHelp() any {
 			"Use cue import transcript to attach optional evidence. Use cue review take:ID --diff to find playback windows for discrepancies.",
 			"Use cue suggest to prepare a layered draft, cue mix-check to measure a mix, cue audition to hear draft joins or cue windows, and cue render or cue master to keep an exportable WAV.",
 			"Use cue program --check to inspect the assembled timeline and cue program to save the master and chapters.",
-			"Use cue render program to set explicit master gain and a peak ceiling. Use cue export to share a WAV copy and cue publish to register a delivery after review.",
+			"Use cue render program to set explicit master gain and a peak ceiling. Use cue export to share a WAV copy and cue publish to register a delivery after review. Use cue check program --audit --cold to independently reproduce a saved delivery.",
 			"Use cue check --lines --source FILE to prepare standalone line readings, cue check --lines PLAN to measure them, and cue render --lines PLAN --out FILE to save a listening copy.",
 			"Use cue export to make working copies for editing. Use cue help TOPIC for argument shapes and examples.",
 		},

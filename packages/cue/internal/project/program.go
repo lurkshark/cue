@@ -57,19 +57,20 @@ type programScene struct {
 }
 
 type programAudioOptions struct {
-	cache      *programCache
-	scratch    func() (func(int64) error, func())
-	decode     func(media.ProbeResult) error
-	spoolSize  func(int64) error
-	load       MixAudioLoader
-	reserve    func(int64) error
-	check      func() error
-	measureDry bool
-	priorClock bool
-	capture    func(programScene, ProgramChapter, media.Audio) error
-	placements func([]Placement) error
-	track      func(programMediaInput)
-	known      func(programScene) (ProgramChapter, bool)
+	cache         *programCache
+	scratch       func() (func(int64) error, func())
+	decode        func(media.ProbeResult) error
+	spoolSize     func(int64) error
+	load          MixAudioLoader
+	reserve       func(int64) error
+	check         func() error
+	measureDry    bool
+	rebuildLayers bool
+	priorClock    bool
+	capture       func(programScene, ProgramChapter, media.Audio) error
+	placements    func([]Placement) error
+	track         func(programMediaInput)
+	known         func(programScene) (ProgramChapter, bool)
 }
 
 func advanceProgram(position, frames int64) (int64, error) {
@@ -429,7 +430,12 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy Strategy, 
 		if _, err := advanceProgram(start, settings.Layered.Manifest.Frames); err != nil {
 			return media.Audio{}, "", err
 		}
-		mix, _, err := v.LayeredMixAudio(id, load, check)
+		var mix media.Audio
+		if options.rebuildLayers {
+			mix, err = v.rebuildLayeredMix(chapter, take, settings.Layered)
+		} else {
+			mix, _, err = v.LayeredMixAudio(id, load, check)
+		}
 		if err != nil {
 			return mix, "", err
 		}

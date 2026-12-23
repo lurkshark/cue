@@ -25,8 +25,9 @@ type deliveryInputs struct {
 }
 
 type deliveryChapterInputs struct {
-	Chapter  string `json:"chapter"`
-	Assembly string `json:"assembly"`
+	Takes    map[string]string `json:"takes,omitempty"`
+	Chapter  string            `json:"chapter"`
+	Assembly string            `json:"assembly"`
 }
 
 // Capture the catalog dependencies needed to compare a saved delivery with
@@ -91,6 +92,7 @@ func (v *Inspection) deliveryInputs(plan ProgramPlan) (deliveryInputs, error) {
 			gap = plan.GapMS
 		}
 		result.Chapters[scene.Ref] = deliveryChapterInputs{
+			Takes:    jobs,
 			Chapter:  fingerprint(view.strategy.layoutKey(), jobs, editRef, settings),
 			Assembly: fingerprint(index, gap, plan.DryPins[id], transitions[id], byChapter[id], byChapter[""]),
 		}

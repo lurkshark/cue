@@ -55,12 +55,24 @@ func (s *programSpool) close() {
 	os.Remove(s.pcm.Name())
 }
 
-func (p *Project) prepareProgram(explicit *ProgramPlan, saveDelivery bool, settings ProgramCacheOptions) (*programSpool, error) {
+type programPurpose int
+
+const (
+	checkTimeline programPurpose = iota
+	saveDelivery
+	reproduceDelivery
+)
+
+func (p *Project) prepareProgram(explicit *ProgramPlan, purpose programPurpose, settings ProgramCacheOptions) (*programSpool, error) {
 	view, err := p.Inspect(context.Background())
 	if err != nil {
 		return nil, err
 	}
 	defer view.Close()
+	return view.spoolProgram(explicit, purpose, settings)
+}
+
+func (view *Inspection) spoolProgram(explicit *ProgramPlan, purpose programPurpose, settings ProgramCacheOptions) (*programSpool, error) {
 	plan, err := view.activeProgramPlan(explicit)
 	if err != nil {
 		return nil, err
@@ -72,9 +84,9 @@ func (p *Project) prepareProgram(explicit *ProgramPlan, saveDelivery bool, setti
 	spool := &programSpool{identity: view.Identity, pcm: pcm, manifest: ProgramManifest{
 		InputRevision: view.Revision, Format: "wav", SampleRate: media.StereoRate, Channels: 2,
 	}}
-	cache := p.programCache(settings)
+	cache := view.project.programCache(settings)
 	defer cache.close()
-	if err := spool.prepare(view, plan, saveDelivery, cache); err != nil {
+	if err := spool.prepare(view, plan, purpose, cache); err != nil {
 		spool.close()
 		return nil, err
 	}
@@ -82,9 +94,9 @@ func (p *Project) prepareProgram(explicit *ProgramPlan, saveDelivery bool, setti
 	return spool, nil
 }
 
-func (s *programSpool) prepare(view *Inspection, plan ProgramPlan, saveDelivery bool, cache *programCache) error {
-	options := programAudioOptions{check: context.Background().Err, measureDry: true, cache: cache}
-	if saveDelivery {
+func (s *programSpool) prepare(view *Inspection, plan ProgramPlan, purpose programPurpose, cache *programCache) error {
+	options := programAudioOptions{check: context.Background().Err, measureDry: true, cache: cache, rebuildLayers: purpose == reproduceDelivery}
+	if purpose == saveDelivery {
 		inputs, err := view.deliveryInputs(plan)
 		if err != nil {
 			return err
@@ -150,8 +162,14 @@ func (s *programSpool) writeMaster(w io.Writer) error {
 		io.NewSectionReader(s.pcm, 0, s.manifest.Frames*media.StereoFrameBytes))
 }
 
+func (s *programSpool) writeChapter(w io.Writer, chapter ProgramChapter) error {
+	frames := chapter.EndFrame - chapter.StartFrame
+	at := chapter.StartFrame * media.StereoFrameBytes
+	return media.WriteStereoWAV(w, frames, io.NewSectionReader(s.pcm, at, frames*media.StereoFrameBytes))
+}
+
 func (p *Project) CheckProgram(plan *ProgramPlan, cache ProgramCacheOptions) (Identity, ProgramManifest, ProgramCacheStats, error) {
-	spool, err := p.prepareProgram(plan, false, cache)
+	spool, err := p.prepareProgram(plan, checkTimeline, cache)
 	if err != nil {
 		return Identity{}, ProgramManifest{}, ProgramCacheStats{}, err
 	}
@@ -176,7 +194,7 @@ func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile, cache 
 	// Canonicalize signed zero before hashing and storing the settings.
 	profile.GainDB += 0
 	profile.PeakLimitDBFS += 0
-	spool, err := p.prepareProgram(plan, true, cache)
+	spool, err := p.prepareProgram(plan, saveDelivery, cache)
 	if err != nil {
 		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
@@ -229,11 +247,8 @@ func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile, cache 
 	result.MixArtifactRef = artifact("", digest)
 	refs := []MixArtifactRef{result.MixArtifactRef}
 	for _, chapter := range result.Manifest.Chapters {
-		frames := chapter.EndFrame - chapter.StartFrame
-		size := frames * media.StereoFrameBytes
-		at := chapter.StartFrame * media.StereoFrameBytes
 		digest, err := stage(func(w io.Writer) error {
-			return media.WriteStereoWAV(w, frames, io.NewSectionReader(spool.pcm, at, size))
+			return spool.writeChapter(w, chapter)
 		}, true)
 		if err != nil {
 			return Identity{}, ProgramRender{}, ProgramCacheStats{}, err

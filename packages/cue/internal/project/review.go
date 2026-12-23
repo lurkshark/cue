@@ -445,6 +445,16 @@ func (c *catalogTx) appendSelectionCoverage(list []ReviewCoverage, take Take, st
 }
 
 func (c *catalogTx) reviewCoverage(source ReviewSource) (ReviewCoverage, error) {
+	return c.measureReview(source, nil)
+}
+
+type reviewIntervals struct {
+	Heard     []ReviewSpan `json:"heard"`
+	Uncovered []ReviewSpan `json:"uncovered"`
+}
+
+// The audit needs every interval. Ordinary handoffs retain only the first gap.
+func (c *catalogTx) measureReview(source ReviewSource, intervals *reviewIntervals) (ReviewCoverage, error) {
 	coverage := ReviewCoverage{
 		Ref: source.Ref, Digest: source.Digest, Stage: source.Stage, Status: "unknown",
 		TotalFrames: source.Frames, Clock: ReviewClock(source.Stage),
@@ -453,6 +463,18 @@ func (c *catalogTx) reviewCoverage(source ReviewSource) (ReviewCoverage, error) 
 		coverage.SourceSampleRate = source.SampleRate
 	} else {
 		coverage.SampleRate = source.SampleRate
+	}
+	recordGap := func(start, end int64) {
+		if start >= end {
+			return
+		}
+		gap := ReviewSpan{start, end}
+		if coverage.Uncovered == nil {
+			coverage.Uncovered = &gap
+		}
+		if intervals != nil {
+			intervals.Uncovered = append(intervals.Uncovered, gap)
+		}
 	}
 	var coveredEnd int64
 	if c.hasReviewObservations {
@@ -467,8 +489,13 @@ func (c *catalogTx) reviewCoverage(source ReviewSource) (ReviewCoverage, error) 
 			if err := rows.Scan(&start, &end); err != nil {
 				return ReviewCoverage{}, err
 			}
-			if start > coveredEnd && coverage.Uncovered == nil {
-				coverage.Uncovered = &ReviewSpan{coveredEnd, start}
+			recordGap(coveredEnd, start)
+			if intervals != nil {
+				if n := len(intervals.Heard); n > 0 && start <= coveredEnd {
+					intervals.Heard[n-1].EndFrame = max(coveredEnd, end)
+				} else {
+					intervals.Heard = append(intervals.Heard, ReviewSpan{start, end})
+				}
 			}
 			coverage.CoveredFrames += max(0, end-max(start, coveredEnd))
 			coveredEnd = max(coveredEnd, end)
@@ -477,9 +504,7 @@ func (c *catalogTx) reviewCoverage(source ReviewSource) (ReviewCoverage, error) 
 			return ReviewCoverage{}, err
 		}
 	}
-	if coverage.Uncovered == nil && coveredEnd < source.Frames {
-		coverage.Uncovered = &ReviewSpan{coveredEnd, source.Frames}
-	}
+	recordGap(coveredEnd, source.Frames)
 	if coverage.CoveredFrames > 0 {
 		coverage.Status = "partial"
 		if coverage.Uncovered == nil {
