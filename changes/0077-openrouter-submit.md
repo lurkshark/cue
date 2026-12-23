@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20261223T064710-1cc889c1f12f5bbf716db720
 ---
 
@@ -43,6 +43,8 @@ Persist a verified, nonsilent MP3 and receipt before marking ready. Reopen as a 
 - The fail-first evals use fixture MP3 bytes, fake credentials, intercepted traffic, and separate public CLI invocations for the pre-response ledger read and the post-response playback checks. The existing save and casting evals still cover foreign and missing grants when submit becomes available.
 - Implementation can add submit dispatch and help in `packages/cue/internal/entry/run.go`, `spend.go`, and `help.go`. The writable project files `spend_grant.go`, `spend_budget.go`, `recording_quote_store.go`, and `generation_reference.go` cover preflight and reservation state. `wire_job.go` supplies the provider body, and `recording.go`, `recording_receipt.go`, and `audition_recording.go` supply the retained media and receipts. The public facade already injects credentials, clock, and transport. No stub is needed.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify openrouter-submit` passed the evals phase with 1,211 passing cases, 25 fail-first cases covering CUE-190 through CUE-192, and 7 skips. Fireweed reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117. The CGO-disabled root executable also built and returned offline `help jobs`.
+- The CUE-191 audit follow-up builds the root executable with an eval transport added via a Go overlay. The binary and RunWith use the same POST and ready-job assertions. The targeted binary eval built successfully and reached `submit`, which returned `USAGE` with the dispatch still pending. An offline `prices openrouter` probe separately confirmed that the overlay captured the executable's HTTP request and supplied the local fixture.
+- After the audit follow-up, `CGO_ENABLED=0 GOPROXY=off fireweed verify openrouter-submit` passed the evals phase with the same five B02 case-count warnings.
 ## Audit
 
 - CUE-191: "Use the same adapter for the built binary and RunWith." - The evals assert the intercepted submission through RunWith only. No assertion checks that the built Cue binary uses the same OpenRouter submission adapter.
@@ -50,4 +52,5 @@ Persist a verified, nonsilent MP3 and receipt before marking ready. Reopen as a 
 
 - evals 2026-12-23T07:01:07.209156Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1243 failing=25 passing=1211
 - audit 2026-12-23T07:02:10.407784Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- evals 2026-12-23T07:10:07.480142Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1244 failing=26 passing=1211
 
