@@ -16,7 +16,13 @@ func compileCommand(p *project.Project, override string, args []string) (any, *c
 	id := strings.TrimPrefix(args[1], project.ScenePrefix)
 	result := projectResult{view.Identity, scopedArgs(override, "next")}
 	if args[0] == "compile" {
-		jobs, err := view.ExportCompiledScene(id, args[3])
+		path := args[len(args)-1]
+		var jobs []project.RequestSummary
+		if args[2] == "--wire" {
+			jobs, err = view.ExportWire(args[1], path)
+		} else {
+			jobs, err = view.ExportCompiledScene(id, path)
+		}
 		if err != nil {
 			return nil, projectCommandError(err)
 		}
@@ -24,7 +30,7 @@ func compileCommand(p *project.Project, override string, args []string) (any, *c
 			projectResult
 			Path string                   `json:"path"`
 			Jobs []project.RequestSummary `json:"jobs"`
-		}{result, args[3], jobs}, nil
+		}{result, path, jobs}, nil
 	}
 	if args[0] == "plan" {
 		jobs, err := view.PlanRecordings(id)

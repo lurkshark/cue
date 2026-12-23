@@ -297,7 +297,14 @@ func validProjectArgs(args []string) bool {
 	case "estimate":
 		return len(args) == 2 && (args[1] == "--script" || args[1] != "" && !strings.HasPrefix(args[1], "--"))
 	case "compile":
-		return len(args) == 4 && args[1] != "" && !strings.HasPrefix(args[1], "--") && args[2] == "--out" && args[3] != ""
+		if len(args) < 2 || args[1] == "" || strings.HasPrefix(args[1], "--") {
+			return false
+		}
+		options := args[2:]
+		if len(options) > 0 && options[0] == "--wire" {
+			options = options[1:]
+		}
+		return len(options) == 2 && options[0] == "--out" && options[1] != ""
 	case "program":
 		return validProgramArgs(args[1:])
 	case "mix-check", "suggest", "render", "master":
@@ -1117,7 +1124,11 @@ func projectError(err error) *commandError {
 	case errors.Is(err, project.ErrRecordingReceipt):
 		return &commandError{Code: "INVALID_RECORDING_RECEIPT", Message: message, Hint: "Use the full job from cue compile and the original audio digest from cue show take:ID."}
 	case errors.Is(err, project.ErrRecordingQuoteMissing):
-		return &commandError{Code: "QUOTE_NOT_FOUND", Message: message, Hint: "Use a quote issued in this project or run cue estimate SCENE."}
+		return &commandError{Code: "QUOTE_NOT_FOUND", Message: message, Hint: "Use a quote issued in this project or run cue estimate SCENE, cue cast, or cue test-line."}
+	case errors.Is(err, project.ErrWireQuoteType):
+		return &commandError{Code: "INVALID_WIRE_QUOTE", Message: message, Hint: "Use a quote from cue cast or cue test-line, or compile the scene by its scene ID."}
+	case errors.Is(err, project.ErrWireReferences):
+		return &commandError{Code: "INVALID_WIRE_REFERENCES", Message: message, Hint: "Use at most six permitted WAVs for fal, each 2–30 seconds and at most 15,000,000 bytes."}
 	case errors.Is(err, project.ErrRecordingJob):
 		return &commandError{Code: "INVALID_RECORDING_JOB", Message: message, Hint: "Use performance for the performance or dialogue recording. In a layered scene, use a distinct sound cue ID for each isolated recording."}
 	case errors.Is(err, project.ErrSceneDraft):

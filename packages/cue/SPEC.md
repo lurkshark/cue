@@ -557,6 +557,12 @@ During estimate and review, Cue MUST surface recurring readings across voices wi
 ### CUE-183
 Allow a scoped pronunciation note for a speaker and term with reason and evidence. Show intentional variants separately from unreviewed differences. Superseding an exception MUST preserve the older note and identify affected cues without marking unrelated lines defective.
 
+### CUE-184
+OpenRouter speech bodies MUST carry model, input, response_format mp3 and provider.only for upstream routing. Seed model bytedance-seed/seed-audio-1-5 uses a prompt string and input_references in cast order, type input_audio with input_audio.data as WAV data URI. Drama uses the ordered voice/text array. No unused references on sound or uncast jobs.
+
+### CUE-185
+fal Seed MUST use endpoint bytedance/seed-audio-1.5/text-to-audio, prompt, output_format mp3 and ordered audio_urls for permitted WAVs. Enforce at most six references, each 2–30 seconds and at most 15 MB. Reject incompatible models or adapters. Layered fal dialogue remains on OpenRouter.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1394,3 +1400,11 @@ Allow a scoped pronunciation note for a speaker and term with reason and evidenc
 - pronunciation-auditions: A matched performance with timed evidence opens `cue compare --term TERM --take take:ID` against the retained take's script. If the occurrence has no usable timing, the link opens ordinary playback of that take.
 
 - pronunciation-auditions: Pronunciation notes preserve the content revision. Their evidence must be an intact take associated with the term and speaker through a performance script or retained audition inputs.
+
+- wire-inputs: The wire file retains project and revision identities and the ordered `jobs` array. Each job has `job`, `request_digest`, `via`, and a JSON object in `body`. fal jobs also carry the endpoint in `endpoint`.
+
+- wire-inputs: `cue compile QUOTE --wire --out NEW.json` uses the existing quote ID to export one frozen casting audition or pronunciation test job.
+
+- wire-inputs: fal `audio_urls` embeds each permitted WAV as an `audio/wav` base64 data URI. The 15 MB limit measures 15,000,000 raw WAV bytes, including the container.
+
+- wire-inputs: Quote expiry governs submission eligibility. A local wire export can inspect frozen inputs after expiry and requires the pinned pronunciation WAV to match the voice's current generation permission.

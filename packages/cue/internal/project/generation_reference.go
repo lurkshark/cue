@@ -67,7 +67,8 @@ type ReferenceSummary struct {
 
 type CompiledReference struct {
 	ReferenceSummary
-	Data []byte `json:"data,omitempty"`
+	Data   []byte `json:"data,omitempty"`
+	frames int64
 }
 
 func (v *Inspection) compileReference(voice, slot string, options CompileOptions) (CompiledReference, error) {
@@ -119,10 +120,13 @@ func (v *Inspection) compileReference(voice, slot string, options CompileOptions
 	case info.Peak == 0:
 		return CompiledReference{}, sceneProblem(ErrInvalidGenerationReference, voice, "the retained WAV has no nonzero samples")
 	}
-	if !options.IncludeAudio && options.references != nil {
+	if options.IncludeAudio {
+		return CompiledReference{ReferenceSummary: summary, Data: data.Bytes(), frames: info.Frames}, nil
+	}
+	if options.references != nil {
 		options.references[key] = true
 	}
-	return CompiledReference{ReferenceSummary: summary, Data: data.Bytes()}, nil
+	return CompiledReference{ReferenceSummary: summary}, nil
 }
 
 func (p *Project) PermitGenerationReference(id, path string) (Identity, ImpactSummary, error) {

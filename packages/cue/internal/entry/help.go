@@ -340,9 +340,9 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 		[]string{"cue prompts scene:01"},
 	},
 	{
-		"compile", []string{"cue [--project DIR] compile SCENE --out NEW.json"},
-		"Save the complete model inputs to a fresh JSON file, including any permitted Seed references as base64 WAV. The destination is relative to the caller unless absolute. Compilation runs locally.",
-		[]string{"cue compile 01 --out scene-01-request.json"},
+		"compile", []string{"cue [--project DIR] compile SCENE --out NEW.json", "cue [--project DIR] compile SCENE --wire --out NEW.json", "cue [--project DIR] compile QUOTE --wire --out NEW.json"},
+		"Save complete model inputs to a fresh local JSON file, including permitted Seed references as base64 WAV. Use --wire for provider request bodies, with a scene ID or a quote ID from cue cast or cue test-line. The destination is relative to the caller unless absolute.",
+		[]string{"cue compile 01 --out scene-01-request.json", "cue compile scene:01 --wire --out scene-01-wire.json"},
 	},
 	{
 		"context", []string{"cue [--project DIR] context ID"},
