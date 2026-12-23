@@ -119,6 +119,11 @@ func (c RunCommit) Receipt() RunReceipt      { return c.receipt }
 // Commit atomically publishes the working copy and its bounded result. The
 // starting read transaction must be released before opening the write catalog.
 func (c RunCommit) Commit(ctx context.Context, result []byte, auditions []RunAudition) ([]byte, error) {
+	var published []string
+	return c.commit(ctx, result, auditions, &published)
+}
+
+func (c RunCommit) commit(ctx context.Context, result []byte, auditions []RunAudition, published *[]string) ([]byte, error) {
 	p := c.work.project
 	tx, err := p.beginCatalogContext(ctx, catalogWrite)
 	if err != nil {
@@ -143,11 +148,10 @@ func (c RunCommit) Commit(ctx context.Context, result []byte, auditions []RunAud
 	if live != c.work.Identity {
 		return nil, fmt.Errorf("%w: current revision is %s", ErrStaleRunBase, live.Revision)
 	}
-	var published []string
 	var committed bool
 	defer func() {
 		if !committed {
-			for _, name := range published {
+			for _, name := range *published {
 				p.metadata.Remove(name)
 			}
 		}
@@ -165,11 +169,11 @@ func (c RunCommit) Commit(ctx context.Context, result []byte, auditions []RunAud
 		if err != nil {
 			return nil, err
 		}
-		if err := c.writeChanges(tx, interview, repairs, &published); err != nil {
+		if err := c.writeChanges(tx, interview, repairs, published); err != nil {
 			return nil, err
 		}
 	}
-	if err := p.writeRunAuditions(tx, auditions, &published); err != nil {
+	if err := p.writeRunAuditions(tx, auditions, published); err != nil {
 		return nil, err
 	}
 	if !tx.hasRunReceipts {

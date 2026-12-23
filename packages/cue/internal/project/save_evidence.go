@@ -5,27 +5,24 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
-	"os"
 	"slices"
 	"strings"
-
-	"github.com/lurkshark/cue/packages/cue/internal/media"
 )
 
 type savedMediaCopy struct {
 	parent, child *Project
 	tx            *catalogTx
 	copied        map[string]string
+	storage       *savedStorage
 }
 
-func (child *Project) copySaveEvidence(parent *Project, snapshot *Inspection, now int64) error {
+func (child *Project) copySaveEvidence(parent *Project, snapshot *Inspection, now int64, storage *savedStorage) error {
 	if snapshot.tx == nil {
 		return nil
 	}
-	c := savedMediaCopy{parent: parent, child: child, tx: snapshot.tx, copied: make(map[string]string)}
+	c := savedMediaCopy{parent: parent, child: child, tx: snapshot.tx, copied: make(map[string]string), storage: storage}
 	if err := c.copyCatalogMedia(now); err != nil {
 		return err
 	}
@@ -114,17 +111,13 @@ func (c *savedMediaCopy) copyFile(ref, source, destination, digest string) error
 		return fail(err)
 	}
 	defer file.Close()
-	err = c.child.stageMedia(destination, func(out *os.File) error {
-		actual, err := media.DigestChecked(io.TeeReader(file, out), c.tx.ctx.Err)
-		if err == nil && actual != digest {
-			err = errors.New("retained bytes differ from the recorded digest")
-		}
-		return err
-	})
+	size, err := stageStorageMedia(c.tx.ctx, c.child.metadata, destination, file, digest)
 	if err != nil {
 		return fail(err)
 	}
 	c.copied[destination] = digest
+	c.storage.Parent = append(c.storage.Parent, storedAudio{source, digest, size})
+	c.storage.Local = append(c.storage.Local, storedAudio{destination, digest, size})
 	return nil
 }
 

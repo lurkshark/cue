@@ -461,6 +461,12 @@ A saved copy MUST preserve decisions, approvals, hearing notes, issue history, v
 ### CUE-151
 Copy pending comparisons with their complete frozen evidence. Applicable choices MUST receive child-local identities bound to the same inputs, authority requirements and original expiry. Remap local references without accepting parent IDs. Show invalidated choices as stale. Neither saving nor applying in the child changes parent selection or proposal state.
 
+### CUE-152
+Deduplicate matching immutable audio by verified digest across related saves. Report logical bytes, distinct objects, membership and integrity. Modifying a working file MUST NOT change another copy or the recovery source. Detect missing, substituted and corrupted members explicitly.
+
+### CUE-153
+Export exactly a listed verified object by its recorded path without overwriting an existing file. Reject traversal, linked paths and corrupt objects. Offline detached copies MUST continue with local media and report when shared recovery is unavailable. Detaching a copy MUST retain local access to cited evidence and proposal playback, subject to the original expiry and integrity checks.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1162,3 +1168,15 @@ Copy pending comparisons with their complete frozen evidence. Applicable choices
 - save-working-copy: A named copy lives at `revisions/NAME` beneath its parent. Names use the catalog ID format, and the copy has its own project marker and catalog.
 
 - save-working-copy: Save copies verified retained media byte-for-byte into the child. A save without content edits preserves the captured content revision, and the child has a new project ID in every save.
+
+- media-store: An attached project's `storage` inventory covers the related save family. It reports `logical_bytes` as the sum of recorded sizes across member paths, `distinct_objects` as the number of distinct recorded digests, and `shared_recovery_available` as a boolean.
+
+- media-store: Each entry in `objects` gives the lowercase `digest`, recorded `bytes`, and the `path` relative to the original family root that `storage --export` accepts verbatim. Its `members` give each copy's `project` identity and a `path` relative to that project's root.
+
+- media-store: `storage --verify` includes the full expected inventory even when it finds damage and gives `integrity` for both objects and members. Matching bytes are `verified`, absent paths are `missing`, bytes matching another inventoried digest at a member path are `substituted`, and other digest mismatches are `corrupt`.
+
+- media-store: A detached project reports `shared_recovery_available: false` when it cannot reach the family store and continues to inventory and verify its local members.
+
+- media-store: A save enrolls the verified audio paths captured from the parent and the retained audio created in the child. The family follows recorded save lineage at each project's named location, so a detached project carries its own enrollment.
+
+- media-store: Issue playback links record the project ID and last known root. An explicit current root or a matching discovered project can replay the same citation after a move.

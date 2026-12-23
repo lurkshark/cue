@@ -3,12 +3,12 @@ package hosted
 import (
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"go.starlark.net/starlark"
 
+	"github.com/lurkshark/cue/packages/cue/internal/cliargs"
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
@@ -131,8 +131,7 @@ func issuesQuery(o *object, scene, target string) (any, error) {
 	}
 	records := make([]issuePlayback, 0, len(issues))
 	for _, issue := range issues {
-		args := editorialArgs(o.host.editorial.Root, "listen", issue.Ref,
-			strconv.FormatInt(issue.StartMS, 10), strconv.FormatInt(issue.EndMS, 10), "--compact")
+		args := cliargs.IssuePlayback(issue.Ref, issue.StartMS, issue.EndMS, view.Project, o.host.editorial.Root)
 		records = append(records, issuePlayback{issue, args})
 	}
 	return struct {

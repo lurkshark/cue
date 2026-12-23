@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lurkshark/cue/packages/cue/internal/cliargs"
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
@@ -65,13 +66,12 @@ type verificationWindow struct {
 	project.ReviewSpan
 }
 
-func issueWithPlayback(root string, issue project.Issue) issuePlayback {
-	return issuePlayback{issue, scopedArgs(root, "listen", issue.Ref,
-		strconv.FormatInt(issue.StartMS, 10), strconv.FormatInt(issue.EndMS, 10), "--compact")}
+func issueWithPlayback(root, projectID string, issue project.Issue) issuePlayback {
+	return issuePlayback{issue, cliargs.IssuePlayback(issue.Ref, issue.StartMS, issue.EndMS, projectID, root)}
 }
 
 func issueDetail(root string, identity project.Identity, issue project.Issue, policy project.EditorialPolicy) any {
-	playback := issueWithPlayback(root, issue)
+	playback := issueWithPlayback(root, identity.Project, issue)
 	var guidance string
 	var next []string
 	switch {
@@ -179,7 +179,7 @@ func showIssues(p *project.Project, args []string) (any, *commandError) {
 	}
 	records := make([]issuePlayback, 0, len(issues))
 	for _, issue := range issues {
-		records = append(records, issueWithPlayback(p.RootPath(), issue))
+		records = append(records, issueWithPlayback(p.RootPath(), identity.Project, issue))
 	}
 	return struct {
 		project.Identity
@@ -324,7 +324,7 @@ func nextWithIssues(override, root string, state project.Production) intakeResul
 	planned := result.productionStep
 	result.PlannedWork = &planned
 	if len(state.OpenIssues) == 0 {
-		result.productionStep = selectedIssueStep(root, issueWithPlayback(root, *state.SelectedIssue))
+		result.productionStep = selectedIssueStep(root, issueWithPlayback(root, state.Project, *state.SelectedIssue))
 		return result
 	}
 	result.OpenIssues = openIssueSummaries(state.OpenIssues)

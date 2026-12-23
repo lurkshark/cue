@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lurkshark/cue/packages/cue/internal/cliargs"
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
@@ -24,6 +25,8 @@ type listenRequest struct {
 	file, output    string
 	projectOverride string
 	projectRoot     string
+	evidenceProject string
+	evidenceRoot    string
 	startMS, endMS  int64
 	part, budget    int64
 	stereo, compact bool
@@ -82,6 +85,11 @@ func parseListen(args []string) (listenRequest, *commandError) {
 		case "--compact", "--stereo":
 			req.stereo = flag == "--stereo"
 			req.compact = flag == "--compact"
+		case cliargs.EvidenceFrom:
+			if len(args) < 2 || args[0] == "" || args[1] == "" || !project.IsRetainedPlaybackRef(req.file) {
+				return invalid("Supply the project ID and directory recorded with a retained audio citation.")
+			}
+			req.evidenceProject, req.evidenceRoot, args = args[0], args[1], args[2:]
 		case "--part", "--max-bytes", "--out":
 			if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "--") {
 				return invalid("Supply a value for " + flag + ".")
@@ -131,6 +139,9 @@ func (r listenRequest) args() []string {
 	if r.budget != 0 {
 		args = append(args, "--max-bytes", strconv.FormatInt(r.budget, 10))
 	}
+	if r.evidenceProject != "" {
+		args = append(args, cliargs.EvidenceFrom, r.evidenceProject, r.evidenceRoot)
+	}
 	return scopedArgs(r.projectOverride, args...)
 }
 
@@ -169,7 +180,7 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 	label := filepath.Base(req.file)
 	var stage string
 	if project.IsRetainedPlaybackRef(req.file) {
-		p, diagnostic := resolveProject(override)
+		p, diagnostic := req.resolvePlaybackProject(override)
 		if diagnostic != nil {
 			return nil, diagnostic
 		}
@@ -240,6 +251,30 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 		return writeListenWAV(result, wav)
 	}
 	return inlineListen(req, result, window, handles)
+}
+
+func (r listenRequest) resolvePlaybackProject(override string) (*project.Project, *commandError) {
+	p, diagnostic := resolveProject(override)
+	if r.evidenceProject == "" {
+		return p, diagnostic
+	}
+	if override == "" && (p == nil || p.ID() != r.evidenceProject) {
+		if p != nil {
+			p.Close()
+		}
+		p, _ = resolveProject(r.evidenceRoot)
+	}
+	if p == nil || p.ID() != r.evidenceProject {
+		if p != nil {
+			p.Close()
+		}
+		return nil, &commandError{
+			Code: "EVIDENCE_PROJECT_UNAVAILABLE", Subject: r.file,
+			Message: "The project recorded with this audio citation is unavailable at the selected location.",
+			Hint:    "Open that project in its current directory or pass its current root with --project.",
+		}
+	}
+	return p, nil
 }
 
 func inlineListen(req listenRequest, result listenResult, window media.Window, handles audioHandles) (any, *commandError) {

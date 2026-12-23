@@ -167,7 +167,8 @@ func (c SaveCommit) build(ctx context.Context, parent, child *Project, result []
 	if err := parent.copySaveCatalog(ctx, child); err != nil {
 		return err
 	}
-	identity, err := c.capture(ctx, parent, child)
+	var storage savedStorage
+	identity, err := c.capture(ctx, parent, child, &storage)
 	if err != nil {
 		return err
 	}
@@ -177,7 +178,14 @@ func (c SaveCommit) build(ctx context.Context, parent, child *Project, result []
 	work := c.run.work.snapshot()
 	work.project, work.tx, work.Identity = child, nil, identity
 	c.run.work = work
-	if _, err := c.run.Commit(ctx, result, auditions); err != nil {
+	var published []string
+	if _, err := c.run.commit(ctx, result, auditions, &published); err != nil {
+		return err
+	}
+	if err := storage.addPublished(ctx, child, published); err != nil {
+		return err
+	}
+	if err := storage.retain(ctx, parent, child); err != nil {
 		return err
 	}
 	provenance := saveOrigin{Identity{Project: parent.ID(), Revision: identity.Revision}, c.Ref, c.run.receipt}
@@ -191,7 +199,7 @@ func (c SaveCommit) build(ctx context.Context, parent, child *Project, result []
 	})
 }
 
-func (c SaveCommit) capture(ctx context.Context, parent, child *Project) (Identity, error) {
+func (c SaveCommit) capture(ctx context.Context, parent, child *Project, storage *savedStorage) (Identity, error) {
 	tx, err := child.beginCatalogContext(ctx, catalogWrite)
 	if err != nil {
 		return Identity{}, err
@@ -208,7 +216,7 @@ func (c SaveCommit) capture(ctx context.Context, parent, child *Project) (Identi
 	}
 	if tx != nil {
 		view := &Inspection{Identity: identity, project: child, tx: tx}
-		if err := child.copySaveEvidence(parent, view, c.run.receipt.RecordedAt); err != nil {
+		if err := child.copySaveEvidence(parent, view, c.run.receipt.RecordedAt, storage); err != nil {
 			return Identity{}, err
 		}
 		if err := tx.Commit(); err != nil {

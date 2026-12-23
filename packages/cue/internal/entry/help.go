@@ -294,6 +294,11 @@ var helpEntries = []helpEntry{
 		[]string{`cue terms --find "river gate"`, `cue terms --set "river gate" "RIV-er gayt"`, `cue terms --remove "river gate" --apply --base "$REVISION"`},
 	},
 	{
+		"storage", []string{"cue [--project DIR] storage [--verify]", "cue [--project DIR] storage --export PATH --out NEW_FILE"},
+		"List audio enrolled by saves across the project family, with logical bytes, distinct digests, and recovery availability. Use --verify to check the bytes of each recovery object and working file against the recorded digest. Export a verified recovery object by passing its exact listed path to --export and a fresh caller path to --out. Detached copies can verify their local members.",
+		[]string{"cue storage --verify", `cue storage --export "$OBJECT_PATH" --out recovered.wav`},
+	},
+	{
 		"export", []string{"cue [--project DIR] export {brief|voice:ID|scene:ID|render:ID|sound:ID} PATH"},
 		"Write a working copy of a committed brief, voice card, scene, saved render, or sound to a fresh file in an existing directory. Use the returned project revision as --base when importing document edits. Use the ref from cue render or cue master to export a digest-verified WAV. Use cue publish separately to register a program delivery.",
 		[]string{"cue export brief bible.md", "cue export scene:01 opening.json", "cue export sound:bell bell.wav", `cue export "$REF" opening.wav`},

@@ -31,7 +31,11 @@ func absoluteAudioPath(path string) (string, error) {
 }
 
 func (p *Project) stageMedia(name string, write func(*os.File) error) error {
-	file, err := p.metadata.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o444)
+	return stageMediaFile(p.metadata, name, write)
+}
+
+func stageMediaFile(root *os.Root, name string, write func(*os.File) error) error {
+	file, err := root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o444)
 	if err != nil {
 		return err
 	}
@@ -40,7 +44,7 @@ func (p *Project) stageMedia(name string, write func(*os.File) error) error {
 		err = file.Sync()
 	}
 	if err = errors.Join(err, file.Close()); err != nil {
-		return errors.Join(err, p.metadata.Remove(name))
+		return errors.Join(err, root.Remove(name))
 	}
 	return nil
 }
@@ -92,27 +96,36 @@ func (p *Project) linkMedia(stage, name, digest string) (bool, error) {
 		return false, err
 	}
 	// Sync the published name before SQLite durably commits a reference to it.
-	if runtime.GOOS != "windows" {
-		dir, err := p.metadata.Open(".")
-		if err == nil {
-			err = errors.Join(dir.Sync(), dir.Close())
-		}
-		if err != nil {
-			return false, errors.Join(err, p.metadata.Remove(name))
-		}
+	if err := syncMediaDirectory(p.metadata); err != nil {
+		return false, errors.Join(err, p.metadata.Remove(name))
 	}
 	return true, nil
 }
 
+func syncMediaDirectory(root *os.Root) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	dir, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
+}
+
 func (p *Project) openStoredMedia(name string) (*os.File, error) {
-	info, err := p.metadata.Lstat(name)
+	return openStoredFile(p.metadata, name)
+}
+
+func openStoredFile(root *os.Root, name string) (*os.File, error) {
+	info, err := root.Lstat(name)
 	if err != nil {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("retained media %q must be a regular file", name)
 	}
-	file, err := p.metadata.Open(name)
+	file, err := root.Open(name)
 	if err != nil {
 		return nil, err
 	}

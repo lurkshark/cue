@@ -206,6 +206,9 @@ func validProjectArgs(args []string) bool {
 	switch args[0] {
 	case "next", "proposals", "sounds":
 		return len(args) == 1
+	case "storage":
+		return len(args) == 1 || len(args) == 2 && args[1] == "--verify" ||
+			len(args) == 5 && args[1] == "--export" && args[2] != "" && args[3] == "--out" && args[4] != ""
 	case "sound":
 		return (len(args) == 3 || len(args) == 5) && args[2] != ""
 	case "apply":
@@ -423,6 +426,8 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		if errors.As(err, &inputErr) {
 			return nil, audioError(args[2], inputErr.Err)
 		}
+	case "storage":
+		return storage(p, args[1:])
 	case "export":
 		export := p.ExportDocument
 		if strings.HasPrefix(args[1], project.MixArtifactPrefix) {
@@ -892,6 +897,12 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "SAVED_COPY_NOT_FOUND", Message: message, Hint: "Use a name saved from this project with cue run --save."}
 	case errors.Is(err, project.ErrSaveEvidence):
 		return &commandError{Code: "SAVE_EVIDENCE_INVALID", Message: message, Hint: "Restore the referenced evidence to its original bytes and retry the save."}
+	case errors.Is(err, project.ErrStorageNotListed):
+		return &commandError{Code: "STORAGE_OBJECT_NOT_LISTED", Message: message, Hint: "Pass an exact object path from cue storage."}
+	case errors.Is(err, project.ErrStorageUnavailable):
+		return &commandError{Code: "STORAGE_RECOVERY_UNAVAILABLE", Message: message, Hint: "Open an attached family project with access to the recovery store."}
+	case errors.Is(err, project.ErrStorageObject):
+		return &commandError{Code: "STORAGE_OBJECT_INVALID", Message: message, Hint: "Run cue storage --verify and restore the recovery object from verified bytes before retrying."}
 	case errors.Is(err, project.ErrStaleRunBase):
 		return &commandError{Code: "STALE_RUN_BASE", Message: message, Hint: "Run a fresh preview against the current revision before saving alternatives or applying."}
 	case errors.Is(err, project.ErrProposalMissing):
