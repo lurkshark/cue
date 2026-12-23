@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: audit
 run: 20261223T031328-35e86ad98a8e4b7a63cb4490
 ---
 
@@ -37,11 +37,7 @@ Generate one Seed job per sfx or ambience cue keyed by cue ID with decimal secon
 - The evals create the project, cast, strategy versions, scenes, and glossary through public commands. Compilation uses the existing offline transport, which fails the test if called.
 - Implementation can extend the shared compiler in `packages/cue/internal/project/seed_direction.go`, with Drama and Seed sound compilation in new disposable files beside it. Glossary previews can share the directed-turn projection through `glossary.go` and `glossary_match.go`. The existing command and hosted entry points in `packages/cue/internal/entry/compile.go`, `packages/cue/internal/entry/run.go`, `packages/cue/internal/entry/help.go`, and `packages/cue/internal/hosted/production.go` can expose the results and diagnostics. The public Go boundary already supports these calls.
 - `CGO_ENABLED=0 GOPROXY=off fireweed verify drama-and-sound` passed the evals phase. Fireweed reported the existing B02 case-count warnings for CUE-005, CUE-013, CUE-018, CUE-060, and CUE-117.
-## Audit
-
-No findings; checked CUE-167, CUE-168
 ## Provenance
 
 - evals 2026-12-23T03:21:10.672365Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1085 failing=11 passing=1072
-- audit 2026-12-23T03:21:35.681369Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
