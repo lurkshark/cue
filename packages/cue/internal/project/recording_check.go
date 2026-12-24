@@ -1,0 +1,198 @@
+package project
+
+import (
+	"database/sql"
+	"errors"
+
+	"github.com/lurkshark/cue/packages/cue/internal/media"
+)
+
+type RecordingCheck struct {
+	Scene  string           `json:"scene"`
+	Jobs   []RecordingJob   `json:"jobs"`
+	Review []ReviewCoverage `json:"-"`
+}
+
+type RecordingJob struct {
+	Job    string `json:"job"`
+	Status string `json:"status"`
+	Take   string `json:"take,omitempty"`
+	RequestReuse
+}
+
+const (
+	recordingMissing  = "missing_selection"
+	recordingBadHash  = "failed_digest"
+	recordingBadAudio = "failed_decode"
+	RecordingUsable   = "usable"
+)
+
+func recordingJobs(scene Scene, strategy Strategy) ([]string, error) {
+	jobs := []string{performanceJob}
+	if strategy.Layout == layeredLayout {
+		for _, cue := range scene.Cues {
+			switch cue.Kind {
+			case "sfx", "ambience", "music":
+				if cue.ID == performanceJob {
+					return nil, sceneProblem(ErrRecordingJob, cue.ID, "rename this sound cue because performance identifies the dialogue job")
+				}
+				jobs = append(jobs, cue.ID)
+			}
+		}
+	}
+	return jobs, nil
+}
+
+func (c *catalogTx) readyRecordingJobs(id string) ([]string, error) {
+	stored, err := c.scene(id)
+	if err != nil {
+		return nil, err
+	}
+	if stored.retired {
+		return nil, sceneProblem(ErrSceneRetired, stored.Ref, "restore the scene before working with its recording jobs")
+	}
+	if stored.Draft {
+		return nil, sceneProblem(ErrSceneDraft, stored.Ref, "finish adaptation and mark the scene ready first")
+	}
+	strategy, err := c.recordingStrategy()
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrBriefMissing
+	}
+	if err != nil {
+		return nil, err
+	}
+	scene, err := stored.document()
+	if err != nil {
+		return nil, err
+	}
+	return recordingJobs(scene, strategy)
+}
+
+func (c *catalogTx) rawSelections() (map[string]map[string]string, error) {
+	selections := make(map[string]map[string]string)
+	if !c.hasRecordings {
+		return selections, nil
+	}
+	rows, err := c.Query(`SELECT scene_id, job, take_id FROM raw_recordings`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var sceneID, job, takeID string
+		if err := rows.Scan(&sceneID, &job, &takeID); err != nil {
+			return nil, err
+		}
+		if selections[sceneID] == nil {
+			selections[sceneID] = make(map[string]string)
+		}
+		selections[sceneID][job] = takeID
+	}
+	return selections, rows.Err()
+}
+
+func (p *Project) CheckRecordings(id string) (Identity, RecordingCheck, error) {
+	if !catalogID.MatchString(id) {
+		return Identity{}, RecordingCheck{}, invalidSceneID(id)
+	}
+	tx, err := p.beginCatalog(catalogRead)
+	if err != nil {
+		return Identity{}, RecordingCheck{}, err
+	}
+	if tx != nil {
+		defer tx.close()
+	}
+	jobs, err := tx.readyRecordingJobs(id)
+	if err != nil {
+		return Identity{}, RecordingCheck{}, err
+	}
+	identity, err := tx.identity(p.initial)
+	if err != nil {
+		return Identity{}, RecordingCheck{}, err
+	}
+	strategy, selections, err := tx.recordingState()
+	if err != nil {
+		return Identity{}, RecordingCheck{}, err
+	}
+	view := Inspection{Identity: identity, tx: tx, project: p}
+	requests, err := view.CompileScene(id, CompileOptions{})
+	if err != nil && !isCompileBlocker(err) {
+		return Identity{}, RecordingCheck{}, err
+	}
+	compiled := make(map[string]CompiledRequest, len(requests))
+	for _, request := range requests {
+		compiled[request.Job] = request
+	}
+	report := RecordingCheck{Scene: ScenePrefix + id, Jobs: make([]RecordingJob, 0, len(jobs))}
+	integrity := make(map[string]string, len(jobs))
+	for _, job := range jobs {
+		entry := RecordingJob{Job: job, Status: recordingMissing}
+		selected := selections[id][job]
+		if selected != "" {
+			take, err := tx.take(selected)
+			if err != nil {
+				return Identity{}, RecordingCheck{}, err
+			}
+			entry.Take = take.Ref
+			entry.Status = p.originalIntegrity(take, integrity)
+			report.Review, err = tx.appendSelectionCoverage(report.Review, take, strategy)
+			if err != nil {
+				return Identity{}, RecordingCheck{}, err
+			}
+		}
+		if request, ok := compiled[job]; ok {
+			entry.RequestReuse, err = view.requestReuse(id, selected, request, integrity)
+			if err != nil {
+				return Identity{}, RecordingCheck{}, err
+			}
+		}
+		report.Jobs = append(report.Jobs, entry)
+	}
+	return identity, report, nil
+}
+
+func (p *Project) checkOriginal(take Take) string {
+	status, _ := p.inspectOriginal(take, CompileOptions{})
+	return status
+}
+
+func (p *Project) inspectOriginal(take Take, options CompileOptions) (string, error) {
+	file, err := p.OpenTakeOriginal(take)
+	if err != nil {
+		return recordingBadHash, nil
+	}
+	defer file.Close()
+	facts, err := media.InspectChecked(file, take.Ref, options.Check)
+	if options.Check != nil {
+		if err := options.Check(); err != nil {
+			return "", err
+		}
+	}
+	if err != nil {
+		return recordingBadAudio, nil
+	}
+	if options.DebitFrames != nil {
+		if err := options.DebitFrames(facts.Frames); err != nil {
+			return "", err
+		}
+	}
+	if facts.Digest != take.Digest {
+		return recordingBadHash, nil
+	}
+	return RecordingUsable, nil
+}
+
+func (c *catalogTx) recordingState() (Strategy, map[string]map[string]string, error) {
+	if c == nil || !c.versioned {
+		return Strategy{}, nil, nil
+	}
+	strategy, err := c.recordingStrategy()
+	if errors.Is(err, sql.ErrNoRows) {
+		return Strategy{}, nil, nil
+	}
+	if err != nil {
+		return Strategy{}, nil, err
+	}
+	selections, err := c.rawSelections()
+	return strategy, selections, err
+}

@@ -48,7 +48,8 @@ audit:
     agent: codex-gpt-6-3-astra-high
 authoring:
     max_unapproved: 96
-base: dev/upfront-changes
+# Identical authored and squashed setup trees, before the first phase.
+base: dev/cue-rebuild-base
 fireweed: '>=0.3, <0.4'
 hooks:
     boundaries: go run .fireweed/hooks.go boundaries

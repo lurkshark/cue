@@ -1,0 +1,339 @@
+package project
+
+import (
+	"bytes"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"os"
+	"strings"
+
+	"github.com/lurkshark/cue/packages/cue/internal/media"
+)
+
+const spendDeliverySchema = `
+CREATE TABLE spend_delivery_receipts (
+	ref TEXT PRIMARY KEY REFERENCES spend_submissions(ref),
+	scene_revision TEXT NOT NULL,
+	provider TEXT NOT NULL,
+	generation_id TEXT,
+	audio_sha256 TEXT NOT NULL,
+	inputs TEXT NOT NULL
+) STRICT;
+CREATE TABLE spend_submission_failures (
+	ref TEXT PRIMARY KEY REFERENCES spend_submissions(ref),
+	failure_code TEXT NOT NULL,
+	http_status INTEGER
+) STRICT;`
+
+const providerRecordingSchema = `
+CREATE TABLE provider_recording_takes (
+	take_id TEXT PRIMARY KEY REFERENCES recording_takes(id),
+	scene_revision TEXT NOT NULL,
+	provider TEXT NOT NULL,
+	job_ref TEXT NOT NULL UNIQUE
+) STRICT;`
+
+func (p *Project) AcceptProviderDelivery(sub ProviderSubmission, data []byte, generationID *string) (Identity, SpendAttempt, error) {
+	facts, err := media.Inspect(bytes.NewReader(data), "provider recording.mp3")
+	if err != nil || facts.Format != "mp3" || facts.Peak == 0 {
+		return Identity{}, SpendAttempt{}, ErrSubmissionAudio
+	}
+	stage := "recording-stage-" + rand.Text()
+	if err := p.stageMedia(stage, func(file *os.File) error {
+		_, err := file.Write(data)
+		return err
+	}); err != nil {
+		return Identity{}, SpendAttempt{}, ErrSubmissionDelivery
+	}
+	defer p.metadata.Remove(stage)
+	identity, attempt, err := p.saveProviderDelivery(sub, stage, facts.Digest, generationID)
+	if err != nil || sub.Provider == fal {
+		return identity, attempt, err
+	}
+	return p.RecoverProviderDelivery(sub.Ref)
+}
+
+func (p *Project) saveProviderDelivery(sub ProviderSubmission, stage, digest string, generationID *string) (Identity, SpendAttempt, error) {
+	inputs, err := json.Marshal(sub.quote.request.receiptInputs())
+	if err != nil {
+		return Identity{}, SpendAttempt{}, err
+	}
+	tx, err := p.beginCatalog(catalogWrite)
+	if err != nil {
+		return Identity{}, SpendAttempt{}, err
+	}
+	if tx != nil {
+		defer tx.close()
+	}
+	attempt, err := tx.spendAttempt(sub.Ref)
+	if err != nil {
+		return Identity{}, SpendAttempt{}, err
+	}
+	identity, err := tx.identity(p.initial)
+	if err != nil {
+		return Identity{}, SpendAttempt{}, err
+	}
+	changed := sceneProblem(ErrSubmissionRecovery, sub.Ref, "the job is no longer awaiting this delivery")
+	if attempt.Provider != sub.Provider {
+		return Identity{}, SpendAttempt{}, changed
+	}
+	view := Inspection{Identity: identity, project: p, tx: tx}
+	expectedStatus := "reserved"
+	if sub.Provider == fal {
+		if sub.RequestID != attempt.RequestID || !ValidFalRequestID(attempt.RequestID) {
+			return Identity{}, SpendAttempt{}, changed
+		}
+		if attempt.Status == "ready" {
+			// A concurrent poll already retained the original result.
+			return view.finalizeProviderDelivery(attempt)
+		}
+		expectedStatus = "queued"
+	}
+	if attempt.Status != expectedStatus {
+		return Identity{}, SpendAttempt{}, changed
+	}
+	if generationID != nil {
+		if _, err := tx.Exec(`UPDATE spend_submissions SET generation_id = ? WHERE ref = ?`, generationID, sub.Ref); err != nil {
+			return Identity{}, SpendAttempt{}, err
+		}
+	}
+	if _, err := tx.Exec(`INSERT INTO spend_delivery_receipts (ref, scene_revision, provider, generation_id, audio_sha256, inputs)
+		VALUES (?, ?, ?, ?, ?, ?)`, sub.Ref, sub.sceneRevision, sub.Provider, generationID, digest, string(inputs)); err != nil {
+		return Identity{}, SpendAttempt{}, err
+	}
+	if err := p.publishMedia(stage, recordingMediaName(digest, "mp3"), digest); err != nil {
+		return Identity{}, SpendAttempt{}, err
+	}
+	if sub.Provider == fal {
+		// A completed poll installs the receipt and take in the same catalog transaction.
+		identity, attempt, err = view.finalizeProviderDelivery(attempt)
+		if err != nil {
+			return Identity{}, SpendAttempt{}, err
+		}
+	}
+	// OpenRouter retains its original and receipt before a separate recovery step.
+	return identity, attempt, tx.Commit()
+}
+
+func (p *Project) RecoverProviderDelivery(ref string) (Identity, SpendAttempt, error) {
+	tx, err := p.beginCatalog(catalogWrite)
+	if err != nil {
+		return Identity{}, SpendAttempt{}, err
+	}
+	if tx != nil {
+		defer tx.close()
+	}
+	attempt, err := tx.spendAttempt(ref)
+	if err != nil {
+		return Identity{}, SpendAttempt{}, err
+	}
+	identity, err := tx.identity(p.initial)
+	if err != nil {
+		return Identity{}, SpendAttempt{}, err
+	}
+	view := Inspection{Identity: identity, project: p, tx: tx}
+	identity, attempt, err = view.finalizeProviderDelivery(attempt)
+	if err != nil {
+		return Identity{}, SpendAttempt{}, err
+	}
+	return identity, attempt, tx.Commit()
+}
+
+func (v *Inspection) finalizeProviderDelivery(attempt SpendAttempt) (Identity, SpendAttempt, error) {
+	ref := attempt.Ref
+	missing := func(detail string) (Identity, SpendAttempt, error) {
+		return Identity{}, SpendAttempt{}, sceneProblem(ErrSubmissionRecovery, ref, detail)
+	}
+	tx := v.tx
+	if !tx.hasSpendDelivery || attempt.Status == "failed" || attempt.Provider != openRouter &&
+		(attempt.Provider != fal || !ValidFalRequestID(attempt.RequestID) || attempt.GenerationID != nil) {
+		return missing("the attempt has no complete local delivery receipt")
+	}
+	var provider, digest, sceneRevision, inputs string
+	var generationID sql.NullString
+	err := tx.QueryRow(`SELECT provider, generation_id, audio_sha256, scene_revision, inputs FROM spend_delivery_receipts WHERE ref = ?`, ref).
+		Scan(&provider, &generationID, &digest, &sceneRevision, &inputs)
+	if errors.Is(err, sql.ErrNoRows) {
+		return missing("the attempt has no complete local delivery receipt")
+	}
+	if err != nil {
+		return Identity{}, SpendAttempt{}, err
+	}
+	if provider != attempt.Provider || generationID.Valid != (attempt.GenerationID != nil) ||
+		generationID.Valid && generationID.String != *attempt.GenerationID {
+		return missing("the receipt's provider or generation ID disagrees with the attempt")
+	}
+	quote, err := tx.recordingQuote(attempt.Quote, v.Project)
+	if err != nil || quote.summary.Provider != provider || quote.request.RequestSummary != attempt.RequestSummary {
+		return missing("the attempt and receipt need the original frozen quote and request")
+	}
+	expectedInputs, err := json.Marshal(quote.request.receiptInputs())
+	if err != nil || inputs != string(expectedInputs) {
+		return missing("the receipt's compiled inputs disagree with the frozen request")
+	}
+	// Reading the quote recomputes its request digest. Its canonical inputs
+	// must also match the independent delivery receipt, including provenance.
+	if sceneRevision == "" {
+		return missing("the receipt needs the original scene revision")
+	}
+	scene, err := tx.sceneAt(quote.sceneID, sceneRevision)
+	if err != nil || scene.revision != sceneRevision {
+		return missing("the receipt's scene revision is unavailable")
+	}
+	facts, err := v.project.verifyProviderAudio(digest)
+	if err != nil {
+		return missing("the receipt needs the exact retained, decodable, nonsilent MP3")
+	}
+	takeID := strings.TrimPrefix(ref, JobPrefix)
+	take := Take{Ref: TakePrefix + takeID, Scene: ScenePrefix + quote.sceneID,
+		Job: attempt.Job, Format: facts.Format, ProbeResult: facts}
+	if quote.request.audition != nil {
+		take.Job = ref
+	}
+	receipt := RecordingReceipt{Provider: provider, RequestDigest: attempt.RequestDigest, AudioSHA256: digest}
+	if attempt.Status == "ready" {
+		if err := tx.verifyFinalizedDelivery(attempt, take, sceneRevision, receipt, inputs); err != nil {
+			return missing("the ready job's retained take or receipt disagrees with the delivery")
+		}
+		return v.Identity, attempt, nil
+	}
+	if attempt.Take != "" {
+		return missing("the unfinished job already points to a take")
+	}
+	if err := v.finalizeDeliveryTake(&take, quote, sceneRevision, receipt, ref); err != nil {
+		return Identity{}, SpendAttempt{}, err
+	}
+	// Finalization publishes the take, any first selection and ready status together.
+	if _, err := tx.Exec(`UPDATE spend_submissions SET status = 'ready', take = ? WHERE ref = ?`, take.Ref, ref); err != nil {
+		return Identity{}, SpendAttempt{}, err
+	}
+	if err := tx.retainRegenerationDelivery(attempt, take); err != nil {
+		return Identity{}, SpendAttempt{}, err
+	}
+	attempt.Status, attempt.Take = "ready", take.Ref
+	return v.Identity, attempt, nil
+}
+
+func (p *Project) verifyProviderAudio(digest string) (media.ProbeResult, error) {
+	take := Take{Format: "mp3"}
+	take.Digest = digest
+	file, err := p.OpenTakeOriginal(take)
+	if err != nil {
+		return media.ProbeResult{}, err
+	}
+	defer file.Close()
+	facts, err := media.Inspect(file, take.originalName())
+	if err != nil || facts.Format != "mp3" || facts.Peak == 0 || facts.Digest != digest {
+		return media.ProbeResult{}, ErrSubmissionAudio
+	}
+	return facts, nil
+}
+
+func (v *Inspection) finalizeDeliveryTake(take *Take, quote RecordingQuote, sceneRevision string, receipt RecordingReceipt, ref string) error {
+	tx := v.tx
+	// An intervening edit can change selection eligibility while the frozen
+	// delivery remains usable as a historical take.
+	selectTake := false
+	if quote.request.audition == nil {
+		var err error
+		selectTake, err = v.matchesQuoteRequest(quote.sceneID, quote.request, quote.summary, CompileOptions{})
+		if err != nil {
+			return err
+		}
+	}
+	if err := tx.insertTake(&v.Identity, take); err != nil {
+		return err
+	}
+	if !tx.hasProviderRecordings {
+		if _, err := tx.Exec(providerRecordingSchema); err != nil {
+			return err
+		}
+	}
+	takeID := strings.TrimPrefix(take.Ref, TakePrefix)
+	if _, err := tx.Exec(`INSERT INTO provider_recording_takes (take_id, scene_revision, provider, job_ref)
+		VALUES (?, ?, ?, ?)`, takeID, sceneRevision, receipt.Provider, ref); err != nil {
+		return err
+	}
+	if _, err := tx.bindRecordingReceipt(*take, quote.request, receipt, quote.request); err != nil {
+		return err
+	}
+	if selectTake {
+		return tx.selectFirstRecording(quote.sceneID, take.Job, takeID)
+	}
+	return nil
+}
+
+func (tx *catalogTx) verifyFinalizedDelivery(attempt SpendAttempt, take Take, sceneRevision string, receipt RecordingReceipt, inputs string) error {
+	if attempt.Take != take.Ref || !tx.hasProviderRecordings || !tx.hasRecordingReceipts {
+		return ErrSubmissionRecovery
+	}
+	var valid bool
+	err := tx.QueryRow(`SELECT EXISTS(
+		SELECT 1 FROM recording_takes t JOIN provider_recording_takes p ON p.take_id = t.id
+		JOIN recording_receipts r ON r.take_id = t.id
+		WHERE t.id = ? AND t.scene_id = ? AND t.job = ? AND t.format = 'mp3' AND t.digest = ?
+		AND p.scene_revision = ? AND p.provider = ? AND p.job_ref = ?
+		AND r.request_digest = ? AND r.provider = ? AND r.audio_sha256 = ? AND r.inputs = ?)`,
+		strings.TrimPrefix(take.Ref, TakePrefix), strings.TrimPrefix(take.Scene, ScenePrefix), take.Job, take.Digest,
+		sceneRevision, receipt.Provider, attempt.Ref, receipt.RequestDigest, receipt.Provider, receipt.AudioSHA256, inputs).Scan(&valid)
+	if err == nil && !valid {
+		return ErrSubmissionRecovery
+	}
+	return err
+}
+
+func (p *Project) resumeRecordingRecovery(tx *catalogTx, state *Production) error {
+	if !tx.hasSpendSubmissions {
+		return nil
+	}
+	for i := range state.Scenes {
+		scene := &state.Scenes[i]
+		if scene.MissingJob == "" {
+			continue
+		}
+		view := Inspection{Identity: state.Identity, project: p, tx: tx}
+		attempt, err := view.pendingProviderRecording(strings.TrimPrefix(scene.Ref, ScenePrefix), scene.MissingJob)
+		if err != nil {
+			return err
+		}
+		if attempt.Status == "queued" {
+			scene.QueuedJob = attempt.Ref
+		} else {
+			scene.RecoveryJob = attempt.Ref
+		}
+	}
+	return nil
+}
+
+func (v *Inspection) pendingProviderRecording(sceneID, job string) (SpendAttempt, error) {
+	const pending = ` WHERE a.project_id = ? AND s.status = 'reserved'`
+	var exists bool
+	if err := v.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM spend_submissions s JOIN spend_attempts a ON a.ref = s.ref`+
+		pending+`)`, v.Project).Scan(&exists); err != nil || !exists {
+		return SpendAttempt{}, err
+	}
+	requests, err := v.CompileScene(sceneID, CompileOptions{})
+	if isQuoteInputBlocker(err) {
+		return SpendAttempt{}, nil
+	}
+	if err != nil {
+		return SpendAttempt{}, err
+	}
+	for _, request := range requests {
+		if request.Job != job {
+			continue
+		}
+		attempt, err := scanSpendAttempt(v.tx.QueryRow(v.tx.spendAttemptQuery()+pending+
+			` AND s.provider = ? AND s.request_digest = ? AND EXISTS (
+				SELECT 1 FROM recording_quotes q JOIN current_scenes c ON c.id = q.scene_id
+				WHERE q.id = a.quote_id AND q.project_id = a.project_id AND NOT c.retired)
+				ORDER BY a.position LIMIT 1`, v.Project, request.Via, request.RequestDigest))
+		if errors.Is(err, sql.ErrNoRows) {
+			return SpendAttempt{}, nil
+		}
+		return attempt, err
+	}
+	return SpendAttempt{}, nil
+}

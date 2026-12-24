@@ -6,7 +6,20 @@ Cue helps an agent turn a story into a radio drama. The [design](cue-design.md) 
 
 > Complete the Cue rebuild from the entire authored Fireweed queue in this checkout. Follow the controller instructions below. Work through every change in order, including fail-first evals, audit and implementation. Recover from interruptions and keep going across milestones. Use only offline audio and simulated provider requests. Finish when scripts/check-parity.sh passes and report the two delivery journeys, verification evidence and any remaining limitations.
 
-## Controller instructions
+## Verifying the completed rebuild
+
+Use a full clone with the `origin/dev/cue-rebuild-base` remote-tracking branch. From the repository root, run both checks with Go 1.26 and Fireweed 0.3.1.
+
+```sh
+export CGO_ENABLED=0
+unset OPENROUTER_API_KEY FAL_KEY
+fireweed ci
+scripts/check-parity.sh
+```
+
+Keep `dev/cue-rebuild-base` at `66e91c1`. It joins the authored setup (`740eeaa`) and its squash on main (`d09060c`). All three have the same tree and the original 86 pending changes. This gives Fireweed one range containing every rebuild phase and subsequent merge. Starting from either setup alone would also include the other setup's initial commit, whose parent predates `fireweed.yaml`. Parity checks the exact baseline commit before comparing the original requirements with the active spec.
+
+## Original controller instructions
 
 Use Go 1.26, Fireweed 0.3.1 and a configured Codex CLI for automatic phases. Work from a clean checkout of `dev/upfront-changes`. Preserve that branch as the baseline. On the first run only, create an execution branch from it.
 
