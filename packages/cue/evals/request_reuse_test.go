@@ -297,7 +297,8 @@ func assertReusePlayback(t *testing.T, current projectIdentity, take recordingVi
 		AudioURL string `json:"audio_url"`
 	}
 	requireOK(t, json.Unmarshal(result.body, &playback))
-	if playback.Digest != take.Digest || !strings.HasPrefix(playback.AudioURL, "data:audio/wav;base64,") {
+	readListenWAV(t, listenAudioURL(t, playback.AudioURL))
+	if playback.Digest != take.Digest {
 		t.Errorf("expected playable original %s with digest %s, got digest %q", take.Ref, take.Digest, playback.Digest)
 	}
 }

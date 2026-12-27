@@ -92,9 +92,7 @@ func Test_CUE_209_WorkflowHelpRunsOfflineExamples(t *testing.T) {
 				listen := editorialField[[]string](t, result.body, "next_args")
 				reel := runStrategyCommand(t, string(plan), listen...)
 				assertLedgerSuccess(t, reel, current)
-				if url := editorialField[string](t, reel.body, "audio_url"); !strings.HasPrefix(url, "data:audio/wav;base64,") {
-					t.Error("the timing example's plan must produce a playable comparison")
-				}
+				readListenWAV(t, listenAudioURL(t, editorialField[string](t, reel.body, "audio_url")))
 			case "takes":
 				var saved listedPerformance
 				requireOK(t, json.Unmarshal(result.body, &saved))

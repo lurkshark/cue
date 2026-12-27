@@ -366,6 +366,16 @@ func readVoiceComparison(t *testing.T, current projectIdentity, result commandRe
 
 func assertSameVoiceComparison(t *testing.T, want, got voiceComparison) {
 	t.Helper()
+	if len(got.Clips) != len(want.Clips) {
+		t.Fatal("clip count changed")
+	}
+	got.Clips = slices.Clone(got.Clips)
+	for i, clip := range got.Clips {
+		if !bytes.Equal(listenAudioURL(t, clip.AudioURL), listenAudioURL(t, want.Clips[i].AudioURL)) {
+			t.Errorf("clip %d audio changed", i)
+		}
+		got.Clips[i].AudioURL = want.Clips[i].AudioURL
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Error("changing generation permission changed the local listening comparison")
 	}

@@ -1,5 +1,4 @@
 ---
-module: cue
 eval_fix:
     - CUE-023
     - CUE-025
@@ -7,6 +6,9 @@ eval_fix:
     - CUE-171
     - CUE-172
     - CUE-209
+module: cue
+phase: audit
+run: 20261227T221731-c18cd934531a188a272e073c
 ---
 
 ## Motivation
@@ -31,3 +33,7 @@ These corrections pass on the current code and on a scratch copy that returns fi
 - The CUE-025 budget eval takes its byte limit from a response with no limit. Take it from a response with a large `--max-bytes` value, which stays inline.
 - The CUE-033 eval compares whole comparison responses from processes with different cache directories. Compare the decoded audio of each clip and keep every other field exact.
 - `assertReusePlayback` in `request_reuse_test.go` and the timing example in `agent_discovery_test.go` check for the `data:` prefix. Decode the WAV through `listenAudioURL`.
+## Provenance
+
+- evals 2026-12-27T22:21:52.652006273Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1583 failing=0 passing=1583
+
