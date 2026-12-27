@@ -87,13 +87,9 @@ func auditionScene(override string, args []string, handles audioHandles) (any, *
 		return nil, projectCommandError(err)
 	}
 	if layered != nil {
-		return layeredAuditionResult(p, override, scene, path, mix, layered, handles), nil
+		return layeredAuditionResult(p, override, scene, path, mix, layered, handles)
 	}
-	result, err := auditionMix(mix, refinement.Cue, scopedArgs(override, "render", scene, path))
-	if err != nil {
-		return nil, projectCommandError(err)
-	}
-	return result, nil
+	return handles.auditionMix(mix, refinement.Cue, scopedArgs(override, "render", scene, path))
 }
 
 type layeredPlaybackWindow struct {
@@ -107,7 +103,7 @@ type layeredPlaybackWindow struct {
 	ListenArgs []string `json:"listen_args,omitempty"`
 }
 
-func layeredAuditionResult(p *project.Project, override, scene, path string, mix project.SceneMix, audition *project.LayeredAudition, handles audioHandles) any {
+func layeredAuditionResult(p *project.Project, override, scene, path string, mix project.SceneMix, audition *project.LayeredAudition, handles audioHandles) (any, *commandError) {
 	windows := make([]layeredPlaybackWindow, 0, len(audition.Windows))
 	inlineBytes := 0
 	for _, window := range audition.Windows {
@@ -128,7 +124,11 @@ func layeredAuditionResult(p *project.Project, override, scene, path string, mix
 			}
 		}
 		if reply.Handle == "" {
-			reply.AudioURL = wavDataURL + base64.StdEncoding.EncodeToString(wav)
+			saved, problem := handles.savePlayback(wav)
+			if problem != nil {
+				return nil, problem
+			}
+			reply.AudioURL = saved
 			inlineBytes += payload
 		}
 		windows = append(windows, reply)
@@ -149,5 +149,5 @@ func layeredAuditionResult(p *project.Project, override, scene, path string, mix
 		Windows    []layeredPlaybackWindow `json:"windows"`
 		Guidance   string                  `json:"guidance"`
 	}{projectResult{mix.Identity, scopedArgs(override, "render", scene, path)}, mix.MixSource, project.MixPreview, "chapter",
-		media.StereoRate, 2, audition.Draft, windows, guidance}
+		media.StereoRate, 2, audition.Draft, windows, guidance}, nil
 }

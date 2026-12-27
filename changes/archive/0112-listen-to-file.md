@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261227T222243-5bb48e2eb644ab66b4f67e38
 ---
 
@@ -40,6 +40,8 @@ Cue MUST save playback in its user cache directory, readable only by the user. I
 
 ## Decisions
 
+- Cache playback by WAV digest and refresh its one-hour lifetime on each return. Handle time ranges remain relative to the excerpt and continuations retain the project override.
+
 ## Notes
 
 Needs the change that lets the evals read playback from a file. With those corrections, a scratch copy of this change passes every existing eval.
@@ -62,4 +64,5 @@ No findings; checked CUE-252, CUE-253, CUE-254, CUE-255
 
 - evals 2026-12-27T22:26:53.126840769Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1589 failing=6 passing=1583
 - audit 2026-12-27T22:27:14.419744847Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-27T22:31:48.166296151Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1589 failing=0 passing=1589
 

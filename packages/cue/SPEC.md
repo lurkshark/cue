@@ -762,6 +762,18 @@ For compact and stereo listen playback, concatenating the decoded audio from suc
 ### CUE-251
 Under default host limits, project.program.master MUST complete a reachable 45-second stereo master with recurring peak reduction and multiple gain trials. Its frame count and digest MUST match render program with the same target. The delivered audio MUST satisfy the requested loudness tolerance and true peak ceiling.
 
+### CUE-252
+Without `--max-bytes` or `--out`, a command that plays audio MUST save each WAV and return its absolute `file://` URL in `audio_url`. The file holds the same audio as the inline response for that request. With `--max-bytes`, `listen` returns inline audio as before.
+
+### CUE-253
+`cue listen HANDLE` without `--out` MUST play the handle's excerpt in its selected format, in parts of at most 20 seconds of compact or 3500 ms of stereo audio. `next_args` continues until every frame has played. Optional times select part of the excerpt. Expired, stale and wrong-project handles fail as they do with `--out`.
+
+### CUE-254
+A playback file MUST stay available for at least one hour after Cue last returned it. Playing the same audio again returns the same URL. Later playback deletes files past their hour. Cue never deletes a file written with `--out`.
+
+### CUE-255
+Cue MUST save playback in its user cache directory, readable only by the user. If that directory is unavailable, use a private directory under the system's temporary directory. If neither works, fail with `PLAYBACK_STORE_FAILED` and recommend setting `XDG_CACHE_HOME`.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1725,3 +1737,5 @@ Under default host limits, project.program.master MUST complete a reachable 45-s
 - loudness-report: Loudness is saved with the render and excluded from artifact and delivery identities, so measuring an existing master does not create a second delivery for it.
 
 - loudness-target: The master loudness report retains extra true peak precision when rounding to tenths would display a compliant measurement above a fractional ceiling.
+
+- listen-to-file: Cache playback by WAV digest and refresh its one-hour lifetime on each return. Handle time ranges remain relative to the excerpt and continuations retain the project override.

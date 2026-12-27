@@ -117,7 +117,7 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 	case "treat":
 		return treat(args[1:])
 	case "reel":
-		return recurringReel(args[1:])
+		return handles.recurringReel(args[1:])
 	case "audition":
 		return auditionScene(override, args[1:], handles)
 	}
@@ -139,7 +139,7 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 	}
 	if args[0] == "listen" {
 		if len(args) > 1 && args[1] == "--batch" {
-			return listenBatch(in, override, args[2:])
+			return handles.listenBatch(in, override, args[2:])
 		}
 		return listen(args[1:], override, handles)
 	}
@@ -154,7 +154,7 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 	}
 	if args[0] == "compare" {
 		if len(args) > 1 && args[1] == "--term" {
-			return compareTerm(override, args[2:])
+			return handles.compareTerm(override, args[2:])
 		}
 		req, diagnostic := parseCompare(args[1:])
 		if diagnostic != nil {
@@ -165,7 +165,7 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 			return nil, diagnostic
 		}
 		defer p.Close()
-		return compareVoice(p, override, req)
+		return handles.compareVoice(p, override, req)
 	}
 	if args[0] == "reference" || args[0] == "cast-reference" {
 		operands := args[1:]
@@ -550,7 +550,7 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		}
 		result, err = runMixCommand(p, override, args)
 	case "takes":
-		return takes(p, args[1], args[2:])
+		return handles.takes(p, args[1], args[2:])
 	case "sound":
 		return importSound(p, override, args)
 	case "sounds":

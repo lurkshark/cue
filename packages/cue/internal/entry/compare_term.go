@@ -114,7 +114,7 @@ type termReelResult struct {
 	Skipped []termReelSkip      `json:"skipped"`
 }
 
-func compareTerm(override string, args []string) (any, *commandError) {
+func (handles audioHandles) compareTerm(override string, args []string) (any, *commandError) {
 	req, diagnostic := parseCompareTerm(args)
 	if diagnostic != nil {
 		return nil, diagnostic
@@ -202,7 +202,7 @@ func compareTerm(override string, args []string) (any, *commandError) {
 		}
 		return result, nil
 	}
-	return termReelPage(result, reel, index, scopedArgs(override, req.query...), req.page)
+	return handles.termReelPage(result, reel, index, scopedArgs(override, req.query...), req.page)
 }
 
 func termReelClip(p *project.Project, reel *media.Reel, source project.ReviewSource, match project.TermMatch) (reelIndexEntry, string) {
@@ -248,7 +248,7 @@ func termReelClip(p *project.Project, reel *media.Reel, source project.ReviewSou
 		reelCoordinates: &reelCoordinates{window.SampleRate, start, end}}, ""
 }
 
-func termReelPage(result termReelResult, reel media.Reel, index []reelIndexEntry, query []string, number int64) (any, *commandError) {
+func (handles audioHandles) termReelPage(result termReelResult, reel media.Reel, index []reelIndexEntry, query []string, number int64) (any, *commandError) {
 	const pageFrames = 10 * media.CompactRate
 	for start, page := 0, int64(1); start < reel.Frames; page++ {
 		result.Page, result.ReelStartFrame, result.AudioURL = page, start, wavDataURL
@@ -273,7 +273,11 @@ func termReelPage(result termReelResult, reel media.Reel, index []reelIndexEntry
 			if err != nil {
 				return nil, audioError("term comparison", err)
 			}
-			result.AudioURL = reelAudioURL(wav)
+			saved, problem := handles.savePlayback(wav)
+			if problem != nil {
+				return nil, problem
+			}
+			result.AudioURL = saved
 			return result, nil
 		}
 		start = end

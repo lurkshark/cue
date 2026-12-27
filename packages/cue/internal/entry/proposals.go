@@ -155,7 +155,7 @@ func listenProposal(req listenRequest, override string, handles audioHandles) (a
 		}
 		return writeListenWAV(result, wav)
 	}
-	return inlineListen(req, result, window, handles)
+	return playListenPage(req, result, window, handles)
 }
 
 func staleProposalAudio(id string) *commandError {

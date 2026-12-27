@@ -189,7 +189,7 @@ type batchResult struct {
 	IssueReport    *issueReport     `json:"issue_report,omitempty"`
 }
 
-func listenBatch(in io.Reader, override string, args []string) (any, *commandError) {
+func (handles audioHandles) listenBatch(in io.Reader, override string, args []string) (any, *commandError) {
 	req, diagnostic := parseBatchListen(args)
 	if diagnostic != nil {
 		return nil, diagnostic
@@ -225,10 +225,10 @@ func listenBatch(in io.Reader, override string, args []string) (any, *commandErr
 	if req.stereo {
 		query = append(query, "--stereo")
 	}
-	return playBatchReel(p, identity, sources, plan, req, query)
+	return handles.playBatchReel(p, identity, sources, plan, req, query)
 }
 
-func playBatchReel(p *project.Project, identity *project.Identity, sources map[string]project.ReviewSource, plan []batchEntry, req batchRequest, query []string) (any, *commandError) {
+func (handles audioHandles) playBatchReel(p *project.Project, identity *project.Identity, sources map[string]project.ReviewSource, plan []batchEntry, req batchRequest, query []string) (any, *commandError) {
 	reel := media.Reel{Rate: media.CompactRate, Channels: 1}
 	if req.stereo || req.output != "" {
 		reel.Rate, reel.Channels = media.StereoRate, 2
@@ -291,7 +291,11 @@ func playBatchReel(p *project.Project, identity *project.Identity, sources map[s
 			if err != nil {
 				return nil, audioError(req.plan, err)
 			}
-			result.AudioURL = reelAudioURL(wav)
+			saved, problem := handles.savePlayback(wav)
+			if problem != nil {
+				return nil, problem
+			}
+			result.AudioURL = saved
 			return result, nil
 		}
 		start = end
