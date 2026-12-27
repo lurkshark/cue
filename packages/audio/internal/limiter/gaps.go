@@ -50,12 +50,11 @@ func (s *Stream) analyzeGaps(final bool) {
 func (s *Stream) analyzeGapGroup(start, end int) {
 	s.envelope = slices.Grow(s.envelope, end-start)
 	var maxSample float64
-	for _, frame := range s.pcm[start : end+2*truepeak.Radius-1] {
+	group := s.pcm[start : end+2*truepeak.Radius-1]
+	for _, frame := range group {
 		maxSample = max(maxSample, amplitude(frame))
 	}
-	// The margin covers rounding in the convolution and in the bound itself.
-	skip := maxSample == 0 || s.ceiling == 0 ||
-		s.ceiling >= 0x1p-1000 && truepeak.Level(maxSample*weightSum*(1+1e-12)) <= s.ceilingDB
+	skip := s.ceiling == 0 || truepeak.BelowCeiling(group, maxSample, s.ceilingDB)
 	for i := start; i < end; i++ {
 		next := s.gapRelease * gapReleaseDecay
 		if next <= unityCutoff {

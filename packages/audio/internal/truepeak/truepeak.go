@@ -47,6 +47,61 @@ func MaxWeightSum() float64 {
 	return maximum
 }
 
+var absoluteWeight = MaxWeightSum()
+
+// Relative to the center sample, each tap contributes its weight times
+// a sum of adjacent sample differences. Collect the weight on each
+// difference by summing from the outside in, on both sides of the center.
+// The sum of their magnitudes bounds the error in units of the largest
+// adjacent difference. The center itself has the filter's unit DC gain.
+var differenceWeight = func() float64 {
+	var maximum float64
+	for _, weights := range peakWeights {
+		var left, right, total float64
+		for i := 0; i < Radius-1; i++ {
+			left += weights[i]
+			total += math.Abs(left)
+		}
+		for i := peakTaps - 1; i >= Radius; i-- {
+			right += weights[i]
+			total += math.Abs(right)
+		}
+		maximum = max(maximum, total)
+	}
+	return maximum
+}()
+
+// BelowCeiling checks a group of gaps including both interpolation halos.
+// The caller supplies the maximum absolute sample over that same slice.
+// Leave room for rounding in the normalized weights, bounds and convolution.
+// Fall back to individual gap measurements near the ceiling and for tiny
+// signals where a relative rounding margin would be unreliable.
+func BelowCeiling(samples [][2]float64, maximum, ceilingDB float64) bool {
+	if maximum == 0 {
+		return true
+	}
+	if maximum < 0x1p-970 {
+		return false
+	}
+	const margin = 1 + 1e-12
+	limit := ceilingDB - 1e-10
+	// Quiet groups need no second scan. For louder groups, the bound
+	// using adjacent differences is often tighter on smooth signals.
+	if Level(maximum*absoluteWeight*margin) < limit {
+		return true
+	}
+	if Level(maximum) >= limit {
+		return false
+	}
+	var delta float64
+	prev := samples[0]
+	for _, frame := range samples[1:] {
+		delta = max(delta, math.Abs(frame[0]-prev[0]), math.Abs(frame[1]-prev[1]))
+		prev = frame
+	}
+	return Level((maximum+delta*differenceWeight)*margin) < limit
+}
+
 // Interpolator estimates the peak between integer frames. Its initial state
 // supplies zeros before the program. Feed zeros afterward to finish its last
 // gaps if needed.

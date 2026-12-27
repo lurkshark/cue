@@ -55,9 +55,6 @@ const (
 	trialLevelMargin = 1e-10
 )
 
-// Allow for floating-point rounding in the convolution and in the bound.
-var trialWeightBound = truepeak.MaxWeightSum() * (1 + 1e-12)
-
 type trialPeakMeter struct {
 	ceiling float64
 	peak    float64
@@ -99,10 +96,7 @@ func (p *trialPeakMeter) measure(samples [][2]float64) float64 {
 	for _, frame := range samples {
 		maxSample = max(maxSample, math.Abs(frame[0]), math.Abs(frame[1]))
 	}
-	// Use the bound only away from the subnormal range, where its rounding
-	// margin covers both the regular and the scaled interpolation paths.
-	if maxSample == 0 || maxSample >= 0x1p-970 &&
-		truepeak.Level(maxSample*trialWeightBound) < p.ceiling-trialLevelMargin {
+	if truepeak.BelowCeiling(samples, maxSample, p.ceiling) {
 		return p.peak
 	}
 	peak := max(p.peak, maxSample)
