@@ -51,8 +51,12 @@ type programSpool struct {
 }
 
 func (s *programSpool) close() {
-	s.pcm.Close()
-	os.Remove(s.pcm.Name())
+	removeProgramSpool(s.pcm)
+}
+
+func removeProgramSpool(pcm *os.File) {
+	pcm.Close()
+	os.Remove(pcm.Name())
 }
 
 type programPurpose int
@@ -128,21 +132,7 @@ func (s *programSpool) prepare(view *Inspection, plan ProgramPlan, purpose progr
 
 func (s *programSpool) master(profile MasterProfile) error {
 	if profile.LoudnessLUFS != nil {
-		reader := io.NewSectionReader(s.pcm, 0, s.manifest.Frames*media.StereoFrameBytes)
-		pcm, measurements, err := masterLoudnessPCM(reader, s.manifest.Frames, profile, func(int64) error { return nil }, context.Background().Err)
-		if errors.Is(err, ErrLoudnessUnreachable) {
-			return err
-		}
-		if err == nil {
-			_, err = s.pcm.WriteAt(pcm, 0)
-		}
-		if err != nil {
-			return fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
-		}
-		s.manifest.MasterMeasurements = &measurements
-		s.manifest.Peak = measurements.PostPeak
-		s.recordMasterRange()
-		return nil
+		return s.masterLoudness(profile)
 	}
 	gain, ceiling := profile.levels()
 	s.manifest.MasterMeasurements = &MasterMeasurements{MasterProfile: profile}
@@ -169,6 +159,32 @@ func (s *programSpool) master(profile MasterProfile) error {
 	if gain != 1 {
 		s.recordMasterRange()
 	}
+	return nil
+}
+
+func (s *programSpool) masterLoudness(profile MasterProfile) error {
+	pcm, err := os.CreateTemp("", "cue-program-master-*.pcm")
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+	}
+	defer func() {
+		if s.pcm != pcm {
+			removeProgramSpool(pcm)
+		}
+	}()
+	newOutput := func() (io.Writer, error) { return io.NewOffsetWriter(pcm, 0), nil }
+	measurements, err := masterLoudnessPCM(s.pcm, newOutput, s.manifest.Frames, profile, func(int64) error { return nil }, context.Background().Err)
+	if errors.Is(err, ErrLoudnessUnreachable) {
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+	}
+	s.close()
+	s.pcm = pcm
+	s.manifest.MasterMeasurements = &measurements
+	s.manifest.Peak = measurements.PostPeak
+	s.recordMasterRange()
 	return nil
 }
 

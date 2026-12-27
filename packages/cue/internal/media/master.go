@@ -74,7 +74,7 @@ func (a Audio) Master(gain, ceiling float64, reserve func(int64) error, check fu
 	return a.withMasterDigest(check)
 }
 
-func (a Audio) PCMReader() io.Reader {
+func (a Audio) PCMReader() io.ReaderAt {
 	return bytes.NewReader(a.pcm)
 }
 

@@ -14,58 +14,30 @@ const (
 	masterLoudnessTolerance = 0.5
 	masterReductionLimit    = 6
 	masterLoudnessPasses    = 16
+	masterBlockFrames       = 4096
+	masterReadScratch       = masterBlockFrames * (16 + media.StereoFrameBytes)
+	// Space for the streaming limiter's lookahead, envelopes, and work blocks.
+	masterLimiterScratch = 2 << 20
 )
 
-func masterLoudnessPCM(src io.Reader, count int64, profile MasterProfile, reserve func(int64) error, check func() error) ([]byte, MasterMeasurements, error) {
+// Each trial rereads the original PCM and writes from the start of a private
+// destination. The caller keeps the destination only if a trial succeeds.
+func masterLoudnessPCM(src io.ReaderAt, newOutput func() (io.Writer, error), count int64, profile MasterProfile, reserve func(int64) error, check func() error) (MasterMeasurements, error) {
 	measurements := MasterMeasurements{MasterProfile: profile}
 	unmeasurable := func() error {
 		return sceneProblem(ErrLoudnessUnreachable, "program", "the program is too short or quiet to measure integrated loudness")
 	}
 	if count < media.StereoRate*400/1000 {
-		return nil, measurements, unmeasurable()
+		return measurements, unmeasurable()
 	}
-	// Account for the input and the limiter's output and envelopes, plus the
-	// meter histories. Each pass uses the same PCM buffer for measurement.
-	scratch := 64*count + 2*(3*media.StereoRate*8+count/4800*32)
-	if err := reserve(scratch); err != nil {
-		return nil, measurements, err
+	source, peak, err := measureMasterSource(src, count, reserve, check)
+	if err != nil {
+		return measurements, err
 	}
-	defer reserve(-scratch)
-	input := make([][2]float64, count)
-	var meter audio.LoudnessMeter
-	var block [4096 * media.StereoFrameBytes]byte
-	for start := 0; start < len(input); {
-		if err := check(); err != nil {
-			return nil, measurements, err
-		}
-		end := min(start+len(block)/media.StereoFrameBytes, len(input))
-		pcm := block[:(end-start)*media.StereoFrameBytes]
-		if _, err := io.ReadFull(src, pcm); err != nil {
-			return nil, measurements, err
-		}
-		frames := input[start:end]
-		decodeMasterPCM(pcm, frames)
-		for _, frame := range frames {
-			measurements.PrePeak = max(measurements.PrePeak, math.Abs(frame[0]), math.Abs(frame[1]))
-		}
-		meter.Add(frames)
-		start = end
-	}
-	source := meter.Result()
+	measurements.PrePeak = peak
 	if source.IntegratedLUFS == nil {
-		return nil, measurements, unmeasurable()
+		return measurements, unmeasurable()
 	}
-	pcmBytes := count * media.StereoFrameBytes
-	if err := reserve(pcmBytes); err != nil {
-		return nil, measurements, err
-	}
-	pcm := make([]byte, pcmBytes)
-	keepPCM := false
-	defer func() {
-		if !keepPCM {
-			reserve(-pcmBytes)
-		}
-	}()
 
 	target, ceiling := *profile.LoudnessLUFS, *profile.TruePeakDBTP
 	gain := target - *source.IntegratedLUFS
@@ -75,9 +47,9 @@ func masterLoudnessPCM(src io.Reader, count int64, profile MasterProfile, reserv
 	upper := math.Inf(1)
 	loudest := math.Inf(-1)
 	for range masterLoudnessPasses {
-		result, reduction, peak, err := limitMasterPCM(input, pcm, gain, ceiling, check)
+		result, reduction, peak, err := limitMasterPCM(src, newOutput, count, gain, ceiling, reserve, check)
 		if err != nil {
-			return nil, measurements, err
+			return measurements, err
 		}
 		switch {
 		case reduction > masterReductionLimit || result.TruePeakDBTP != nil && *result.TruePeakDBTP > ceiling:
@@ -92,8 +64,7 @@ func masterLoudnessPCM(src io.Reader, count int64, profile MasterProfile, reserv
 				measurements.GainDB = gain + 0
 				measurements.MaxReductionDB = &reduction
 				measurements.PostPeak = peak
-				keepPCM = true
-				return pcm, measurements, nil
+				return measurements, nil
 			}
 			if level < target {
 				lower = gain
@@ -112,13 +83,62 @@ func masterLoudnessPCM(src io.Reader, count int64, profile MasterProfile, reserv
 		}
 	}
 	if math.IsInf(loudest, -1) {
-		return nil, measurements, unmeasurable()
+		return measurements, unmeasurable()
 	}
-	return nil, measurements, sceneProblem(ErrLoudnessUnreachable, "program",
+	return measurements, sceneProblem(ErrLoudnessUnreachable, "program",
 		fmt.Sprintf("the loudest target within the 6 dB peak reduction limit is about %.1f LUFS at %g dBTP", min(loudest, -5), ceiling))
 }
 
-func limitMasterPCM(input [][2]float64, pcm []byte, gain, ceiling float64, check func() error) (audio.LoudnessResult, float64, float64, error) {
+func masterMeterScratch(count int64) int64 {
+	// The meter keeps three seconds of power and two gated histories at
+	// 100 ms intervals. Allow for growing the histories and sorting a copy.
+	return 3*media.StereoRate*8 + (count/4800+1)*64
+}
+
+func readMasterBlocks(src io.ReaderAt, count int64, check func() error, consume func([][2]float64) error) error {
+	reader := io.NewSectionReader(src, 0, count*media.StereoFrameBytes)
+	var pcm [masterBlockFrames * media.StereoFrameBytes]byte
+	var block [masterBlockFrames][2]float64
+	for remaining := count; remaining > 0; {
+		if err := check(); err != nil {
+			return err
+		}
+		frames := block[:min(remaining, masterBlockFrames)]
+		data := pcm[:len(frames)*media.StereoFrameBytes]
+		if _, err := io.ReadFull(reader, data); err != nil {
+			return err
+		}
+		decodeMasterPCM(data, frames)
+		if err := consume(frames); err != nil {
+			return err
+		}
+		remaining -= int64(len(frames))
+	}
+	return check()
+}
+
+func measureMasterSource(src io.ReaderAt, count int64, reserve func(int64) error, check func() error) (audio.LoudnessResult, float64, error) {
+	scratch := masterReadScratch + masterMeterScratch(count)
+	if err := reserve(scratch); err != nil {
+		return audio.LoudnessResult{}, 0, err
+	}
+	defer reserve(-scratch)
+	var meter audio.LoudnessMeter
+	var peak float64
+	err := readMasterBlocks(src, count, check, func(frames [][2]float64) error {
+		for _, frame := range frames {
+			peak = max(peak, math.Abs(frame[0]), math.Abs(frame[1]))
+		}
+		meter.Add(frames)
+		return nil
+	})
+	if err != nil {
+		return audio.LoudnessResult{}, 0, err
+	}
+	return meter.Result(), peak, nil
+}
+
+func limitMasterPCM(src io.ReaderAt, newOutput func() (io.Writer, error), count int64, gain, ceiling float64, reserve func(int64) error, check func() error) (audio.LoudnessResult, float64, float64, error) {
 	var result audio.LoudnessResult
 	var reduction, peak float64
 	// An intersample peak that just fit before rounding can move above the
@@ -127,39 +147,73 @@ func limitMasterPCM(input [][2]float64, pcm []byte, gain, ceiling float64, check
 		if err := check(); err != nil {
 			return result, 0, 0, err
 		}
-		frames, maxReduction, err := audio.LimitTruePeak(gain, ceiling-margin, input)
+		dst, err := newOutput()
 		if err != nil {
 			return result, 0, 0, err
 		}
-		if err := check(); err != nil {
-			return result, 0, 0, err
+		result, reduction, peak, err = runMasterLimitPass(src, dst, count, gain, ceiling-margin, reserve, check)
+		if err != nil || reduction > masterReductionLimit || result.TruePeakDBTP == nil || *result.TruePeakDBTP <= ceiling {
+			return result, reduction, peak, err
 		}
-		if maxReduction > masterReductionLimit {
-			return result, maxReduction, 0, nil
-		}
-		var meter audio.LoudnessMeter
-		reduction, peak = maxReduction, 0
-		for start := 0; start < len(frames); {
+	}
+	return result, reduction, peak, nil
+}
+
+func runMasterLimitPass(src io.ReaderAt, dst io.Writer, count int64, gain, ceiling float64, reserve func(int64) error, check func() error) (audio.LoudnessResult, float64, float64, error) {
+	var result audio.LoudnessResult
+	scratch := 2*masterReadScratch + masterLimiterScratch + masterMeterScratch(count)
+	if err := reserve(scratch); err != nil {
+		return result, 0, 0, err
+	}
+	defer reserve(-scratch)
+	var meter audio.LoudnessMeter
+	var pcm [masterBlockFrames * media.StereoFrameBytes]byte
+	var quantized [masterBlockFrames][2]float64
+	var peak float64
+	limiter, err := audio.NewTruePeakLimiter(gain, ceiling, func(frames [][2]float64) error {
+		for len(frames) != 0 {
 			if err := check(); err != nil {
-				return result, 0, 0, err
+				return err
 			}
-			end := min(start+4096, len(frames))
-			for i := start; i < end; i++ {
-				for channel, sample := range frames[i] {
-					quantized := math.Round(sample * 32768)
-					encoded := int16(min(max(quantized, -32768), 32767))
-					binary.LittleEndian.PutUint16(pcm[i*media.StereoFrameBytes+channel*2:], uint16(encoded))
-					frames[i][channel] = float64(encoded) / 32768
-					peak = max(peak, math.Abs(frames[i][channel]))
+			block := frames[:min(len(frames), masterBlockFrames)]
+			data := pcm[:len(block)*media.StereoFrameBytes]
+			for i, frame := range block {
+				for channel, sample := range frame {
+					rounded := math.Round(sample * 32768)
+					encoded := int16(min(max(rounded, -32768), 32767))
+					binary.LittleEndian.PutUint16(data[i*media.StereoFrameBytes+channel*2:], uint16(encoded))
+					level := float64(encoded) / 32768
+					quantized[i][channel] = level
+					peak = max(peak, math.Abs(level))
 				}
 			}
-			meter.Add(frames[start:end])
-			start = end
+			n, err := dst.Write(data)
+			if err != nil {
+				return err
+			}
+			if n != len(data) {
+				return io.ErrShortWrite
+			}
+			meter.Add(quantized[:len(block)])
+			frames = frames[len(block):]
 		}
+		return nil
+	})
+	if err != nil {
+		return result, 0, 0, err
+	}
+	if err := readMasterBlocks(src, count, check, limiter.Add); err != nil {
+		return result, 0, 0, err
+	}
+	reduction, err := limiter.Finish()
+	if err != nil {
+		return result, 0, 0, err
+	}
+	if err := check(); err != nil {
+		return result, 0, 0, err
+	}
+	if reduction <= masterReductionLimit {
 		result = meter.Result()
-		if result.TruePeakDBTP == nil || *result.TruePeakDBTP <= ceiling {
-			break
-		}
 	}
 	return result, reduction, peak, nil
 }

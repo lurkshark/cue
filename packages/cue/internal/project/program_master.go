@@ -1,7 +1,9 @@
 package project
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"math"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
@@ -105,13 +107,39 @@ func (v *Inspection) MasterProgramAudio(profile MasterProfile, load MixAudioLoad
 		return media.Audio{}, err
 	}
 	if profile.LoudnessLUFS != nil {
-		pcm, _, err := masterLoudnessPCM(audio.PCMReader(), audio.Frames(), profile, reserve, check)
-		if err != nil {
-			return media.Audio{}, err
-		}
-		return audio.WithMasterPCM(pcm, check)
+		return masterWorkingLoudness(audio, profile, reserve, check)
 	}
 	gain, ceiling := profile.levels()
 	mastered, err := audio.Master(gain, ceiling, reserve, check)
 	return mastered, masterSignalError(err)
+}
+
+func masterWorkingLoudness(audio media.Audio, profile MasterProfile, reserve func(int64) error, check func() error) (media.Audio, error) {
+	pcmBytes := audio.Frames() * media.StereoFrameBytes
+	// ProgramAudio owns the assembled PCM. The mastered value keeps its
+	// metadata, with freshly encoded PCM taking the place of the input.
+	defer reserve(-pcmBytes)
+	var pcm *bytes.Buffer
+	keepOutput := false
+	defer func() {
+		if pcm != nil && !keepOutput {
+			reserve(-pcmBytes)
+		}
+	}()
+	newOutput := func() (io.Writer, error) {
+		if pcm == nil {
+			if err := reserve(pcmBytes); err != nil {
+				return nil, err
+			}
+			pcm = bytes.NewBuffer(make([]byte, 0, pcmBytes))
+		}
+		pcm.Reset()
+		return pcm, nil
+	}
+	if _, err := masterLoudnessPCM(audio.PCMReader(), newOutput, audio.Frames(), profile, reserve, check); err != nil {
+		return media.Audio{}, err
+	}
+	mastered, err := audio.WithMasterPCM(pcm.Bytes(), check)
+	keepOutput = err == nil
+	return mastered, err
 }
