@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261227T081041-b47b845a6419e1ca2745b762
 set:
     depends_on:
         - audio
@@ -15,7 +17,7 @@ Keep the existing loudness profiles, CLI flags, reports, default limits and erro
 
 ## Added
 
-### new:longer-masters
+### CUE-247
 Under default host limits, project.program.master with a reachable loudness target MUST produce the same digest and frame count as render program on a 45-second stereo program, including when peaks need reduction. The corresponding program check MUST match the render. Target processing MUST respect lowered scratch limits and fail with LIMIT_EXCEEDED without committing a partial result when the required working audio cannot fit.
 
 ## Modified
@@ -29,3 +31,11 @@ Under default host limits, project.program.master with a reachable loudness targ
 Use synthetic 48 kHz audio. Compare the hosted and CLI outputs through public operations. Keep the regression practical on CI. The time and memory limits stay in force.
 
 Use bounded processing for both paths, including repeated passes, with no extra full-program float buffers. Keep the original input available until the chosen pass succeeds. Account for live scratch and release it when done. Check for cancellation between blocks. Preserve the same gain, peak ceiling, reduction accounting, cache behavior and cold reproduction rules. Keep the command's temporary storage private and clean up on failure.
+
+Fail-first evidence for CUE-247. `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_247_' -count=1 -v` built and ran the regression. Both CLI checks matched their renders at 2,160,000 frames. The −23 LUFS case needed no peak reduction, and the −16 LUFS case needed reduction. Both default-limit hosted calls failed with `LIMIT_EXCEEDED` naming `scratch_bytes` at `Program.master`. The 8 MiB apply case passed by rejecting the run and preserving the existing brief and revision. The existing CUE-237 through CUE-243 evals passed separately.
+
+The shared target processing and pass scratch reservations are implementation-writable in `packages/cue/internal/project/program_loudness.go`. The CLI spool and its cleanup are in `packages/cue/internal/project/program_artifact.go`, and the hosted working audio path is in `packages/cue/internal/project/program_master.go` and `packages/cue/internal/media/master.go`. Hosted scratch bookkeeping is in `packages/cue/internal/hosted/audio.go`.
+## Provenance
+
+- evals 2026-12-27T08:16:30.131012Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1556 failing=3 passing=1553
+
