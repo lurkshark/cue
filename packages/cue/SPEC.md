@@ -759,6 +759,9 @@ When rounding to tenths would place a compliant chapter true peak above the requ
 ### CUE-250
 For compact and stereo listen playback, concatenating the decoded audio from successive next_args pages MUST give the same samples and frame count as converting the requested interval once, including splits at the byte budget or duration cap and nonintegral sample-rate ratios. Each page MUST still respect its byte budget.
 
+### CUE-251
+Under default host limits, project.program.master MUST complete a reachable 45-second stereo master with recurring peak reduction and multiple gain trials. Its frame count and digest MUST match render program with the same target. The delivered audio MUST satisfy the requested loudness tolerance and true peak ceiling.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.

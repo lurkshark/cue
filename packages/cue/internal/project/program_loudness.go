@@ -30,20 +30,19 @@ func masterLoudnessPCM(src io.ReaderAt, newOutput func() (io.Writer, error), cou
 	if count < media.StereoRate*400/1000 {
 		return measurements, unmeasurable()
 	}
-	source, peak, err := measureMasterSource(src, count, reserve, check)
+	level, peak, err := measureMasterSource(src, count, reserve, check)
 	if err != nil {
 		return measurements, err
 	}
 	measurements.PrePeak = peak
-	if source.IntegratedLUFS == nil {
+	if level == nil {
 		return measurements, unmeasurable()
 	}
 
 	target, ceiling := *profile.LoudnessLUFS, *profile.TruePeakDBTP
-	gain := target - *source.IntegratedLUFS
-	// Gain below this starting bound leaves room for PCM16 rounding. Once
-	// a pass overshoots either the target or the reduction budget, bisect.
-	lower := min(gain, ceiling-*source.TruePeakDBTP-0.01)
+	initialGain := target - *level
+	gain := initialGain
+	lower := math.Inf(-1)
 	upper := math.Inf(1)
 	loudest := math.Inf(-1)
 	for range masterLoudnessPasses {
@@ -52,7 +51,7 @@ func masterLoudnessPCM(src io.ReaderAt, newOutput func() (io.Writer, error), cou
 			return measurements, err
 		}
 		switch {
-		case reduction > masterReductionLimit || result.TruePeakDBTP != nil && *result.TruePeakDBTP > ceiling:
+		case reduction > masterReductionLimit || result.PeakExceedsCeiling:
 			upper = gain
 		case result.IntegratedLUFS == nil:
 			lower = gain
@@ -79,6 +78,15 @@ func masterLoudnessPCM(src io.ReaderAt, newOutput func() (io.Writer, error), cou
 		if math.IsInf(upper, 1) {
 			gain += 1
 		} else {
+			if math.IsInf(lower, -1) {
+				// The first bisection needs a lower bound if no trial supplied
+				// one. Leave room for PCM16 rounding at the source true peak.
+				sourcePeak, err := measureMasterSourceTruePeak(src, count, reserve, check)
+				if err != nil {
+					return measurements, err
+				}
+				lower = min(initialGain, ceiling-sourcePeak-0.01)
+			}
 			gain = lower + (upper-lower)/2
 		}
 	}
@@ -117,15 +125,18 @@ func readMasterBlocks(src io.ReaderAt, count int64, check func() error, consume 
 	return check()
 }
 
-func measureMasterSource(src io.ReaderAt, count int64, reserve func(int64) error, check func() error) (audio.LoudnessResult, float64, error) {
+func measureMasterSource(src io.ReaderAt, count int64, reserve func(int64) error, check func() error) (*float64, float64, error) {
 	scratch := masterReadScratch + masterMeterScratch(count)
 	if err := reserve(scratch); err != nil {
-		return audio.LoudnessResult{}, 0, err
+		return nil, 0, err
 	}
 	defer reserve(-scratch)
-	var meter audio.LoudnessMeter
+	meter, err := audio.NewLoudnessTrialMeter(nil)
+	if err != nil {
+		return nil, 0, err
+	}
 	var peak float64
-	err := readMasterBlocks(src, count, check, func(frames [][2]float64) error {
+	err = readMasterBlocks(src, count, check, func(frames [][2]float64) error {
 		for _, frame := range frames {
 			peak = max(peak, math.Abs(frame[0]), math.Abs(frame[1]))
 		}
@@ -133,13 +144,31 @@ func measureMasterSource(src io.ReaderAt, count int64, reserve func(int64) error
 		return nil
 	})
 	if err != nil {
-		return audio.LoudnessResult{}, 0, err
+		return nil, 0, err
 	}
-	return meter.Result(), peak, nil
+	return meter.Result().IntegratedLUFS, peak, nil
 }
 
-func limitMasterPCM(src io.ReaderAt, newOutput func() (io.Writer, error), count int64, gain, ceiling float64, reserve func(int64) error, check func() error) (audio.LoudnessResult, float64, float64, error) {
-	var result audio.LoudnessResult
+func measureMasterSourceTruePeak(src io.ReaderAt, count int64, reserve func(int64) error, check func() error) (float64, error) {
+	scratch := masterReadScratch + masterMeterScratch(count)
+	if err := reserve(scratch); err != nil {
+		return 0, err
+	}
+	defer reserve(-scratch)
+	var meter audio.LoudnessMeter
+	if err := readMasterBlocks(src, count, check, func(frames [][2]float64) error {
+		meter.Add(frames)
+		return nil
+	}); err != nil {
+		return 0, err
+	}
+	// The source already yielded an integrated loudness measurement, so it
+	// has a true peak.
+	return *meter.Result().TruePeakDBTP, nil
+}
+
+func limitMasterPCM(src io.ReaderAt, newOutput func() (io.Writer, error), count int64, gain, ceiling float64, reserve func(int64) error, check func() error) (audio.LoudnessTrialResult, float64, float64, error) {
+	var result audio.LoudnessTrialResult
 	var reduction, peak float64
 	// An intersample peak that just fit before rounding can move above the
 	// ceiling. In that case give the limiter extra room for encoding.
@@ -151,61 +180,28 @@ func limitMasterPCM(src io.ReaderAt, newOutput func() (io.Writer, error), count 
 		if err != nil {
 			return result, 0, 0, err
 		}
-		result, reduction, peak, err = runMasterLimitPass(src, dst, count, gain, ceiling-margin, reserve, check)
-		if err != nil || reduction > masterReductionLimit || result.TruePeakDBTP == nil || *result.TruePeakDBTP <= ceiling {
+		result, reduction, peak, err = runMasterLimitPass(src, dst, count, gain, ceiling, margin, reserve, check)
+		if err != nil || reduction > masterReductionLimit || !result.PeakExceedsCeiling {
 			return result, reduction, peak, err
 		}
 	}
 	return result, reduction, peak, nil
 }
 
-func runMasterLimitPass(src io.ReaderAt, dst io.Writer, count int64, gain, ceiling float64, reserve func(int64) error, check func() error) (audio.LoudnessResult, float64, float64, error) {
-	var result audio.LoudnessResult
+func runMasterLimitPass(src io.ReaderAt, dst io.Writer, count int64, gain, ceiling, margin float64, reserve func(int64) error, check func() error) (audio.LoudnessTrialResult, float64, float64, error) {
+	var result audio.LoudnessTrialResult
+	// The full-meter allowance also covers the trial meter's shorter history
+	// and the second quantized block used while metering overlaps limiting.
 	scratch := 2*masterReadScratch + masterLimiterScratch + masterMeterScratch(count)
 	if err := reserve(scratch); err != nil {
 		return result, 0, 0, err
 	}
 	defer reserve(-scratch)
-	var meter audio.LoudnessMeter
-	var pcm [masterBlockFrames * media.StereoFrameBytes]byte
-	var quantized [masterBlockFrames][2]float64
-	var peak float64
-	limiter, err := audio.NewTruePeakLimiter(gain, ceiling, func(frames [][2]float64) error {
-		for len(frames) != 0 {
-			if err := check(); err != nil {
-				return err
-			}
-			block := frames[:min(len(frames), masterBlockFrames)]
-			data := pcm[:len(block)*media.StereoFrameBytes]
-			for i, frame := range block {
-				for channel, sample := range frame {
-					rounded := math.Round(sample * 32768)
-					encoded := int16(min(max(rounded, -32768), 32767))
-					binary.LittleEndian.PutUint16(data[i*media.StereoFrameBytes+channel*2:], uint16(encoded))
-					level := float64(encoded) / 32768
-					quantized[i][channel] = level
-					peak = max(peak, math.Abs(level))
-				}
-			}
-			n, err := dst.Write(data)
-			if err != nil {
-				return err
-			}
-			if n != len(data) {
-				return io.ErrShortWrite
-			}
-			meter.Add(quantized[:len(block)])
-			frames = frames[len(block):]
-		}
-		return nil
-	})
+	meter, err := audio.NewLoudnessTrialMeter(&ceiling)
 	if err != nil {
 		return result, 0, 0, err
 	}
-	if err := readMasterBlocks(src, count, check, limiter.Add); err != nil {
-		return result, 0, 0, err
-	}
-	reduction, err := limiter.Finish()
+	reduction, peak, err := writeLimitedMasterPCM(src, dst, count, gain, ceiling-margin, meter, check)
 	if err != nil {
 		return result, 0, 0, err
 	}
@@ -216,6 +212,70 @@ func runMasterLimitPass(src io.ReaderAt, dst io.Writer, count int64, gain, ceili
 		result = meter.Result()
 	}
 	return result, reduction, peak, nil
+}
+
+func writeLimitedMasterPCM(src io.ReaderAt, dst io.Writer, count int64, gain, ceiling float64, meter *audio.LoudnessTrialMeter, check func() error) (float64, float64, error) {
+	blocks := make(chan [][2]float64)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for block := range blocks {
+			meter.Add(block)
+		}
+	}()
+	defer func() {
+		close(blocks)
+		<-done
+	}()
+
+	var pcm [masterBlockFrames * media.StereoFrameBytes]byte
+	var quantized [2][masterBlockFrames][2]float64
+	next := 0
+	var peak float64
+	limiter, err := audio.NewTruePeakLimiter(gain, ceiling, func(frames [][2]float64) error {
+		for len(frames) != 0 {
+			if err := check(); err != nil {
+				return err
+			}
+			block := frames[:min(len(frames), masterBlockFrames)]
+			data := pcm[:len(block)*media.StereoFrameBytes]
+			samples := quantized[next][:len(block)]
+			for i, frame := range block {
+				for channel, sample := range frame {
+					rounded := math.Round(sample * 32768)
+					encoded := int16(min(max(rounded, -32768), 32767))
+					binary.LittleEndian.PutUint16(data[i*media.StereoFrameBytes+channel*2:], uint16(encoded))
+					level := float64(encoded) / 32768
+					samples[i][channel] = level
+					peak = max(peak, math.Abs(level))
+				}
+			}
+			n, err := dst.Write(data)
+			if err != nil {
+				return err
+			}
+			if n != len(data) {
+				return io.ErrShortWrite
+			}
+			// With an unbuffered send, the meter has finished the previous
+			// block before we can reuse its buffer on the next iteration.
+			blocks <- samples
+			next = 1 - next
+			frames = frames[len(block):]
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, 0, err
+	}
+	if err := readMasterBlocks(src, count, check, limiter.Add); err != nil {
+		return 0, 0, err
+	}
+	reduction, err := limiter.Finish()
+	if err != nil {
+		return 0, 0, err
+	}
+	return reduction, peak, nil
 }
 
 func decodeMasterPCM(pcm []byte, block [][2]float64) {
