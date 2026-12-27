@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261227T045941-528b45278fee71ee912cca03
 set:
     depends_on:
@@ -54,4 +54,8 @@ The existing implementation files are writable in the next phase. `packages/cue/
 ## Provenance
 
 - evals 2026-12-27T05:08:35.022178Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1505 failing=16 passing=1489
+- audit 2026-12-27T05:09:08.571609Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-234, CUE-235, CUE-236
