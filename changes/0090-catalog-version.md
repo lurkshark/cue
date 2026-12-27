@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261227T014424-8fed89ec205e4fb83ec43c39
 ---
 
 ## Motivation
@@ -12,13 +14,13 @@ SQLite's `user_version` in `.cue/catalog.sqlite` holds the schema version. Zero 
 
 ## Added
 
-### new:catalog-version
+### CUE-222
 Cue MUST record its current schema version in every catalog it creates, including one created for a saved working copy.
 
-### new:catalog-upgrade
+### CUE-223
 The first command to open an older or unversioned catalog MUST upgrade it to the current version in one transaction, with every project record and the content revision unchanged. Simultaneous first commands MUST both succeed. An interrupted or failed upgrade leaves the catalog as it was, and the next command can retry.
 
-### new:newer-catalog
+### CUE-224
 When a catalog's version is newer than Cue supports, every command that uses the project MUST fail with `CATALOG_TOO_NEW`, state both versions and recommend updating Cue. It changes no project file and contacts no provider. Help still works.
 
 ## Modified
@@ -32,3 +34,17 @@ When a catalog's version is newer than Cue supports, every command that uses the
 Existing projects create tables as features are first used, so an unversioned catalog can lack any of them. Cover at least a project with only a source, one with recordings and one with a spending ledger.
 
 After an upgrade every table exists, so the checks for individual tables can be removed. That cleanup can be part of this implementation or a later maintenance change.
+
+Fail-first verification used `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_(222|223|224)_' -count=1 -v` with an isolated Go build cache and provider credentials unset. All three IDs failed on the current implementation.
+
+- CUE-222. A source import and a saved working copy each created a catalog with `user_version` zero. The saved copy was inspected before any command reopened it.
+- CUE-223. The first read left the source, recording, and spending fixtures at version zero with the tested tables still absent. Two concurrent reads succeeded without performing an upgrade. A read during the held SQLite transaction also succeeded instead of reporting a blocked upgrade.
+- CUE-224. Project reads and writes proceeded at the newer version. Submission and billing each reached the offline transport, and help continued to work.
+
+The existing evals for CUE-004, CUE-029, CUE-148, CUE-188, CUE-191, and CUE-215 passed. `go vet ./packages/cue/evals` passed with CGO disabled.
+
+The implementation phase can use `packages/cue/internal/project/source.go` and `save_catalog.go` for CUE-222, `packages/cue/internal/project/catalog.go` and `source.go` for CUE-223, and `packages/cue/internal/project/project.go` and `packages/cue/internal/entry/run.go` for CUE-224. All are in the implementation-writable zone.
+## Provenance
+
+- evals 2026-12-27T01:51:37.481922Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1443 failing=21 passing=1422
+
