@@ -378,7 +378,7 @@ func validProjectArgs(args []string) bool {
 	case "show":
 		return len(args) == 2 || len(args) == 4 && (args[1] == "brief" || strings.HasPrefix(args[1], project.ScenePrefix)) && args[2] == "--at" && args[3] != ""
 	case "check":
-		return len(args) == 2 || validAudit(args)
+		return len(args) == 2 || validAudit(args) || len(args) > 2 && args[1] == "program" && args[2] != "--audit"
 	case "context", "publish":
 		return len(args) == 2
 	case "cast":
@@ -535,19 +535,20 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		if validAudit(args) {
 			return auditProgram(p, len(args) == 4)
 		}
+		if args[1] == "program" {
+			return programCommand(p, override, args[2:], true, handles.getenv)
+		}
 		return checkRecordings(p, override, args[1])
 	case "program":
-		result, err = programCommand(p, override, args[1:], project.MasterProfile{}, handles.getenv)
+		if len(args) > 1 && args[1] == "--check" {
+			return programCommand(p, override, args[2:], true, handles.getenv)
+		}
+		return programCommand(p, override, args[1:], false, handles.getenv)
 	case "mix-check", "suggest", "render", "master":
 		if args[0] == "render" && args[1] == "program" {
-			plan, profile, diagnostic := parseProgramRenderArgs(args[2:])
-			if diagnostic != nil {
-				return nil, diagnostic
-			}
-			result, err = programCommand(p, override, plan, profile, handles.getenv)
-		} else {
-			result, err = runMixCommand(p, override, args)
+			return programCommand(p, override, args[2:], false, handles.getenv)
 		}
+		result, err = runMixCommand(p, override, args)
 	case "takes":
 		return takes(p, args[1], args[2:])
 	case "sound":

@@ -717,6 +717,15 @@ In compact 16 kHz playback, a tone at 9 kHz or higher in the source MUST be at l
 ### CUE-236
 When conversion pushes a loud sample past the PCM16 range, Cue MUST use the nearest value in range. The sample never wraps to the opposite sign.
 
+### CUE-237
+Program checks and renders MUST report `loudness` for the finished stereo master, after gain, and for each chapter's part of that master. Check and render report the same values for the same inputs and settings.
+
+### CUE-238
+A render that reuses saved audio MUST report the same `loudness` as one that bypasses the cache.
+
+### CUE-239
+Loudness values MUST NOT block a check, render or publication, and MUST NOT change the audio.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1674,3 +1683,7 @@ When conversion pushes a loud sample past the PCM16 range, Cue MUST use the near
 - fal-terminal-states: If multiple attempts tied to the same regeneration choice deliver recordings, the first verified delivery remains linked to that choice. Each later delivery remains available as a separate take.
 
 - catalog-version: The first versioned catalog uses schema version 1.
+
+- loudness-report: `cue check program` accepts the same optional plan, gain and sample peak ceiling as `cue render program`. Its next action carries those arguments into render.
+
+- loudness-report: Loudness is saved with the render and excluded from artifact and delivery identities, so measuring an existing master does not create a second delivery for it.

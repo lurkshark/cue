@@ -26,6 +26,7 @@ type ProgramManifest struct {
 	Frames        int64              `json:"frames"`
 	DurationMS    int64              `json:"duration_ms"`
 	Peak          float64            `json:"peak"`
+	Loudness      *ProgramLoudness   `json:"loudness,omitempty"`
 	Chapters      []ProgramChapter   `json:"chapters"`
 	Transitions   []ProgramOverlap   `json:"transitions"`
 	Placements    []ProgramPlacement `json:"placements"`
@@ -46,6 +47,7 @@ type ProgramChapter struct {
 	StartFrame     int64              `json:"start_frame"`
 	EndFrame       int64              `json:"end_frame"`
 	Peak           float64            `json:"peak"`
+	Loudness       *ProgramLoudness   `json:"loudness,omitempty"`
 	Placements     []ProgramPlacement `json:"placements,omitempty"`
 	inputs         string
 }
@@ -282,6 +284,7 @@ func (t programTimeline) inputFingerprint(plan ProgramPlan) string {
 	copy(chapters, t.chapters)
 	for i := range chapters {
 		chapters[i].Placements = nil
+		chapters[i].Loudness = nil
 	}
 	return fingerprint(plan, inputs, chapters, t.transitions, t.placements)
 }
