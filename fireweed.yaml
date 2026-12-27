@@ -2,7 +2,19 @@ agent:
     default: codex-gpt-6-2-sol-high
     commands:
         codex-gpt-6-2-sol-high:
-            - ./scripts/fireweed-codex
+            # The source and eval appendices exceed both ARG_MAX and Codex's
+            # input limit. Keep the assignment and playbook inline. The audit
+            # directory is isolated, so the launcher must be self-contained.
+            - sh
+            - -c
+            - &codex_prompt |
+              awk -v file="$0" '
+                  /^# (Other relevant files|Evals)$/ {
+                      print "The remaining reference files are in " file ". Read only what your playbook allows."
+                      exit
+                  }
+                  { print }
+              ' "$0" | codex exec "$@" -
             - '{prompt_file}'
             - --ephemeral
             - --ignore-user-config
@@ -13,10 +25,9 @@ agent:
             - -s
             - workspace-write
         codex-gpt-6-3-astra-high:
-            # Fireweed's isolated audit directory has no repository scripts.
             - sh
             - -c
-            - 'exec codex exec "$@" - < "$0"'
+            - *codex_prompt
             - '{prompt_file}'
             - --ephemeral
             - --ignore-user-config
