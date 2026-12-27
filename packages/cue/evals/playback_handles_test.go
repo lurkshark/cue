@@ -232,9 +232,16 @@ func (f playbackFixture) run(t *testing.T, at time.Time, args ...string) command
 
 func (f playbackFixture) reopen(t *testing.T, cwd string, at time.Time, args ...string) commandResult {
 	t.Helper()
+	return f.reopenProcess(t, cwd, at, "--cue-playback-process", args...)
+}
+
+const unexpectedProviderCallExit = 97
+
+func (f playbackFixture) reopenProcess(t *testing.T, cwd string, at time.Time, mode string, args ...string) commandResult {
+	t.Helper()
 	binary, err := os.Executable()
 	requireOK(t, err)
-	argv := append([]string{"--cue-playback-process", f.cache, strconv.FormatInt(at.UnixMilli(), 10)}, args...)
+	argv := append([]string{mode, f.cache, strconv.FormatInt(at.UnixMilli(), 10)}, args...)
 	cmd := exec.CommandContext(t.Context(), binary, argv...)
 	cmd.Dir = cwd
 	var stderr bytes.Buffer
@@ -244,6 +251,9 @@ func (f playbackFixture) reopen(t *testing.T, cwd string, at time.Time, args ...
 	status := 0
 	if errors.As(err, &exit) {
 		status = exit.ExitCode()
+		if status == unexpectedProviderCallExit {
+			t.Fatalf("%v: %s", args, stderr.String())
+		}
 	} else {
 		requireOK(t, err)
 	}
@@ -256,7 +266,7 @@ func TestMain(m *testing.M) {
 		runInterruptedSubmitProcess(os.Args[2:])
 		return
 	}
-	if len(os.Args) < 5 || os.Args[1] != "--cue-playback-process" {
+	if len(os.Args) < 5 || (os.Args[1] != "--cue-playback-process" && os.Args[1] != "--cue-provider-guard-process") {
 		m.Run()
 		return
 	}
@@ -266,8 +276,24 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	status := cue.RunWith(args, strings.NewReader(""), os.Stdout, os.Stderr,
-		playbackEnv(cache), func() time.Time { return time.UnixMilli(at) }, playbackOfflineTransport{})
+	getenv := playbackEnv(cache)
+	var transport http.RoundTripper = playbackOfflineTransport{}
+	var guard saveSpendTransport
+	if os.Args[1] == "--cue-provider-guard-process" {
+		transport = &guard
+		getenv = func(key string) string {
+			if key == "OPENROUTER_API_KEY" {
+				return quoteEvalOpenRouterKey
+			}
+			return playbackEnv(cache)(key)
+		}
+	}
+	status := cue.RunWith(args, strings.NewReader(""), os.Stdout, os.Stderr, getenv,
+		func() time.Time { return time.UnixMilli(at) }, transport)
+	if calls := guard.calls.Load(); calls != 0 {
+		fmt.Fprintf(os.Stderr, "expected zero provider calls, got %d\n", calls)
+		os.Exit(unexpectedProviderCallExit)
+	}
 	os.Exit(status)
 }
 

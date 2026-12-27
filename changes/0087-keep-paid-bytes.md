@@ -3,7 +3,7 @@ audit_rounds: 1
 bases:
     CUE-192: cde77308
 module: cue
-phase: evals
+phase: audit
 run: 20261227T003022-fd5465b31a45bfd1117ee869
 ---
 
@@ -51,10 +51,14 @@ Fail-first run with `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_
 The full module run passed 499 top-level tests and reproduced the five expected failures above. The Fireweed boundary check passed.
 
 Implementation locations are `packages/cue/internal/entry/provider_submission.go` for response reading, `packages/cue/internal/project/provider_delivery.go` for retention and recovery, and `packages/cue/internal/project/catalog.go` and `packages/cue/internal/entry/run.go` for catalog diagnostics. `packages/cue/internal/entry/openrouter_submit.go` handles the post-response delivery failure.
+
+The CUE-213 audit follow-up checks the first `recover JOB` after a refused receipt in a fresh process with fake credentials and a counting transport. Both generation ID cases require zero requests and retain the existing hold check. An intercepted `prices openrouter` call verified that the subprocess guard reports an attempted request. The focused and full CGO-disabled runs reproduced the same five expected top-level failures. The full run passed 499 top-level tests, and the Fireweed boundary check passed.
+
 ## Provenance
 
 - evals 2026-12-27T00:39:22.256436Z agent=fireweed-codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1395 failing=13 passing=1382
 - audit 2026-12-27T00:43:21.534369Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- evals 2026-12-27T00:48:25.078755Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1395 failing=13 passing=1382
 
 ## Audit
 

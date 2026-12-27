@@ -243,7 +243,7 @@ func (f keptDeliveryFixture) assertPending(t *testing.T) {
 
 func (f keptDeliveryFixture) assertRecovers(t *testing.T) (projectIdentity, submitJobView) {
 	t.Helper()
-	recovery := f.reopen(t, "recover", f.job.Ref)
+	recovery := f.host.playback.reopenProcess(t, f.host.root, f.host.at, "--cue-provider-guard-process", "recover", f.job.Ref)
 	assertInterviewSuccess(t, recovery, f.current.Project)
 	current := recovery.projectIdentity
 	ready := assertReadyOpenRouterJob(t, recovery, current, f.job.Ref, f.order.quote, f.order.grant, f.generationID)
