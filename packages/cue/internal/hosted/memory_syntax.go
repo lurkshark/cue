@@ -12,6 +12,7 @@ const (
 	memoryCall       = "$cue_call"
 	memoryExpand     = "$cue_expand"
 	memoryExpandArgs = "$cue_expand_args"
+	memorySlice      = "$cue_slice"
 )
 
 func instrumentMemory(root syntax.Node) {
@@ -48,6 +49,8 @@ func instrumentMemory(root syntax.Node) {
 					spread.X = memoryCheckCall(memoryExpandArgs, spread.OpPos, spread.X)
 				}
 			}
+		case *syntax.SliceExpr:
+			node.X = memoryCheckCall(memorySlice, node.Lbrack, node.X)
 		}
 		parents = parents[:last]
 		return true
@@ -84,6 +87,7 @@ func (m *memoryBudget) install(globals starlark.StringDict) {
 	globals[memoryExpandArgs] = starlark.NewBuiltin("expand", func(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, _ []starlark.Tuple) (starlark.Value, error) {
 		return args[0], m.checkExpansion(args[0])
 	})
+	globals[memorySlice] = starlark.NewBuiltin("slice", m.guardSlice)
 }
 
 func (m *memoryBudget) checkExpansion(value starlark.Value) error {

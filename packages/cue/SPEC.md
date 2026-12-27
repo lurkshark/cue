@@ -738,6 +738,9 @@ Combining a loudness target with a gain or sample peak limit, giving a true peak
 ### CUE-243
 The same inputs and target MUST give identical audio in a fresh process, in a script and in a cold check. Publishing records the target, and a different target is a different delivery.
 
+### CUE-244
+Cue MUST count temporary copies of collections and text together with their live inputs against memory_bytes, including intermediate slices and copies in comprehensions. If they exceed the limit even briefly, return LIMIT_EXCEEDED naming memory_bytes and commit nothing. A copy that fits MUST still work and released copies MUST be reusable within the budget.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.

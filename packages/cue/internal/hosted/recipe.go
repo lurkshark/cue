@@ -68,7 +68,7 @@ func CompileScript(filename string, source []byte, readModule func(string, int) 
 		isPredeclared := func(name string) bool {
 			switch name {
 			case "project", "audio", "review", "production", "args", "print", reportSymbol.Name, listenSymbol.Name,
-				memoryBinary, memoryCall, memoryExpand, memoryExpandArgs:
+				memoryBinary, memoryCall, memoryExpand, memoryExpandArgs, memorySlice:
 				return true
 			}
 			return false
