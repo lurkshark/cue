@@ -35,6 +35,9 @@ func (e *execution) debitScratch(bytes int64) error {
 	if err := e.checkTime(); err != nil {
 		return err
 	}
+	if err := e.memory.reserve(uint64(bytes)); err != nil {
+		return err
+	}
 	e.audio.budget.ScratchBytes -= int(bytes)
 	e.audio.scratch += bytes
 	e.audio.peak = max(e.audio.peak, e.audio.scratch)

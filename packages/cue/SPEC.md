@@ -680,6 +680,15 @@ The first command to open an older or unversioned catalog MUST upgrade it to the
 ### CUE-224
 When a catalog's version is newer than Cue supports, every command that uses the project MUST fail with `CATALOG_TOO_NEW`, state both versions and recommend updating Cue. It changes no project file and contacts no provider. Help still works.
 
+### CUE-225
+When a script or expression holds more than `memory_bytes`, Cue MUST stop it, return `LIMIT_EXCEEDED` naming `memory_bytes` as one JSON object, and commit nothing. This applies to every command that runs a script, including saved and built-in recipes.
+
+### CUE-226
+The memory limit MUST also stop one operation that asks for more than the computer can supply, such as repeating a list, expanding a range or replacing text. Cue MUST NOT end with a crash or an empty response.
+
+### CUE-227
+Memory that a script no longer uses MUST NOT count toward `memory_bytes`. A loop that builds and drops a large value many times succeeds if each value fits.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.

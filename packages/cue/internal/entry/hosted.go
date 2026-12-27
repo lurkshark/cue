@@ -144,7 +144,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		ScriptDigest: project.RecipeDigest(source), Arguments: arguments,
 		CapabilityRestrictions: caller.Restrictions(header), GenerationPermissions: request.generationPermissions,
 	}
-	script, err := hosted.CompileScript(filename, source, readModule, limits, deadline)
+	script, err := hosted.CompileRunScript(filename, source, readModule, limits, deadline)
 	if err != nil {
 		var limit hosted.LimitError
 		if request.apply && !errors.As(err, &limit) && !errors.Is(err, project.ErrRecipeSize) {

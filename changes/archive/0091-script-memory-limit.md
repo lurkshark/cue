@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261227T033635-16d212b20f9ff566f29a93a7
 ---
 
@@ -55,6 +55,15 @@ Ran `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_(225|226|227)_' 
 The full Cue module run passed all 523 existing top-level tests and failed only the eight new top-level memory tests. `go vet ./packages/cue/...` passed with CGO disabled.
 
 Implementation can use `packages/cue/internal/hosted/limits.go` for limit configuration, `packages/cue/internal/hosted/execute.go` and `packages/cue/internal/hosted/audio.go` for execution and working audio, and `packages/cue/internal/entry/hosted.go` for the diagnostic and the boundary before publication. These files are implementation-writable, and the existing public entry points require no stubs.
+
+### Implementation
+
+Cue checks heap growth from the start of hosted execution and collects unreachable values when a check would cross the limit. Interpreter checkpoints and allocation checks use the same budget as working audio. Size checks run before the large operations, and execution returns through the existing error path before publication.
+
+The heap measurement uses the Go process baseline. If an embedding application runs other allocation-heavy work in that process during `RunWith`, that work can affect the measurement.
+
+The focused CUE-225 through CUE-227 evals passed. Full `fireweed verify script-memory-limit` and `go vet ./packages/cue/...` passed with CGO disabled. Built-binary checks also covered enormous ranges passed to sorting, zip and a sort key, text formatting and representation, augmented repetition, and a compiled string literal larger than a lowered limit.
+
 ## Audit
 
 No findings; checked CUE-225, CUE-226, CUE-227
@@ -62,4 +71,5 @@ No findings; checked CUE-225, CUE-226, CUE-227
 
 - evals 2026-12-27T03:46:04.164073Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1468 failing=20 passing=1448
 - audit 2026-12-27T03:46:30.73026Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-27T04:04:01.250362Z agent=sh fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1468 failing=0 passing=1468
 

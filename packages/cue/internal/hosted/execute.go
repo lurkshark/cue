@@ -2,6 +2,7 @@ package hosted
 
 import (
 	"errors"
+	"runtime"
 	"time"
 
 	"go.starlark.net/resolve"
@@ -32,6 +33,7 @@ type execution struct {
 	quotes            []project.RecordingQuote
 	remaining         int
 	deadline          time.Time
+	memory            *memoryBudget
 	audio             audioExecution
 	directApply       bool
 	candidateCount    int
@@ -43,8 +45,8 @@ type execution struct {
 }
 
 func Eval(view *project.Inspection, expression string, caller Capabilities, limits Limits, deadline time.Time, editorial EditorialContext) (Report, error) {
-	e := &execution{view: view, caller: caller, editorial: editorial, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}}
-	thread, done := scriptThread(limits, deadline)
+	e := &execution{view: view, caller: caller, editorial: editorial, remaining: SnapshotBytes, deadline: deadline, memory: newMemoryBudget(limits.MemoryBytes), audio: audioExecution{budget: limits}}
+	thread, done := scriptThread(limits, deadline, e.memory)
 	defer done()
 	globals := e.globals()
 	globals["print"] = starlark.NewBuiltin("print", rejectOutput)
@@ -55,16 +57,23 @@ func Eval(view *project.Inspection, expression string, caller Capabilities, limi
 	}
 	if err == nil {
 		var value starlark.Value
+		instrumentMemory(expr)
 		value, err = starlark.EvalExprOptions(&syntax.FileOptions{}, thread, expr, globals)
+		if err == nil {
+			err = e.memory.reserve(0)
+		}
 		if err == nil {
 			var result Report
 			result, err = e.capture(value, starlark.None)
+			if err == nil {
+				err = e.memory.reserve(0)
+			}
 			if err == nil && CheckDeadline(deadline) == nil {
 				return result, nil
 			}
 		}
 	}
-	return Report{}, executionError("eval", err, thread, limits, deadline)
+	return Report{}, e.executionError("eval", err, thread, limits)
 }
 
 type RunOutput struct {
@@ -88,7 +97,10 @@ func (o RunOutput) Close() {
 }
 
 func Run(view *project.Inspection, working *project.WorkingCopy, script *Script, header *project.RecipeHeader, arguments map[string]any, caller Capabilities, directApply bool, limits Limits, deadline time.Time, editorial EditorialContext, cache project.ProgramCacheOptions) (_ RunOutput, err error) {
-	e := &execution{view: view, header: header, caller: caller, editorial: editorial, working: working, remaining: SnapshotBytes, deadline: deadline, audio: audioExecution{budget: limits}, directApply: directApply, programCache: cache}
+	e := &execution{view: view, header: header, caller: caller, editorial: editorial, working: working, remaining: SnapshotBytes, deadline: deadline, memory: script.memory, audio: audioExecution{budget: limits}, directApply: directApply, programCache: cache}
+	if err := e.memory.reserve(0); err != nil {
+		return RunOutput{}, err
+	}
 	working.SetImpactCompileOptions(project.CompileOptions{Check: e.checkTime, DebitFrames: e.debitDecodedFrames})
 	defer func() {
 		if err != nil {
@@ -97,7 +109,7 @@ func Run(view *project.Inspection, working *project.WorkingCopy, script *Script,
 			}
 		}
 	}()
-	thread, done := scriptThread(limits, deadline)
+	thread, done := scriptThread(limits, deadline, e.memory)
 	defer done()
 	globals := e.globals()
 	globals[reportSymbol.Name] = starlark.NewBuiltin(reportSymbol.Name, e.report)
@@ -105,8 +117,13 @@ func Run(view *project.Inspection, working *project.WorkingCopy, script *Script,
 	globals["args"] = recipeArgs(arguments)
 	globals["print"] = starlark.Universe["print"]
 	thread.Load = e.loadLibraries(script, globals)
-	if _, err := script.program.Init(thread, globals); err != nil || CheckDeadline(deadline) != nil {
-		return RunOutput{}, executionError("run", err, thread, limits, deadline)
+	values, err := script.program.Init(thread, globals)
+	if err == nil {
+		err = e.memory.reserve(0)
+	}
+	runtime.KeepAlive(values)
+	if err != nil || CheckDeadline(deadline) != nil {
+		return RunOutput{}, e.executionError("run", err, thread, limits)
 	}
 	if directApply {
 		if err := e.stagePlacementMixes(); err != nil {
@@ -134,12 +151,17 @@ func Run(view *project.Inspection, working *project.WorkingCopy, script *Script,
 		}
 		output.Nominations = append(output.Nominations, c.Nomination)
 	}
+	if err := e.memory.reserve(0); err != nil {
+		return RunOutput{}, err
+	}
 	return output, nil
 }
 
-func executionError(mode string, err error, thread *starlark.Thread, limits Limits, deadline time.Time) *Error {
+func (e *execution) executionError(mode string, err error, thread *starlark.Thread, limits Limits) *Error {
 	cause := err
-	if err := CheckDeadline(deadline); err != nil {
+	if e.memory.exceeded {
+		cause = MemoryLimit
+	} else if err := CheckDeadline(e.deadline); err != nil {
 		cause = err
 	} else if thread.ExecutionSteps() >= uint64(limits.Steps) {
 		cause = LimitError("steps")
@@ -153,22 +175,24 @@ func executionError(mode string, err error, thread *starlark.Thread, limits Limi
 }
 
 func (e *execution) globals() starlark.StringDict {
-	return starlark.StringDict{
+	globals := starlark.StringDict{
 		"project":    &object{host: e, family: "project", id: e.view.Project, revision: e.view.Revision},
 		"audio":      &object{host: e, family: "audio"},
 		"review":     &object{host: e, family: "review"},
 		"production": &object{host: e, family: "production"},
 	}
+	e.memory.install(globals)
+	return globals
 }
 
-func scriptThread(limits Limits, deadline time.Time) (*starlark.Thread, func()) {
+func scriptThread(limits Limits, deadline time.Time, memory *memoryBudget) (*starlark.Thread, func()) {
 	thread := &starlark.Thread{
 		Print: func(*starlark.Thread, string) {},
 		Load: func(_ *starlark.Thread, module string) (starlark.StringDict, error) {
 			return nil, &Error{Operation: "load", Subject: &module, Err: errors.New("module loading is unavailable")}
 		},
 	}
-	thread.SetMaxExecutionSteps(uint64(limits.Steps))
+	memory.watchSteps(thread, uint64(limits.Steps))
 	timer := time.AfterFunc(time.Until(deadline), func() { thread.Cancel("execution time limit exceeded") })
 	return thread, func() { timer.Stop() }
 }

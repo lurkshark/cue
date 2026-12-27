@@ -12,6 +12,7 @@ type Limits struct {
 	Steps         int `json:"steps"`
 	ResultBytes   int `json:"result_bytes"`
 	TimeMS        int `json:"time_ms"`
+	MemoryBytes   int `json:"memory_bytes"`
 	DecodedFrames int `json:"decoded_frames"`
 	ScratchBytes  int `json:"scratch_bytes"`
 	AudioFrames   int `json:"audio_frames"`
@@ -32,6 +33,7 @@ func EffectiveLimits(config string) Limits {
 		Steps:         1_000_000,
 		ResultBytes:   1 << 20,
 		TimeMS:        5_000,
+		MemoryBytes:   512 << 20,
 		DecodedFrames: 16_000_000,
 		ScratchBytes:  128 << 20,
 		AudioFrames:   MaxAuditionFrames,
@@ -51,6 +53,7 @@ func EffectiveLimits(config string) Limits {
 	lower("steps", &limits.Steps)
 	lower("result_bytes", &limits.ResultBytes)
 	lower("time_ms", &limits.TimeMS)
+	lower("memory_bytes", &limits.MemoryBytes)
 	lower("decoded_frames", &limits.DecodedFrames)
 	lower("scratch_bytes", &limits.ScratchBytes)
 	lower("audio_frames", &limits.AudioFrames)
@@ -64,6 +67,8 @@ func (e LimitError) Error() string {
 }
 
 const TimeLimit LimitError = "time_ms"
+
+const MemoryLimit LimitError = "memory_bytes"
 
 func CheckDeadline(deadline time.Time) error {
 	if !time.Now().Before(deadline) {
