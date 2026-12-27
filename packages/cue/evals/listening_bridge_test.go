@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -243,7 +244,7 @@ func Test_CUE_025_BudgetIncludesJSONMetadataAndCompleteAudio(t *testing.T) {
 	requireOK(t, os.WriteFile(source, wav, 0o644))
 	digest := fmt.Sprintf("%x", sha256.Sum256(wav))
 	request := []string{"listen", source, "37", "357", "--stereo"}
-	unbounded := runCommand(t, request...)
+	unbounded := runCommand(t, append(slices.Clone(request), "--max-bytes", "1000000")...)
 	assertListenInterval(t, unbounded, digest, rate, first, end)
 	for _, budget := range []int{unbounded.stdoutBytes - 1, 20000} {
 		t.Run(strconv.Itoa(budget), func(t *testing.T) {
@@ -364,9 +365,19 @@ func listenPeak(samples []int16) int {
 	return peak
 }
 
-func listenAudioURL(t *testing.T, url string) []byte {
+func listenAudioURL(t *testing.T, raw string) []byte {
 	t.Helper()
-	header, payload, ok := strings.Cut(url, ",")
+	if strings.HasPrefix(raw, "file://") {
+		u, err := url.Parse(raw)
+		requireOK(t, err)
+		if u.Host != "" || !filepath.IsAbs(u.Path) {
+			t.Fatalf("expected a local absolute playback URL, got %q", raw)
+		}
+		wav, err := os.ReadFile(u.Path)
+		requireOK(t, err)
+		return wav
+	}
+	header, payload, ok := strings.Cut(raw, ",")
 	if !ok || !slices.Contains([]string{"data:audio/wav;base64", "data:audio/x-wav;base64", "data:audio/wave;base64", "data:audio/vnd.wave;base64"}, header) {
 		t.Fatal("listen must return a base64 WAV audio_url")
 	}

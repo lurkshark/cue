@@ -103,7 +103,7 @@ type recurringReelResult struct {
 	NextArgs       []string `json:"next_args,omitempty"`
 }
 
-func recurringReel(args []string) (any, *commandError) {
+func (handles audioHandles) recurringReel(args []string) (any, *commandError) {
 	req, diag := parseRecurringReel(args)
 	if diag != nil {
 		return nil, diag
@@ -180,7 +180,11 @@ func recurringReel(args []string) (any, *commandError) {
 	if err != nil {
 		return nil, audioError(req.target, err)
 	}
-	result.AudioURL = reelAudioURL(wav)
+	saved, problem := handles.savePlayback(wav)
+	if problem != nil {
+		return nil, problem
+	}
+	result.AudioURL = saved
 	return result, nil
 }
 

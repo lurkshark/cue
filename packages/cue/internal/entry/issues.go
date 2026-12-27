@@ -184,6 +184,9 @@ func regenerationStep(root string, issue issuePlayback) productionStep {
 	scene := strings.TrimPrefix(issue.Scene, project.ScenePrefix)
 	step := productionStep{Stage: "issue", Scene: issue.Scene, NextArgs: scopedArgs(root, "context", scene),
 		Task: "Draft revised direction for issue " + issue.ID + " using the evidence and scene context. Any purchase requires separate authorization."}
+	if issue.Resolution.Policy == "consultative" {
+		step.Task += " Ask for the direction change as well and report it with cue decide " + issue.Scene + " TOKEN revise --actor producer --reason TEXT."
+	}
 	task := issue.Regeneration
 	if task == nil {
 		return step

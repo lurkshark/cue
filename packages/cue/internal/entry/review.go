@@ -15,7 +15,7 @@ const (
 	reviewPageUsage      = "cue [--project DIR] review REF [--page N]"
 	reviewHeardUsage     = "cue [--project DIR] review REF --heard START_MS END_MS --sha HASH --note TEXT"
 	reviewDiffUsage      = "cue [--project DIR] review take:ID --diff"
-	reviewExportGuidance = "Replace <path> in listen_args with a fresh WAV path. After listening, use cue review REF --heard START_MS END_MS --sha HASH --note TEXT to report the interval you heard. Use the page's digest for HASH."
+	reviewExportGuidance = "Omit --out <path> from listen_args to play or replace <path> with a fresh WAV path to export. After listening, use cue review REF --heard START_MS END_MS --sha HASH --note TEXT to report the interval you heard. Use the page's digest for HASH."
 	firstReviewGuidance  = "For a possible defect, record the scene, time range, evidence, expectation, and what you observed. Compare a reversible edit, regeneration with revised direction, and acceptance where appropriate. Weigh quality, cost, continuity, and the risk of losing a good performance. Record the choice under the current editorial policy before acting. Approval requires a separate decision."
 )
 

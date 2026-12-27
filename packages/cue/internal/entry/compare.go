@@ -98,7 +98,7 @@ type compareResult struct {
 	NextArgs   []string                 `json:"next_args,omitempty"`
 }
 
-func compareVoice(p *project.Project, override string, req compareRequest) (any, *commandError) {
+func (handles audioHandles) compareVoice(p *project.Project, override string, req compareRequest) (any, *commandError) {
 	comparison, err := p.CompareVoice(req.voice, req.selectors)
 	if err != nil {
 		return nil, comparisonError(err)
@@ -118,10 +118,10 @@ func compareVoice(p *project.Project, override string, req compareRequest) (any,
 	}
 	result := compareResult{Identity: comparison.Identity, Ref: comparison.Voice.Ref, Character: comparison.Voice.Character,
 		FishID: comparison.Voice.FishID, SampleRate: reel.Rate, Channels: reel.Channels}
-	return comparisonPage(result, reel, clips, comparison, scopedArgs(override, req.query...), req)
+	return handles.comparisonPage(result, reel, clips, comparison, scopedArgs(override, req.query...), req)
 }
 
-func comparisonPage(result compareResult, reel media.Reel, clips []comparisonClip, comparison project.VoiceComparison, query []string, req compareRequest) (any, *commandError) {
+func (handles audioHandles) comparisonPage(result compareResult, reel media.Reel, clips []comparisonClip, comparison project.VoiceComparison, query []string, req compareRequest) (any, *commandError) {
 	const pageFrames = 10 * media.CompactRate
 	unresolved, skipped := comparison.Unresolved, comparison.Skipped
 	if unresolved == nil {
@@ -182,7 +182,11 @@ func comparisonPage(result compareResult, reel media.Reel, clips []comparisonCli
 					}
 					result.Clips[i].PreviewLevels = media.ApplyPreviewGain(wav, gain)
 				}
-				result.Clips[i].AudioURL = reelAudioURL(wav)
+				saved, problem := handles.savePlayback(wav)
+				if problem != nil {
+					return nil, problem
+				}
+				result.Clips[i].AudioURL = saved
 			}
 			return result, nil
 		}

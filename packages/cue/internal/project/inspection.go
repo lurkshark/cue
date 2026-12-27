@@ -23,7 +23,8 @@ type Inspection struct {
 
 type InspectionScene struct {
 	Scene
-	Revision string
+	Revision    string
+	placeholder bool // Only add-scene creates a draft without a script.
 }
 
 type InspectionTake struct {

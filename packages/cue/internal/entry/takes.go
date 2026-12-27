@@ -19,7 +19,7 @@ const (
 	restorePerformanceUsage  = takesUsage + " --restore NAME --from CURRENT_NAME"
 )
 
-func takes(p *project.Project, scene string, args []string) (any, *commandError) {
+func (handles audioHandles) takes(p *project.Project, scene string, args []string) (any, *commandError) {
 	if len(args) == 0 {
 		catalog, err := p.Performances(scene)
 		if err != nil {
@@ -40,7 +40,7 @@ func takes(p *project.Project, scene string, args []string) (any, *commandError)
 			}{projectResult{identity, scopedArgs(p.RootPath(), "takes", scene)}, performance}, nil
 		}
 	case "--compare":
-		return comparePerformances(p, scene, args[1:])
+		return handles.comparePerformances(p, scene, args[1:])
 	case "--select":
 		if len(args) == 6 && args[2] == "--base" && args[4] == "--reason" {
 			identity, event, err := p.SelectRecording(scene, args[1], args[3], args[5])
@@ -65,7 +65,7 @@ func recordingSwitchResult(p *project.Project, identity project.Identity, event 
 	}{projectResult{identity, scopedArgs(p.RootPath(), "next")}, event}, nil
 }
 
-func comparePerformances(p *project.Project, scene string, args []string) (any, *commandError) {
+func (handles audioHandles) comparePerformances(p *project.Project, scene string, args []string) (any, *commandError) {
 	req := batchRequest{page: 1}
 	selectors := args
 	if i := slices.IndexFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "--") }); i >= 0 {
@@ -132,7 +132,7 @@ func comparePerformances(p *project.Project, scene string, args []string) (any, 
 		plan[0].end = selected[0].DurationMS
 	}
 	query := scopedArgs(p.RootPath(), append([]string{"takes", scene, "--compare"}, selectors...)...)
-	return playBatchReel(p, &identity, retained, plan, req, query)
+	return handles.playBatchReel(p, &identity, retained, plan, req, query)
 }
 
 func invalidPerformanceWindow(ref string) *commandError {

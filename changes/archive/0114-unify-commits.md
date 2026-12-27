@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: applied
+run: 20261227T224051-9071191f43cc2d67a2acb7c9
 ---
 
 ## Motivation
@@ -33,3 +35,9 @@ Keep these differences, which the evals do not all cover:
 - `cue restore` accepts a scene whose sound cue is named `performance` under a layered strategy, and `cue status` then reports the clash. `project.restore_scene` refuses it. Do not carry that refusal over to the command.
 
 Applying a reading and switching a recording have no staged form in scripts. Leave how they write alone. They need to call the producer check from the next change, so keep it callable from any write transaction.
+
+- Command transactions and script commits now use WorkingCopy.writeEdits. The add-scene placeholder retains a NULL script and command membership changes skip the script-only job check. Focused scene book, voice, document and working copy evals passed.
+## Provenance
+
+- impl 2026-12-27T22:45:04.49215916Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1593 failing=0 passing=1593
+

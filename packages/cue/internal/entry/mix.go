@@ -2,7 +2,7 @@ package entry
 
 import (
 	"bytes"
-	"encoding/base64"
+
 	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
@@ -84,11 +84,15 @@ func runMixCommand(p *project.Project, override string, args []string) (any, err
 	}{projectResult{mix.Identity, next}, artifact, "Replace <path> with a fresh WAV path to export this render."}, err
 }
 
-func auditionMix(mix project.SceneMix, join string, next []string) (any, error) {
+func (handles audioHandles) auditionMix(mix project.SceneMix, join string, next []string) (any, *commandError) {
 	var wav bytes.Buffer
 	window, err := mix.Audition(&wav, join)
 	if err != nil {
-		return nil, err
+		return nil, projectCommandError(err)
+	}
+	saved, problem := handles.savePlayback(wav.Bytes())
+	if problem != nil {
+		return nil, problem
 	}
 	return struct {
 		projectResult
@@ -103,6 +107,6 @@ func auditionMix(mix project.SceneMix, join string, next []string) (any, error) 
 	}{
 		projectResult{mix.Identity, next}, mix.MixSource, window, project.MixPreview, media.StereoRate, 2,
 		media.DurationMS(window.OutputEnd-window.OutputStart, media.StereoRate),
-		wavDataURL + base64.StdEncoding.EncodeToString(wav.Bytes()), listenGuidance,
+		saved, listenGuidance,
 	}, nil
 }

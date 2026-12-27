@@ -40,7 +40,15 @@ func (e commandError) MarshalJSON() ([]byte, error) {
 }
 
 func Run(args []string, in io.Reader, out, _ io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper) int {
-	result, err := dispatch(args, in, audioHandles{getenv: getenv, now: now}, transport)
+	handles := audioHandles{getenv: getenv, now: now}
+	if len(args) == 1 && args[0] == "mcp" {
+		return serveMCP(in, out, handles, transport)
+	}
+	result, err := dispatch(args, in, handles, transport)
+	return writeResult(out, result, err)
+}
+
+func writeResult(out io.Writer, result any, err *commandError) int {
 	status := 0
 	if err != nil {
 		if result == nil {
@@ -117,7 +125,7 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 	case "treat":
 		return treat(args[1:])
 	case "reel":
-		return recurringReel(args[1:])
+		return handles.recurringReel(args[1:])
 	case "audition":
 		return auditionScene(override, args[1:], handles)
 	}
@@ -139,7 +147,7 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 	}
 	if args[0] == "listen" {
 		if len(args) > 1 && args[1] == "--batch" {
-			return listenBatch(in, override, args[2:])
+			return handles.listenBatch(in, override, args[2:])
 		}
 		return listen(args[1:], override, handles)
 	}
@@ -154,7 +162,7 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 	}
 	if args[0] == "compare" {
 		if len(args) > 1 && args[1] == "--term" {
-			return compareTerm(override, args[2:])
+			return handles.compareTerm(override, args[2:])
 		}
 		req, diagnostic := parseCompare(args[1:])
 		if diagnostic != nil {
@@ -165,7 +173,7 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 			return nil, diagnostic
 		}
 		defer p.Close()
-		return compareVoice(p, override, req)
+		return handles.compareVoice(p, override, req)
 	}
 	if args[0] == "reference" || args[0] == "cast-reference" {
 		operands := args[1:]
@@ -550,7 +558,7 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		}
 		result, err = runMixCommand(p, override, args)
 	case "takes":
-		return takes(p, args[1], args[2:])
+		return handles.takes(p, args[1], args[2:])
 	case "sound":
 		return importSound(p, override, args)
 	case "sounds":
@@ -1129,6 +1137,12 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "STALE_RUN_BASE", Message: message, Hint: "Run a fresh preview against the current revision before saving alternatives or applying."}
 	case errors.Is(err, project.ErrProposalMissing):
 		return &commandError{Code: "PROPOSAL_NOT_FOUND", Message: message, Hint: "Choose an ID from cue proposals in the originating project."}
+	case errors.Is(err, project.ErrSceneChoice):
+		var problem *project.SceneProblem
+		if errors.As(err, &problem) {
+			return &commandError{Code: "RUN_AUTHORITY_REQUIRED", Subject: problem.Subject, Message: message, Hint: "Ask the producer and use the current token from cue status to report the choice with cue decide " + problem.Subject + " TOKEN revise --actor producer --reason TEXT."}
+		}
+		return &commandError{Code: "RUN_AUTHORITY_REQUIRED", Message: message, Hint: "Ask the producer for a revision decision using cue decide."}
 	case errors.Is(err, project.ErrRunAuthority):
 		return &commandError{Code: "RUN_AUTHORITY_REQUIRED", Message: message, Hint: "Preview the edit and ask the producer to choose it under the current policy."}
 	case errors.Is(err, project.ErrRepairLink):

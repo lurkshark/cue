@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,6 +28,7 @@ var cacheTokenID = regexp.MustCompile(`^[A-Z2-7]{26,64}$`)
 type audioHandles struct {
 	getenv func(string) string
 	now    func() time.Time
+	attach func([]byte)
 }
 
 type playbackReceipt struct {
@@ -53,7 +55,7 @@ func (h audioHandles) issue(req listenRequest, result listenResult) (any, *comma
 	}{listenResult: result, Handle: audioHandlePrefix + id, ExpiresAt: h.now().Add(audioHandleLifetime).UnixMilli()}
 	reply.AudioURL = ""
 	reply.NextArgs = []string{"listen", reply.Handle, "--out", "<path>"}
-	reply.Guidance += " Replace <path> with a fresh WAV path."
+	reply.Guidance += " Omit --out <path> to play or choose a fresh WAV path."
 	if !fitsListenBudget(req.budget, reply, 0) {
 		return nil, listenSizeError()
 	}
@@ -245,9 +247,6 @@ func (h audioHandles) export(req listenRequest) (any, *commandError) {
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
-	if req.output == "" {
-		return nil, &commandError{Code: "USAGE", Message: "Audio handle retrieval requires --out FILE.", Hint: "Use cue help listen and choose a fresh WAV path."}
-	}
 	result := receipt.listenResult
 	if req.endMS > receipt.DurationMS {
 		return nil, handleRangeError(req.file)
@@ -271,6 +270,21 @@ func (h audioHandles) export(req listenRequest) (any, *commandError) {
 	} else {
 		fullEnd = int64(window.OutputFrames(frames, result.SampleRate))
 	}
+	var next []string
+	if req.output == "" {
+		limit := int64(20000)
+		if result.Channels == 2 {
+			limit = 3500
+		}
+		until := req.endMS
+		if until == 0 {
+			until = receipt.DurationMS
+		}
+		if until-req.startMS > limit {
+			req.endMS = req.startMS + limit
+			next = scopedArgs(req.projectOverride, "listen", req.file, strconv.FormatInt(req.endMS, 10), strconv.FormatInt(until, 10))
+		}
+	}
 	start, end := fullStart, fullEnd
 	if req.endMS != 0 {
 		rate := int64(result.SampleRate)
@@ -285,12 +299,15 @@ func (h audioHandles) export(req listenRequest) (any, *commandError) {
 		result.DurationMS = media.DurationMS(end-start, rate)
 	}
 	if start != fullStart || end != fullEnd {
-		result.NextArgs = nil
+		result.NextArgs = next
 	}
 	result.Path = req.output
 	wav, err := window.WAVOutputRange(frames, start, end, result.SampleRate, result.Channels, mix)
 	if err != nil {
 		return nil, audioError(req.file, err)
+	}
+	if req.output == "" {
+		return h.playWAV(result, wav)
 	}
 	return writeListenWAV(result, wav)
 }

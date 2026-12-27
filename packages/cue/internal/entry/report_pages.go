@@ -18,10 +18,7 @@ const (
 	reportPageLifetime = time.Hour
 )
 
-type reportPages struct {
-	getenv func(string) string
-	now    func() time.Time
-}
+type reportPages audioHandles
 
 type reportCollection struct {
 	Fields json.RawMessage   `json:"fields,omitempty"`

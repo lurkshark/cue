@@ -1,7 +1,6 @@
 package entry
 
 import (
-	"encoding/base64"
 	"errors"
 	"io/fs"
 	"strconv"
@@ -78,8 +77,4 @@ func exportReelError(path string, err error) *commandError {
 	default:
 		return &commandError{Code: "AUDIO_WRITE_FAILED", Message: err.Error(), Hint: "Choose a fresh WAV path in an existing writable directory outside project metadata.", Subject: path}
 	}
-}
-
-func reelAudioURL(wav []byte) string {
-	return wavDataURL + base64.StdEncoding.EncodeToString(wav)
 }

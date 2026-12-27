@@ -49,6 +49,7 @@ type ApprovalStatus struct {
 	Blockers []string `json:"blockers"`
 
 	inputs, sceneRevision string
+	verdictActor          string
 	retired               bool
 }
 
@@ -310,11 +311,11 @@ func (c *catalogTx) applyDecisions(projectID string, status *ApprovalStatus) err
 	var position int64
 	var action, coveredInputs string
 	if c != nil && c.hasDecisions {
-		err := c.QueryRow(`SELECT latest.position, COALESCE(verdict.action, ''), COALESCE(verdict.inputs, '')
+		err := c.QueryRow(`SELECT latest.position, COALESCE(verdict.action, ''), COALESCE(verdict.inputs, ''), COALESCE(verdict.actor, '')
 			FROM review_decisions AS latest LEFT JOIN review_decisions AS verdict ON verdict.position = (
 				SELECT position FROM review_decisions WHERE target = ? AND action <> 'note' ORDER BY position DESC LIMIT 1
 			) WHERE latest.target = ? ORDER BY latest.position DESC LIMIT 1`, status.Target, status.Target).
-			Scan(&position, &action, &coveredInputs)
+			Scan(&position, &action, &coveredInputs, &status.verdictActor)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}

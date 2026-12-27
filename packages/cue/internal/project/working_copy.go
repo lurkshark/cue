@@ -139,12 +139,20 @@ func (w *WorkingCopy) SetVoiceDirection(id, direction string) error {
 	}
 	if err == nil && original.Direction == direction {
 		delete(w.edits.voices, id)
+		w.approval = nil
 	} else {
 		voice.Direction = direction
-		w.edits.voices[id] = voice
+		w.stageVoice(id, voice, false)
+	}
+	return nil
+}
+
+func (w *WorkingCopy) stageVoice(id string, voice Voice, added bool) {
+	w.edits.voices[id] = voice
+	if added {
+		w.edits.newVoices = append(w.edits.newVoices, id)
 	}
 	w.approval = nil
-	return nil
 }
 
 func (w *WorkingCopy) stageScene(id string, scene InspectionScene) error {

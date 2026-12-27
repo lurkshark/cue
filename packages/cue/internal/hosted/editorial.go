@@ -202,14 +202,11 @@ func projectIssue(o *object) (starlark.Value, error) {
 		if err := o.requireWorking(); err != nil {
 			return nil, err
 		}
-		encoder := reportEncoder{deadline: o.host.deadline, maxBytes: o.host.remaining}
-		if err := encoder.value(report, 0); err != nil {
+		body, err := o.host.encodeInput(report)
+		if err != nil {
 			return nil, err
 		}
-		if err := o.host.debitCapture(int64(encoder.buf.Len())); err != nil {
-			return nil, err
-		}
-		issue, err := o.host.working.FileIssue(scene, encoder.buf.Bytes())
+		issue, err := o.host.working.FileIssue(scene, body)
 		if err != nil {
 			return nil, &Error{Operation: b.Name(), Err: err}
 		}

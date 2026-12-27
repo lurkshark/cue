@@ -60,9 +60,7 @@ func (w *WorkingCopy) AddVoice(id, name, direction, character string) (Voice, er
 	if err := voice.validate(); err != nil {
 		return Voice{}, sceneProblem(err, id, "supply a name and direction")
 	}
-	w.edits.voices[id] = voice
-	w.edits.newVoices = append(w.edits.newVoices, id)
-	w.approval = nil
+	w.stageVoice(id, voice, true)
 	return voice, nil
 }
 
@@ -194,6 +192,11 @@ func (w *WorkingCopy) SetSceneRetired(id, reason string, retire bool) error {
 			return err
 		}
 	}
+	w.stageMembership(id, action, reason)
+	return nil
+}
+
+func (w *WorkingCopy) stageMembership(id, action, reason string) {
 	if _, staged := w.edits.membership[id]; staged {
 		// Returning to the original membership cancels the staged transition.
 		delete(w.edits.membership, id)
@@ -201,7 +204,6 @@ func (w *WorkingCopy) SetSceneRetired(id, reason string, retire bool) error {
 		w.edits.membership[id] = SceneEvent{Action: action, Reason: reason}
 	}
 	w.approval = nil
-	return nil
 }
 
 type ScriptCueSummary struct {

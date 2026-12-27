@@ -233,6 +233,9 @@ func (p *Project) EditReading(term string, reading *string, apply bool, base str
 	if len(preview.Blocked) != 0 {
 		return preview, ErrReadingBlocked
 	}
+	if err := p.checkReadingChoices(tx, preview.Changes); err != nil {
+		return preview, err
+	}
 	if err := tx.saveReading(&preview.Identity, term, reading); err != nil {
 		return preview, err
 	}

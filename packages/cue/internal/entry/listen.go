@@ -129,7 +129,7 @@ func parseListen(args []string) (listenRequest, *commandError) {
 		return invalid("Choose one of --compact or --stereo.")
 	}
 	if strings.HasPrefix(req.file, audioHandlePrefix) && (seen["--compact"] || seen["--stereo"] || seen["--part"] || seen["--max-bytes"] || seen[listenOrigin]) {
-		return invalid("Audio handles already select a playback interval and format. Supply an optional range and --out FILE.")
+		return invalid("Audio handles already select a playback interval and format. Supply an optional range or --out FILE.")
 	}
 	return req, nil
 }
@@ -280,7 +280,7 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 		}
 		return writeListenWAV(result, wav)
 	}
-	return inlineListen(req, result, window, handles)
+	return playListenPage(req, result, window, handles)
 }
 
 func (r listenRequest) resolvePlaybackProject(override string) (*project.Project, *commandError) {
@@ -311,7 +311,7 @@ func (r listenRequest) resolvePlaybackProject(override string) (*project.Project
 	return p, nil
 }
 
-func inlineListen(req listenRequest, result listenResult, window media.Window, handles audioHandles) (any, *commandError) {
+func playListenPage(req listenRequest, result listenResult, window media.Window, handles audioHandles) (any, *commandError) {
 	result.AudioURL = wavDataURL
 	if !fitsListenBudget(req.budget, result, result.payloadBytes()) {
 		if shorter, ok := shortenListen(req, result, window); ok {
@@ -323,6 +323,9 @@ func inlineListen(req listenRequest, result listenResult, window media.Window, h
 	wav, err := result.wav(window)
 	if err != nil {
 		return nil, audioError(req.file, err)
+	}
+	if req.budget == 0 {
+		return handles.playWAV(result, wav)
 	}
 	result.AudioURL += base64.StdEncoding.EncodeToString(wav)
 	return result, nil
@@ -414,4 +417,13 @@ func writeListenWAV(result listenResult, wav []byte) (any, *commandError) {
 
 func listenSizeError() *commandError {
 	return &commandError{Code: "AUDIO_RESPONSE_TOO_LARGE", Message: "The response budget is too small for a recoverable listen result.", Hint: "Increase --max-bytes or use --out with a fresh WAV path and omit the byte limit."}
+}
+
+func (h audioHandles) playWAV(result listenResult, wav []byte) (any, *commandError) {
+	saved, problem := h.savePlayback(wav)
+	if problem != nil {
+		return nil, problem
+	}
+	result.AudioURL = saved
+	return result, nil
 }
