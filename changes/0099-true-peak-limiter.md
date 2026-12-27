@@ -1,6 +1,6 @@
 ---
 module: audio
-phase: audit
+phase: impl
 run: 20261227T055620-b7ad1431c0d4d7535c10145b
 ---
 
@@ -60,4 +60,8 @@ The public facade delegates all new behavior to `packages/audio/internal/limiter
 ## Provenance
 
 - evals 2026-12-27T06:01:25.418628Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=110 failing=19 passing=91
+- audit 2026-12-27T06:01:54.405236Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked AUD-014, AUD-015, AUD-016, AUD-017, AUD-018, AUD-019, AUD-020, AUD-021
