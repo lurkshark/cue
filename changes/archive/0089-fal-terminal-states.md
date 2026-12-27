@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261227T013832-ccf95112f5e885823ae3f864
 ---
 
@@ -31,6 +31,8 @@ When fal accepts a request but the catalog cannot record it, submit MUST fail, r
 
 ## Decisions
 
+If multiple attempts tied to the same regeneration choice deliver recordings, the first verified delivery remains linked to that choice. Each later delivery remains available as a separate take.
+
 ## Notes
 
 HTTP 400 and 422 are the only responses treated as final, because authentication, rate-limit and server errors say nothing certain about the generation. Fal's official JavaScript client, version 1.11.0, defines only IN_QUEUE, IN_PROGRESS and COMPLETED. Check the choice of final codes against fal's current error documentation before approving this change, because that site was unreachable when it was written.
@@ -50,6 +52,10 @@ Fail-first verification used `CGO_ENABLED=0 go test ./packages/cue/evals -run 'T
 The existing cue evals passed with CUE-219 through CUE-221 excluded. The existing fal queue, catalog contention, and reorder evals also passed after the shared fal fixture update.
 
 The implementation-writable paths are under `packages/cue/internal`. For CUE-219 and CUE-220, the result handling and job reads are in `entry/fal_queue.go`, `project/fal_queue.go`, and `project/spend_budget.go`. Reordering and late receipt retention use `project/provider_submission.go`, `project/recording_quotes.go`, and `project/provider_delivery.go`. For CUE-221, the enqueue and recovery paths are in `entry/fal_queue.go`, `entry/run.go`, `project/fal_queue.go`, `project/provider_delivery.go`, and `project/kept_delivery.go`.
+
+Reused the implementation from the saved attempt. The corrected CUE-219 through CUE-221 evals and full `fireweed verify fal-terminal-states` passed with `CGO_ENABLED=0`, provider credentials unset, and provider exchanges intercepted. Verification reported case-count warnings for unchanged requirement IDs.
+
+Fal's result documentation describes HTTP 400 for a request still in progress and leaves open whether that response can follow a matching `COMPLETED` status. The implementation follows CUE-219 for that sequence. [Result API reference](https://fal.ai/docs/api-reference/inference-api/queue/result)
 ## Audit
 
 No findings; checked CUE-219, CUE-220, CUE-221
@@ -57,4 +63,5 @@ No findings; checked CUE-219, CUE-220, CUE-221
 
 - evals 2026-12-27T01:40:07.137159Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1422 failing=11 passing=1411
 - audit 2026-12-27T01:40:43.215116Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-27T01:44:23.394641Z agent=sh fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1422 failing=0 passing=1422
 

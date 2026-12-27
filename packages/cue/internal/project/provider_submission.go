@@ -245,17 +245,32 @@ func (v *Inspection) blockingRequestAttempt(provider, digest string) (SpendAttem
 }
 
 func (v *Inspection) blocksNewSubmission(attempt SpendAttempt) (bool, error) {
-	if attempt.ChargeMicros == nil || attempt.Take != "" ||
-		(attempt.Status != "failed" && attempt.Status != "uncertain") {
+	if attempt.ChargeMicros == nil || attempt.Take != "" {
 		return true, nil
 	}
-	// Either kind of retained evidence may need recovery, even if damaged.
-	kept, err := v.project.hasKeptDelivery(attempt.Ref)
-	if err != nil || kept || !v.tx.hasSpendDelivery {
-		return kept, err
+	switch attempt.Status {
+	case "failed", "uncertain":
+	case "queued":
+		// A settled fal result failure is still pollable, but no longer blocks a new order.
+		if attempt.Provider != fal || attempt.FailureCode == "" || attempt.HTTPStatus == nil {
+			return true, nil
+		}
+	default:
+		return true, nil
+	}
+	// A recorded fal request ID supersedes its kept acknowledgment, even if
+	// the process stopped before removing the file.
+	if attempt.Provider != fal || attempt.RequestID == "" {
+		kept, err := v.project.hasKeptDelivery(attempt.Ref)
+		if err != nil || kept {
+			return kept, err
+		}
+	}
+	if !v.tx.hasSpendDelivery {
+		return false, nil
 	}
 	var receipt bool
-	err = v.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM spend_delivery_receipts WHERE ref = ?)`, attempt.Ref).Scan(&receipt)
+	err := v.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM spend_delivery_receipts WHERE ref = ?)`, attempt.Ref).Scan(&receipt)
 	return receipt, err
 }
 

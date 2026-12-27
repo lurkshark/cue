@@ -151,8 +151,8 @@ func (tx *catalogTx) spendAttemptQuery() string {
 	if !tx.hasSpendDelivery {
 		return fields + `COALESCE(s.status, 'reserved'), ` + submission + `'', NULL, ''` + attempts
 	}
-	return fields + `CASE WHEN s.status = 'reserved' AND f.ref IS NOT NULL THEN 'uncertain'
-		` + queueStatus + `ELSE COALESCE(s.status, 'reserved') END, ` + submission + `COALESCE(f.failure_code, ''), f.http_status, ` + requestID +
+	return fields + `CASE ` + queueStatus + `WHEN s.status = 'reserved' AND f.ref IS NOT NULL THEN 'uncertain'
+		ELSE COALESCE(s.status, 'reserved') END, ` + submission + `COALESCE(f.failure_code, ''), f.http_status, ` + requestID +
 		attempts + ` LEFT JOIN spend_submission_failures f ON f.ref = s.ref`
 }
 

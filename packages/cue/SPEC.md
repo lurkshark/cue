@@ -662,6 +662,15 @@ When an unsettled attempt without a delivery already covers a job's exact reques
 ### CUE-218
 When a completed `sync-cost` lookup finds no usable cost for a retained generation ID, `charge` MUST accept an explicitly verified amount for that job. Before such a lookup, or after an authentication or connection failure, `charge` MUST still refuse and point to `sync-cost`.
 
+### CUE-219
+When a COMPLETED request's result returns HTTP 400 or 422, poll MUST exit nonzero and mark the job failed with its `failure_code` and `http_status`. The hold stays until the charge is confirmed. Later polls MUST report the same failure without a request.
+
+### CUE-220
+After COMPLETED, any other unsuccessful result response MUST leave the job queued and pollable, and show its `failure_code` and `http_status`. Once the charge is settled, a new quote and an unused grant can order the request again. The earlier job stays pollable, and a recording that arrives late MUST be retained as its own take.
+
+### CUE-221
+When fal accepts a request but the catalog cannot record it, submit MUST fail, report the job and `request_id`, and keep that ID with the job across restarts. `recover JOB` MUST restore the queued job without a network call or second submission. Polling then continues normally.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1615,3 +1624,5 @@ When a completed `sync-cost` lookup finds no usable cost for a retained generati
 - reorder-failed-request: billing-lookup: A fully read HTTP 404, a valid response with no billing record, or a matching billing record with an unusable cost enables manual settlement. An intervening failed lookup clears that eligibility while the job remains unsettled.
 
 - reorder-failed-request: recording-quotes: Exact duplicates of a pending request each identify the same attempt. A queued job or a job with retained delivery evidence can still block a new quote after its charge is settled.
+
+- fal-terminal-states: If multiple attempts tied to the same regeneration choice deliver recordings, the first verified delivery remains linked to that choice. Each later delivery remains available as a separate take.

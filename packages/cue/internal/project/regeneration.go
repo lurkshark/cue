@@ -106,16 +106,19 @@ func (tx *catalogTx) regenerationForVersion(version string) (*Regeneration, erro
 	return &task, err
 }
 
-func (v *Inspection) regenerationAttempt(version string) (SpendAttempt, error) {
+func (v *Inspection) regenerationAttempt(task *Regeneration) (SpendAttempt, error) {
 	if !v.tx.hasRegenerationGrants {
 		return SpendAttempt{}, nil
 	}
 	attempts, err := v.tx.readSpendAttempts(` AND EXISTS (
-		SELECT 1 FROM regeneration_grants g WHERE g.grant_id = a.grant_id AND g.version = ?)`, []any{version})
+		SELECT 1 FROM regeneration_grants g WHERE g.grant_id = a.grant_id AND g.version = ?)`, []any{task.IssueVersion})
 	if err != nil {
 		return SpendAttempt{}, err
 	}
 	for _, attempt := range attempts {
+		if task.ReplacementTake != "" && attempt.Take != task.ReplacementTake {
+			continue
+		}
 		if blocks, err := v.blocksNewSubmission(attempt); blocks || err != nil {
 			return attempt, err
 		}
@@ -165,7 +168,7 @@ func (p *Project) checkRegenerationOrder(tx *catalogTx, quote RecordingQuote) (*
 		return nil, sceneProblem(ErrRegenerationOrder, subject, "compare the delivered retake before making another decision")
 	}
 	view := Inspection{project: p, tx: tx}
-	attempt, err := view.regenerationAttempt(task.IssueVersion)
+	attempt, err := view.regenerationAttempt(task)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +242,10 @@ func (tx *catalogTx) retainRegenerationDelivery(attempt SpendAttempt, take Take)
 	if err != nil || version == "" {
 		return err
 	}
-	_, err = tx.Exec(`UPDATE issue_regenerations SET replacement_take = ?, request_digest = ? WHERE version = ?`,
+	// A settled fal order can arrive after its reorder. Keep the first
+	// delivered replacement attached to the decision.
+	_, err = tx.Exec(`UPDATE issue_regenerations SET replacement_take = ?, request_digest = ?
+		WHERE version = ? AND replacement_take IS NULL`,
 		take.Ref, attempt.RequestDigest, version)
 	return err
 }
@@ -258,7 +264,7 @@ func (p *Project) inspectRegeneration(tx *catalogTx, issue *Issue, now time.Time
 	}
 	issue.Regeneration = task
 	view := Inspection{Identity: Identity{Project: tx.projectID}, project: p, tx: tx}
-	task.Attempt, err = view.regenerationAttempt(task.IssueVersion)
+	task.Attempt, err = view.regenerationAttempt(task)
 	if err != nil {
 		return err
 	}

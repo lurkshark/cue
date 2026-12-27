@@ -342,17 +342,17 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"submit", []string{submitUsage},
-		"Submit an OpenRouter or fal quote with its spending grant. New purchases require OPENROUTER_API_KEY or FAL_KEY for the quote's provider, current request inputs and generation permission, applicable producer authorization, available funds, and no unsettled provider costs without holds. Cue reuses matching pending attempts and verified deliveries. Once a failed or uncertain job has a settled charge and no retained delivery, use a fresh quote and grant to order it again. Follow next_args to poll a queued job or recover an interrupted order.",
+		"Submit an OpenRouter or fal quote with its spending grant. New purchases require OPENROUTER_API_KEY or FAL_KEY for the quote's provider, current request inputs and generation permission, applicable producer authorization, available funds, and no unsettled provider costs without holds. Cue reuses matching pending attempts and verified deliveries. A failed or uncertain job or a fal job with a result error can be ordered again once the charge is settled. Use a fresh quote and grant if there is no recoverable delivery. Follow next_args to poll a queued job or recover an interrupted order.",
 		[]string{"cue submit q_19cs --grant g_6k"},
 	},
 	{
 		"poll", []string{pollUsage},
-		"Check a queued fal job using FAL_KEY. Follow next_args to poll again while it is queued or in progress. Once Cue verifies the recording, use the returned take to listen. A ready job reuses its local recording. Verify the actual cost with the provider and use cue charge to settle the hold.",
+		"Check a fal job. Queued jobs use FAL_KEY. After fal reports COMPLETED, a result with HTTP 400 or 422 marks the job failed. Other result errors leave it queued for another poll. A failed job reports its saved error, and a ready job returns its saved take. Verify the actual cost with fal and use cue charge to settle the hold.",
 		[]string{"cue poll job:j_28"},
 	},
 	{
 		"jobs", []string{"cue [--project DIR] jobs"},
-		"List provider attempts in this project in recorded order. Use cue show JOB to inspect the attempt, original hold, and provider request or generation ID. Settled jobs show the confirmed charge and any overrun in whole USD micros. A ready attempt links its verified recording in take. An uncertain attempt retains its failure code and any observed HTTP status.",
+		"List provider attempts in this project in recorded order. Use cue show JOB to inspect the attempt, original hold, and provider request or generation ID. Settled jobs show the confirmed charge and any overrun in whole USD micros. A ready attempt links its verified recording in take. Inspect failure_code and http_status for recorded errors.",
 		[]string{"cue jobs", "cue show job:j_28"},
 	},
 	{
@@ -367,7 +367,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"recover", []string{recoverUsage},
-		"Verify a provider job's saved request, receipt and audio offline. A complete delivery becomes playable and keeps its hold pending billing reconciliation. If recovery needs missing or damaged evidence, inspect the retained job and restore its exact local evidence or reconcile the hold with the provider.",
+		"Recover a provider job from saved evidence offline. A saved fal acknowledgment restores the queued job so polling can continue. Cue checks a saved recording against its receipt before making it playable. The hold stays pending billing reconciliation. If evidence is missing or damaged, inspect the job and restore the original evidence or reconcile the hold with the provider.",
 		[]string{"cue recover job:j_28"},
 	},
 	{

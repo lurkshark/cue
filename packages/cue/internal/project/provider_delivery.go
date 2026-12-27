@@ -131,6 +131,9 @@ func (p *Project) recoverProviderDelivery(ref string, commitReceiptFirst bool) (
 	}
 	view := Inspection{Identity: identity, project: p, tx: tx}
 	stored, committed := false, false
+	if attempt.Provider == fal && attempt.Status != "ready" && attempt.Status != "failed" {
+		return view.recoverFalEnqueue(attempt)
+	}
 	if attempt.Provider == openRouter && tx.hasSpendDelivery {
 		var original string
 		stored, original, err = view.recordKeptDelivery(&attempt)
@@ -232,6 +235,12 @@ func (v *Inspection) finalizeProviderDelivery(attempt SpendAttempt) (Identity, S
 	// Finalization publishes the take, any first selection and ready status together.
 	if _, err := tx.Exec(`UPDATE spend_submissions SET status = 'ready', take = ? WHERE ref = ?`, take.Ref, ref); err != nil {
 		return Identity{}, SpendAttempt{}, err
+	}
+	if attempt.Provider == fal {
+		if _, err := tx.Exec(`DELETE FROM spend_submission_failures WHERE ref = ?`, ref); err != nil {
+			return Identity{}, SpendAttempt{}, err
+		}
+		attempt.FailureCode, attempt.HTTPStatus = "", nil
 	}
 	if err := tx.retainRegenerationDelivery(attempt, take); err != nil {
 		return Identity{}, SpendAttempt{}, err

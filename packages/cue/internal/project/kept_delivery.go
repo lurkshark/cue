@@ -32,6 +32,7 @@ type keptDelivery struct {
 	SceneRevision string
 	Digest        string
 	GenerationID  *string
+	RequestID     string `json:",omitempty"`
 }
 
 func keptDeliveryDir(ref string) string {
@@ -66,7 +67,7 @@ func (p *Project) keepProviderResponse(sub ProviderSubmission, data []byte, dige
 	receipt, err := json.Marshal(keptDelivery{
 		Project: p.initial.Project, Ref: sub.Ref, Quote: sub.Quote, Grant: sub.Grant,
 		Request: sub.RequestSummary, Scene: sub.quote.sceneID, SceneRevision: sub.sceneRevision,
-		Digest: digest, GenerationID: generationID,
+		Digest: digest, GenerationID: generationID, RequestID: sub.RequestID,
 	})
 	if err != nil {
 		return err
@@ -87,14 +88,16 @@ func (p *Project) keepProviderResponse(sub ProviderSubmission, data []byte, dige
 	}); err != nil {
 		return err
 	}
-	if err := stageMediaFile(root, keptDeliveryAudioName(receipt), func(file *os.File) error {
-		if err := file.Chmod(0o600); err != nil {
+	if data != nil {
+		if err := stageMediaFile(root, keptDeliveryAudioName(receipt), func(file *os.File) error {
+			if err := file.Chmod(0o600); err != nil {
+				return err
+			}
+			_, err := file.Write(data)
+			return err
+		}); err != nil {
 			return err
 		}
-		_, err := file.Write(data)
-		return err
-	}); err != nil {
-		return err
 	}
 	if err := syncMediaDirectory(root); err != nil {
 		return err
@@ -103,6 +106,22 @@ func (p *Project) keepProviderResponse(sub ProviderSubmission, data []byte, dige
 		return err
 	}
 	return syncMediaDirectory(p.metadata)
+}
+
+func readKeptResponse(root *os.Root, projectID string, attempt SpendAttempt) (keptDelivery, []byte, error) {
+	invalid := sceneProblem(ErrSubmissionRecovery, attempt.Ref, "the kept response must match the original project, job and request")
+	receipt, err := openStoredFile(root, keptDeliveryReceipt)
+	if err != nil {
+		return keptDelivery{}, nil, invalid
+	}
+	defer receipt.Close()
+	body, err := io.ReadAll(receipt)
+	var kept keptDelivery
+	if err != nil || json.Unmarshal(body, &kept) != nil || kept.Project != projectID || kept.Ref != attempt.Ref ||
+		kept.Quote != attempt.Quote || kept.Grant != attempt.Grant || kept.Request != attempt.RequestSummary {
+		return keptDelivery{}, nil, invalid
+	}
+	return kept, body, nil
 }
 
 func (v *Inspection) recordKeptDelivery(attempt *SpendAttempt) (bool, string, error) {
@@ -136,15 +155,8 @@ func (v *Inspection) recordKeptDelivery(attempt *SpendAttempt) (bool, string, er
 		return false, "", invalid
 	}
 	defer root.Close()
-	receipt, err := openStoredFile(root, keptDeliveryReceipt)
-	if err != nil {
-		return false, "", invalid
-	}
-	defer receipt.Close()
-	body, err := io.ReadAll(receipt)
-	var kept keptDelivery
-	if err != nil || json.Unmarshal(body, &kept) != nil || kept.Project != v.Project || kept.Ref != attempt.Ref ||
-		kept.Quote != attempt.Quote || kept.Grant != attempt.Grant || kept.Request != attempt.RequestSummary || !validMediaDigest(kept.Digest) {
+	kept, body, err := readKeptResponse(root, v.Project, *attempt)
+	if err != nil || kept.RequestID != "" || !validMediaDigest(kept.Digest) {
 		return false, "", invalid
 	}
 	// If the catalog recorded the failure, it also recorded the observed ID.
