@@ -65,7 +65,7 @@ audit:
     enabled: true
     agent: codex-gpt-6-3-astra-high
 authoring:
-    max_unapproved: 10
+    max_unapproved: 5
 base: main
 fireweed: '>=0.3, <0.4'
 hooks:
