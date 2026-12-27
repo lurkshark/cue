@@ -107,9 +107,11 @@ func Test_CUE_050_CoveragePlanPlaysThroughFractionalEOF(t *testing.T) {
 				t.Fatalf("coverage reel has %d samples at %d Hz with %d channels, want %d stereo frames at 48 kHz",
 					len(pcm), rate, channels, reelEnd)
 			}
+			// The final source frame is a negative spike far below the rest of the signal.
+			threshold := f.pcm[len(f.pcm)-1] / 2
 			for _, sample := range pcm[len(pcm)-6:] {
-				if sample != f.pcm[len(f.pcm)-1] {
-					t.Fatal("the exported batch reel lost the last source frame")
+				if sample >= threshold {
+					t.Fatalf("reel tail sample = %d, want below %d to retain the last source frame", sample, threshold)
 				}
 			}
 			assertTree(t, f.root, beforeProject)

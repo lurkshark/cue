@@ -20,7 +20,7 @@ import (
 const programCacheDir = "program-dry-cache"
 
 // Bump this version when dry chapter processing or encoding changes.
-const programDryRendererVersion = 1
+const programDryRendererVersion = 2
 
 var ErrProgramCache = errors.New("cannot access the program dry cache")
 

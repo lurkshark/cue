@@ -51,8 +51,12 @@ type programSpool struct {
 }
 
 func (s *programSpool) close() {
-	s.pcm.Close()
-	os.Remove(s.pcm.Name())
+	removeProgramSpool(s.pcm)
+}
+
+func removeProgramSpool(pcm *os.File) {
+	pcm.Close()
+	os.Remove(pcm.Name())
 }
 
 type programPurpose int
@@ -126,7 +130,11 @@ func (s *programSpool) prepare(view *Inspection, plan ProgramPlan, purpose progr
 	return nil
 }
 
-func (s *programSpool) master(profile MasterProfile, gain, ceiling float64) error {
+func (s *programSpool) master(profile MasterProfile) error {
+	if profile.LoudnessLUFS != nil {
+		return s.masterLoudness(profile)
+	}
+	gain, ceiling := profile.levels()
 	s.manifest.MasterMeasurements = &MasterMeasurements{MasterProfile: profile}
 	if gain == 1 && ceiling == 1 && len(s.manifest.Transitions) == 0 && len(s.manifest.Placements) == 0 {
 		for _, chapter := range s.manifest.Chapters {
@@ -149,17 +157,57 @@ func (s *programSpool) master(profile MasterProfile, gain, ceiling float64) erro
 	}
 	s.manifest.PrePeak, s.manifest.PostPeak, s.manifest.Peak = pre, post, post
 	if gain != 1 {
-		s.cache.RecomputedRanges = slices.DeleteFunc(s.cache.RecomputedRanges, func(r ProgramCacheRange) bool {
-			return r.Scene == ""
-		})
-		s.cache.RecomputedRanges = append(s.cache.RecomputedRanges, ProgramCacheRange{ReviewSpan: ReviewSpan{EndFrame: s.manifest.Frames}})
+		s.recordMasterRange()
 	}
 	return nil
+}
+
+func (s *programSpool) masterLoudness(profile MasterProfile) error {
+	pcm, err := os.CreateTemp("", "cue-program-master-*.pcm")
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+	}
+	defer func() {
+		if s.pcm != pcm {
+			removeProgramSpool(pcm)
+		}
+	}()
+	newOutput := func() (io.Writer, error) { return io.NewOffsetWriter(pcm, 0), nil }
+	measurements, err := masterLoudnessPCM(s.pcm, newOutput, s.manifest.Frames, profile, func(int64) error { return nil }, context.Background().Err)
+	if errors.Is(err, ErrLoudnessUnreachable) {
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+	}
+	s.close()
+	s.pcm = pcm
+	s.manifest.MasterMeasurements = &measurements
+	s.manifest.Peak = measurements.PostPeak
+	s.recordMasterRange()
+	return nil
+}
+
+func (s *programSpool) recordMasterRange() {
+	s.cache.RecomputedRanges = slices.DeleteFunc(s.cache.RecomputedRanges, func(r ProgramCacheRange) bool {
+		return r.Scene == ""
+	})
+	s.cache.RecomputedRanges = append(s.cache.RecomputedRanges, ProgramCacheRange{ReviewSpan: ReviewSpan{EndFrame: s.manifest.Frames}})
 }
 
 func (s *programSpool) writeMaster(w io.Writer) error {
 	return media.WriteStereoWAV(w, s.manifest.Frames,
 		io.NewSectionReader(s.pcm, 0, s.manifest.Frames*media.StereoFrameBytes))
+}
+
+func (s *programSpool) writeMeasuredMaster(w io.Writer) error {
+	meters := newProgramLoudnessMeter(s.manifest.Chapters, s.manifest.TruePeakDBTP)
+	pcm := io.NewSectionReader(s.pcm, 0, s.manifest.Frames*media.StereoFrameBytes)
+	if err := media.WriteStereoWAV(w, s.manifest.Frames, io.TeeReader(pcm, meters)); err != nil {
+		return err
+	}
+	s.manifest.Loudness = meters.finish()
+	return nil
 }
 
 func (s *programSpool) writeChapter(w io.Writer, chapter ProgramChapter) error {
@@ -168,18 +216,22 @@ func (s *programSpool) writeChapter(w io.Writer, chapter ProgramChapter) error {
 	return media.WriteStereoWAV(w, frames, io.NewSectionReader(s.pcm, at, frames*media.StereoFrameBytes))
 }
 
-func (p *Project) CheckProgram(plan *ProgramPlan, cache ProgramCacheOptions) (Identity, ProgramManifest, ProgramCacheStats, error) {
+func (p *Project) CheckProgram(plan *ProgramPlan, profile MasterProfile, cache ProgramCacheOptions) (Identity, ProgramManifest, ProgramCacheStats, error) {
+	profile, err := profile.validated()
+	if err != nil {
+		return Identity{}, ProgramManifest{}, ProgramCacheStats{}, err
+	}
 	spool, err := p.prepareProgram(plan, checkTimeline, cache)
 	if err != nil {
 		return Identity{}, ProgramManifest{}, ProgramCacheStats{}, err
 	}
 	defer spool.close()
-	if err := spool.master(MasterProfile{}, 1, 1); err != nil {
+	if err := spool.master(profile); err != nil {
 		return Identity{}, ProgramManifest{}, ProgramCacheStats{}, err
 	}
 
 	digest := sha256.New()
-	if err := spool.writeMaster(digest); err != nil {
+	if err := spool.writeMeasuredMaster(digest); err != nil {
 		return Identity{}, ProgramManifest{}, ProgramCacheStats{}, fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
 	}
 	spool.manifest.Digest = fmt.Sprintf("%x", digest.Sum(nil))
@@ -187,22 +239,18 @@ func (p *Project) CheckProgram(plan *ProgramPlan, cache ProgramCacheOptions) (Id
 }
 
 func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile, cache ProgramCacheOptions) (Identity, ProgramRender, ProgramCacheStats, error) {
-	gain, ceiling, err := profile.levels()
+	profile, err := profile.validated()
 	if err != nil {
 		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
-	// Canonicalize signed zero before hashing and storing the settings.
-	profile.GainDB += 0
-	profile.PeakLimitDBFS += 0
 	spool, err := p.prepareProgram(plan, saveDelivery, cache)
 	if err != nil {
 		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
 	defer spool.close()
-	if err := spool.master(profile, gain, ceiling); err != nil {
+	if err := spool.master(profile); err != nil {
 		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
-	result := ProgramRender{Manifest: spool.manifest, ChapterArtifacts: make(map[string]MixArtifactRef)}
 	staged := make(map[string]string)
 	defer func() {
 		for name := range staged {
@@ -225,16 +273,26 @@ func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile, cache 
 		staged[temp] = actual
 		return actual, nil
 	}
-	digest, err := stage(spool.writeMaster, false)
+	// Use the original manifest fields for artifact identity. Loudness is
+	// measured from the same PCM and can be added to an existing receipt.
+	artifactManifest := spool.manifest
+	artifactManifest.Chapters = slices.Clone(artifactManifest.Chapters)
+	digest, err := stage(spool.writeMeasuredMaster, false)
 	if err != nil {
 		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
+	result := ProgramRender{Manifest: spool.manifest, ChapterArtifacts: make(map[string]MixArtifactRef)}
 	result.Manifest.Digest = digest
 	manifest, err := json.Marshal(result.Manifest)
 	if err != nil {
 		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
-	manifestDigest := sha256.Sum256(manifest)
+	artifactManifest.Digest = digest
+	artifactBytes, err := json.Marshal(artifactManifest)
+	if err != nil {
+		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
+	}
+	manifestDigest := sha256.Sum256(artifactBytes)
 	artifact := func(scene, digest string) MixArtifactRef {
 		// Bind refs to the saved inputs and the chapter role even if two
 		// artifacts contain the same WAV. Media are shared by byte digest.

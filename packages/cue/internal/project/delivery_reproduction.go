@@ -18,7 +18,11 @@ type coldProgram struct {
 // Hash the same WAV streams as a real export, without staging artifacts or
 // updating the selected render. An explicit plan is part of the saved receipt.
 func (v *Inspection) reproduce(saved savedProgramRender, profile MasterProfile) (*coldProgram, error) {
-	gain, ceiling, err := profile.levels()
+	if profile.LoudnessLUFS != nil {
+		// Recalculate the gain and reduction from the saved target and ceiling.
+		profile = MasterProfile{LoudnessLUFS: profile.LoudnessLUFS, TruePeakDBTP: profile.TruePeakDBTP}
+	}
+	profile, err := profile.validated()
 	if err != nil {
 		return nil, err
 	}
@@ -27,7 +31,7 @@ func (v *Inspection) reproduce(saved savedProgramRender, profile MasterProfile) 
 		return nil, err
 	}
 	defer spool.close()
-	if err := spool.master(profile, gain, ceiling); err != nil {
+	if err := spool.master(profile); err != nil {
 		return nil, err
 	}
 	hash := sha256.New()
@@ -67,9 +71,6 @@ func (v *Inspection) rebuildLayeredMix(chapter programScene, take Take, settings
 	}
 	scene := chapter.scene.Scene
 	selected := view.selections[chapter.id]
-	if err := v.project.verifyLayeredInputs(v.tx, scene, selected, settings.Manifest, v.tx.ctx.Err); err != nil {
-		return media.Audio{}, err
-	}
 	draft, err := parseLayeredDraft(settings.Draft, scene.Ref)
 	if err != nil {
 		return media.Audio{}, err

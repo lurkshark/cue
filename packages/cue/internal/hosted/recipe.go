@@ -24,6 +24,7 @@ type Script struct {
 	program *starlark.Program
 	modules map[string]*starlark.Program
 	Sources map[string][]byte
+	memory  *memoryBudget
 }
 
 func (s *Script) Dependencies() map[string]string {
@@ -32,6 +33,18 @@ func (s *Script) Dependencies() map[string]string {
 		dependencies[module] = project.RecipeDigest(source)
 	}
 	return dependencies
+}
+
+// CompileRunScript starts measuring before compilation so constants retained
+// by the entry program and its libraries count during execution.
+func CompileRunScript(filename string, source []byte, readModule func(string, int) ([]byte, error), limits Limits, deadline time.Time) (*Script, error) {
+	memory := newMemoryBudget(limits.MemoryBytes)
+	script, err := CompileScript(filename, source, readModule, limits, deadline)
+	if err != nil {
+		return nil, err
+	}
+	script.memory = memory
+	return script, nil
 }
 
 // CompileScript resolves the explicit module graph without initializing code.
@@ -54,12 +67,18 @@ func CompileScript(filename string, source []byte, readModule func(string, int) 
 		options := &syntax.FileOptions{TopLevelControl: true, GlobalReassign: true}
 		isPredeclared := func(name string) bool {
 			switch name {
-			case "project", "audio", "review", "production", "args", "print", reportSymbol.Name, listenSymbol.Name:
+			case "project", "audio", "review", "production", "args", "print", reportSymbol.Name, listenSymbol.Name,
+				memoryBinary, memoryCall, memoryExpand, memoryExpandArgs, memorySlice:
 				return true
 			}
 			return false
 		}
-		file, program, err := starlark.SourceProgramOptions(options, name, source, isPredeclared)
+		file, err := options.Parse(name, source, 0)
+		if err != nil {
+			return nil, locate("run", err)
+		}
+		instrumentMemory(file)
+		program, err := starlark.FileProgram(file, isPredeclared)
 		if err != nil {
 			return nil, locate("run", err)
 		}

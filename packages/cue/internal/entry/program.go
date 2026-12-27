@@ -18,9 +18,12 @@ func validProgramPath(args []string) bool {
 	return len(args) == 0 || len(args) == 1 && args[0] != "" && !strings.HasPrefix(args[0], "--")
 }
 
-func parseProgramRenderArgs(args []string) ([]string, project.MasterProfile, *commandError) {
+func parseProgramMasterArgs(args []string) ([]string, project.MasterProfile, *commandError) {
 	var profile project.MasterProfile
-	flags := map[string]*float64{"--gain-db": &profile.GainDB, "--peak-limit": &profile.PeakLimitDBFS}
+	flags := map[string]string{
+		"--gain-db": "gain_db", "--peak-limit": "peak_limit_dbfs",
+		"--loudness": "loudness_lufs", "--true-peak": "true_peak_dbtp",
+	}
 	var plan []string
 	for len(args) != 0 {
 		arg := args[0]
@@ -40,23 +43,25 @@ func parseProgramRenderArgs(args []string) ([]string, project.MasterProfile, *co
 		if err != nil {
 			return nil, profile, projectCommandError(project.InvalidMasterProfile(arg + " requires a finite number in decibels"))
 		}
-		*setting = value
+		if err := profile.Set(setting, value); err != nil {
+			return nil, profile, projectCommandError(err)
+		}
 		delete(flags, arg)
 		args = args[1:]
 	}
 	return plan, profile, nil
 }
 
-func programCommand(p *project.Project, override string, args []string, profile project.MasterProfile, getenv func(string) string) (any, error) {
-	check := len(args) > 0 && args[0] == "--check"
-	if check {
-		args = args[1:]
+func programCommand(p *project.Project, override string, args []string, check bool, getenv func(string) string) (any, *commandError) {
+	paths, profile, diagnostic := parseProgramMasterArgs(args)
+	if diagnostic != nil {
+		return nil, diagnostic
 	}
 	var plan *project.ProgramPlan
-	if len(args) == 1 {
-		explicit, err := project.ReadProgramPlan(args[0])
+	if len(paths) == 1 {
+		explicit, err := project.ReadProgramPlan(paths[0])
 		if err != nil {
-			return nil, err
+			return nil, projectCommandError(err)
 		}
 		plan = &explicit
 	}
@@ -65,15 +70,22 @@ func programCommand(p *project.Project, override string, args []string, profile 
 		RendererVersion: getenv("CUE_RENDERER_VERSION"),
 	}
 	if check {
-		identity, manifest, stats, err := p.CheckProgram(plan, cache)
+		identity, manifest, stats, err := p.CheckProgram(plan, profile, cache)
+		if err != nil {
+			return nil, projectCommandError(err)
+		}
+		next := scopedArgs(override, append([]string{"render", "program"}, args...)...)
 		return struct {
 			projectResult
 			project.ProgramManifest
 			Cache project.ProgramCacheStats `json:"cache"`
-		}{projectResult{identity, scopedArgs(override, append([]string{"program"}, args...)...)}, manifest, stats}, err
+		}{projectResult{identity, next}, manifest, stats}, nil
 	}
 	identity, render, stats, err := p.RenderProgram(plan, profile, cache)
-	return programRenderResult(identity, render, override, &stats), err
+	if err != nil {
+		return nil, projectCommandError(err)
+	}
+	return programRenderResult(identity, render, override, &stats), nil
 }
 
 func programRenderResult(identity project.Identity, render project.ProgramRender, override string, cache *project.ProgramCacheStats) any {

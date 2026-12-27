@@ -145,82 +145,112 @@ func (a Audio) stereoSample(frame int64) (left, right float64, clipped bool) {
 	return float64(pcm16(a.pcm[offset:])), float64(pcm16(a.pcm[offset+2:])), a.clipped != nil && a.clipped[frame]
 }
 
-// Each return reads the same filtered input and writes once into a bounded
-// delay line. Callers can sum the unencoded samples on their output clock.
-func (p PositionedTreatment) treatedFrames(outFrames int64, reserve func(int64) error, check func() error, emit func(int64, float64, float64, bool) error) error {
-	frames, s, inputGain := p.Frames(), p.Treatment, p.InputGain
-	if inputGain == 0 {
-		inputGain = 1
+// A treatment reader keeps filter and return state between consecutive blocks.
+type treatmentReader struct {
+	input           PositionedTreatment
+	frame, frames   int64
+	fadeIn, fadeOut int64
+	gain, inputGain float64
+	width, endPan   float64
+	filters         [2]treatmentBand
+	returns         [MaxReflections]treatmentReturn
+	wet             []treatmentFrame
+}
+
+func (r *treatmentReader) start(p PositionedTreatment, outFrames int64, reserve func(int64) error) error {
+	frames, settings := p.Frames(), p.Treatment
+	r.input, r.frames = p, frames
+	r.inputGain = p.InputGain
+	if r.inputGain == 0 {
+		r.inputGain = 1
 	}
-	acoustics := s.Acoustics
-	width, endPan := s.balances()
-	fadeIn, fadeOut := FrameAtMS(s.FadeInMS, StereoRate), FrameAtMS(s.FadeOutMS, StereoRate)
-	var filters [2]treatmentBand
-	for i := range filters {
-		filters[i] = treatmentBand{newTreatmentFilter(acoustics.HighpassHz), newTreatmentFilter(acoustics.LowpassHz)}
+	r.gain = math.Pow(10, settings.GainDB/20)
+	r.width, r.endPan = settings.balances()
+	r.fadeIn, r.fadeOut = FrameAtMS(settings.FadeInMS, StereoRate), FrameAtMS(settings.FadeOutMS, StereoRate)
+	acoustics := settings.Acoustics
+	for i := range r.filters {
+		r.filters[i] = treatmentBand{newTreatmentFilter(acoustics.HighpassHz), newTreatmentFilter(acoustics.LowpassHz)}
 	}
-	var returns [MaxReflections]treatmentReturn
-	for i, r := range acoustics.Reflections {
-		delay := FrameAtMS(r.DelayMS, StereoRate)
-		left, right := panBalance(r.Pan)
-		gain := math.Pow(10, r.GainDB/20)
-		returns[i] = treatmentReturn{delay, left * gain, right * gain, newTreatmentFilter(r.LowpassHz)}
+	for i, reflection := range acoustics.Reflections {
+		delay := FrameAtMS(reflection.DelayMS, StereoRate)
+		left, right := panBalance(reflection.Pan)
+		gain := math.Pow(10, reflection.GainDB/20)
+		r.returns[i] = treatmentReturn{delay, left * gain, right * gain, newTreatmentFilter(reflection.LowpassHz)}
 	}
-	tail := outFrames - frames
-	var wet []treatmentFrame
-	if tail > 0 {
-		// An extra slot lets the longest delay wrap independently of the read slot.
+	if tail := outFrames - frames; tail > 0 {
+		// The extra slot keeps the longest delay separate from the read slot.
 		if err := reserve((tail + 1) * 24); err != nil {
 			return err
 		}
-		wet = make([]treatmentFrame, tail+1)
+		r.wet = make([]treatmentFrame, tail+1)
 	}
-	// The same gain feeds every linear stage. Carry it separately through
-	// those stages so very large gains cannot overflow filter or delay state.
-	gain := math.Pow(10, s.GainDB/20)
-	sampleAt := p.Audio.stereoSample
-	if p.loop.frames != 0 {
-		sampleAt = func(frame int64) (float64, float64, bool) { return p.loop.sample(p.Audio, frame) }
+	return nil
+}
+
+func (r *treatmentReader) release(reserve func(int64) error) {
+	if len(r.wet) != 0 {
+		_ = reserve(-int64(len(r.wet)) * 24)
+		r.wet = nil
 	}
+}
+
+func (r *treatmentReader) next() (float64, float64, bool) {
+	frame := r.frame
+	r.frame++
+	var mixed treatmentFrame
+	if len(r.wet) != 0 {
+		index := frame % int64(len(r.wet))
+		mixed, r.wet[index] = r.wet[index], treatmentFrame{}
+	}
+	s := r.input.Treatment
+	if frame < r.frames {
+		fade := r.inputGain * fadeLevel(frame, r.frames, r.fadeIn, r.fadeOut)
+		var left, right float64
+		var clipped bool
+		if r.input.loop.frames == 0 {
+			left, right, clipped = r.input.Audio.stereoSample(frame)
+		} else {
+			left, right, clipped = r.input.loop.sample(r.input.Audio, frame)
+		}
+		left = r.filters[0].apply(left * fade)
+		right = r.filters[1].apply(right * fade)
+		mid := (left + right) * 0.5
+		clipped = fade != 0 && clipped
+		for i := range s.Acoustics.Reflections {
+			reflection := &r.returns[i]
+			dst := &r.wet[(frame+reflection.delay)%int64(len(r.wet))]
+			sample := reflection.lowpass.apply(mid, false)
+			dst.left += sample * reflection.leftGain
+			dst.right += sample * reflection.rightGain
+			dst.clipped = dst.clipped || clipped
+		}
+		if r.width != 1 {
+			side := (left - right) * (0.5 * r.width)
+			left, right = mid+side, mid-side
+		}
+		pan := s.Pan + (r.endPan-s.Pan)*float64(frame)/float64(max(1, r.frames-1))
+		leftBalance, rightBalance := panBalance(pan)
+		mixed.left += left * leftBalance
+		mixed.right += right * rightBalance
+		mixed.clipped = mixed.clipped || clipped
+	}
+	return treatmentGain(mixed.left, r.gain, s.GainDB), treatmentGain(mixed.right, r.gain, s.GainDB), r.gain != 0 && mixed.clipped
+}
+
+func (p PositionedTreatment) treatedFrames(outFrames int64, reserve func(int64) error, check func() error, emit func(int64, float64, float64, bool) error) error {
+	var reader treatmentReader
+	if err := reader.start(p, outFrames, reserve); err != nil {
+		return err
+	}
+	defer reader.release(reserve)
 	for frame := range outFrames {
-		if frame%4096 == 0 {
+		if frame%mixBlockFrames == 0 {
 			if err := check(); err != nil {
 				return err
 			}
 		}
-		var mixed treatmentFrame
-		if tail > 0 {
-			index := frame % int64(len(wet))
-			mixed, wet[index] = wet[index], treatmentFrame{}
-		}
-		if frame < frames {
-			fade := inputGain * fadeLevel(frame, frames, fadeIn, fadeOut)
-			left, right, clipped := sampleAt(frame)
-			left = filters[0].apply(left * fade)
-			right = filters[1].apply(right * fade)
-			mid := (left + right) * 0.5
-			clipped = fade != 0 && clipped
-			for i := range acoustics.Reflections {
-				r := &returns[i]
-				dst := &wet[(frame+r.delay)%int64(len(wet))]
-				sample := r.lowpass.apply(mid, false)
-				dst.left += sample * r.leftGain
-				dst.right += sample * r.rightGain
-				dst.clipped = dst.clipped || clipped
-			}
-			if width != 1 {
-				side := (left - right) * (0.5 * width)
-				left, right = mid+side, mid-side
-			}
-			pan := s.Pan + (endPan-s.Pan)*float64(frame)/float64(max(1, frames-1))
-			leftBalance, rightBalance := panBalance(pan)
-			mixed.left += left * leftBalance
-			mixed.right += right * rightBalance
-			mixed.clipped = mixed.clipped || clipped
-		}
-		left := treatmentGain(mixed.left, gain, s.GainDB)
-		right := treatmentGain(mixed.right, gain, s.GainDB)
-		if err := emit(frame, left, right, gain != 0 && mixed.clipped); err != nil {
+		left, right, clipped := reader.next()
+		if err := emit(frame, left, right, clipped); err != nil {
 			return err
 		}
 	}

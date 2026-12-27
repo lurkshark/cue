@@ -262,6 +262,10 @@ func (f playbackFixture) reopenProcess(t *testing.T, cwd string, at time.Time, m
 
 // A child test binary can execute the public facade with the same inputs and a fresh process.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "--cue-memory-process" {
+		runScriptMemoryProcess(os.Args[2:])
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--cue-interrupted-submit" {
 		runInterruptedSubmitProcess(os.Args[2:])
 		return

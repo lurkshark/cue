@@ -144,7 +144,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		ScriptDigest: project.RecipeDigest(source), Arguments: arguments,
 		CapabilityRestrictions: caller.Restrictions(header), GenerationPermissions: request.generationPermissions,
 	}
-	script, err := hosted.CompileScript(filename, source, readModule, limits, deadline)
+	script, err := hosted.CompileRunScript(filename, source, readModule, limits, deadline)
 	if err != nil {
 		var limit hosted.LimitError
 		if request.apply && !errors.As(err, &limit) && !errors.Is(err, project.ErrRecipeSize) {
@@ -456,7 +456,7 @@ func scriptError(err error) *commandError {
 		errors.Is(err, project.ErrReferencePurpose), errors.Is(err, project.ErrTakeMissing), errors.Is(err, project.ErrTakeID),
 		errors.Is(err, project.ErrEditMissing), errors.Is(err, project.ErrProposalMissing), errors.Is(err, project.ErrProposalAltered),
 		errors.Is(err, project.ErrMixOverload), errors.Is(err, project.ErrInvalidMasterProfile),
-		errors.Is(err, project.ErrMasterPeakLimit), errors.Is(err, project.ErrRepairScope),
+		errors.Is(err, project.ErrMasterPeakLimit), errors.Is(err, project.ErrLoudnessUnreachable), errors.Is(err, project.ErrRepairScope),
 		errors.Is(err, project.ErrRepairLink), errors.Is(err, project.ErrUnresolvedPlacementAnchor), errors.Is(err, project.ErrInvalidPlacement), errors.Is(err, project.ErrInvalidPerformanceEdit), errors.Is(err, project.ErrIssueMissing), errors.Is(err, project.ErrIssueID),
 		errors.Is(err, project.ErrMixSelection), errors.Is(err, project.ErrMixStrategy),
 		errors.Is(err, project.ErrUnresolvedProgramOverride), errors.Is(err, project.ErrInvalidProgramPlan), errors.Is(err, project.ErrProgramEmpty),

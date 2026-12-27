@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -209,7 +210,8 @@ func (c RunCommit) writeReferences(tx *catalogTx, published *[]string) error {
 		if err != nil {
 			return err
 		}
-		if take != pending.take {
+		// The catalog decodes optional trim counts into fresh pointers on each read.
+		if !reflect.DeepEqual(take, pending.take) {
 			return sceneProblem(ErrReviewSource, take.Ref, "the retained audition changed. Restage the reference")
 		}
 		if err := tx.verifyAuditionReceipt(take); err != nil {

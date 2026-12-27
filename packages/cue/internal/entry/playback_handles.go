@@ -31,11 +31,12 @@ type audioHandles struct {
 
 type playbackReceipt struct {
 	listenResult
-	Source         []byte `json:"source"` // Keep filesystem path bytes even on systems allowing non-UTF-8 names.
-	ExpiresAt      int64  `json:"expires_at"`
-	TakeRef        string `json:"take_ref,omitempty"` // Retained playback reference. Source is its project root.
-	PreparedReview bool   `json:"prepared_review,omitempty"`
-	PreviewDigest  string `json:"preview_digest,omitempty"` // Digest of the audition WAV.
+	Source         []byte                `json:"source"` // Keep filesystem path bytes even on systems allowing non-UTF-8 names.
+	ExpiresAt      int64                 `json:"expires_at"`
+	TakeRef        string                `json:"take_ref,omitempty"` // Retained playback reference. Source is its project root.
+	PreparedReview bool                  `json:"prepared_review,omitempty"`
+	PreviewDigest  string                `json:"preview_digest,omitempty"` // Digest of the audition WAV.
+	Conversion     *media.ListenInterval `json:"conversion,omitempty"`
 	retained       bool
 }
 
@@ -85,7 +86,7 @@ func (h audioHandles) issue(req listenRequest, result listenResult) (any, *comma
 	}
 	result.AudioURL = ""
 	result.EditorialPolicy = nil // The authority in the immediate reply belongs to that request's snapshot.
-	receipt := playbackReceipt{listenResult: result, Source: []byte(path), ExpiresAt: reply.ExpiresAt, TakeRef: takeRef}
+	receipt := playbackReceipt{listenResult: result, Source: []byte(path), ExpiresAt: reply.ExpiresAt, TakeRef: takeRef, Conversion: result.conversion}
 	if diagnostic := h.store(reply.Handle, receipt); diagnostic != nil {
 		return nil, diagnostic
 	}
@@ -177,7 +178,11 @@ func (h audioHandles) lookup(ref, override string) (playbackReceipt, *commandErr
 			return playbackReceipt{}, diagnostic
 		}
 	} else if receipt.isReviewPage() && (receipt.TakeRef == "" || receipt.Channels != 1 || receipt.Stage == project.SoundStage) ||
-		receipt.Stage != "" && receipt.Stage != project.RawReviewStage && receipt.Stage != project.EditReviewStage && receipt.Stage != project.SoundStage && receipt.Stage != project.MixReviewStage && receipt.Stage != project.DeliveryReviewStage {
+		receipt.Stage != "" && receipt.Stage != project.RawReviewStage && receipt.Stage != project.EditReviewStage && receipt.Stage != project.SoundStage && receipt.Stage != project.MixReviewStage && receipt.Stage != project.ProgramReviewStage && receipt.Stage != project.DeliveryReviewStage {
+		return playbackReceipt{}, invalid
+	}
+	if span := receipt.Conversion; span != nil && (receipt.PreviewDigest != "" || receipt.isReviewPage() ||
+		span.Start < 0 || span.Start > receipt.StartFrame || span.End < receipt.EndFrame) {
 		return playbackReceipt{}, invalid
 	}
 	return h.unexpired(ref, receipt)
@@ -258,25 +263,35 @@ func (h audioHandles) export(req listenRequest) (any, *commandError) {
 		result.MixMethod = mix
 		mix = "mono" // The cached audio is already downmixed.
 	}
-	fullEnd := window.OutputFrames(frames, result.SampleRate)
-	start, end := 0, fullEnd
+	var fullStart, fullEnd int64
+	if span := receipt.Conversion; span != nil {
+		frames = span.End - span.Start
+		fullStart = span.OutputFrame(receipt.StartFrame, receipt.SourceSampleRate, result.SampleRate)
+		fullEnd = span.OutputFrame(receipt.EndFrame, receipt.SourceSampleRate, result.SampleRate)
+	} else {
+		fullEnd = int64(window.OutputFrames(frames, result.SampleRate))
+	}
+	start, end := fullStart, fullEnd
 	if req.endMS != 0 {
 		rate := int64(result.SampleRate)
-		start = int(media.FrameAtMS(req.startMS, rate))
-		end = min(fullEnd, int(media.FrameAtMS(req.endMS, rate)))
+		start = fullStart + media.FrameAtMS(req.startMS, rate)
+		end = fullStart + min(fullEnd-fullStart, media.FrameAtMS(req.endMS, rate))
 		if end <= start {
 			return nil, handleRangeError(req.file)
 		}
 		sourceRate := result.SourceSampleRate
 		result.StartFrame += media.FrameAtMS(req.startMS, sourceRate)
 		result.EndFrame = receipt.StartFrame + min(sourceFrames, media.FrameAtMS(req.endMS, sourceRate))
-		result.DurationMS = media.DurationMS(int64(end-start), rate)
+		result.DurationMS = media.DurationMS(end-start, rate)
 	}
-	if start != 0 || end != fullEnd {
+	if start != fullStart || end != fullEnd {
 		result.NextArgs = nil
 	}
 	result.Path = req.output
-	wav := window.WAVRange(frames, start, end, result.SampleRate, result.Channels, mix)
+	wav, err := window.WAVOutputRange(frames, start, end, result.SampleRate, result.Channels, mix)
+	if err != nil {
+		return nil, audioError(req.file, err)
+	}
 	return writeListenWAV(result, wav)
 }
 
@@ -310,10 +325,20 @@ func (h audioHandles) playbackWindow(r playbackReceipt, handle string) (media.Wi
 		return media.Window{}, "", diagnostic
 	}
 	defer file.Close()
-	window, err := media.ReadWindowFrom(file, label, func(int64) (int64, int64) {
-		return r.StartFrame, r.EndFrame
-	})
-	if err != nil || window.Digest != r.Digest || window.SampleRate != r.SourceSampleRate || window.Frames < r.EndFrame {
+	var window media.Window
+	var err error
+	requiredEnd := r.EndFrame
+	if span := r.Conversion; span != nil {
+		requiredEnd = span.End
+		window, _, err = media.ReadListenWindow(file, label, r.SampleRate, func(int64) (media.ListenInterval, int64, int64) {
+			return *span, r.StartFrame, r.EndFrame
+		})
+	} else {
+		window, err = media.ReadWindowFrom(file, label, func(int64) (int64, int64) {
+			return r.StartFrame, r.EndFrame
+		})
+	}
+	if err != nil || window.Digest != r.Digest || window.SampleRate != r.SourceSampleRate || window.Frames < requiredEnd {
 		return media.Window{}, "", r.staleSource(handle)
 	}
 	return window, r.MixMethod, nil

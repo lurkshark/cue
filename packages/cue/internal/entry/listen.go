@@ -19,6 +19,7 @@ import (
 const (
 	wavDataURL     = "data:audio/wav;base64,"
 	listenGuidance = "Choose a remedy under the applicable editorial policy before correcting a defect. Approval requires a separate decision."
+	listenOrigin   = "--listen-origin" // Carried by next_args when a byte cut moves START_MS.
 )
 
 type listenRequest struct {
@@ -28,6 +29,7 @@ type listenRequest struct {
 	evidenceProject string
 	evidenceRoot    string
 	startMS, endMS  int64
+	originMS        int64
 	part, budget    int64
 	stereo, compact bool
 }
@@ -51,6 +53,7 @@ type listenResult struct {
 	NextArgs         []string     `json:"next_args,omitempty"`
 	Guidance         string       `json:"guidance"`
 	IssueReport      *issueReport `json:"issue_report,omitempty"`
+	conversion       *media.ListenInterval
 }
 
 func parseListen(args []string) (listenRequest, *commandError) {
@@ -74,6 +77,7 @@ func parseListen(args []string) (listenRequest, *commandError) {
 		req.startMS, req.endMS = start, end
 		args = args[2:]
 	}
+	req.originMS = req.startMS
 	seen := make(map[string]bool)
 	for len(args) != 0 {
 		flag := args[0]
@@ -91,7 +95,7 @@ func parseListen(args []string) (listenRequest, *commandError) {
 				return invalid("Supply the project ID and directory recorded with a retained audio citation.")
 			}
 			req.evidenceProject, req.evidenceRoot, args = args[0], args[1], args[2:]
-		case "--part", "--max-bytes", "--out":
+		case listenOrigin, "--part", "--max-bytes", "--out":
 			if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "--") {
 				return invalid("Supply a value for " + flag + ".")
 			}
@@ -102,6 +106,13 @@ func parseListen(args []string) (listenRequest, *commandError) {
 				continue
 			}
 			n, err := strconv.ParseInt(value, 10, 64)
+			if flag == listenOrigin {
+				if err != nil || n < 0 || n >= req.startMS {
+					return invalid("The original listen start must precede the continuation start.")
+				}
+				req.originMS = n
+				continue
+			}
 			if err != nil || n <= 0 {
 				return invalid("Use a positive integer for " + flag + ".")
 			}
@@ -117,7 +128,7 @@ func parseListen(args []string) (listenRequest, *commandError) {
 	if seen["--compact"] && seen["--stereo"] {
 		return invalid("Choose one of --compact or --stereo.")
 	}
-	if strings.HasPrefix(req.file, audioHandlePrefix) && (seen["--compact"] || seen["--stereo"] || seen["--part"] || seen["--max-bytes"]) {
+	if strings.HasPrefix(req.file, audioHandlePrefix) && (seen["--compact"] || seen["--stereo"] || seen["--part"] || seen["--max-bytes"] || seen[listenOrigin]) {
 		return invalid("Audio handles already select a playback interval and format. Supply an optional range and --out FILE.")
 	}
 	return req, nil
@@ -140,27 +151,31 @@ func (r listenRequest) args() []string {
 	if r.budget != 0 {
 		args = append(args, "--max-bytes", strconv.FormatInt(r.budget, 10))
 	}
+	if r.originMS != r.startMS {
+		args = append(args, listenOrigin, strconv.FormatInt(r.originMS, 10))
+	}
 	if r.evidenceProject != "" {
 		args = append(args, cliargs.EvidenceFrom, r.evidenceProject, r.evidenceRoot)
 	}
 	return scopedArgs(r.projectOverride, args...)
 }
 
-func (r listenRequest) bounds(rate int64) (start, end int64) {
+func (r listenRequest) bounds(rate int64) (interval media.ListenInterval, start, end int64) {
+	interval = media.ListenInterval{Start: media.FrameAtMS(r.originMS, rate), End: math.MaxInt64}
+	if r.endMS != 0 {
+		interval.End = media.FrameAtMS(r.endMS, rate)
+	}
 	span := 20 * rate
 	if r.stereo {
 		span = 3500 * rate / 1000
 	}
 	start = media.FrameAtMS(r.startMS, rate)
 	if r.part-1 > (math.MaxInt64-start)/span {
-		return math.MaxInt64, math.MaxInt64
+		return interval, math.MaxInt64, math.MaxInt64
 	}
 	start += (r.part - 1) * span
 	end = start + min(span, math.MaxInt64-start)
-	if r.endMS != 0 {
-		end = max(start, min(end, media.FrameAtMS(r.endMS, rate)))
-	}
-	return start, end
+	return interval, start, max(start, min(end, interval.End))
 }
 
 func listen(args []string, override string, handles audioHandles) (any, *commandError) {
@@ -180,7 +195,11 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 	var policy *project.EditorialPolicy
 	var report *issueReport
 	label := filepath.Base(req.file)
-	var stage string
+	var stage, mix string
+	rate, channels := media.CompactRate, 1
+	if req.stereo {
+		rate, channels = media.StereoRate, 2
+	}
 	if project.IsRetainedPlaybackRef(req.file) {
 		p, diagnostic := req.resolvePlaybackProject(override)
 		if diagnostic != nil {
@@ -191,8 +210,14 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 		if err != nil {
 			return nil, performanceError(err)
 		}
-		window, err = p.ReadReviewExcerpt(source, req.bounds)
+		file, err := p.OpenReviewSource(source)
 		if err != nil {
+			return nil, staleTakeSource(req.file)
+		}
+		defer file.Close()
+		window, mix, err = media.ReadListenWindow(file, source.Ref, rate, req.bounds)
+		if err != nil || window.Digest != source.Digest || window.SampleRate != source.SampleRate ||
+			window.Frames != source.Frames || window.Channels != source.Channels {
 			return nil, staleTakeSource(req.file)
 		}
 		identity, label = &id, source.Ref
@@ -207,18 +232,19 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 			report = newIssueReport(req.projectRoot, "", "", "")
 		}
 	} else {
-		var err error
-		window, err = media.ReadWindow(req.file, req.bounds)
+		file, err := media.OpenAudio(req.file)
+		if err != nil {
+			return nil, audioError(req.file, err)
+		}
+		defer file.Close()
+		window, mix, err = media.ReadListenWindow(file, req.file, rate, req.bounds)
 		if err != nil {
 			return nil, audioError(req.file, err)
 		}
 	}
-	start, end := req.bounds(window.SampleRate)
-	limit := window.Frames
-	if req.endMS != 0 {
-		limit = min(limit, media.FrameAtMS(req.endMS, window.SampleRate))
-	}
-	end = min(end, limit)
+	interval, start, end := req.bounds(window.SampleRate)
+	interval.End = min(interval.End, window.Frames)
+	end = min(end, interval.End)
 	if req.endMS > window.DurationMS || end <= start {
 		hint := "Use cue probe to check the duration and choose a nonempty range and an available part."
 		if identity != nil {
@@ -230,18 +256,14 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 		Identity: identity, EditorialPolicy: policy, Stage: stage,
 		Digest: window.Digest, SourceSampleRate: window.SampleRate,
 		StartFrame: start, EndFrame: end, DurationMS: media.DurationMS(end-start, window.SampleRate),
-		Label: label, SampleRate: media.CompactRate, Channels: 1,
+		Label: label, SampleRate: rate, Channels: channels, MixMethod: mix,
 		Guidance: listenGuidance, IssueReport: report,
+		conversion: &interval,
 	}
 	if stage == project.ProgramReviewStage || stage == project.DeliveryReviewStage {
 		result.Clock = project.ProgramReviewStage
 	}
-	if req.stereo {
-		result.SampleRate, result.Channels = media.StereoRate, 2
-	} else {
-		result.MixMethod = window.MixMethod(end - start)
-	}
-	if end < limit {
+	if end < interval.End {
 		next := req
 		next.part++
 		next.output = ""
@@ -252,7 +274,10 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 		if !fitsListenBudget(req.budget, result, 0) {
 			return nil, listenSizeError()
 		}
-		wav := window.WAV(end-start, result.SampleRate, result.Channels, result.MixMethod)
+		wav, err := result.wav(window)
+		if err != nil {
+			return nil, audioError(req.file, err)
+		}
 		return writeListenWAV(result, wav)
 	}
 	return inlineListen(req, result, window, handles)
@@ -288,14 +313,17 @@ func (r listenRequest) resolvePlaybackProject(override string) (*project.Project
 
 func inlineListen(req listenRequest, result listenResult, window media.Window, handles audioHandles) (any, *commandError) {
 	result.AudioURL = wavDataURL
-	if !fitsListenBudget(req.budget, result, listenPayloadBytes(result, window)) {
+	if !fitsListenBudget(req.budget, result, result.payloadBytes()) {
 		if shorter, ok := shortenListen(req, result, window); ok {
 			result = shorter
 		} else {
 			return handles.issue(req, result)
 		}
 	}
-	wav := window.WAV(result.EndFrame-result.StartFrame, result.SampleRate, result.Channels, result.MixMethod)
+	wav, err := result.wav(window)
+	if err != nil {
+		return nil, audioError(req.file, err)
+	}
 	result.AudioURL += base64.StdEncoding.EncodeToString(wav)
 	return result, nil
 }
@@ -312,31 +340,47 @@ func shortenListen(req listenRequest, result listenResult, window media.Window) 
 	}
 	var best listenResult
 	candidate := result
-	if !req.stereo {
-		candidate.MixMethod = "average" // Longest possible method name.
-	}
 	for low <= high {
 		ms := low + (high-low)/2
 		next.startMS = ms
 		candidate.EndFrame = media.FrameAtMS(ms, rate)
 		candidate.DurationMS = media.DurationMS(candidate.EndFrame-candidate.StartFrame, rate)
 		candidate.NextArgs = next.args()
-		if fitsListenBudget(req.budget, candidate, listenPayloadBytes(candidate, window)) {
+		first, end := candidate.outputBounds()
+		if first == end {
+			low = ms + 1
+		} else if fitsListenBudget(req.budget, candidate, candidate.payloadBytes()) {
 			best = candidate
 			low = ms + 1
 		} else {
 			high = ms - 1
 		}
 	}
-	if !req.stereo && best.EndFrame != 0 {
-		best.MixMethod = window.MixMethod(best.EndFrame - best.StartFrame)
-	}
 	return best, best.EndFrame != 0
 }
 
-func listenPayloadBytes(result listenResult, window media.Window) int {
-	size := window.WAVSize(result.EndFrame-result.StartFrame, result.SampleRate, result.Channels)
-	return base64.StdEncoding.EncodedLen(size)
+func (r listenResult) interval() media.ListenInterval {
+	if r.conversion != nil {
+		return *r.conversion
+	}
+	return media.ListenInterval{Start: r.StartFrame, End: r.EndFrame}
+}
+
+func (r listenResult) outputBounds() (start, end int64) {
+	interval := r.interval()
+	return interval.OutputFrame(r.StartFrame, r.SourceSampleRate, r.SampleRate),
+		interval.OutputFrame(r.EndFrame, r.SourceSampleRate, r.SampleRate)
+}
+
+func (r listenResult) payloadBytes() int {
+	start, end := r.outputBounds()
+	return base64.StdEncoding.EncodedLen(media.WAVSize(end-start, r.Channels))
+}
+
+func (r listenResult) wav(window media.Window) ([]byte, error) {
+	interval := r.interval()
+	start, end := r.outputBounds()
+	return window.WAVOutputRange(interval.End-interval.Start, start, end, r.SampleRate, r.Channels, r.MixMethod)
 }
 
 func fitsListenBudget(budget int64, result any, payloadBytes int) bool {

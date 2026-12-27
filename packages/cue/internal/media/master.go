@@ -69,8 +69,22 @@ func (a Audio) Master(gain, ceiling float64, reserve func(int64) error, check fu
 		return Audio{}, err
 	}
 	if dst != nil {
-		a.pcm = pcm.Bytes()
+		return a.WithMasterPCM(pcm.Bytes(), check)
 	}
+	return a.withMasterDigest(check)
+}
+
+func (a Audio) PCMReader() io.ReaderAt {
+	return bytes.NewReader(a.pcm)
+}
+
+// WithMasterPCM takes ownership of the freshly mastered samples on the same clock.
+func (a Audio) WithMasterPCM(pcm []byte, check func() error) (Audio, error) {
+	a.pcm = pcm
+	return a.withMasterDigest(check)
+}
+
+func (a Audio) withMasterDigest(check func() error) (Audio, error) {
 	digest, err := a.WAVDigest(check)
 	if err != nil {
 		return Audio{}, err

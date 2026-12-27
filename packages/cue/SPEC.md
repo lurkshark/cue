@@ -1,5 +1,6 @@
 ---
-depends_on: []
+depends_on:
+    - audio
 id_prefix: CUE
 name: cue
 ---
@@ -679,6 +680,87 @@ The first command to open an older or unversioned catalog MUST upgrade it to the
 
 ### CUE-224
 When a catalog's version is newer than Cue supports, every command that uses the project MUST fail with `CATALOG_TOO_NEW`, state both versions and recommend updating Cue. It changes no project file and contacts no provider. Help still works.
+
+### CUE-225
+When a script or expression holds more than `memory_bytes`, Cue MUST stop it, return `LIMIT_EXCEEDED` naming `memory_bytes` as one JSON object, and commit nothing. This applies to every command that runs a script, including saved and built-in recipes.
+
+### CUE-226
+The memory limit MUST also stop one operation that asks for more than the computer can supply, such as repeating a list, expanding a range or replacing text. Cue MUST NOT end with a crash or an empty response.
+
+### CUE-227
+Memory that a script no longer uses MUST NOT count toward `memory_bytes`. A loop that builds and drops a large value many times succeeds if each value fits.
+
+### CUE-228
+For a five-minute layered scene with dialogue, looped and ducked ambience and an effect near each end, `mix-check`, `render`, `render --stems`, `master` and `render program` MUST succeed.
+
+### CUE-229
+A script MUST be able to commit a three-minute layered scene with `set_layers` under the default script limits. The committed mix MUST equal the `master` stem rendered from the same draft.
+
+### CUE-230
+In a three-minute integrated scene, two short placed sounds at opposite ends MUST mix in commands and scripts just as they do side by side. The distance between sounds doesn't decide whether a mix succeeds.
+
+### CUE-231
+Mixing a scene MUST count only the audio it holds at one time toward the 128 MiB scratch limit. A scene that still needs more returns the existing limit error and leaves no output.
+
+### CUE-232
+When an MP3 states its encoder delay and padding, Cue MUST leave both out everywhere it reads the file. Frame zero is the first frame given to the encoder, and the frame count equals the original count.
+
+### CUE-233
+When an MP3 doesn't state its delay and padding, or states values that don't fit its length, Cue MUST decode the whole file as before and report both trim fields as null.
+
+### CUE-234
+Playback, mixes and renders of a source at another rate MUST keep tones up to 90% of half the lower rate within 0.5 dB, and MUST keep false tones at least 70 dB below a tone recorded at half of full scale.
+
+### CUE-235
+In compact 16 kHz playback, a tone at 9 kHz or higher in the source MUST be at least 70 dB below its original level.
+
+### CUE-236
+When conversion pushes a loud sample past the PCM16 range, Cue MUST use the nearest value in range. The sample never wraps to the opposite sign.
+
+### CUE-237
+Program checks and renders MUST report `loudness` for the finished stereo master, after gain, and for each chapter's part of that master. Check and render report the same values for the same inputs and settings.
+
+### CUE-238
+A render that reuses saved audio MUST report the same `loudness` as one that bypasses the cache.
+
+### CUE-239
+Loudness values MUST NOT block a check, render or publication, and MUST NOT change the audio.
+
+### CUE-240
+With a loudness target, the master MUST measure within 0.5 LU of the target and at or below the true peak ceiling, as its own `loudness` report shows. One gain applies to the whole program, so the balance between scenes stays the same except where a peak is reduced.
+
+### CUE-241
+If the target needs more than 6 dB of peak reduction, or the program is too short or quiet to measure, Cue MUST return `LOUDNESS_UNREACHABLE` and create no render. The message MUST state the loudest target that would work, or that the program can't be measured.
+
+### CUE-242
+Combining a loudness target with a gain or sample peak limit, giving a true peak without a target, a target outside -40 to -5, or a ceiling outside -9 to 0 MUST return `INVALID_MASTER_PROFILE`.
+
+### CUE-243
+The same inputs and target MUST give identical audio in a fresh process, in a script and in a cold check. Publishing records the target, and a different target is a different delivery.
+
+### CUE-244
+Cue MUST count temporary copies of collections and text together with their live inputs against memory_bytes, including intermediate slices and copies in comprehensions. If they exceed the limit even briefly, return LIMIT_EXCEEDED naming memory_bytes and commit nothing. A copy that fits MUST still work and released copies MUST be reusable within the budget.
+
+### CUE-245
+A script MUST be able to apply a listening reference and, with explicit generation permission and an eligible duration, a generation reference from an unchanged verified MP3 audition with encoder trim. Preserve the original digest and the trimmed audio. Missing generation permission MUST still give GENERATION_PERMISSION_REQUIRED and changed original bytes MUST still give STALE_AUDIO_SOURCE, leaving prior references intact.
+
+### CUE-246
+A qualified scene:ID passed to check MUST check that scene's recordings, including scene:program, with the same jobs, diagnostics and review actions as ordinary scene checks. Whenever Cue directs the caller to check the recordings of the scene named program, next_args MUST use scene:program. Bare check program MUST keep previewing the whole program, and check help must explain the two forms.
+
+### CUE-247
+Under default host limits, project.program.master with a reachable loudness target MUST produce the same digest and frame count as render program on a 45-second stereo program, including when peaks need reduction. The corresponding program check MUST match the render. Target processing MUST respect lowered scratch limits and fail with LIMIT_EXCEEDED without committing a partial result when the required working audio cannot fit.
+
+### CUE-248
+For hosted strings and bytes, concatenating an empty value or repeating once in either operand order MUST preserve the value without charging another full copy against the memory budget when storage is shared. Operations that allocate copies MUST remain subject to the memory limit.
+
+### CUE-249
+When rounding to tenths would place a compliant chapter true peak above the requested ceiling, program checks and render manifests MUST report enough precision to show the measured peak is within the ceiling. A chapter spanning the entire master MUST report the same true peak as the master.
+
+### CUE-250
+For compact and stereo listen playback, concatenating the decoded audio from successive next_args pages MUST give the same samples and frame count as converting the requested interval once, including splits at the byte budget or duration cap and nonintegral sample-rate ratios. Each page MUST still respect its byte budget.
+
+### CUE-251
+Under default host limits, project.program.master MUST complete a reachable 45-second stereo master with recurring peak reduction and multiple gain trials. Its frame count and digest MUST match render program with the same target. The delivered audio MUST satisfy the requested loudness tolerance and true peak ceiling.
 
 ## Decisions
 
@@ -1637,3 +1719,9 @@ When a catalog's version is newer than Cue supports, every command that uses the
 - fal-terminal-states: If multiple attempts tied to the same regeneration choice deliver recordings, the first verified delivery remains linked to that choice. Each later delivery remains available as a separate take.
 
 - catalog-version: The first versioned catalog uses schema version 1.
+
+- loudness-report: `cue check program` accepts the same optional plan, gain and sample peak ceiling as `cue render program`. Its next action carries those arguments into render.
+
+- loudness-report: Loudness is saved with the render and excluded from artifact and delivery identities, so measuring an existing master does not create a second delivery for it.
+
+- loudness-target: The master loudness report retains extra true peak precision when rounding to tenths would display a compliant measurement above a fractional ceiling.

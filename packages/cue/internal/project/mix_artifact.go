@@ -9,10 +9,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
-	"slices"
 	"strings"
+
+	"github.com/lurkshark/cue/packages/cue/internal/media"
 )
 
 const (
@@ -63,55 +63,65 @@ func (p *Project) SaveSceneMix(mix SceneMix, stage MixStage) (MixArtifacts, erro
 			p.metadata.Remove(name)
 		}
 	}()
-	stageWAV := func(write func(io.Writer) error) (MixArtifactRef, error) {
-		temp := "mix-stage-" + rand.Text()
-		digest := sha256.New()
-		if err := p.stageMedia(temp, func(file *os.File) error {
-			return write(io.MultiWriter(file, digest))
-		}); err != nil {
-			if errors.Is(err, ErrMixOverload) {
-				return MixArtifactRef{}, err
-			}
-			return MixArtifactRef{}, fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+	names := []string{media.MasterStem}
+	write := func(writers map[string]io.Writer) (MixReport, error) {
+		report, err := mix.Render(writers[media.MasterStem])
+		if err == nil && stage == MixMaster && report.Overloads != 0 {
+			err = sceneProblem(ErrMixOverload, mix.Scene, fmt.Sprintf("peak %.6g across %d overloaded samples", report.Peak, report.Overloads))
 		}
-		ref := MixArtifactRef{Digest: fmt.Sprintf("%x", digest.Sum(nil))}
-		staged[temp] = ref.Digest
-		record, err := json.Marshal(MixArtifact{MixArtifactRef: ref, Stage: stage, Manifest: result.Manifest})
-		if err != nil {
-			return MixArtifactRef{}, err
-		}
-		ref.Ref = fmt.Sprintf("%s%x", MixArtifactPrefix, sha256.Sum256(record))
-		return ref, nil
+		return report, err
 	}
-	master, err := stageWAV(func(w io.Writer) error {
-		report, err := mix.Render(w)
-		if err != nil {
+	if mix.writeStems != nil {
+		names = append(names, media.DialogueStem, media.EffectsStem, media.AmbienceStem, media.MusicStem, media.UnscoredStem)
+		write = mix.writeStems
+	}
+	writers := make(map[string]io.Writer, len(names))
+	digests := make(map[string]string, len(names))
+	// Keep each artifact in the existing publication staging area until the
+	// complete set of WAVs and the common manifest are ready.
+	var stageWAVs func([]string) error
+	stageWAVs = func(remaining []string) error {
+		if len(remaining) == 0 {
+			var err error
+			result.Manifest, err = write(writers)
 			return err
 		}
-		if stage == MixMaster && report.Overloads != 0 {
-			return sceneProblem(ErrMixOverload, mix.Scene, fmt.Sprintf("peak %.6g across %d overloaded samples", report.Peak, report.Overloads))
+		name, temp := remaining[0], "mix-stage-"+rand.Text()
+		hash := sha256.New()
+		if err := p.stageMedia(temp, func(file *os.File) error {
+			writers[name] = io.MultiWriter(file, hash)
+			return stageWAVs(remaining[1:])
+		}); err != nil {
+			return err
 		}
-		result.Manifest = report
+		digest := fmt.Sprintf("%x", hash.Sum(nil))
+		staged[temp], digests[name] = digest, digest
 		return nil
-	})
-	if err != nil {
-		return MixArtifacts{}, err
 	}
-	result.MixArtifactRef = master
-	refs := []MixArtifactRef{master}
-	if mix.layered != nil && len(mix.layered.stems) != 0 {
-		result.Stems = map[string]MixArtifactRef{"master": master}
-		for _, name := range slices.Sorted(maps.Keys(mix.layered.stems)) {
-			if name == "master" {
-				continue
-			}
-			artifact, err := stageWAV(mix.layered.stems[name].WriteWAV)
-			if err != nil {
-				return MixArtifacts{}, err
-			}
-			result.Stems[name] = artifact
-			refs = append(refs, artifact)
+	if err := stageWAVs(names); err != nil {
+		if errors.Is(err, ErrMixOverload) || errors.Is(err, ErrPlacementMixLimit) {
+			return MixArtifacts{}, err
 		}
+		return MixArtifacts{}, fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+	}
+	refs := make([]MixArtifactRef, 0, len(names))
+	if mix.writeStems != nil {
+		result.Stems = make(map[string]MixArtifactRef, len(names))
+	}
+	for _, name := range names {
+		ref := MixArtifactRef{Digest: digests[name]}
+		record, err := json.Marshal(MixArtifact{MixArtifactRef: ref, Stage: stage, Manifest: result.Manifest})
+		if err != nil {
+			return MixArtifacts{}, err
+		}
+		ref.Ref = fmt.Sprintf("%s%x", MixArtifactPrefix, sha256.Sum256(record))
+		if name == media.MasterStem {
+			result.MixArtifactRef = ref
+		}
+		if result.Stems != nil {
+			result.Stems[name] = ref
+		}
+		refs = append(refs, ref)
 	}
 	manifest, err := json.Marshal(result.Manifest)
 	if err != nil {

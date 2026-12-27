@@ -165,20 +165,24 @@ func (v *Inspection) LayeredMixAudio(id string, load MixAudioLoader, check func(
 	if err := v.project.verifyLayeredInputs(v.tx, scene.Scene, view.selections[id], settings.Layered.Manifest, check); err != nil {
 		return media.Audio{}, true, err
 	}
+	audio, err := v.loadLayeredMixAudio(id, load, check)
+	return audio, true, err
+}
+
+func (v *Inspection) loadLayeredMixAudio(id string, load MixAudioLoader, check func() error) (media.Audio, error) {
 	if v.edits != nil {
 		if staged, ok := v.edits.placementMixes[id]; ok {
-			return staged.audio, true, nil
+			return staged.audio, nil
 		}
 	}
 	mix, err := v.tx.placementMix("scene_id", id)
 	if err != nil {
-		return media.Audio{}, true, err
+		return media.Audio{}, err
 	}
 	if mix == nil {
-		return media.Audio{}, true, sceneProblem(ErrReviewSource, scene.Ref, "restore the committed layered mix")
+		return media.Audio{}, sceneProblem(ErrReviewSource, ScenePrefix+id, "restore the committed layered mix")
 	}
-	audio, err := load(mix.ref, mix.reviewSource().ProbeResult, func() (media.Audio, error) {
+	return load(mix.ref, mix.reviewSource().ProbeResult, func() (media.Audio, error) {
 		return v.project.readLayeredMix(mix, check)
 	})
-	return audio, true, err
 }

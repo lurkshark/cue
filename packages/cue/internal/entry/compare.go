@@ -171,9 +171,16 @@ func comparisonPage(result compareResult, reel media.Reel, clips []comparisonCli
 		}
 		if page == req.page {
 			for i, span := range reel.Slices(start, end) {
-				wav := reel.ClipWAV(span)
+				wav, err := reel.ClipWAV(span)
+				if err != nil {
+					return nil, audioError(result.Ref, err)
+				}
 				if req.levelMatch {
-					result.Clips[i].PreviewLevels = media.ApplyPreviewGain(wav, reel.MatchGain(span.Clip))
+					gain, err := reel.MatchGain(span.Clip)
+					if err != nil {
+						return nil, audioError(result.Ref, err)
+					}
+					result.Clips[i].PreviewLevels = media.ApplyPreviewGain(wav, gain)
 				}
 				result.Clips[i].AudioURL = reelAudioURL(wav)
 			}

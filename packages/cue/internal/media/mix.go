@@ -4,13 +4,16 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"iter"
 	"math"
 	"strings"
+	"unsafe"
 )
 
 const (
 	MaxStereoWAVFrames = (math.MaxUint32 - (wavHeader - 8)) / StereoFrameBytes
 	mixWindowFrames    = 3500 * StereoRate / 1000
+	mixBlockFrames     = 4096
 )
 
 type MixCut struct {
@@ -214,12 +217,11 @@ func (m Mix) Render(w io.Writer, start, end int64) (MixLevels, error) {
 			return levels, err
 		}
 	}
-	const blockFrames = 4096
-	var signal [2 * blockFrames]float64
-	var pcm [StereoFrameBytes * blockFrames]byte
+	var signal [2 * mixBlockFrames]float64
+	var pcm [StereoFrameBytes * mixBlockFrames]byte
 	first := 0
-	for block := start; block < end; block += blockFrames {
-		stop := min(block+blockFrames, end)
+	for block := start; block < end; block += mixBlockFrames {
+		stop := min(block+mixBlockFrames, end)
 		samples := signal[:2*(stop-block)]
 		clear(samples)
 		for first < len(m.parts) && m.parts[first].ResultEnd <= block {
@@ -317,115 +319,251 @@ type GainEnvelope struct {
 // MixPlacements accumulates the performance and every treatment at full
 // precision. Only the final sum is rounded and checked for PCM16 headroom.
 func MixPlacements(base Audio, placements []PositionedTreatment, envelopes []GainEnvelope, reserve func(int64) error, check func() error) (Audio, MixLevels, error) {
-	return mixPlacements(base, placements, envelopes, nil, 0, reserve, check)
+	return mixPlacements(mixBase{audio: base, frames: base.Frames()}, placements, envelopes, nil, 0, reserve, check)
 }
 
-func mixPlacements(base Audio, placements []PositionedTreatment, envelopes []GainEnvelope, speech []SpeechActivitySpan, tailFrames int64, reserve func(int64) error, check func() error) (Audio, MixLevels, error) {
-	var levels MixLevels
-	var end int64
-	start := int64(MaxStereoWAVFrames)
-	if err := reserve(int64(len(placements)) * 8); err != nil {
-		return Audio{}, levels, err
+// A mapped base reads dialogue directly from its original PCM. Its gaps need
+// only timeline spans, even when they cover minutes of the chapter.
+type mixBase struct {
+	audio  Audio
+	frames int64
+	spans  []AudioSpan
+}
+
+func (b mixBase) contributors() iter.Seq[AudioSpan] {
+	if b.spans == nil {
+		return b.audio.Contributors()
 	}
-	extents := make([]int64, len(placements))
+	return func(yield func(AudioSpan) bool) {
+		for _, span := range b.spans {
+			if !yield(span) {
+				return
+			}
+		}
+	}
+}
+
+// copyBlock visits dry spans in chronological order and fills gaps with zero.
+func (b *mixBase) copyBlock(dst []byte, start, end int64) {
+	clear(dst)
+	if b.spans == nil {
+		if start < b.frames {
+			copy(dst, b.audio.pcm[start*StereoFrameBytes:min(end, b.frames)*StereoFrameBytes])
+		}
+		return
+	}
+	for len(b.spans) > 0 && b.spans[0].ResultEnd <= start {
+		b.spans = b.spans[1:]
+	}
+	for _, span := range b.spans {
+		if span.ResultStart >= end {
+			break
+		}
+		if span.SourceDigest != "" {
+			first, last := max(start, span.ResultStart), min(end, span.ResultEnd)
+			source := span.SourceStart + first - span.ResultStart
+			copy(dst[(first-start)*StereoFrameBytes:], b.audio.pcm[source*StereoFrameBytes:(source+last-first)*StereoFrameBytes])
+		}
+	}
+}
+
+type placementReader struct {
+	extent int64
+	audio  *treatmentReader
+	duck   duckingEnvelope
+}
+
+type placementMixer struct {
+	base       mixBase
+	placements []PositionedTreatment
+	readers    []placementReader
+	envelopes  []GainEnvelope
+	speech     []SpeechActivitySpan
+	lastSound  int64
+	reserve    func(int64) error
+}
+
+const placementReaderBytes = int64(unsafe.Sizeof(placementReader{}))
+
+func newPlacementMixer(base mixBase, placements []PositionedTreatment, envelopes []GainEnvelope, speech []SpeechActivitySpan, reserve func(int64) error) (placementMixer, error) {
+	bytes := int64(len(placements)) * placementReaderBytes
+	if err := reserve(bytes); err != nil {
+		return placementMixer{}, err
+	}
+	m := placementMixer{
+		base: base, placements: placements, readers: make([]placementReader, len(placements)),
+		envelopes: envelopes, speech: speech, lastSound: base.frames, reserve: reserve,
+	}
 	for i, p := range placements {
 		extent, err := p.Treatment.Extent(p.Frames())
-		if err != nil {
-			return Audio{}, levels, err
-		}
-		if p.StartFrame < 0 || p.StartFrame > MaxStereoWAVFrames-extent {
-			return Audio{}, levels, ErrWAVTooLarge
-		}
-		extents[i] = extent
-		start, end = min(start, p.StartFrame), max(end, p.StartFrame+extent)
-	}
-	start = min(start, end)
-	lastSound := max(base.Frames(), end)
-	if tailFrames < 0 || tailFrames > MaxStereoWAVFrames-lastSound {
-		return Audio{}, levels, ErrWAVTooLarge
-	}
-	frames := lastSound + tailFrames
-	if err := reserve(frames*StereoFrameBytes + (end-start)*16); err != nil {
-		return Audio{}, levels, err
-	}
-	out := Audio{pcm: make([]byte, frames*StereoFrameBytes)}
-	copy(out.pcm, base.pcm)
-	sum := make([][2]float64, end-start)
-	for _, p := range placements {
-		if p.ReplaceFrames != 0 {
-			if err := check(); err != nil {
-				return Audio{}, levels, err
+		if err != nil || p.StartFrame < 0 || p.StartFrame > MaxStereoWAVFrames-extent {
+			m.release()
+			if err != nil {
+				return placementMixer{}, err
 			}
-			clear(out.pcm[p.StartFrame*StereoFrameBytes : (p.StartFrame+p.ReplaceFrames)*StereoFrameBytes])
+			return placementMixer{}, ErrWAVTooLarge
+		}
+		m.readers[i].extent = extent
+		m.lastSound = max(m.lastSound, p.StartFrame+extent)
+	}
+	return m, nil
+}
+
+// Filter state and delay lines exist only while their placement is active.
+func (m *placementMixer) release() {
+	for i := range m.readers {
+		m.readers[i].release(m.reserve)
+	}
+	if len(m.readers) != 0 {
+		_ = m.reserve(-int64(len(m.readers)) * placementReaderBytes)
+		m.readers = nil
+	}
+}
+
+const treatmentReaderBytes = int64(unsafe.Sizeof(treatmentReader{}))
+
+func (r *placementReader) release(reserve func(int64) error) {
+	if r.audio != nil {
+		r.audio.release(reserve)
+		r.audio = nil
+		_ = reserve(-treatmentReaderBytes)
+	}
+}
+
+func (m *placementMixer) block(pcm []byte, sum [][2]float64, start, end int64, measure func(int64, float64) error) error {
+	m.base.copyBlock(pcm, start, end)
+	clear(sum)
+	// Visit in placement order to preserve the exact floating-point sum.
+	for i, p := range m.placements {
+		r := &m.readers[i]
+		first, last := max(start, p.StartFrame), min(end, p.StartFrame+r.extent)
+		if first >= last {
+			continue
+		}
+		if r.audio == nil {
+			if err := m.reserve(treatmentReaderBytes); err != nil {
+				return err
+			}
+			r.audio = new(treatmentReader)
+			if err := r.audio.start(p, r.extent, m.reserve); err != nil {
+				return err
+			}
+			if p.DuckDB < 0 {
+				r.duck = duckingEnvelope{spans: m.speech, target: math.Pow(10, p.DuckDB/20)}
+			}
+		}
+		if stop := min(end, p.StartFrame+p.ReplaceFrames); stop > first {
+			clear(pcm[(first-start)*StereoFrameBytes : (stop-start)*StereoFrameBytes])
+		}
+		for frame := first; frame < last; frame++ {
+			left, right, _ := r.audio.next()
+			if p.DuckDB < 0 {
+				gain := r.duck.gainAt(frame)
+				left, right = left*gain, right*gain
+			}
+			dst := &sum[frame-start]
+			dst[0] += left
+			dst[1] += right
+		}
+		if last == p.StartFrame+r.extent {
+			r.release(m.reserve)
 		}
 	}
-	spans, err := placementMixSpans(base, placements, reserve)
+	for i, placed := range sum {
+		frame := start + int64(i)
+		gain := envelopeGainAt(frame, &m.envelopes)
+		offset := i * StereoFrameBytes
+		left := float64(pcm16(pcm[offset:]))*gain + placed[0]
+		right := float64(pcm16(pcm[offset+2:]))*gain + placed[1]
+		for channel, sample := range [2]float64{left, right} {
+			if err := measure(frame, sample); err != nil {
+				return err
+			}
+			if math.IsNaN(sample) {
+				sample = 0
+			}
+			binary.LittleEndian.PutUint16(pcm[offset+2*channel:], treatmentPCM(sample))
+		}
+	}
+	return nil
+}
+
+func clipsMixSample(sample float64) bool {
+	rounded := math.Round(sample)
+	return math.IsNaN(rounded) || rounded < -32768 || rounded > 32767
+}
+
+func mixPlacements(base mixBase, placements []PositionedTreatment, envelopes []GainEnvelope, speech []SpeechActivitySpan, tailFrames int64, reserve func(int64) error, check func() error) (Audio, MixLevels, error) {
+	var levels MixLevels
+	m, err := newPlacementMixer(base, placements, envelopes, speech, reserve)
 	if err != nil {
 		return Audio{}, levels, err
 	}
-	for i, p := range placements {
-		duck := duckingEnvelope{spans: speech}
-		if p.DuckDB < 0 {
-			duck.target = math.Pow(10, p.DuckDB/20)
-		}
-		if err := p.treatedFrames(extents[i], reserve, check, func(frame int64, left, right float64, _ bool) error {
-			chapterFrame := p.StartFrame + frame
-			dst := &sum[chapterFrame-start]
-			if p.DuckDB < 0 {
-				gain := duck.gainAt(chapterFrame)
-				left, right = left*gain, right*gain
-			}
-			dst[0] += left
-			dst[1] += right
-			return nil
-		}); err != nil {
-			return Audio{}, levels, err
-		}
-
+	defer m.release()
+	if tailFrames < 0 || tailFrames > MaxStereoWAVFrames-m.lastSound {
+		return Audio{}, levels, ErrWAVTooLarge
+	}
+	frames := m.lastSound + tailFrames
+	spans, err := placementMixSpans(base.contributors(), placements, reserve)
+	if err != nil {
+		return Audio{}, levels, err
 	}
 	if tailFrames > 0 {
-		spans = append(spans, AudioSpan{ResultStart: lastSound, ResultEnd: frames})
+		spans = append(spans, AudioSpan{ResultStart: m.lastSound, ResultEnd: frames})
 	}
-	for frame := int64(0); frame < frames; frame++ {
-		if frame%4096 == 0 {
-			if err := check(); err != nil {
-				return Audio{}, levels, err
-			}
+	if err := reserve(frames * StereoFrameBytes); err != nil {
+		return Audio{}, levels, err
+	}
+	out := Audio{pcm: make([]byte, frames*StereoFrameBytes)}
+	measure := func(frame int64, sample float64) error {
+		amplitude := math.Abs(sample) / 32768
+		if !math.IsNaN(amplitude) {
+			levels.Peak = max(levels.Peak, amplitude)
 		}
-		gain := envelopeGainAt(frame, &envelopes)
-		offset := frame * StereoFrameBytes
-		stereo := [2]float64{float64(pcm16(out.pcm[offset:])) * gain, float64(pcm16(out.pcm[offset+2:])) * gain}
-		if start <= frame && frame < end {
-			stereo[0] += sum[frame-start][0]
-			stereo[1] += sum[frame-start][1]
+		if amplitude > 1 {
+			levels.Overloads++
 		}
-		for channel, sample := range stereo {
-			amplitude := math.Abs(sample) / 32768
-			if !math.IsNaN(amplitude) {
-				levels.Peak = max(levels.Peak, amplitude)
-			}
-			if amplitude > 1 {
-				levels.Overloads++
-			}
-			if rounded := math.Round(sample); math.IsNaN(rounded) || rounded < -32768 || rounded > 32767 {
-				if err := out.markClipped(frame, reserve); err != nil {
-					return Audio{}, levels, err
-				}
-				if math.IsNaN(sample) {
-					stereo[channel] = 0
-				}
-			}
+		if clipsMixSample(sample) {
+			return out.markClipped(frame, reserve)
 		}
-		out.encodeTreatmentFrame(frame, stereo[0], stereo[1])
+		return nil
+	}
+	if err := m.render(out.pcm, measure, check); err != nil {
+		return Audio{}, levels, err
 	}
 	digest, err := out.WAVDigest(check)
 	return out.WithEditMap("mix", digest, spans, nil), levels, err
 }
 
-func placementMixSpans(base Audio, placements []PositionedTreatment, reserve func(int64) error) ([]AudioSpan, error) {
+func (m *placementMixer) render(pcm []byte, measure func(int64, float64) error, check func() error) error {
+	const sumBytes = mixBlockFrames * 16
+	if err := m.reserve(sumBytes); err != nil {
+		return err
+	}
+	defer func() { _ = m.reserve(-sumBytes) }()
+	var sum [mixBlockFrames][2]float64
+	frames := int64(len(pcm)) / StereoFrameBytes
+	for start := int64(0); start < frames; start += mixBlockFrames {
+		if err := check(); err != nil {
+			return err
+		}
+		end := min(frames, start+mixBlockFrames)
+		if err := m.block(pcm[start*StereoFrameBytes:end*StereoFrameBytes], sum[:end-start], start, end, measure); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func placementMixSpans(base iter.Seq[AudioSpan], placements []PositionedTreatment, reserve func(int64) error) ([]AudioSpan, error) {
 	spans := []AudioSpan{}
-	appendSpans := func(source Audio, at int64, name string) error {
-		for span := range source.Contributors() {
+	err := appendPlacementMixSpans(&spans, base, placements, reserve)
+	return spans, err
+}
+
+func appendPlacementMixSpans(spans *[]AudioSpan, base iter.Seq[AudioSpan], placements []PositionedTreatment, reserve func(int64) error) error {
+	appendSpans := func(source iter.Seq[AudioSpan], at int64, name string) error {
+		for span := range source {
 			if err := reserve(160); err != nil {
 				return err
 			}
@@ -434,32 +572,32 @@ func placementMixSpans(base Audio, placements []PositionedTreatment, reserve fun
 			if name != "" {
 				span.Name = name
 			}
-			spans = append(spans, span)
+			*spans = append(*spans, span)
 		}
 		return nil
 	}
 	if err := appendSpans(base, 0, ""); err != nil {
-		return nil, err
+		return err
 	}
 	for _, p := range placements {
 		recordParts := func(delay int64) error {
 			for offset, source := range p.sourceParts {
-				if err := appendSpans(source, p.StartFrame+delay+offset, p.Name); err != nil {
+				if err := appendSpans(source.Contributors(), p.StartFrame+delay+offset, p.Name); err != nil {
 					return err
 				}
 			}
 			return nil
 		}
 		if err := recordParts(0); err != nil {
-			return nil, err
+			return err
 		}
 		for _, reflection := range p.Treatment.Acoustics.Reflections {
 			if err := recordParts(FrameAtMS(reflection.DelayMS, StereoRate)); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
-	return spans, nil
+	return nil
 }
 
 // ReusePlacementMix carries forward verified PCM for clean ranges. The caller
@@ -474,7 +612,6 @@ func ReusePlacementMix(base Audio, placements []PositionedTreatment, envelopes [
 			dry = base.selection(start, min(end, base.Frames()))
 		}
 		var local []PositionedTreatment
-		lastSound := dry.Frames()
 		for _, p := range placements {
 			extent, err := p.Treatment.Extent(p.Frames())
 			if err != nil {
@@ -482,7 +619,6 @@ func ReusePlacementMix(base Audio, placements []PositionedTreatment, envelopes [
 			}
 			if p.StartFrame < end && p.StartFrame+extent > start {
 				p.StartFrame -= start
-				lastSound = max(lastSound, p.StartFrame+extent)
 				local = append(local, p)
 			}
 		}
@@ -494,16 +630,26 @@ func ReusePlacementMix(base Audio, placements []PositionedTreatment, envelopes [
 				gains = append(gains, e)
 			}
 		}
-		region, _, err := mixPlacements(dry, local, gains, nil, end-start-lastSound, reserve, check)
+		m, err := newPlacementMixer(mixBase{audio: dry, frames: dry.Frames()}, local, gains, nil, reserve)
 		if err != nil {
 			return Audio{}, err
 		}
-		if region.HasClipping() {
-			return Audio{}, ErrPlacementRangeOverload
+		if m.lastSound > end-start {
+			m.release()
+			return Audio{}, ErrWAVTooLarge
 		}
-		copy(out.pcm[start*StereoFrameBytes:end*StereoFrameBytes], region.pcm)
+		err = m.render(out.pcm[start*StereoFrameBytes:end*StereoFrameBytes], func(_ int64, sample float64) error {
+			if clipsMixSample(sample) {
+				return ErrPlacementRangeOverload
+			}
+			return nil
+		}, check)
+		m.release()
+		if err != nil {
+			return Audio{}, err
+		}
 	}
-	spans, err := placementMixSpans(base, placements, reserve)
+	spans, err := placementMixSpans(base.Contributors(), placements, reserve)
 	if err != nil {
 		return Audio{}, err
 	}

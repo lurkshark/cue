@@ -378,7 +378,7 @@ func validProjectArgs(args []string) bool {
 	case "show":
 		return len(args) == 2 || len(args) == 4 && (args[1] == "brief" || strings.HasPrefix(args[1], project.ScenePrefix)) && args[2] == "--at" && args[3] != ""
 	case "check":
-		return len(args) == 2 || validAudit(args)
+		return len(args) == 2 || validAudit(args) || len(args) > 2 && args[1] == "program" && args[2] != "--audit"
 	case "context", "publish":
 		return len(args) == 2
 	case "cast":
@@ -535,19 +535,20 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		if validAudit(args) {
 			return auditProgram(p, len(args) == 4)
 		}
-		return checkRecordings(p, override, args[1])
+		if args[1] == "program" {
+			return programCommand(p, override, args[2:], true, handles.getenv)
+		}
+		return checkRecordings(p, override, strings.TrimPrefix(args[1], project.ScenePrefix))
 	case "program":
-		result, err = programCommand(p, override, args[1:], project.MasterProfile{}, handles.getenv)
+		if len(args) > 1 && args[1] == "--check" {
+			return programCommand(p, override, args[2:], true, handles.getenv)
+		}
+		return programCommand(p, override, args[1:], false, handles.getenv)
 	case "mix-check", "suggest", "render", "master":
 		if args[0] == "render" && args[1] == "program" {
-			plan, profile, diagnostic := parseProgramRenderArgs(args[2:])
-			if diagnostic != nil {
-				return nil, diagnostic
-			}
-			result, err = programCommand(p, override, plan, profile, handles.getenv)
-		} else {
-			result, err = runMixCommand(p, override, args)
+			return programCommand(p, override, args[2:], false, handles.getenv)
 		}
+		result, err = runMixCommand(p, override, args)
 	case "takes":
 		return takes(p, args[1], args[2:])
 	case "sound":
@@ -1051,7 +1052,11 @@ func nextRecordingReview(override string, scenes []project.SceneStatus, result *
 		result.Scene = scene.Ref
 		result.Stage = scene.Readiness
 		result.Task = "The director checks the selected recordings for " + scene.Ref + " before listening."
-		result.NextArgs = scopedArgs(override, "check", strings.TrimPrefix(scene.Ref, project.ScenePrefix))
+		selector := strings.TrimPrefix(scene.Ref, project.ScenePrefix)
+		if selector == "program" {
+			selector = scene.Ref
+		}
+		result.NextArgs = scopedArgs(override, "check", selector)
 		return
 	}
 	result.Stage = "review"
@@ -1369,7 +1374,9 @@ func projectError(err error) *commandError {
 	case errors.Is(err, project.ErrMixOverload):
 		return &commandError{Code: "MIX_OVERLOAD", Message: message, Hint: "Reduce gain or overlap in the overloaded mix. Check the mix again before rendering."}
 	case errors.Is(err, project.ErrInvalidMasterProfile):
-		return &commandError{Code: "INVALID_MASTER_PROFILE", Message: message, Hint: "Choose a finite gain with a finite multiplier or use the default gain of 0 dB. Set a finite peak ceiling of 0 dBFS or lower."}
+		return &commandError{Code: "INVALID_MASTER_PROFILE", Message: message, Hint: "Use a target from -40 to -5 LUFS with an optional ceiling from -9 to 0 dBTP, or use finite gain and sample peak settings with a ceiling of 0 dBFS or lower."}
+	case errors.Is(err, project.ErrLoudnessUnreachable):
+		return &commandError{Code: "LOUDNESS_UNREACHABLE", Message: message, Hint: "Choose a reachable target or check the duration and level of the selected audio before rendering again."}
 	case errors.Is(err, project.ErrMasterPeakLimit):
 		return &commandError{Code: "MASTER_PEAK_LIMIT", Message: message, Hint: "Reduce master gain until the encoded peak fits the requested ceiling, then render again."}
 	case errors.Is(err, project.ErrMixSelection):

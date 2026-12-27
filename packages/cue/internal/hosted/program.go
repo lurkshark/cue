@@ -124,19 +124,12 @@ func masterProgram(o *object, b *starlark.Builtin, args starlark.Tuple, kwargs [
 	var profile project.MasterProfile
 	for key, value := range settings.Entries() {
 		name, _ := starlark.AsString(key)
-		switch name {
-		case "gain_db", "peak_limit_dbfs":
-			number, ok := starlark.AsFloat(value)
-			if !ok {
-				return nil, project.InvalidMasterProfile(name + " requires a number in decibels")
-			}
-			if name == "gain_db" {
-				profile.GainDB = number
-			} else {
-				profile.PeakLimitDBFS = number
-			}
-		default:
-			return nil, project.InvalidMasterProfile("use only gain_db and peak_limit_dbfs in the master profile")
+		number, ok := starlark.AsFloat(value)
+		if !ok {
+			return nil, project.InvalidMasterProfile("master profile settings require numeric values")
+		}
+		if err := profile.Set(name, number); err != nil {
+			return nil, err
 		}
 	}
 	return o.host.spliceResult(o.view().MasterProgramAudio(profile, o.host.loadAudio, o.host.debitScratch, o.host.checkTime))

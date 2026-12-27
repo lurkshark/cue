@@ -372,7 +372,8 @@ func (f *namedPerformanceFixture) importTake(t *testing.T, job, id string, durat
 	t.Helper()
 	pcm := make([]int16, 2*durationMS*reelFramesPerMS)
 	for frame := range len(pcm) / 2 {
-		value := amplitude + int16(frame/3%337)
+		step := frame / 3 % 674
+		value := amplitude + int16(min(step, 674-step))
 		pcm[2*frame], pcm[2*frame+1] = value-200, value+200
 	}
 	path := filepath.Join(t.TempDir(), fmt.Sprintf("%s-%d.wav", job, durationMS))

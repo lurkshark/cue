@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 )
 
@@ -16,98 +17,135 @@ const (
 	MasterStem   = "master"
 )
 
+var stemNames = [...]string{DialogueStem, EffectsStem, AmbienceStem, MusicStem, UnscoredStem, MasterStem}
+
 var ErrStemOverload = errors.New("stem or mix exceeds the signed PCM16 range")
 
-// MixStems rounds each group once, then constructs the two deliverables from
-// those exact PCM samples. Every artifact uses the same chapter clock.
-func (d DialogueTimeline) MixStems(groups map[string][]PositionedTreatment, speech []SpeechActivitySpan, frames int64, reserve func(int64) error, check func() error) (map[string]Audio, map[string]float64, error) {
-	stems := make(map[string]Audio, 6)
-	peaks := make(map[string]float64, 6)
+// MixStems quantizes each group before adding it to the unscored and master
+// PCM. Each writer receives a complete WAV. With no writers only the master
+// PCM is retained, for callers that need an audio value.
+func (d DialogueTimeline) MixStems(groups map[string][]PositionedTreatment, speech []SpeechActivitySpan, frames int64,
+	writers map[string]io.Writer, reserve func(int64) error, check func() error) (Audio, []AudioSpan, map[string]float64, error) {
+	var master Audio
+	if len(writers) == 0 {
+		if err := reserve(frames * StereoFrameBytes); err != nil {
+			return Audio{}, nil, nil, err
+		}
+		master.pcm = make([]byte, frames*StereoFrameBytes)
+	}
+	var mixers [4]placementMixer
 	var spans []AudioSpan
-	for _, name := range []string{DialogueStem, EffectsStem, AmbienceStem, MusicStem} {
-		var base Audio
+	lastSound := d.Frames()
+	for i, name := range stemNames[:len(mixers)] {
+		var base mixBase
 		var fades []GainEnvelope
 		if name == DialogueStem {
-			base, fades = d.audio, d.fades
+			base, fades = d.base, d.fades
 		}
-		end := base.Frames()
-		for _, p := range groups[name] {
-			extent, err := p.Treatment.Extent(p.Frames())
-			if err != nil {
-				return nil, nil, err
-			}
-			end = max(end, p.StartFrame+extent)
-		}
-		stem, _, err := mixPlacements(base, groups[name], fades, speech, frames-end, reserve, check)
+		m, err := newPlacementMixer(base, groups[name], fades, speech, reserve)
 		if err != nil {
-			return nil, nil, err
+			return Audio{}, nil, nil, err
 		}
-		if stem.HasClipping() {
-			return nil, nil, fmt.Errorf("%w: %s", ErrStemOverload, name)
+		mixers[i] = m
+		defer mixers[i].release()
+		if err := appendPlacementMixSpans(&spans, base.contributors(), groups[name], reserve); err != nil {
+			return Audio{}, nil, nil, err
 		}
-		stems[name] = stem
-		for span := range stem.Contributors() {
-			if span.SourceDigest == "" && (name != DialogueStem || span.ResultStart >= d.Frames()) {
-				continue
-			}
-			if err := reserve(160); err != nil {
-				return nil, nil, err
-			}
-			spans = append(spans, span)
-		}
-	}
-	// The mix tail starts after the final source contribution in any group.
-	lastSound := d.Frames()
-	for _, span := range spans {
-		lastSound = max(lastSound, span.ResultEnd)
+		lastSound = max(lastSound, m.lastSound)
 	}
 	if lastSound < frames {
 		spans = append(spans, AudioSpan{ResultStart: lastSound, ResultEnd: frames})
 	}
-	if err := reserve(2 * frames * StereoFrameBytes); err != nil {
-		return nil, nil, err
+	const blockBytes = mixBlockFrames * StereoFrameBytes
+	const scratchBytes = int64(mixBlockFrames*16 + len(stemNames)*blockBytes)
+	if err := reserve(scratchBytes); err != nil {
+		return Audio{}, nil, nil, err
 	}
-	var unscored, master Audio
-	unscored.pcm = make([]byte, frames*StereoFrameBytes)
-	master.pcm = make([]byte, len(unscored.pcm))
-	dialogue, effects, ambience, music := stems[DialogueStem], stems[EffectsStem], stems[AmbienceStem], stems[MusicStem]
-	var groupPeaks [6]int
-	for off := 0; off < len(master.pcm); off += 2 {
-		if off%16384 == 0 {
-			if err := check(); err != nil {
-				return nil, nil, err
+	defer func() { _ = reserve(-scratchBytes) }()
+
+	var header [wavHeader]byte
+	writeWAVHeader(header[:], frames*StereoFrameBytes, StereoRate, 2)
+	for _, name := range stemNames {
+		if w := writers[name]; w != nil {
+			if _, err := w.Write(header[:]); err != nil {
+				return Audio{}, nil, nil, err
 			}
 		}
-		d := int(pcm16(dialogue.pcm[off:]))
-		e := int(pcm16(effects.pcm[off:]))
-		a := int(pcm16(ambience.pcm[off:]))
-		m := int(pcm16(music.pcm[off:]))
-		u := d + e + a
-		sum := u + m
-		if u < math.MinInt16 || u > math.MaxInt16 {
-			return nil, nil, fmt.Errorf("%w: %s", ErrStemOverload, UnscoredStem)
+	}
+	var pcm [len(stemNames)][blockBytes]byte
+	var sum [mixBlockFrames][2]float64
+	var peaks [len(stemNames)]int
+	var overflow [4]bool
+	var sumOverflow string
+	for start := int64(0); start < frames; start += mixBlockFrames {
+		if err := check(); err != nil {
+			return Audio{}, nil, nil, err
 		}
-		if sum < math.MinInt16 || sum > math.MaxInt16 {
-			return nil, nil, fmt.Errorf("%w: %s", ErrStemOverload, MasterStem)
+		end := min(frames, start+mixBlockFrames)
+		n := (end - start) * StereoFrameBytes
+		for i := range mixers {
+			if start >= mixers[i].lastSound {
+				clear(pcm[i][:n])
+				continue
+			}
+			err := mixers[i].block(pcm[i][:n], sum[:end-start], start, end, func(_ int64, sample float64) error {
+				overflow[i] = overflow[i] || clipsMixSample(sample)
+				return nil
+			})
+			if err != nil {
+				return Audio{}, nil, nil, err
+			}
 		}
-		binary.LittleEndian.PutUint16(unscored.pcm[off:], uint16(int16(u)))
-		binary.LittleEndian.PutUint16(master.pcm[off:], uint16(int16(sum)))
-		for i, sample := range [...]int{d, e, a, m, u, sum} {
-			groupPeaks[i] = max(groupPeaks[i], sample, -sample)
+		for off := int64(0); off < n; off += 2 {
+			d := int(pcm16(pcm[0][off:]))
+			e := int(pcm16(pcm[1][off:]))
+			a := int(pcm16(pcm[2][off:]))
+			m := int(pcm16(pcm[3][off:]))
+			u := d + e + a
+			total := u + m
+			if sumOverflow == "" {
+				switch {
+				case u < math.MinInt16 || u > math.MaxInt16:
+					sumOverflow = UnscoredStem
+				case total < math.MinInt16 || total > math.MaxInt16:
+					sumOverflow = MasterStem
+				}
+			}
+			for i, sample := range [...]int{d, e, a, m, u, total} {
+				peaks[i] = max(peaks[i], sample, -sample)
+			}
+			binary.LittleEndian.PutUint16(pcm[4][off:], uint16(int16(u)))
+			binary.LittleEndian.PutUint16(pcm[5][off:], uint16(int16(total)))
+		}
+		for i, name := range stemNames {
+			if w := writers[name]; w != nil {
+				if _, err := w.Write(pcm[i][:n]); err != nil {
+					return Audio{}, nil, nil, err
+				}
+			}
+		}
+		if len(writers) == 0 {
+			copy(master.pcm[start*StereoFrameBytes:], pcm[5][:n])
 		}
 	}
-	for i, name := range []string{DialogueStem, EffectsStem, AmbienceStem, MusicStem, UnscoredStem, MasterStem} {
-		peaks[name] = float64(groupPeaks[i]) / pcmFullScale
+	for i, clipped := range overflow {
+		if clipped {
+			return Audio{}, nil, nil, fmt.Errorf("%w: %s", ErrStemOverload, stemNames[i])
+		}
 	}
-	unscoredDigest, err := unscored.WAVDigest(check)
-	if err != nil {
-		return nil, nil, err
+	if sumOverflow != "" {
+		return Audio{}, nil, nil, fmt.Errorf("%w: %s", ErrStemOverload, sumOverflow)
 	}
-	masterDigest, err := master.WAVDigest(check)
-	if err != nil {
-		return nil, nil, err
+	levels := make(map[string]float64, len(stemNames))
+	for i, name := range stemNames {
+		levels[name] = float64(peaks[i]) / pcmFullScale
 	}
-	stems[UnscoredStem] = unscored.WithEditMap("mix", unscoredDigest, nil, nil)
-	stems[MasterStem] = master.WithEditMap("mix", masterDigest, spans, nil)
-	return stems, peaks, nil
+	if len(writers) == 0 {
+		digest, err := master.WAVDigest(check)
+		if err != nil {
+			return Audio{}, nil, nil, err
+		}
+		master = master.WithEditMap("mix", digest, spans, nil)
+	}
+	return master, spans, levels, nil
 }

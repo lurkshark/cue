@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS recording_takes (
 	duration_ms INTEGER NOT NULL,
 	peak REAL NOT NULL,
 	downmixed_peak REAL NOT NULL,
+	start_trim_frames INTEGER,
+	end_trim_frames INTEGER,
 	UNIQUE (scene_id, job, id)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS raw_recordings (
@@ -156,11 +158,12 @@ func (tx *catalogTx) insertTake(identity *Identity, take *Take) error {
 	}
 	take.revision = identity.Revision
 	_, err := tx.Exec(`INSERT INTO recording_takes
-		(id, scene_id, job, revision, source_path, format, digest, sample_rate, channels, frames, duration_ms, peak, downmixed_peak)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		(id, scene_id, job, revision, source_path, format, digest, sample_rate, channels, frames, duration_ms, peak, downmixed_peak,
+			start_trim_frames, end_trim_frames)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		strings.TrimPrefix(take.Ref, TakePrefix), strings.TrimPrefix(take.Scene, ScenePrefix), take.Job,
 		take.revision, []byte(take.SourcePath), take.Format, take.Digest, take.SampleRate, take.Channels,
-		take.Frames, take.DurationMS, take.Peak, take.DownmixedPeak)
+		take.Frames, take.DurationMS, take.Peak, take.DownmixedPeak, take.StartTrimFrames, take.EndTrimFrames)
 	return err
 }
 
@@ -202,9 +205,10 @@ func (c *catalogTx) take(id string) (Take, error) {
 	var scene string
 	var path []byte
 	err := c.QueryRow(`SELECT t.scene_id, t.job, t.source_path, t.format, t.digest, t.sample_rate, t.channels,
-		t.frames, t.duration_ms, t.peak, t.downmixed_peak, t.revision FROM recording_takes t WHERE t.id = ?`, id).
+		t.frames, t.duration_ms, t.peak, t.downmixed_peak, t.start_trim_frames, t.end_trim_frames, t.revision
+		FROM recording_takes t WHERE t.id = ?`, id).
 		Scan(&scene, &take.Job, &path, &take.Format, &take.Digest, &take.SampleRate, &take.Channels,
-			&take.Frames, &take.DurationMS, &take.Peak, &take.DownmixedPeak, &take.revision)
+			&take.Frames, &take.DurationMS, &take.Peak, &take.DownmixedPeak, &take.StartTrimFrames, &take.EndTrimFrames, &take.revision)
 	if err != nil {
 		return Take{}, err
 	}

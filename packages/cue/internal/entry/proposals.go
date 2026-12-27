@@ -149,7 +149,11 @@ func listenProposal(req listenRequest, override string, handles audioHandles) (a
 	}
 	if req.output != "" {
 		result.Path = req.output
-		return writeListenWAV(result, window.WAV(end-start, media.StereoRate, 2, ""))
+		wav, err := window.WAV(end-start, media.StereoRate, 2, "")
+		if err != nil {
+			return nil, staleProposalAudio(req.file)
+		}
+		return writeListenWAV(result, wav)
 	}
 	return inlineListen(req, result, window, handles)
 }
