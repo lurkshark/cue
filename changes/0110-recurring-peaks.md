@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261227T094917-0ab4bb757119f341ed257922
 set:
     depends_on:
         - audio
@@ -15,7 +17,7 @@ Keep project.program.master and the CLI loudness contract, default time, scratch
 
 ## Added
 
-### new:recurring-peaks
+### CUE-251
 Under default host limits, project.program.master MUST complete a reachable 45-second stereo master with recurring peak reduction and multiple gain trials. Its frame count and digest MUST match render program with the same target. The delivered audio MUST satisfy the requested loudness tolerance and true peak ceiling.
 
 ## Modified
@@ -27,3 +29,13 @@ Under default host limits, project.program.master MUST complete a reachable 45-s
 ## Notes
 
 Use loudnessTone(45000, 1000, 0.06) and multiply the already quantized samples in the first 100 ms of every second by four (96 interleaved samples per millisecond). Request −9 LUFS and the default −1 dBTP ceiling. Exercise the real default host deadline through public operations and verify the delivered audio. Allow headroom for CI. Do not raise limits, relax checks or specialize to the fixture. Keep the gain sequence and existing delivery digests stable. Avoid full reports during trial passes, defer any source peak work needed for fallback, and keep cancellation, accounting and block processing intact.
+
+CUE-251 fail-first evidence from `go test ./packages/cue/evals -run '^Test_CUE_251_' -count=1 -v`. The CLI produced an export with 2,160,000 stereo frames, a matching WAV digest, positive peak reduction, and measured loudness and true peak within the requested limits. The hosted call returned `LIMIT_EXCEEDED` for `time_ms` at `Program.master` with the default limits. The eval also compares the hosted master digest and frame count with the CLI and replays a window around the final peak once hosted mastering succeeds.
+
+The existing CUE-247 eval passed under the same test environment, including hosted peak reduction and the lowered-scratch rollback case.
+
+The implementation phase can address this in `packages/cue/internal/project/program_loudness.go` using the audio trial meter. The existing public entry points were sufficient for the eval.
+## Provenance
+
+- evals 2026-12-27T09:54:25.850855Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1583 failing=1 passing=1582
+
