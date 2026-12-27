@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261227T223152-c854c3762a9b8eca4b676093
 ---
 
 ## Motivation
@@ -21,16 +23,16 @@ The tool runs `listen`, `review`, `compare`, `reel` and `audition`. Paths and pr
 
 ## Added
 
-### new:mcp-server
+### CUE-256
 `cue mcp` MUST complete MCP initialization, list the `listen` tool with a description and input schema, and answer calls until its input closes. Stdout carries only protocol messages. A failed call leaves the server ready for the next one.
 
-### new:mcp-audio
+### CUE-257
 A successful call MUST return the command's JSON result as text, followed by one `audio/wav` content item for each `audio_url` in the result, in the same order. Each item holds exactly the WAV at that URL. A result without `audio_url` returns text alone.
 
-### new:mcp-same-result
+### CUE-258
 The text MUST match what the same command prints. A command failure returns a tool error with the command's error JSON. The tool accepts returned `next_args` and `listen_args` unchanged, and treats `--out <path>` with that literal placeholder as absent.
 
-### new:mcp-playback-only
+### CUE-259
 The tool MUST refuse other commands, `review --heard`, `--max-bytes` and any `--out` with a real path. It fails with `MCP_PLAYBACK_ONLY`, names the `cue` command to run instead, and changes nothing. No call through the tool changes a project's revision or records that anyone listened.
 
 ## Modified
@@ -50,3 +52,9 @@ The tool only plays audio so that a client can approve it once. Orders, grants a
 Clients differ in what they do with audio. Codex passes it to a model that accepts audio and otherwise replaces it with a short text note. For that reason the text result keeps the file URL. `cue help mcp` should say that the agent hears audio only if its model accepts it.
 
 Playback pages already limit a result to about 1 MB of encoded audio, so the server needs no limit of its own.
+
+- CUE-256 through CUE-259 all reached the current command boundary, which closed the pipe with USAGE instead of initializing MCP. Implement the server under packages/cue/internal/entry alongside run.go, playback_files.go and help.go.
+## Provenance
+
+- evals 2026-12-27T22:36:06.316203622Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1593 failing=4 passing=1589
+
