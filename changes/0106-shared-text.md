@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261227T084942-6e8e9c5f1028049a99cbfaec
 ---
 
 ## Motivation
@@ -12,7 +14,7 @@ Keep the hosted script interface, default limits, accounting for actual allocati
 
 ## Added
 
-### new:shared-text
+### CUE-248
 For hosted strings and bytes, concatenating an empty value or repeating once in either operand order MUST preserve the value without charging another full copy against the memory budget when storage is shared. Operations that allocate copies MUST remain subject to the memory limit.
 
 ## Modified
@@ -24,3 +26,11 @@ For hosted strings and bytes, concatenating an empty value or repeating once in 
 ## Notes
 
 Use small synthetic values under a reduced test budget through the hosted public boundary. Compare an unchanged value with each identity operation and verify content as well as success. A five million byte input under an 8 MiB limit is a useful starting point. Include a bounded control requiring real additional storage. Keep existing budget checks and rollback coverage intact. Avoid exposing payloads or exploitation details in diagnostics and notes.
+
+Fail-first verification used `CGO_ENABLED=0 go test -count=1 -v ./packages/cue/evals -run 'Test_CUE_(225|226|227|244|248)_'` with an offline module cache and a writable Go build cache. All eight identity cases returned `LIMIT_EXCEEDED` for `memory_bytes`. Both unchanged-value baselines passed. The allocation controls rejected the smaller budget and returned the expected content with the larger budget. Existing CUE-225, CUE-226, CUE-227, and CUE-244 evals passed, including rollback checks.
+
+The implementation-writable file for the binary-operation memory checks is `packages/cue/internal/hosted/memory_syntax.go`.
+## Provenance
+
+- evals 2026-12-27T08:54:25.793376Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1571 failing=11 passing=1560
+
