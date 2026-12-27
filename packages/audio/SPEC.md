@@ -49,6 +49,30 @@ Audio that is silent, below the absolute gate or shorter than a window MUST repo
 ### AUD-013
 Results MUST NOT depend on how the audio is divided into blocks.
 
+### AUD-014
+After the requested gain, the true peak of the output MUST be at or below the ceiling, as this package measures it.
+
+### AUD-015
+Output MUST have the same frame count as the input, with every sound at its original position.
+
+### AUD-016
+Both channels MUST receive the same reduction at every frame, so sounds keep their place between left and right.
+
+### AUD-017
+More than 500 ms away from any peak above the ceiling, output MUST be within 0.1 dB of the requested gain. If no peak is above the ceiling, the output is exactly the input times the gain.
+
+### AUD-018
+A steady 100 Hz tone raised 6 dB above the ceiling MUST come out with less than 1% total harmonic distortion.
+
+### AUD-019
+The reported reduction MUST match the largest one applied within 0.1 dB, and is zero when nothing was reduced.
+
+### AUD-020
+Output and the reported reduction MUST NOT depend on how the audio is divided into blocks.
+
+### AUD-021
+A gain or ceiling that isn't finite, a ceiling above 0 dB, or a sample that isn't finite MUST return an error.
+
 ## Decisions
 
 - band-limited-resampling: Output ranges use half-open frame indices. An empty range at any position through the output frame count returns zero samples.
@@ -62,3 +86,5 @@ Results MUST NOT depend on how the audio is divided into blocks.
 - measure-loudness: Loudness range samples complete 3-second windows from the supplied program every 100 ms. The meter uses the nearest ranked observations for the 10th and 95th percentiles as in EBU Tech 3342.
 
 - measure-loudness: True peak uses 8× interpolation with zero padding at the input boundaries and measures from the first through the last supplied frame. `Result` leaves the stream open for further blocks.
+
+- true-peak-limiter: `audio.LimitTruePeak` accepts the ordered blocks of one program as variadic block arguments. It returns the complete output as one stereo frame slice, the maximum reduction in dB, and an error.

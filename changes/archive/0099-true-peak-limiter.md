@@ -1,6 +1,6 @@
 ---
 module: audio
-phase: impl
+phase: applied
 run: 20261227T055620-b7ad1431c0d4d7535c10145b
 ---
 
@@ -57,10 +57,18 @@ Fail-first verification with `CGO_ENABLED=0 go test ./packages/audio/evals -coun
 `fireweed verify true-peak-limiter` passed the evals phase checks.
 
 The public facade delegates all new behavior to `packages/audio/internal/limiter/limiter.go`. The implementation phase can replace the placeholder there.
+
+The limiter shares the loudness meter's 8× interpolation kernel. A linked sample envelope looks ahead and holds through repeated peaks. The intersample envelope bounds the effect of gain changes across the interpolation taps. Both use a 0.999 ceiling multiplier when limiting to allow for PCM16 rounding.
+
+`CGO_ENABLED=0 go test ./packages/audio/... -count=1` passed AUD-001–AUD-021 with a temporary `GOCACHE`. An offline stress check through the public API also passed 4,000 seeded randomized programs and finite gain, sample, and ceiling extremes.
+
+`fireweed verify true-peak-limiter` passed the implementation checks with the same cache and CGO settings. The boundary hook reported existing Cue eval-count warnings.
+
 ## Provenance
 
 - evals 2026-12-27T06:01:25.418628Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=110 failing=19 passing=91
 - audit 2026-12-27T06:01:54.405236Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-27T06:15:24.584515Z agent=sh fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1622 failing=0 passing=1622
 
 ## Audit
 
