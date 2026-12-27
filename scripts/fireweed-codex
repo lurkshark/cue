@@ -1,7 +1,15 @@
 #!/bin/sh
 set -eu
 
-# The projected spec can exceed the system's command-line size limit.
+# Fireweed includes the whole module, which can exceed both ARG_MAX and
+# Codex's input limit. Keep the assignment and playbook inline, and let the
+# worker consult the attached sources on disk within its phase's read scope.
 prompt_file=$1
 shift
-exec codex exec "$@" - < "$prompt_file"
+awk -v file="$prompt_file" '
+    /^# Other relevant files$/ {
+        print "The remaining reference files are in " file ". Read only what your playbook allows."
+        exit
+    }
+    { print }
+' "$prompt_file" | codex exec "$@" -
