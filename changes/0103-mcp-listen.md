@@ -1,0 +1,52 @@
+---
+module: cue
+---
+
+## Motivation
+
+An agent must be able to hear a performance, not only receive a file. A command can print text, so a model that accepts audio still cannot hear what `cue listen` returns. The design says that an audio-capable transport can attach media. The Model Context Protocol (MCP) is that transport: a tool result can carry audio, and a client passes it to the model.
+
+## Interface
+
+`cue mcp` serves MCP over stdin and stdout until its input closes, then exits with status 0. It offers one tool, `listen`:
+
+- `args`: the Cue arguments as an array of strings, without `cue`. For example, `["listen", "take:01", "--stereo"]`.
+- `stdin`: optional text for a command that reads `-`.
+
+The tool runs `listen`, `review`, `compare`, `reel` and `audition`. Paths and project discovery start from the directory where the server started, and `--project PATH` works as usual.
+
+`cue help mcp` shows how to add the server to a client.
+
+`MCP_PLAYBACK_ONLY`: the tool refused a command or option that does more than play audio.
+
+## Added
+
+### new:mcp-server
+`cue mcp` MUST complete MCP initialization, list the `listen` tool with a description and input schema, and answer calls until its input closes. Stdout carries only protocol messages. A failed call leaves the server ready for the next one.
+
+### new:mcp-audio
+A successful call MUST return the command's JSON result as text, followed by one `audio/wav` content item for each `audio_url` in the result, in the same order. Each item holds exactly the WAV at that URL. A result without `audio_url` returns text alone.
+
+### new:mcp-same-result
+The text MUST match what the same command prints. A command failure returns a tool error with the command's error JSON. The tool accepts returned `next_args` and `listen_args` unchanged, and treats `--out <path>` with that literal placeholder as absent.
+
+### new:mcp-playback-only
+The tool MUST refuse other commands, `review --heard`, `--max-bytes` and any `--out` with a real path. It fails with `MCP_PLAYBACK_ONLY`, names the `cue` command to run instead, and changes nothing. No call through the tool changes a project's revision or records that anyone listened.
+
+## Modified
+
+## Removed
+
+## Decisions
+
+## Notes
+
+Needs the change that returns playback as a file, including playing a handle without `--out`.
+
+`go.mod` already includes `github.com/modelcontextprotocol/go-sdk`. Its `IOTransport` accepts the reader and writer that `RunWith` receives, so evals can drive the server through pipes in one process. A scratch server built this way answered the official TypeScript client.
+
+The tool only plays audio so that a client can approve it once. Orders, grants and edits stay on the command line, where the client can ask about each one. Mark the tool read-only in its annotations.
+
+Clients differ in what they do with audio. Codex passes it to a model that accepts audio and otherwise replaces it with a short text note. For that reason the text result keeps the file URL. `cue help mcp` should say that the agent hears audio only if its model accepts it.
+
+Playback pages already limit a result to about 1 MB of encoded audio, so the server needs no limit of its own.
