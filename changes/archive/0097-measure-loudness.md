@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: audio
-phase: impl
+phase: applied
 run: 20261227T051720-ceda8b1797277e04032c86d0
 ---
 
@@ -41,6 +41,10 @@ Results MUST NOT depend on how the audio is divided into blocks.
 
 The zero-value `audio.LoudnessMeter` accepts blocks of left-right sample pairs through `Add` and exposes the measurements through `Result`. Each result field uses `nil` for absence and a pointer to a number for a measured value.
 
+Loudness range samples complete 3-second windows from the supplied program every 100 ms. The meter uses the nearest ranked observations for the 10th and 95th percentiles as in EBU Tech 3342.
+
+True peak uses 8× interpolation with zero padding at the input boundaries and measures from the first through the last supplied frame. `Result` leaves the stream open for further blocks.
+
 ## Notes
 
 ffmpeg's `ebur128` filter gives an independent measurement while developing. Evals generate their signals and must not need ffmpeg.
@@ -57,12 +61,15 @@ For the AUD-011 audit, the eval now checks an 18 kHz tone with its peak between 
 
 `CGO_ENABLED=0 go test ./packages/audio/... -count=1` still fails at measurement assertions for AUD-008 through AUD-013, including an absent true peak for the new signal. `fireweed verify measure-loudness` passed in the evals phase.
 
+The same module test command passed after implementation. A separate Go probe measured tapered tones from 50 Hz to 23.8 kHz within 0.01 dB of their analytic peaks and confirmed that reading the pending true peak during the stream left the final result unchanged. Full `fireweed verify measure-loudness` passed in the implementation phase with all 91 audio cases. The boundary hook reported case-count warnings in the cue module.
+
 ## Provenance
 
 - evals 2026-12-27T05:23:52.730748Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=90 failing=36 passing=54
 - audit 2026-12-27T05:24:28.971041Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-27T05:27:02.413749Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=91 failing=37 passing=54
 - audit 2026-12-27T05:27:34.538399Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-27T05:34:56.54021Z agent=sh fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1596 failing=0 passing=1596
 
 ## Audit
 

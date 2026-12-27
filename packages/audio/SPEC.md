@@ -31,6 +31,24 @@ When the two rates are equal, output samples MUST equal the source samples exact
 ### AUD-007
 A rate or frame count that isn't positive, or a range outside the output, MUST return an error and no samples.
 
+### AUD-008
+Integrated loudness MUST follow ITU-R BS.1770 with its absolute and relative gates. The synthesized stereo test signals in EBU Tech 3341 MUST measure within 0.1 LU of their stated values.
+
+### AUD-009
+The highest momentary loudness MUST use 400 ms windows and the highest short-term loudness 3-second windows, as EBU Tech 3341 defines them, within 0.1 LU.
+
+### AUD-010
+Loudness range MUST follow EBU Tech 3342. Its synthesized test signals MUST measure within 1 LU of their stated values.
+
+### AUD-011
+True peak MUST estimate the level between samples with at least four times oversampling. A tone whose highest point falls between samples MUST measure no more than 0.2 dB above or 0.4 dB below its real peak.
+
+### AUD-012
+Audio that is silent, below the absolute gate or shorter than a window MUST report the affected loudness values as absent. The true peak of silence is also absent.
+
+### AUD-013
+Results MUST NOT depend on how the audio is divided into blocks.
+
 ## Decisions
 
 - band-limited-resampling: Output ranges use half-open frame indices. An empty range at any position through the output frame count returns zero samples.
@@ -38,3 +56,9 @@ A rate or frame count that isn't positive, or a range outside the output, MUST r
 - band-limited-resampling: The caller fills blocks identified by absolute source frame index, and each requested block is within the source frame count. A block read error ends the conversion and returns no samples.
 
 - band-limited-resampling: A conversion whose rounded frame count exceeds int64 returns an error. A nonempty range with a nil reader returns an error.
+
+- measure-loudness: The zero-value `audio.LoudnessMeter` accepts blocks of left-right sample pairs through `Add` and exposes the measurements through `Result`. Each result field uses `nil` for absence and a pointer to a number for a measured value.
+
+- measure-loudness: Loudness range samples complete 3-second windows from the supplied program every 100 ms. The meter uses the nearest ranked observations for the 10th and 95th percentiles as in EBU Tech 3342.
+
+- measure-loudness: True peak uses 8× interpolation with zero padding at the input boundaries and measures from the first through the last supplied frame. `Result` leaves the stream open for further blocks.
