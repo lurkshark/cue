@@ -207,17 +207,7 @@ func assertLoudnessReport(t *testing.T, subject string, got map[string]*float64,
 		t.Errorf("%s is missing its loudness object", subject)
 		return
 	}
-	var meter audio.LoudnessMeter
-	var block [1024][2]float64
-	for len(pcm) != 0 {
-		frames := min(len(pcm)/2, len(block))
-		for i := range frames {
-			block[i] = [2]float64{float64(pcm[2*i]) / 32768, float64(pcm[2*i+1]) / 32768}
-		}
-		meter.Add(block[:frames])
-		pcm = pcm[2*frames:]
-	}
-	want := meter.Result()
+	want := measureProgramPCM(pcm)
 	for _, metric := range []struct {
 		key   string
 		value *float64
@@ -245,4 +235,18 @@ func assertLoudnessReport(t *testing.T, subject string, got map[string]*float64,
 			}
 		}
 	}
+}
+
+func measureProgramPCM(pcm []int16) audio.LoudnessResult {
+	var meter audio.LoudnessMeter
+	var block [1024][2]float64
+	for len(pcm) != 0 {
+		frames := min(len(pcm)/2, len(block))
+		for i := range frames {
+			block[i] = [2]float64{float64(pcm[2*i]) / 32768, float64(pcm[2*i+1]) / 32768}
+		}
+		meter.Add(block[:frames])
+		pcm = pcm[2*frames:]
+	}
+	return meter.Result()
 }
