@@ -1,6 +1,9 @@
 package audio
 
-import "github.com/lurkshark/cue/packages/audio/internal/resample"
+import (
+	"github.com/lurkshark/cue/packages/audio/internal/loudness"
+	"github.com/lurkshark/cue/packages/audio/internal/resample"
+)
 
 // OutputFrames reports the length of a full conversion, rounded up to a whole frame.
 func OutputFrames(sourceRate, outputRate, sourceFrames int64) (int64, error) {
@@ -14,4 +17,30 @@ func OutputFrames(sourceRate, outputRate, sourceFrames int64) (int64, error) {
 // conversion with no samples.
 func Resample(sourceRate, outputRate, sourceFrames, start, end int64, read func(start int64, dst []float64) error) ([]float64, error) {
 	return resample.Range(sourceRate, outputRate, sourceFrames, start, end, read)
+}
+
+// LoudnessMeter measures stereo audio at 48 kHz. Its zero value is ready to use.
+type LoudnessMeter struct {
+	meter loudness.Meter
+}
+
+// LoudnessResult contains the measurements for one program. A nil field
+// indicates that the audio could not support that measurement.
+type LoudnessResult struct {
+	IntegratedLUFS   *float64
+	MaxMomentaryLUFS *float64
+	MaxShortTermLUFS *float64
+	RangeLU          *float64
+	TruePeakDBTP     *float64
+}
+
+// Add consumes the next block of frames in playback order. Each frame contains
+// the left sample followed by the right sample, with 1 representing full scale.
+func (m *LoudnessMeter) Add(block [][2]float64) {
+	m.meter.Add(block)
+}
+
+// Result returns the measurements for the supplied audio.
+func (m *LoudnessMeter) Result() LoudnessResult {
+	return LoudnessResult(m.meter.Result())
 }
