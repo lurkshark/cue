@@ -1,7 +1,6 @@
 ---
 bases:
     CUE-192: cde77308
-blocked: 'audit verification failed after 2 attempts: malformed audit submission: - CUE-213 — “Once the catalog is usable, `recover JOB` MUST make the recording ready without a network call or another hold.” The eval asserts zero network calls on repeat submission but never checks that the first `recover JOB` makes zero network calls after the catalog refuses the receipt.'
 module: cue
 phase: audit
 run: 20261227T003022-fd5465b31a45bfd1117ee869
