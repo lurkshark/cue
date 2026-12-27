@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261227T042650-6d8bef2f0ac58133e94b82c5
 ---
 
@@ -41,7 +41,11 @@ The eval fixtures are synthetic 1 kHz tones encoded offline with LAME 3.100. The
 Fail-first verification with `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_(232|233)_' -count=1 -v` ran both tests and exited 1. CUE-232 got 50,688 frames and an onset at 547.083 ms at 48 kHz, and 25,920 frames and 570.104 ms at 24 kHz. The expected counts are 48,000 and 24,000, with onset at 500 ms within 1 ms. Cropping the current decoder output by the expected trims put both test onsets at 500.062 ms. CUE-233 decoded all 4,608 frames for each MP3 fallback case but omitted the explicit null trim fields in `probe` and `show`, including for WAV. Existing probe, listen, ingest, analysis, and mix evals selected by `^(Test_CUE_0(2[0-9]|30|48|49|8[5-9]|90)_)` passed. The runs used a writable temporary `GOCACHE` because the default cache was inaccessible in the sandbox.
 
 Implementation can use `packages/cue/internal/media/mp3.go` for shared MP3 decoding, `analysis_source.go` in the same directory for analysis extent and windowing, and `probe.go` there for probe metadata. Retained take metadata can be handled in `packages/cue/internal/project/recording.go` and its catalog helpers. These paths are implementation-writable.
+## Audit
+
+No findings; checked CUE-232, CUE-233
 ## Provenance
 
 - evals 2026-12-27T04:33:30.917058Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1489 failing=8 passing=1481
+- audit 2026-12-27T04:33:51.894269Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
