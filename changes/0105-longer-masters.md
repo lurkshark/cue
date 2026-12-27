@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261227T081041-b47b845a6419e1ca2745b762
 set:
     depends_on:
@@ -35,7 +35,11 @@ Use bounded processing for both paths, including repeated passes, with no extra 
 Fail-first evidence for CUE-247. `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_247_' -count=1 -v` built and ran the regression. Both CLI checks matched their renders at 2,160,000 frames. The −23 LUFS case needed no peak reduction, and the −16 LUFS case needed reduction. Both default-limit hosted calls failed with `LIMIT_EXCEEDED` naming `scratch_bytes` at `Program.master`. The 8 MiB apply case passed by rejecting the run and preserving the existing brief and revision. The existing CUE-237 through CUE-243 evals passed separately.
 
 The shared target processing and pass scratch reservations are implementation-writable in `packages/cue/internal/project/program_loudness.go`. The CLI spool and its cleanup are in `packages/cue/internal/project/program_artifact.go`, and the hosted working audio path is in `packages/cue/internal/project/program_master.go` and `packages/cue/internal/media/master.go`. Hosted scratch bookkeeping is in `packages/cue/internal/hosted/audio.go`.
+## Audit
+
+No findings; checked CUE-247
 ## Provenance
 
 - evals 2026-12-27T08:16:30.131012Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1556 failing=3 passing=1553
+- audit 2026-12-27T08:17:00.18388Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
