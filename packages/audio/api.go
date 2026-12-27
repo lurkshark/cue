@@ -1,6 +1,7 @@
 package audio
 
 import (
+	"github.com/lurkshark/cue/packages/audio/internal/limiter"
 	"github.com/lurkshark/cue/packages/audio/internal/loudness"
 	"github.com/lurkshark/cue/packages/audio/internal/resample"
 )
@@ -43,4 +44,13 @@ func (m *LoudnessMeter) Add(block [][2]float64) {
 // Result returns the measurements for the supplied audio.
 func (m *LoudnessMeter) Result() LoudnessResult {
 	return LoudnessResult(m.meter.Result())
+}
+
+// LimitTruePeak applies gainDB and a true peak ceiling to 48 kHz stereo.
+// Supply blocks in playback order, with left followed by right in each frame
+// and 1 representing full scale. It returns the program in the same frame
+// positions and the largest reduction from the requested gain, in dB. Gain,
+// ceiling, and samples must be finite, and the ceiling must be at most 0 dBTP.
+func LimitTruePeak(gainDB, ceilingDBTP float64, blocks ...[][2]float64) (frames [][2]float64, maxReductionDB float64, err error) {
+	return limiter.Apply(gainDB, ceilingDBTP, blocks)
 }

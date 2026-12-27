@@ -1,5 +1,7 @@
 ---
 module: audio
+phase: audit
+run: 20261227T055620-b7ad1431c0d4d7535c10145b
 ---
 
 ## Motivation
@@ -12,28 +14,28 @@ The `audio` package applies a gain and a true peak ceiling to stereo audio at 48
 
 ## Added
 
-### new:peak-ceiling
+### AUD-014
 After the requested gain, the true peak of the output MUST be at or below the ceiling, as this package measures it.
 
-### new:same-place
+### AUD-015
 Output MUST have the same frame count as the input, with every sound at its original position.
 
-### new:even-reduction
+### AUD-016
 Both channels MUST receive the same reduction at every frame, so sounds keep their place between left and right.
 
-### new:brief-reduction
+### AUD-017
 More than 500 ms away from any peak above the ceiling, output MUST be within 0.1 dB of the requested gain. If no peak is above the ceiling, the output is exactly the input times the gain.
 
-### new:clean-reduction
+### AUD-018
 A steady 100 Hz tone raised 6 dB above the ceiling MUST come out with less than 1% total harmonic distortion.
 
-### new:reported-reduction
+### AUD-019
 The reported reduction MUST match the largest one applied within 0.1 dB, and is zero when nothing was reduced.
 
-### new:limiter-blocks
+### AUD-020
 Output and the reported reduction MUST NOT depend on how the audio is divided into blocks.
 
-### new:invalid-limit
+### AUD-021
 A gain or ceiling that isn't finite, a ceiling above 0 dB, or a sample that isn't finite MUST return an error.
 
 ## Modified
@@ -42,8 +44,20 @@ A gain or ceiling that isn't finite, a ceiling above 0 dB, or a sample that isn'
 
 ## Decisions
 
+`audio.LimitTruePeak` accepts the ordered blocks of one program as variadic block arguments. It returns the complete output as one stereo frame slice, the maximum reduction in dB, and an error.
+
 ## Notes
 
 This change follows the one that adds loudness measurement, and uses the same true peak estimate.
 
 Look ahead a few milliseconds so the reduction starts before the peak. Aim slightly below the ceiling, because the caller rounds to PCM16 afterward.
+
+Fail-first verification with `CGO_ENABLED=0 go test ./packages/audio/evals -count=1 -v` compiled the evals and passed all existing AUD-001–AUD-013 tests. At least one test for each of AUD-014–AUD-021 failed at runtime. AUD-014–AUD-020 received zero frames for valid nonempty input, and AUD-021 accepted invalid arguments. The focused new-eval run also failed for every assigned ID after adding the exact-ceiling case to AUD-017. The sandbox required a temporary `GOCACHE`.
+
+`fireweed verify true-peak-limiter` passed the evals phase checks.
+
+The public facade delegates all new behavior to `packages/audio/internal/limiter/limiter.go`. The implementation phase can replace the placeholder there.
+## Provenance
+
+- evals 2026-12-27T06:01:25.418628Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=110 failing=19 passing=91
+
