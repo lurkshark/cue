@@ -1,5 +1,7 @@
 ---
 module: audio
+phase: audit
+run: 20261227T093404-dd0b60e9b1231626ca7b610d
 ---
 
 ## Motivation
@@ -12,7 +14,7 @@ Add a streaming trial meter to the audio facade for 48 kHz stereo blocks. It tak
 
 ## Added
 
-### new:loudness-trials
+### AUD-023
 The trial meter MUST return the same integrated loudness, including absence, as LoudnessMeter for the same frames. It MUST report excess exactly when a ceiling and a measured true peak are both present and the peak is strictly above that ceiling. Results MUST be independent of block boundaries.
 
 ## Modified
@@ -21,6 +23,17 @@ The trial meter MUST return the same integrated loudness, including absence, as 
 
 ## Decisions
 
+- `audio.NewLoudnessTrialMeter` takes a `*float64` ceiling in dBTP and returns an error for nonfinite values. `Add` consumes consecutive stereo blocks and allows the caller to reuse the block storage when it returns.
+- `Result` reports `IntegratedLUFS` as nil when absent and returns `PeakExceedsCeiling` as a boolean. Repeated reads describe the supplied prefix and leave the meter open for more blocks.
+
 ## Notes
 
 Test through the audio facade against full measurements, including silence, short input, exact equality, intersample peaks across blocks, final gaps and repeated result reads. Reuse existing gating and interpolation. Keep storage bounded apart from gate history. Skip peak work without a ceiling or after a known excess. For groups safely below the ceiling, a conservative bound on samples including the interpolation halo can avoid expensive convolution. See the limiter's group checks. Retain exact results near the threshold.
+
+- Fail-first evidence for AUD-023. `CGO_ENABLED=0 GOPROXY=off GOCACHE=/tmp/cue-trial-go-cache go test ./packages/audio/... -run '^Test_AUD_023_' -count=1 -v` compiled and ran. The stub returned absent integrated loudness for a complete window and varying-level programs. It missed a right-channel peak spanning a block boundary and the peak in a stream's final gap. It also accepted nonfinite ceilings.
+- `fireweed verify loudness-trials` passed in the evals phase. The prior audio evals passed with `-skip '^Test_AUD_023_'`. `go vet ./packages/audio/...` and `git diff --check` passed.
+- Implement the trial in the disposable `packages/audio/internal/loudness/trial_stub.go` or replace that file in the same package. The package can share gating in `meter.go` and use `packages/audio/internal/truepeak/truepeak.go` for existing interpolation.
+## Provenance
+
+- evals 2026-12-27T09:39:41.351659Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=141 failing=12 passing=129
+

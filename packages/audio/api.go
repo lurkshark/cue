@@ -46,6 +46,41 @@ func (m *LoudnessMeter) Result() LoudnessResult {
 	return LoudnessResult(m.meter.Result())
 }
 
+// LoudnessTrialMeter measures integrated loudness and checks an optional
+// true peak ceiling for a stream of 48 kHz stereo frames.
+type LoudnessTrialMeter struct {
+	meter *loudness.TrialMeter
+}
+
+// LoudnessTrialResult reports integrated LUFS, or nil when absent, and whether
+// a measured true peak strictly exceeds the supplied ceiling. The flag is
+// false when the ceiling or peak measurement is absent.
+type LoudnessTrialResult struct {
+	IntegratedLUFS     *float64
+	PeakExceedsCeiling bool
+}
+
+// NewLoudnessTrialMeter starts a trial with the given dBTP ceiling. It returns
+// an error for a nonfinite ceiling. Pass nil for integrated loudness alone.
+func NewLoudnessTrialMeter(ceilingDBTP *float64) (*LoudnessTrialMeter, error) {
+	meter, err := loudness.NewTrialMeter(ceilingDBTP)
+	if err != nil {
+		return nil, err
+	}
+	return &LoudnessTrialMeter{meter: meter}, nil
+}
+
+// Add consumes the next block of left-right sample pairs in playback order.
+// The caller may reuse the block's storage after Add returns.
+func (m *LoudnessTrialMeter) Add(block [][2]float64) {
+	m.meter.Add(block)
+}
+
+// Result returns the measurements so far and leaves the meter open for Add.
+func (m *LoudnessTrialMeter) Result() LoudnessTrialResult {
+	return LoudnessTrialResult(m.meter.Result())
+}
+
 // LimitTruePeak applies gainDB and a true peak ceiling to 48 kHz stereo.
 // Supply blocks in playback order, with left followed by right in each frame
 // and 1 representing full scale. It returns the program in the same frame
