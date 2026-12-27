@@ -2,8 +2,8 @@ agent:
     default: codex-gpt-6-2-sol-high
     commands:
         codex-gpt-6-2-sol-high:
-            - codex
-            - exec
+            - ./scripts/fireweed-codex
+            - '{prompt_file}'
             - --ephemeral
             - --ignore-user-config
             - -m
@@ -12,10 +12,9 @@ agent:
             - model_reasoning_effort="high"
             - -s
             - workspace-write
-            - '{prompt}'
         codex-gpt-6-3-astra-high:
-            - codex
-            - exec
+            - ./scripts/fireweed-codex
+            - '{prompt_file}'
             - --ephemeral
             - --ignore-user-config
             - -m
@@ -24,7 +23,6 @@ agent:
             - model_reasoning_effort="high"
             - -s
             - workspace-write
-            - '{prompt}'
         opencode-deepseek-v4-1-flash-high:
             - ./scripts/opencode
             - --standalone
