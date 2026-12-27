@@ -321,7 +321,7 @@ func Test_CUE_192_SubmitRetainsPlayableResultsWithoutReplacingSelectionsOrDecisi
 	}
 }
 
-func Test_CUE_192_BadResponsesNeverBecomeReadyOrReplaceExistingAudio(t *testing.T) {
+func Test_CUE_192_SubmitValidatesResponseBytesAndPreservesExistingAudio(t *testing.T) {
 	relay := openRouterRelay(t)
 	f, host := newSpendScene(t)
 	const limit = int64(1_000_000)
@@ -329,7 +329,7 @@ func Test_CUE_192_BadResponsesNeverBecomeReadyOrReplaceExistingAudio(t *testing.
 		spendBudget{limit: limit, available: limit})
 	local, _ := importReuseTake(t, &f.current, "01", "performance", "local-safety-copy", 4100)
 	before := host.call(t, "", "show", local.Ref)
-	for i, name := range []string{"wrong content type", "WAV labeled MP3", "invalid bytes", "silent MP3", "redirect", "interrupted body"} {
+	for i, name := range []string{"wrong content type", "missing content type", "WAV labeled MP3", "invalid bytes", "silent MP3", "redirect", "interrupted body"} {
 		t.Run(name, func(t *testing.T) {
 			// Keep each attempt distinguishable even when a prior response
 			// left an outstanding hold for its own request.
@@ -337,15 +337,18 @@ func Test_CUE_192_BadResponsesNeverBecomeReadyOrReplaceExistingAudio(t *testing.
 			f.writeScene(t)
 			quote := host.issuePerformance(t, f.current)
 			grant := grantOpenRouterQuote(t, host, f.current, quote, host.at.Add(30*time.Minute))
+			const generationID = "fixture-response-generation"
 			var calls atomic.Int64
 			transport := priceTransport(func(*http.Request) (*http.Response, error) {
-				response := openRouterAudioResponse(relay, "fixture-unusable-response")
+				response := openRouterAudioResponse(relay, generationID)
 				if calls.Add(1) > 1 {
 					return response, nil
 				}
 				switch name {
 				case "wrong content type":
 					response.Header.Set("Content-Type", "application/json")
+				case "missing content type":
+					response.Header.Del("Content-Type")
 				case "WAV labeled MP3":
 					response.Body = io.NopCloser(bytes.NewReader(pcm16WAV(reelRate, 1, []int16{2000, -2000})))
 				case "invalid bytes":
@@ -361,18 +364,28 @@ func Test_CUE_192_BadResponsesNeverBecomeReadyOrReplaceExistingAudio(t *testing.
 				}
 				return response, nil
 			})
-			rejected := callOpenRouter(t, host, quoteEvalOpenRouterKey, transport, "", "submit", quote.Quote, "--grant", grant.ID)
-			assertInterviewRejection(t, rejected)
+			result := callOpenRouter(t, host, quoteEvalOpenRouterKey, transport, "", "submit", quote.Quote, "--grant", grant.ID)
+			valid := name == "wrong content type" || name == "missing content type"
 			if calls.Load() != 1 {
-				t.Errorf("%s must be rejected after exactly one exchange, got %d calls and %s", name, calls.Load(), rejected.body)
+				t.Errorf("expected exactly one exchange, got %d calls and %s", calls.Load(), result.body)
+			}
+			if valid {
+				assertInterviewSuccess(t, result, f.current.Project)
+				f.current = result.projectIdentity
+			} else {
+				assertInterviewRejection(t, result)
 			}
 			count := 0
+			var requestTake string
 			for _, job := range readSubmitJobs(t, host.call(t, "", "jobs"), f.current) {
 				if job.Quote == quote.Quote {
 					count++
-					shown := readSubmitJob(t, host.call(t, "", "show", job.Ref), f.current)
-					if shown.Status == "" || shown.Status == "ready" || shown.Take != "" {
-						t.Errorf("%s must have a nonready attempt with no published take, got %+v", name, shown)
+					shown := host.playback.reopen(t, host.root, host.at, "show", job.Ref)
+					if valid {
+						ready := assertReadyOpenRouterJob(t, shown, f.current, job.Ref, quote, grant, generationID)
+						requestTake = assertOpenRouterTake(t, host, f.current, ready, "01", relay).Ref
+					} else if pending := readSubmitJob(t, shown, f.current); pending.Status == "" || pending.Status == "ready" || pending.Take != "" {
+						t.Errorf("%s must have a nonready attempt with no published take, got %+v", name, pending)
 					}
 				}
 			}
@@ -381,7 +394,10 @@ func Test_CUE_192_BadResponsesNeverBecomeReadyOrReplaceExistingAudio(t *testing.
 			}
 			check := host.call(t, "", "check", "01")
 			assertRecordingReport(t, f.current, "01", check, currentRecording("performance", local))
-			if row := readReuseJobs(t, f.current, check)["performance"]; row.RequestTake != "" || row.RequestStatus == "matched" {
+			row := readReuseJobs(t, f.current, check)["performance"]
+			if valid {
+				assertReuseJob(t, row, "matched", requestTake)
+			} else if row.RequestTake != "" || row.RequestStatus == "matched" {
 				t.Errorf("the failed response became reusable: %+v", row)
 			}
 			assertSubmitSnapshot(t, before, host.call(t, "", "show", local.Ref))

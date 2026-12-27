@@ -2,6 +2,8 @@
 bases:
     CUE-192: cde77308
 module: cue
+phase: audit
+run: 20261227T003022-fd5465b31a45bfd1117ee869
 ---
 
 ## Motivation
@@ -14,13 +16,13 @@ A director pays for a recording once and must be able to use it. Today, if anoth
 
 ## Added
 
-### new:keep-paid-bytes
+### CUE-213
 When a complete, verified recording arrives but the catalog cannot record it, Cue MUST keep its exact bytes, and its generation ID or the absence of one, with the job across restarts. Submit still fails and names the job. Once the catalog is usable, `recover JOB` MUST make the recording ready without a network call or another hold.
 
-### new:check-kept-bytes
+### CUE-214
 Recovery MUST reject a kept recording if its bytes, job or generation ID differ from what arrived, and leave the hold unchanged. A kept recording MUST NOT be playable, selected or reused before recovery succeeds.
 
-### new:catalog-busy
+### CUE-215
 When another process holds the catalog past the wait, a refused command MUST change nothing and return `CATALOG_BUSY` with a hint to retry it. A damaged or inaccessible catalog MUST return a different code. If a provider has already responded, submit reports the delivery failure and points to recovery instead.
 
 ## Modified
@@ -37,3 +39,18 @@ Persist a verified, nonsilent MP3 and receipt before marking ready. Judge a comp
 CUE-196 and CUE-197 still apply. A receipt that was committed and later removed or altered must not be repaired from a kept copy, so drop the kept copy once the catalog has recorded the delivery.
 
 A temporary SQLite trigger that rejects the delivery receipt reproduces the lost recording without waiting out the busy timeout. Use a real lock for the busy case. The "wrong content type" case in the CUE-192 eval changes from rejected to accepted.
+
+Fail-first run with `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_(192|213|214|215)_' -count=1 -v` used synthetic audio and an intercepted transport.
+
+- CUE-192 returned `OPENROUTER_INVALID_AUDIO` for valid MP3 bytes with a wrong or absent Content-Type. The invalid, silent, redirected, and interrupted response cases passed.
+- CUE-213 returned `RECORDING_RECOVERY_REQUIRED` in a fresh process after the receipt insert was refused, both with and without a generation ID.
+- CUE-214 lost the MP3 before the audio substitution could be injected. The job and generation ID cases refused recovery while the evidence differed. Restoring the original values still returned `RECORDING_RECOVERY_REQUIRED`.
+- CUE-215 returned `SOURCE_CATALOG_FAILED` for a real `SQLITE_BUSY`. The damaged and inaccessible catalog cases passed. When the lock followed the POST, submit reported the delivery failure and identified the recovery job. Recovery found no local receipt.
+
+The full module run passed 499 top-level tests and reproduced the five expected failures above. The Fireweed boundary check passed.
+
+Implementation locations are `packages/cue/internal/entry/provider_submission.go` for response reading, `packages/cue/internal/project/provider_delivery.go` for retention and recovery, and `packages/cue/internal/project/catalog.go` and `packages/cue/internal/entry/run.go` for catalog diagnostics. `packages/cue/internal/entry/openrouter_submit.go` handles the post-response delivery failure.
+## Provenance
+
+- evals 2026-12-27T00:39:22.256436Z agent=fireweed-codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1395 failing=13 passing=1382
+
