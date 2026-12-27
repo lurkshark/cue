@@ -90,6 +90,20 @@ func sceneSetLocation(o *object) (starlark.Value, error) {
 	})
 }
 
+func sceneSetDocument(o *object) (starlark.Value, error) {
+	return bindMutation(o, "set_document", func(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		var document starlark.Value
+		if err := starlark.UnpackArgs(b.Name(), args, kwargs, "document", &document); err != nil {
+			return nil, err
+		}
+		body, err := o.host.encodeInput(document)
+		if err != nil {
+			return nil, err
+		}
+		return starlark.None, o.host.working.SetSceneDocument(o.id, body)
+	})
+}
+
 func sceneSay(o *object) (starlark.Value, error) {
 	return bindMutation(o, "say", func(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 		var value starlark.Value
@@ -130,6 +144,32 @@ func scenePause(o *object) (starlark.Value, error) {
 
 func sceneScript(o *object) (starlark.Value, error) {
 	return relatedObject(o, "Script", o.id), nil
+}
+
+func scriptDocument(o *object) (starlark.Value, error) {
+	return bind(o, "document", func(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 0); err != nil {
+			return nil, err
+		}
+		scene, err := o.view().Scene(o.id)
+		if err != nil {
+			return nil, err
+		}
+		value, err := summaryValue(thread, scene.Document())
+		if err != nil {
+			return nil, err
+		}
+		// Empty lists are omitted on disk. Let a script append to either in a new draft.
+		doc := value.(*starlark.Dict)
+		for _, key := range []starlark.String{"cues", "turns"} {
+			if _, found, _ := doc.Get(key); !found {
+				if err := doc.SetKey(key, starlark.NewList(nil)); err != nil {
+					return nil, err
+				}
+			}
+		}
+		return doc, nil
+	})
 }
 
 func scriptSummary(o *object) (starlark.Value, error) {

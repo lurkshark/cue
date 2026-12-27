@@ -385,7 +385,7 @@ func saveStagedScene(tx *catalogTx, id, revision string, scene InspectionScene, 
 	if added && scene.placeholder {
 		return tx.appendScene(id, revision, scene.Source, scene.Draft, nil)
 	}
-	doc := sceneInput{SceneScript: scene.SceneScript, Source: scene.Source, Draft: scene.Draft}
+	doc := scene.Document()
 	if err := doc.validate(tx, scene.Ref, true); err != nil {
 		return err
 	}

@@ -26,6 +26,17 @@ type reportEncoder struct {
 	maxBytes int
 }
 
+func (e *execution) encodeInput(value starlark.Value) ([]byte, error) {
+	encoder := reportEncoder{deadline: e.deadline, maxBytes: e.remaining}
+	if err := encoder.value(value, 0); err != nil {
+		return nil, err
+	}
+	if err := e.debitCapture(int64(encoder.buf.Len())); err != nil {
+		return nil, err
+	}
+	return encoder.buf.Bytes(), nil
+}
+
 func (e *reportEncoder) appendJSON(text string) error {
 	if len(text) > e.maxBytes-e.buf.Len() {
 		return LimitError("snapshot bytes")

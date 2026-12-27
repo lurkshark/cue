@@ -96,21 +96,25 @@ type Scene struct {
 
 func (p *Project) AddScene(id, source string) (Identity, SceneSummary, error) {
 	doc := sceneInput{Source: source, Draft: true}
-	return p.writeScene(id, "", doc, nil)
+	return p.writeScene(id, "", doc, false)
 }
 
 func (p *Project) ImportScene(path, id, base string) (Identity, SceneSummary, error) {
 	if !catalogID.MatchString(id) {
 		return Identity{}, SceneSummary{}, invalidSceneID(id)
 	}
-	doc, script, err := readSceneInput(path)
+	body, err := readRegularFile(path)
+	if err != nil {
+		return Identity{}, SceneSummary{}, sceneProblem(ErrSceneFile, path, err.Error())
+	}
+	doc, err := decodeSceneInput(body, path)
 	if err != nil {
 		return Identity{}, SceneSummary{}, err
 	}
-	return p.writeScene(id, base, doc, &script)
+	return p.writeScene(id, base, doc, true)
 }
 
-func (p *Project) writeScene(id, base string, doc sceneInput, script *string) (Identity, SceneSummary, error) {
+func (p *Project) writeScene(id, base string, doc sceneInput, imported bool) (Identity, SceneSummary, error) {
 	if !catalogID.MatchString(id) {
 		return Identity{}, SceneSummary{}, invalidSceneID(id)
 	}
@@ -124,7 +128,7 @@ func (p *Project) writeScene(id, base string, doc sceneInput, script *string) (I
 		if err := checkSceneBase(summary.Ref, base, p.initial.Revision, false); err != nil {
 			return Identity{}, SceneSummary{}, err
 		}
-		if err := doc.validate(nil, summary.Ref, script != nil); err != nil {
+		if err := doc.validate(nil, summary.Ref, imported); err != nil {
 			return Identity{}, SceneSummary{}, err
 		}
 		tx, err = p.beginCatalog(catalogCreate)
@@ -142,38 +146,46 @@ func (p *Project) writeScene(id, base string, doc sceneInput, script *string) (I
 	if err != nil && !errors.Is(err, ErrSceneMissing) {
 		return Identity{}, SceneSummary{}, err
 	}
-	if err := checkSceneBase(summary.Ref, base, identity.Revision, script != nil && stored.script.Valid); err != nil {
+	if err := checkSceneBase(summary.Ref, base, identity.Revision, imported && stored.script.Valid); err != nil {
 		return Identity{}, SceneSummary{}, err
 	}
 	if stored.retired {
 		return Identity{}, SceneSummary{}, sceneProblem(ErrSceneRetired, summary.Ref, "restore the scene before editing it")
 	}
-	if exists && script == nil {
+	if exists && !imported {
 		return Identity{}, SceneSummary{}, sceneProblem(ErrSceneConflict, summary.Ref, "choose an unused scene ID")
 	}
-	if script != nil && stored.script.Valid && summary == stored.SceneSummary && *script == stored.script.String {
-		return identity, summary, doc.validate(tx, summary.Ref, true)
-	}
 	work := p.commandWork(tx, identity)
-	if err := work.stageDocument(id, doc, !exists, script == nil); err != nil {
+	scene := InspectionScene{Revision: identity.Revision, placeholder: !imported}
+	if err := work.stageDocument(id, scene, doc); err != nil {
 		return Identity{}, SceneSummary{}, err
+	}
+	if !exists {
+		work.edits.newScenes = append(work.edits.newScenes, id)
 	}
 	identity, err = work.saveCommand()
 	return identity, summary, err
 }
 
-func (w *WorkingCopy) stageDocument(id string, doc sceneInput, added, placeholder bool) error {
-	summary := SceneSummary{Ref: ScenePrefix + id, Source: doc.Source, Draft: doc.Draft}
-	if err := doc.validate(w.tx, summary.Ref, !placeholder); err != nil {
+func (w *WorkingCopy) SetSceneDocument(id string, body []byte) error {
+	scene, err := w.editableScene(id)
+	if err != nil {
 		return err
 	}
-	scene := InspectionScene{Scene: Scene{SceneSummary: summary, SceneScript: doc.SceneScript}, Revision: w.Revision, placeholder: placeholder}
-	w.edits.scenes[id] = scene
-	if added {
-		w.edits.newScenes = append(w.edits.newScenes, id)
+	doc, err := decodeSceneInput(body, scene.Ref)
+	if err != nil {
+		return err
 	}
-	w.approval = nil
-	return nil
+	return w.stageDocument(id, scene, doc)
+}
+
+func (w *WorkingCopy) stageDocument(id string, scene InspectionScene, doc sceneInput) error {
+	scene.SceneSummary = SceneSummary{Ref: ScenePrefix + id, Source: doc.Source, Draft: doc.Draft}
+	if err := doc.validateWithVoices(w.tx, scene.Ref, !scene.placeholder, w.edits.voices); err != nil {
+		return err
+	}
+	scene.SceneScript = doc.SceneScript
+	return w.stageScene(id, scene)
 }
 
 func (p *Project) ShowScene(ref, at string) (Identity, Scene, error) {

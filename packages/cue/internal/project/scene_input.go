@@ -15,28 +15,38 @@ type sceneInput struct {
 	Draft  bool   `json:"draft"`
 }
 
-func readSceneInput(path string) (sceneInput, string, error) {
-	body, err := readRegularFile(path)
-	if err != nil {
-		return sceneInput{}, "", sceneProblem(ErrSceneFile, path, err.Error())
-	}
+func (s Scene) Document() sceneInput {
+	return sceneInput{SceneScript: s.SceneScript, Source: s.Source, Draft: s.Draft}
+}
+
+func decodeSceneInput(body []byte, subject string) (sceneInput, error) {
 	if !utf8.Valid(body) {
-		return sceneInput{}, "", sceneProblem(ErrInvalidScene, path, "the file must be UTF-8")
+		return sceneInput{}, sceneProblem(ErrInvalidScene, subject, "the file must be UTF-8")
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	var doc *sceneInput
 	if err := dec.Decode(&doc); err != nil {
-		return sceneInput{}, "", sceneProblem(ErrInvalidScene, path, err.Error())
+		return sceneInput{}, sceneProblem(ErrInvalidScene, subject, err.Error())
 	}
 	if _, err := dec.Token(); doc == nil || err != io.EOF {
-		return sceneInput{}, "", sceneProblem(ErrInvalidScene, path, "expected a single JSON object")
+		return sceneInput{}, sceneProblem(ErrInvalidScene, subject, "expected a single JSON object")
 	}
-	script, err := json.Marshal(doc.SceneScript)
-	return *doc, string(script), err
+	// The stored script omits empty lists. Compare them the same way in previews.
+	if len(doc.Cues) == 0 {
+		doc.Cues = nil
+	}
+	if len(doc.Turns) == 0 {
+		doc.Turns = nil
+	}
+	return *doc, nil
 }
 
 func (doc sceneInput) validate(c *catalogTx, ref string, imported bool) error {
+	return doc.validateWithVoices(c, ref, imported, nil)
+}
+
+func (doc sceneInput) validateWithVoices(c *catalogTx, ref string, imported bool, staged map[string]Voice) error {
 	if doc.Source != "" || !doc.Draft || !imported {
 		if err := c.requireSceneSource(doc.Source); err != nil {
 			return err
@@ -59,7 +69,7 @@ func (doc sceneInput) validate(c *catalogTx, ref string, imported bool) error {
 		}
 		if cue.Kind == "dialogue" {
 			spoken[cue.ID] = true
-			if cue.Voice != "" && !voices[cue.Voice] {
+			if _, added := staged[cue.Voice]; !added && cue.Voice != "" && !voices[cue.Voice] {
 				if _, err := c.sceneVoice(cue.Voice); err != nil {
 					return err
 				}

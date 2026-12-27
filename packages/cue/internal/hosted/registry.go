@@ -130,6 +130,12 @@ c.propose()`, programPrerequisite, projectCandidate),
 		lookup("line", "id", "Line", "Find a dialogue cue by bare ID.",
 			`project.scene("01").line("opening")`, "Create scene 01 with a dialogue cue named opening.", sceneLine),
 		property("script", "Script", "The canonical scene script.", "project.scenes[0].script if project.scenes else None", "", sceneScript),
+		runMember("set_document", "set_document(document: dict)", "None",
+			"Replace the whole scene with a cue import scene document. Start with scene.script.document() to preserve other fields.",
+			`scene = project.scene("01")
+document = scene.script.document()
+document["beat"] = "Lina hears the call twice."
+scene.set_document(document)`, "Create an active scene 01.", sceneSetDocument),
 		runMember("set_location", "set_location(name: string, exterior: bool = False)", "None", "Stage the location name and exterior flag.",
 			`project.scene("01").set_location("office", exterior=False)`, "Create an active scene 01.", sceneSetLocation),
 		runMember("say", "say(voice: Voice, text: string, id: string, direction: string = \"\")", "None", "Append a dialogue cue and its delivery direction.",
@@ -142,7 +148,7 @@ c.propose()`, programPrerequisite, projectCandidate),
 		withUnits(runMember("pause", "pause(duration_ms: int, id: string)", "None", "Append a pause with a positive duration.",
 			`project.scene("01").pause(800, id="wait")`, "Create an active scene 01 with an unused cue ID wait.", scenePause), "milliseconds"),
 	}},
-	{"Script", []member{scriptSummaryMember()}},
+	{"Script", []member{scriptSummaryMember(), scriptDocumentMember()}},
 	{"Source", []member{
 		withPrerequisite(identity(`project.source("story").id`), "Import a source with ID story."),
 	}},
@@ -472,6 +478,13 @@ func withPrerequisite(m member, prerequisite string) member {
 
 func withUnits(m member, units string) member {
 	m.Units = units
+	return m
+}
+
+func scriptDocumentMember() member {
+	m := property("document", "dict", "Return a separate editable copy of the current cue import scene document, including staged edits.",
+		"project.scenes[0].script.document() if project.scenes else None", "milliseconds for start_ms and duration_ms", scriptDocument)
+	m.Signature = "document()"
 	return m
 }
 

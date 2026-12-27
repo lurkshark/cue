@@ -48,7 +48,7 @@ func (p *Project) exportDocumentBody(ref string) (Identity, []byte, error) {
 		if err != nil {
 			return Identity{}, nil, err
 		}
-		identity, doc = id, sceneInput{SceneScript: scene.SceneScript, Source: scene.Source, Draft: scene.Draft}
+		identity, doc = id, scene.Document()
 	case strings.HasPrefix(ref, VoicePrefix):
 		id, voice, err := p.ShowVoice(ref)
 		if err != nil {

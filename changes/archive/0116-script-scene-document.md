@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261227T225812-270036de2c6ef4b693b5e31e
 ---
 
@@ -40,6 +40,8 @@ scene.set_document(document)
 
 ## Decisions
 
+The script document includes empty lists for cues and turns so a script can append to either in a new draft. As in the stored JSON, an empty list and an omitted list describe the same scene.
+
 ## Notes
 
 Needs the change that moves scene commands onto the save path that scripts use, so both routes share one staging function. The producer rule for recorded scenes then applies to `set_document` with no extra work.
@@ -58,4 +60,5 @@ No findings; checked CUE-264, CUE-265, CUE-266
 
 - evals 2026-12-27T23:04:13.188790163Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1614 failing=6 passing=1608
 - audit 2026-12-27T23:04:32.461024944Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-27T23:09:18.457861066Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1614 failing=0 passing=1614
 

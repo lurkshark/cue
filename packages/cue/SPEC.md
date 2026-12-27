@@ -798,6 +798,15 @@ A producer's `regenerate` choice on an issue MUST also cover selecting its repla
 ### CUE-263
 Under consultative policy, commands and scripts MUST save these without a producer choice: edits to a scene with no selected recording, new scenes, voice cards and sounds, brief and title edits, voice cards that no recorded scene uses, the first recording selected for a job, and restoring a retired scene.
 
+### CUE-264
+`scene.script.document()` MUST return the scene's current document, including staged edits, in the shape `cue import scene` accepts. Saving it as JSON and importing it changes nothing. Changing the returned dict has no effect until the script passes it to `set_document`.
+
+### CUE-265
+`scene.set_document(document)` MUST replace the scene's whole document. Applying it saves the same scene as `cue import scene` with the same JSON. Later reads, the preview's impact and other staged edits in the run use the new document. An identical document stages no change.
+
+### CUE-266
+`set_document` MUST accept and refuse the same documents as `cue import scene`, with the same error code and the offending cue or field named. It also accepts voices added earlier in the run. A refused document or a retired scene fails the run and saves nothing.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1767,3 +1776,5 @@ Under consultative policy, commands and scripts MUST save these without a produc
 - mcp-listen: Return the command JSON without its terminal newline. Attach audio directly from the per-call playback writer so the server never follows arbitrary file URLs from project data.
 
 - recorded-scene-choice: Check the current cast and selected recordings in the write transaction. Notes leave the last verdict in force. A retake choice applies to the bound pair, including a named restoration when the original has a different script.
+
+- script-scene-document: The script document includes empty lists for cues and turns so a script can append to either in a new draft. As in the stored JSON, an empty list and an omitted list describe the same scene.
