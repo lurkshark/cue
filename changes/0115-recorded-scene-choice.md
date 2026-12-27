@@ -2,6 +2,8 @@
 bases:
     CUE-077: 8e7b4579
 module: cue
+phase: audit
+run: 20261227T224509-01d5674bfaf0cd11e2aebbf8
 ---
 
 ## Motivation
@@ -24,16 +26,16 @@ Repairs to performance audio, sound placement and the program keep their existin
 
 ## Added
 
-### new:recorded-scene-choice
+### CUE-260
 Under consultative policy, a command or script MUST refuse with `RUN_AUTHORITY_REQUIRED`, and change nothing, when it would do any of these without the producer's choice: change a recorded scene's document, a voice card it uses, its spoken readings or its strategy, replace its selected recording, or retire it. One edit that affects several recorded scenes needs a choice covering each of them.
 
-### new:scene-choice-scope
+### CUE-261
 The producer's choice is a current `revise` decision recorded with `--actor producer`. On `scene:ID` it MUST cover any edit to that scene. On `script:ID` it covers that scene's document and spoken readings. On `voice:ID` it covers that voice card in every scene. An agent's decision never counts. A decision stops counting once an edit changes what it was recorded against.
 
-### new:retake-choice-scope
+### CUE-262
 A producer's `regenerate` choice on an issue MUST also cover selecting its replacement recording, and switching back to the original, without a separate `revise` decision. Selecting any other recording, or editing the scene's document or voice cards for the retake, still needs one.
 
-### new:unrecorded-scene-edits
+### CUE-263
 Under consultative policy, commands and scripts MUST save these without a producer choice: edits to a scene with no selected recording, new scenes, voice cards and sounds, brief and title edits, voice cards that no recorded scene uses, the first recording selected for a job, and restoring a retired scene.
 
 ## Modified
@@ -64,3 +66,9 @@ After a `regenerate` choice, `cue next` asks for revised direction. Under consul
 A proposal can include these edits. `ApplyProposal` already runs the same authority check as a direct apply.
 
 Update the help for `decide`, `import scene`, `import voice`, `terms`, `takes` and `retire`.
+
+- Focused CUE-077 and CUE-260 through CUE-263 tests show command writes without a producer choice and blanket script refusals even for unrecorded work. The interleaved authority test now stages a change to a recorded scene. Implementation can use the working copy and approval view in internal/project, the glossary and recording switch transactions, and internal/entry diagnostics, help and handoff.
+## Provenance
+
+- evals 2026-12-27T22:49:18.684381834Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1608 failing=15 passing=1593
+
