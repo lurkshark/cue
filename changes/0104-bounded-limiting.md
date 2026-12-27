@@ -1,6 +1,6 @@
 ---
 module: audio
-phase: audit
+phase: impl
 run: 20261227T074750-584abba996448e2bf17f1c60
 ---
 
@@ -34,7 +34,11 @@ The caller will process a PCM spool in small blocks. Include uneven block divisi
 - The storage eval measures live heap with the stream open after a four-second warmup and again after 24 more seconds. It reuses one input block and discards emitted frames.
 - `fireweed verify bounded-limiting` accepted the fail-first evidence. The prior audio evals passed with `-skip '^Test_AUD_022_'`. `go vet ./packages/audio/...` and `git diff --check` passed.
 - Implementation can replace `packages/audio/internal/limiter/stream_stub.go` for streaming state, output and error handling, and edit `packages/audio/internal/limiter/limiter.go` to share the processing with the batch API. Both paths are in the disposable zone.
+## Audit
+
+No findings; checked AUD-022
 ## Provenance
 
 - evals 2026-12-27T07:53:26.175643Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=126 failing=14 passing=112
+- audit 2026-12-27T07:53:59.493168Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
