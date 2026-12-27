@@ -82,30 +82,37 @@ func (r Reel) WAVSize(frames int) int {
 	return wavHeader + frames*2*r.Channels
 }
 
-func (r Reel) ClipWAV(span ReelSlice) []byte {
+func (r Reel) ClipWAV(span ReelSlice) ([]byte, error) {
 	clip := r.clips[span.Clip]
-	wav := clip.window.WAVRange(clip.frames, span.Start-clip.start, span.End-clip.start, r.Rate, r.Channels, clip.mix)
+	wav, err := clip.window.WAVRange(clip.frames, span.Start-clip.start, span.End-clip.start, r.Rate, r.Channels, clip.mix)
+	if err != nil {
+		return nil, err
+	}
 	scalePreviewPCM(wav[wavHeader:], clip.gain)
-	return wav
+	return wav, nil
 }
 
-func (r Reel) WAV(start, end int) []byte {
+func (r Reel) WAV(start, end int) ([]byte, error) {
 	wav := make([]byte, wavHeader, r.WAVSize(end-start))
 	writeWAVHeader(wav, int64(end-start)*int64(2*r.Channels), r.Rate, r.Channels)
 	return r.appendPCM(wav, start, end)
 }
 
-func (r Reel) appendPCM(dst []byte, start, end int) []byte {
+func (r Reel) appendPCM(dst []byte, start, end int) ([]byte, error) {
 	bytesPerFrame := 2 * r.Channels
 	for _, span := range r.Slices(start, end) {
 		dst = append(dst, make([]byte, (span.Start-start)*bytesPerFrame)...)
 		clip := r.clips[span.Clip]
 		offset := len(dst)
-		dst = clip.window.appendPCM(dst, clip.frames, span.Start-clip.start, span.End-clip.start, r.Rate, r.Channels, clip.mix)
+		var err error
+		dst, err = clip.window.appendPCM(dst, clip.frames, span.Start-clip.start, span.End-clip.start, r.Rate, r.Channels, clip.mix)
+		if err != nil {
+			return nil, err
+		}
 		scalePreviewPCM(dst[offset:], clip.gain)
 		start = span.End
 	}
-	return append(dst, make([]byte, (end-start)*bytesPerFrame)...)
+	return append(dst, make([]byte, (end-start)*bytesPerFrame)...), nil
 }
 
 func (r Reel) WriteWAV(out io.Writer) error {
@@ -121,7 +128,11 @@ func (r Reel) WriteWAV(out io.Writer) error {
 	}
 	pcm := make([]byte, 0, blockFrames*2*r.Channels)
 	for start := 0; start < r.Frames; start += blockFrames {
-		pcm = r.appendPCM(pcm[:0], start, min(start+blockFrames, r.Frames))
+		var err error
+		pcm, err = r.appendPCM(pcm[:0], start, min(start+blockFrames, r.Frames))
+		if err != nil {
+			return err
+		}
 		if _, err := out.Write(pcm); err != nil {
 			return err
 		}
@@ -135,10 +146,13 @@ type PreviewLevels struct {
 }
 
 // MatchGain peak-matches the full compact excerpt to -6 dBFS.
-func (r Reel) MatchGain(index int) float64 {
-	peak, _ := r.clipPeak(r.clips[index], func() error { return nil })
+func (r Reel) MatchGain(index int) (float64, error) {
+	peak, err := r.clipPeak(r.clips[index], func() error { return nil })
+	if err != nil {
+		return 0, err
+	}
 	gain, _ := matchedGain(peak)
-	return gain
+	return gain, nil
 }
 
 func (r Reel) clipPeak(clip reelClip, check func() error) (int, error) {
@@ -150,7 +164,11 @@ func (r Reel) clipPeak(clip reelClip, check func() error) (int, error) {
 			return 0, err
 		}
 		end := min(start+blockFrames, clip.end-clip.start)
-		pcm = clip.window.appendPCM(pcm[:0], clip.frames, start, end, r.Rate, r.Channels, clip.mix)
+		var err error
+		pcm, err = clip.window.appendPCM(pcm[:0], clip.frames, start, end, r.Rate, r.Channels, clip.mix)
+		if err != nil {
+			return 0, err
+		}
 		peak = max(peak, pcmPeak(pcm))
 	}
 	return peak, nil

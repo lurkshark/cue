@@ -272,7 +272,11 @@ func (c Comparison) Audio(reserve func(int64) error, check func() error) (Audio,
 		if err := check(); err != nil {
 			return Audio{}, err
 		}
-		a.pcm = c.Reel.appendPCM(a.pcm, start, min(start+block, c.Frames))
+		var err error
+		a.pcm, err = c.Reel.appendPCM(a.pcm, start, min(start+block, c.Frames))
+		if err != nil {
+			return Audio{}, err
+		}
 	}
 	digest, err := a.WAVDigest(check)
 	a.source.Digest = digest

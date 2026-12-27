@@ -252,7 +252,10 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 		if !fitsListenBudget(req.budget, result, 0) {
 			return nil, listenSizeError()
 		}
-		wav := window.WAV(end-start, result.SampleRate, result.Channels, result.MixMethod)
+		wav, err := window.WAV(end-start, result.SampleRate, result.Channels, result.MixMethod)
+		if err != nil {
+			return nil, audioError(req.file, err)
+		}
 		return writeListenWAV(result, wav)
 	}
 	return inlineListen(req, result, window, handles)
@@ -295,7 +298,10 @@ func inlineListen(req listenRequest, result listenResult, window media.Window, h
 			return handles.issue(req, result)
 		}
 	}
-	wav := window.WAV(result.EndFrame-result.StartFrame, result.SampleRate, result.Channels, result.MixMethod)
+	wav, err := window.WAV(result.EndFrame-result.StartFrame, result.SampleRate, result.Channels, result.MixMethod)
+	if err != nil {
+		return nil, audioError(req.file, err)
+	}
 	result.AudioURL += base64.StdEncoding.EncodeToString(wav)
 	return result, nil
 }

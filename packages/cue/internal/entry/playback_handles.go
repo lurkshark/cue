@@ -276,7 +276,10 @@ func (h audioHandles) export(req listenRequest) (any, *commandError) {
 		result.NextArgs = nil
 	}
 	result.Path = req.output
-	wav := window.WAVRange(frames, start, end, result.SampleRate, result.Channels, mix)
+	wav, err := window.WAVRange(frames, start, end, result.SampleRate, result.Channels, mix)
+	if err != nil {
+		return nil, audioError(req.file, err)
+	}
 	return writeListenWAV(result, wav)
 }
 

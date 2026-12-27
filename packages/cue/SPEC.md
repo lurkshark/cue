@@ -1,5 +1,6 @@
 ---
-depends_on: []
+depends_on:
+    - audio
 id_prefix: CUE
 name: cue
 ---
@@ -706,6 +707,15 @@ When an MP3 states its encoder delay and padding, Cue MUST leave both out everyw
 
 ### CUE-233
 When an MP3 doesn't state its delay and padding, or states values that don't fit its length, Cue MUST decode the whole file as before and report both trim fields as null.
+
+### CUE-234
+Playback, mixes and renders of a source at another rate MUST keep tones up to 90% of half the lower rate within 0.5 dB, and MUST keep false tones at least 70 dB below a tone recorded at half of full scale.
+
+### CUE-235
+In compact 16 kHz playback, a tone at 9 kHz or higher in the source MUST be at least 70 dB below its original level.
+
+### CUE-236
+When conversion pushes a loud sample past the PCM16 range, Cue MUST use the nearest value in range. The sample never wraps to the opposite sign.
 
 ## Decisions
 

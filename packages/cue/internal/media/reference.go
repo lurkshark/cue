@@ -30,7 +30,7 @@ func (w Window) WriteStereoSelection(out io.Writer, frames int64) error {
 	if !slices.ContainsFunc(w.pcm, nonzeroByte) {
 		return ErrSilentAudio
 	}
-	const channels, blockFrames = 2, 16384
+	const channels = 2
 	const maxFrames = (math.MaxUint32 - (wavHeader - 8)) / (2 * channels)
 	if frames > maxFrames*w.SampleRate/StereoRate {
 		return ErrWAVTooLarge
@@ -41,11 +41,15 @@ func (w Window) WriteStereoSelection(out io.Writer, frames int64) error {
 	if _, err := out.Write(header[:]); err != nil {
 		return err
 	}
-	pcm := make([]byte, 0, blockFrames*2*channels)
+	pcm := make([]byte, 0, resampleBlockFrames*2*channels)
 	var signal bool
-	for start := 0; start < total; start += blockFrames {
-		end := min(start+blockFrames, total)
-		pcm = w.appendPCM(pcm[:0], frames, start, end, StereoRate, channels, "")
+	for start := 0; start < total; start += resampleBlockFrames {
+		end := min(start+resampleBlockFrames, total)
+		var err error
+		pcm, err = w.appendPCM(pcm[:0], frames, start, end, StereoRate, channels, "")
+		if err != nil {
+			return err
+		}
 		signal = signal || slices.ContainsFunc(pcm, nonzeroByte)
 		if _, err := out.Write(pcm); err != nil {
 			return err

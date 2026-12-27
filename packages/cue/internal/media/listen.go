@@ -8,12 +8,15 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+
+	"github.com/lurkshark/cue/packages/audio"
 )
 
 const (
-	CompactRate = 16000
-	StereoRate  = 48000
-	wavHeader   = 44
+	CompactRate         = 16000
+	StereoRate          = 48000
+	wavHeader           = 44
+	resampleBlockFrames = 16384
 )
 
 type Window struct {
@@ -122,13 +125,13 @@ func outputFrames(frames, sourceRate, rate int64) int64 {
 	return (frames*rate + sourceRate - 1) / sourceRate
 }
 
-func (w Window) WAV(frames int64, rate, channels int, mix string) []byte {
+func (w Window) WAV(frames int64, rate, channels int, mix string) ([]byte, error) {
 	return w.WAVRange(frames, 0, w.OutputFrames(frames, rate), rate, channels, mix)
 }
 
 // WAVRange uses output frame indices relative to this window's original
 // resampling origin, including when the selected range ends before the window.
-func (w Window) WAVRange(frames int64, start, end, rate, channels int, mix string) []byte {
+func (w Window) WAVRange(frames int64, start, end, rate, channels int, mix string) ([]byte, error) {
 	wav := make([]byte, wavHeader, wavHeader+(end-start)*2*channels)
 	writeWAVHeader(wav, int64(end-start)*int64(2*channels), rate, channels)
 	return w.appendPCM(wav, frames, start, end, rate, channels, mix)
@@ -146,18 +149,36 @@ func writeWAVHeader(wav []byte, dataSize int64, rate, channels int) {
 	binary.LittleEndian.PutUint32(wav[40:], uint32(dataSize))
 }
 
-func (w Window) appendPCM(dst []byte, frames int64, start, end, rate, channels int, mix string) []byte {
+func (w Window) appendPCM(dst []byte, frames int64, start, end, rate, channels int, mix string) ([]byte, error) {
 	if int64(rate) == w.SampleRate && channels == w.pcmChannels && (mix == "" || mix == "mono") {
-		return append(dst, w.pcm[start*2*channels:end*2*channels]...)
+		return append(dst, w.pcm[start*2*channels:end*2*channels]...), nil
 	}
-	for i := start; i < end; i++ {
-		for channel := range channels {
-			sample := w.resample(int64(i), frames, int64(rate), channel, mix)
-			pcm := int16(math.Round(sample))
-			dst = binary.LittleEndian.AppendUint16(dst, uint16(pcm))
+	frameBytes := 2 * channels
+	first := len(dst)
+	dst = append(dst, make([]byte, (end-start)*frameBytes)...)
+	pcm := dst[first:]
+	for from := start; from < end; {
+		to := min(from+resampleBlockFrames, end)
+		for channel := range min(channels, w.Channels) {
+			samples, err := w.resample(frames, int64(from), int64(to), int64(rate), channel, mix)
+			if err != nil {
+				return nil, err
+			}
+			if channels == 2 && w.Channels == 1 {
+				for i, sample := range samples {
+					value := uint32(quantizePCM16(sample))
+					binary.LittleEndian.PutUint32(pcm[4*i:], value|value<<16)
+				}
+			} else {
+				for i, sample := range samples {
+					binary.LittleEndian.PutUint16(pcm[frameBytes*i+2*channel:], quantizePCM16(sample))
+				}
+			}
 		}
+		pcm = pcm[(to-from)*frameBytes:]
+		from = to
 	}
-	return dst
+	return dst, nil
 }
 
 func (w Window) sample(frame int64, channel int) int {
@@ -165,35 +186,32 @@ func (w Window) sample(frame int64, channel int) int {
 	return int(int16(binary.LittleEndian.Uint16(w.pcm[offset:])))
 }
 
-func (w Window) mixedSample(frame int64, channel int, mix string) float64 {
-	switch mix {
-	case "average":
-		return float64(w.sample(frame, 0)+w.sample(frame, 1)) / 2
-	case "right":
-		return float64(w.sample(frame, 1))
-	default:
-		return float64(w.sample(frame, min(channel, w.Channels-1)))
+// resample addresses the output range on the window's full conversion clock.
+func (w Window) resample(frames, start, end, rate int64, channel int, mix string) ([]float64, error) {
+	if mix == "right" {
+		channel = 1
 	}
+	return audio.Resample(w.SampleRate, rate, frames, start, end, func(first int64, dst []float64) error {
+		if mix == "average" {
+			for i := range dst {
+				frame := first + int64(i)
+				dst[i] = float64(w.sample(frame, 0)+w.sample(frame, 1)) * 0.5
+			}
+		} else {
+			for i := range dst {
+				dst[i] = float64(w.sample(first+int64(i), channel))
+			}
+		}
+		return nil
+	})
 }
 
-func (w Window) resample(index, frames, rate int64, channel int, mix string) float64 {
-	// Use integer time units of 1/rate source frames, including at the tail.
-	start := index * w.SampleRate
-	frame, fraction := start/rate, start%rate
-	if w.SampleRate <= rate {
-		left := w.mixedSample(frame, channel, mix)
-		right := w.mixedSample(min(frame+1, frames-1), channel, mix)
-		return left + (right-left)*float64(fraction)/float64(rate)
-	}
-	// Average the source over each output sample period before decimating.
-	end := min(start+w.SampleRate, frames*rate)
-	var sum float64
-	for pos := start; pos < end; {
-		next := min((pos/rate+1)*rate, end)
-		sum += float64(next-pos) * w.mixedSample(pos/rate, channel, mix)
-		pos = next
-	}
-	return sum / float64(end-start)
+func clampPCM16(sample float64) float64 {
+	return min(32767, max(-32768, sample))
+}
+
+func quantizePCM16(sample float64) uint16 {
+	return uint16(int16(math.Round(clampPCM16(sample))))
 }
 
 func WriteWAV(path string, wav []byte) error {

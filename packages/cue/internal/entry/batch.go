@@ -287,7 +287,11 @@ func playBatchReel(p *project.Project, identity *project.Identity, sources map[s
 		}
 		if page == req.page {
 			describePage(end)
-			result.AudioURL = reelAudioURL(reel.WAV(start, end))
+			wav, err := reel.WAV(start, end)
+			if err != nil {
+				return nil, audioError(req.plan, err)
+			}
+			result.AudioURL = reelAudioURL(wav)
 			return result, nil
 		}
 		start = end

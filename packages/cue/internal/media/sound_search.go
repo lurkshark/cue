@@ -66,7 +66,10 @@ func soundSample(window Window, check func() error) (SoundSample, error) {
 func (s SoundSample) Search(source io.Reader, label string) (SoundSearch, error) {
 	var matches []SoundMatch
 	info, _, err := readAudio(source, label, func(input io.Reader, rate int64, channels, pcmChannels int) (int64, error) {
-		search := newSoundCorrelator(s, rate)
+		search, err := newSoundCorrelator(s, rate, nil)
+		if err != nil {
+			return 0, err
+		}
 		frames, err := search.scan(input, channels, pcmChannels)
 		matches = search.matches(rate, nil)
 		return frames, err
@@ -90,7 +93,7 @@ type soundCorrelator struct {
 	reserve                   func(int64) error
 }
 
-func newSoundCorrelator(sample SoundSample, rate int64) soundCorrelator {
+func newSoundCorrelator(sample SoundSample, rate int64, check func() error) (soundCorrelator, error) {
 	length := sample.window.OutputFrames(sample.window.Frames, int(rate))
 	size := max(8192, 1<<bits.Len(uint(2*length-1)))
 	search := soundCorrelator{
@@ -98,11 +101,22 @@ func newSoundCorrelator(sample SoundSample, rate int64) soundCorrelator {
 		template: make([]complex128, size), spectrum: make([]complex128, size),
 	}
 	var sum, rawEnergy float64
-	for i := range length {
-		value := sample.window.resample(int64(i), sample.window.Frames, rate, sample.channel, "")
-		search.template[length-1-i] = complex(value, 0)
-		sum += value
-		rawEnergy += value * value
+	for start := 0; start < length; start += resampleBlockFrames {
+		if check != nil {
+			if err := check(); err != nil {
+				return soundCorrelator{}, err
+			}
+		}
+		end := min(start+resampleBlockFrames, length)
+		converted, err := sample.window.resample(sample.window.Frames, int64(start), int64(end), rate, sample.channel, "")
+		if err != nil {
+			return soundCorrelator{}, err
+		}
+		for i, value := range converted {
+			search.template[length-1-start-i] = complex(value, 0)
+			sum += value
+			rawEnergy += value * value
+		}
 	}
 	mean := sum / float64(length)
 	// A constant sample has no mean-free shape. A raw correlation can still
@@ -120,7 +134,7 @@ func newSoundCorrelator(sample SoundSample, rate int64) soundCorrelator {
 		search.energy = rawEnergy
 	}
 	fft(search.template, search.roots)
-	return search
+	return search, nil
 }
 
 func (s *soundCorrelator) scan(input io.Reader, channels, pcmChannels int) (int64, error) {
@@ -277,7 +291,10 @@ func (s SoundSample) reelMatches(input io.Reader, target audioInfo, pcmChannels 
 	if err := reserve(int64(size) * 52); err != nil {
 		return nil, 0, err
 	}
-	search := newSoundCorrelator(s, target.SampleRate)
+	search, err := newSoundCorrelator(s, target.SampleRate, check)
+	if err != nil {
+		return nil, 0, err
+	}
 	search.reserve = reserve
 	frames, err := search.scan(checkedReader{input, check}, target.Channels, pcmChannels)
 	if err != nil {

@@ -18,7 +18,7 @@ func (p *Project) PrepareReviewAudio(source ReviewSource, span ReviewSpan) (wav 
 		return nil, "", ErrReviewPage
 	}
 	// The version identifies the compact format and conversion settings.
-	name := fmt.Sprintf("review-v1-%s-%d-%d-%d", source.Digest, source.SampleRate, span.StartFrame, span.EndFrame)
+	name := fmt.Sprintf("review-v2-%s-%d-%d-%d", source.Digest, source.SampleRate, span.StartFrame, span.EndFrame)
 	if wav, mix := p.readReviewAudio(name); wav != nil {
 		if err := p.verifyReviewSource(source); err != nil {
 			return nil, "", fmt.Errorf("%w: %w", ErrReviewSource, err)
@@ -39,7 +39,10 @@ func (p *Project) PrepareReviewAudio(source ReviewSource, span ReviewSpan) (wav 
 	}
 	frames := span.EndFrame - span.StartFrame
 	mix = window.MixMethod(frames)
-	wav = window.WAV(frames, media.CompactRate, 1, mix)
+	wav, err = window.WAV(frames, media.CompactRate, 1, mix)
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: %w", ErrReviewCache, err)
+	}
 	if err := p.saveReviewAudio(name, wav, mix); err != nil {
 		return nil, "", fmt.Errorf("%w: %w", ErrReviewCache, err)
 	}

@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261227T045941-528b45278fee71ee912cca03
 set:
     depends_on:
@@ -51,10 +51,16 @@ Fail-first verification ran offline with `CGO_ENABLED=0 go test ./packages/cue/e
 The existing offline suite passed with `CGO_ENABLED=0 go test ./... -skip '^Test_CUE_23[456]_' -count=1` using a writable temporary Go build cache. A separate fixture check through the public `audio` resampler recovered the matching sweep at 137 ms with a score above 0.99.
 
 The existing implementation files are writable in the next phase. `packages/cue/internal/media/listen.go` contains the old conversion and PCM16 encoding for CUE-234 through CUE-236. `audio_value.go`, `line_mix.go`, `sound_search.go`, and `reference.go` in the same directory contain the working-audio, line render, sound-search, and voice reference paths. `packages/cue/internal/project/program_cache.go` holds the dry renderer version.
+
+The implementation converts bounded ranges through the `audio` module and duplicates converted mono samples when encoding stereo. Both dry chapter and compact review caches use new versions. Line rendering limits conversion overshoots before gain and crossfades and still checks the resulting mix for overload.
+
+The CUE-234 through CUE-236 evals, the `audio` module evals, and `fireweed verify clean-resampling` passed with CGO and module downloads disabled. A temporary Go overlay extended the layered `set_layers` fixture to five minutes. The commit completed under the default script limit and its master digest matched the independently rendered master stem.
+
 ## Provenance
 
 - evals 2026-12-27T05:08:35.022178Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1505 failing=16 passing=1489
 - audit 2026-12-27T05:09:08.571609Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-27T05:17:19.468659Z agent=sh fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1505 failing=0 passing=1505
 
 ## Audit
 

@@ -126,7 +126,7 @@ func (m LineMix) Render(out io.Writer) (MixLevels, error) {
 			return levels, err
 		}
 	}
-	const blockFrames = 4096
+	const blockFrames = resampleBlockFrames
 	var signal [blockFrames]float64
 	var pcm [2 * blockFrames]byte
 	first := 0
@@ -141,7 +141,9 @@ func (m LineMix) Render(out io.Writer) (MixLevels, error) {
 		samples := signal[:end-start]
 		clear(samples)
 		for i := first; i < len(m.parts) && m.parts[i].OutputStart < end; i++ {
-			m.parts[i].addSamples(samples, start, end)
+			if err := m.parts[i].addSamples(samples, start, end); err != nil {
+				return levels, err
+			}
 		}
 		for i, sample := range samples {
 			level := math.Abs(sample) / 32768
@@ -153,8 +155,7 @@ func (m LineMix) Render(out io.Writer) (MixLevels, error) {
 				}
 			}
 			if out != nil {
-				encoded := int16(min(32767, max(-32768, math.Round(sample))))
-				binary.LittleEndian.PutUint16(pcm[2*i:], uint16(encoded))
+				binary.LittleEndian.PutUint16(pcm[2*i:], quantizePCM16(sample))
 			}
 		}
 		if out != nil {
@@ -167,10 +168,16 @@ func (m LineMix) Render(out io.Writer) (MixLevels, error) {
 	return levels, nil
 }
 
-func (p lineMixPart) addSamples(samples []float64, start, end int64) {
-	sourceFrames := p.SourceEnd - p.SourceStart
+func (p lineMixPart) addSamples(samples []float64, start, end int64) error {
+	first := max(start, p.OutputStart)
+	last := min(end, p.OutputEnd)
+	converted, err := p.window.resample(p.SourceEnd-p.SourceStart, first-p.OutputStart, last-p.OutputStart, LineMixRate, 0, p.mix)
+	if err != nil {
+		return err
+	}
 	fadeOutStart := p.OutputEnd - p.fadeOut
-	for frame := max(start, p.OutputStart); frame < min(end, p.OutputEnd); frame++ {
+	for i, sample := range converted {
+		frame := first + int64(i)
 		local := frame - p.OutputStart
 		gain := p.gain
 		if local < p.fadeIn {
@@ -180,6 +187,7 @@ func (p lineMixPart) addSamples(samples []float64, start, end int64) {
 			_, outgoing := overlapWeights(frame-fadeOutStart, p.fadeOut)
 			gain *= outgoing
 		}
-		samples[frame-start] += p.window.resample(local, sourceFrames, LineMixRate, 0, p.mix) * gain
+		samples[frame-start] += clampPCM16(sample) * gain
 	}
+	return nil
 }

@@ -129,12 +129,14 @@ func ReadWorkingAudio(source io.Reader, label string, expected ProbeResult, chec
 	if w.SampleRate != StereoRate || w.pcmChannels != 2 || w.Channels != 2 {
 		frames := w.OutputFrames(w.Frames, StereoRate)
 		pcm = make([]byte, 0, frames*StereoFrameBytes)
-		const blockFrames = 4096
-		for start := 0; start < frames; start += blockFrames {
+		for start := 0; start < frames; start += resampleBlockFrames {
 			if err := check(); err != nil {
 				return Audio{}, err
 			}
-			pcm = w.appendPCM(pcm, w.Frames, start, min(start+blockFrames, frames), StereoRate, 2, "")
+			pcm, err = w.appendPCM(pcm, w.Frames, start, min(start+resampleBlockFrames, frames), StereoRate, 2, "")
+			if err != nil {
+				return Audio{}, err
+			}
 		}
 	}
 	return Audio{pcm: pcm, source: info, sourceRef: label, stage: "raw"}, nil
@@ -219,7 +221,7 @@ func (a Audio) scale(multiplier func(frame int64) float64, reserve func(int64) e
 			input := int16(binary.LittleEndian.Uint16(a.pcm[offset:]))
 			sample := float64(input) * level
 			clipped = clipped || math.Abs(sample) > 32768
-			binary.LittleEndian.PutUint16(output.pcm[offset:], uint16(int16(min(32767, max(-32768, math.Round(sample))))))
+			binary.LittleEndian.PutUint16(output.pcm[offset:], quantizePCM16(sample))
 		}
 		if clipped {
 			if err := output.markClipped(frame, reserve); err != nil {

@@ -176,7 +176,11 @@ func recurringReel(args []string) (any, *commandError) {
 	if !fitsListenBudget(reelInlineLimit, result, base64.StdEncoding.EncodedLen(reel.WAVSize(reel.Frames))) {
 		return nil, recurringReelSizeError()
 	}
-	result.AudioURL = reelAudioURL(reel.WAV(0, reel.Frames))
+	wav, err := reel.WAV(0, reel.Frames)
+	if err != nil {
+		return nil, audioError(req.target, err)
+	}
+	result.AudioURL = reelAudioURL(wav)
 	return result, nil
 }
 

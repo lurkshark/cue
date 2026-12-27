@@ -269,7 +269,11 @@ func termReelPage(result termReelResult, reel media.Reel, index []reelIndexEntry
 		}
 		if page == number {
 			describePage(end)
-			result.AudioURL = reelAudioURL(reel.WAV(start, end))
+			wav, err := reel.WAV(start, end)
+			if err != nil {
+				return nil, audioError("term comparison", err)
+			}
+			result.AudioURL = reelAudioURL(wav)
 			return result, nil
 		}
 		start = end
