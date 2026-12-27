@@ -73,7 +73,36 @@ func (p *Interpolator) Add(frame [2]float64) float64 {
 		return 0
 	}
 
-	window := (*[peakTaps][2]float64)(p.samples[p.next:])
+	return GapPeak(p.samples[p.next:])
+}
+
+// GapPeak measures the gap after the first Radius frames in a window of
+// 2*Radius samples. Include zeros for any taps outside the program.
+func GapPeak(samples [][2]float64) float64 {
+	window := (*[peakTaps][2]float64)(samples)
+	peak := convolve(window)
+	if peak >= 0x1p-1010 {
+		return peak
+	}
+
+	var maximum float64
+	for _, frame := range window {
+		maximum = max(maximum, math.Abs(frame[0]), math.Abs(frame[1]))
+	}
+	if maximum == 0 || maximum >= 0x1p-970 {
+		return peak
+	}
+
+	// Avoid rounding every tap separately into the subnormal range. That
+	// rounding can make a one-ULP decrease in a sample raise a measured gap.
+	var scaled [peakTaps][2]float64
+	for i, frame := range window {
+		scaled[i] = [2]float64{frame[0] * 0x1p54, frame[1] * 0x1p54}
+	}
+	return convolve(&scaled) * 0x1p-54
+}
+
+func convolve(window *[peakTaps][2]float64) float64 {
 	var peak float64
 	for phase := range peakWeights {
 		weights := &peakWeights[phase]

@@ -73,6 +73,9 @@ Output and the reported reduction MUST NOT depend on how the audio is divided in
 ### AUD-021
 A gain or ceiling that isn't finite, a ceiling above 0 dB, or a sample that isn't finite MUST return an error.
 
+### AUD-022
+For valid inputs the streaming limiter MUST emit the same stereo frames in the same order and report the same maximum reduction as LimitTruePeak, independently of input block boundaries. It MUST process with bounded working storage and emit audio before more than two seconds of input accumulate, without requiring the caller to retain consumed input. A failure from the output consumer MUST stop processing and reach the caller.
+
 ## Decisions
 
 - band-limited-resampling: Output ranges use half-open frame indices. An empty range at any position through the output frame count returns zero samples.
@@ -88,3 +91,11 @@ A gain or ceiling that isn't finite, a ceiling above 0 dB, or a sample that isn'
 - measure-loudness: True peak uses 8× interpolation with zero padding at the input boundaries and measures from the first through the last supplied frame. `Result` leaves the stream open for further blocks.
 
 - true-peak-limiter: `audio.LimitTruePeak` accepts the ordered blocks of one program as variadic block arguments. It returns the complete output as one stereo frame slice, the maximum reduction in dB, and an error.
+
+- bounded-limiting: `audio.NewTruePeakLimiter` takes the gain, ceiling, and a synchronous output callback. `Add` takes consecutive blocks, and `Finish` sends remaining frames through the same callback and returns the maximum reduction.
+
+- bounded-limiting: Callback output blocks are valid for the duration of the callback. A callback error ends output for the stream and is returned by the `Add` or `Finish` call that encountered it.
+
+- bounded-limiting: The constructor rejects a nil callback. Invalid samples and callback errors are terminal, and later calls return the same error.
+
+- bounded-limiting: After a successful `Finish`, subsequent `Finish` calls return the recorded reduction and `Add` returns an error.
