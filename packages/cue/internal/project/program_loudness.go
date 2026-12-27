@@ -239,7 +239,7 @@ func roundMasterLoudness(value float64) float64 {
 	return math.Round(value*10)/10 + 0
 }
 
-func roundedLoudness(result audio.LoudnessResult) *ProgramLoudness {
+func roundedLoudness(result audio.LoudnessResult, truePeakCeiling *float64) *ProgramLoudness {
 	round := func(value *float64) *float64 {
 		if value == nil || math.IsNaN(*value) || math.IsInf(*value, 0) {
 			return nil
@@ -247,12 +247,18 @@ func roundedLoudness(result audio.LoudnessResult) *ProgramLoudness {
 		rounded := roundMasterLoudness(*value)
 		return &rounded
 	}
+	truePeak := round(result.TruePeakDBTP)
+	// Rounding to tenths can put a compliant peak above a fractional ceiling.
+	if truePeakCeiling != nil && truePeak != nil &&
+		*result.TruePeakDBTP <= *truePeakCeiling && *truePeak > *truePeakCeiling {
+		truePeak = result.TruePeakDBTP
+	}
 	return &ProgramLoudness{
 		IntegratedLUFS:   round(result.IntegratedLUFS),
 		MaxMomentaryLUFS: round(result.MaxMomentaryLUFS),
 		MaxShortTermLUFS: round(result.MaxShortTermLUFS),
 		RangeLU:          round(result.RangeLU),
-		TruePeakDBTP:     round(result.TruePeakDBTP),
+		TruePeakDBTP:     truePeak,
 	}
 }
 
@@ -265,12 +271,17 @@ type programLoudnessMeter struct {
 	frame    int64
 	block    [1024][2]float64
 
-	partial      [media.StereoFrameBytes]byte
-	partialBytes int
+	truePeakCeiling *float64
+	partial         [media.StereoFrameBytes]byte
+	partialBytes    int
 }
 
-func newProgramLoudnessMeter(chapters []ProgramChapter) *programLoudnessMeter {
-	return &programLoudnessMeter{chapters: chapters, active: make(map[*ProgramChapter]*audio.LoudnessMeter)}
+func newProgramLoudnessMeter(chapters []ProgramChapter, truePeakCeiling *float64) *programLoudnessMeter {
+	return &programLoudnessMeter{
+		chapters:        chapters,
+		active:          make(map[*ProgramChapter]*audio.LoudnessMeter),
+		truePeakCeiling: truePeakCeiling,
+	}
 }
 
 func (m *programLoudnessMeter) Write(pcm []byte) (int, error) {
@@ -319,7 +330,7 @@ func (m *programLoudnessMeter) addPCM(pcm []byte) {
 		if chapter.EndFrame <= end {
 			chapter.Loudness = &ProgramLoudness{}
 			if meter != nil {
-				chapter.Loudness = roundedLoudness(meter.Result())
+				chapter.Loudness = roundedLoudness(meter.Result(), m.truePeakCeiling)
 				delete(m.active, chapter)
 			}
 			finished++
@@ -329,16 +340,10 @@ func (m *programLoudnessMeter) addPCM(pcm []byte) {
 	m.frame = end
 }
 
-func (m *programLoudnessMeter) finish(ceiling *float64) *ProgramLoudness {
+func (m *programLoudnessMeter) finish() *ProgramLoudness {
 	// Empty chapters at EOF may not have touched any PCM block.
 	for i := range m.chapters {
 		m.chapters[i].Loudness = &ProgramLoudness{}
 	}
-	result := m.master.Result()
-	report := roundedLoudness(result)
-	if ceiling != nil && report.TruePeakDBTP != nil && *report.TruePeakDBTP > *ceiling {
-		// Rounding to tenths can put a compliant peak above a fractional ceiling.
-		report.TruePeakDBTP = result.TruePeakDBTP
-	}
-	return report
+	return roundedLoudness(m.master.Result(), m.truePeakCeiling)
 }

@@ -201,12 +201,12 @@ func (s *programSpool) writeMaster(w io.Writer) error {
 }
 
 func (s *programSpool) writeMeasuredMaster(w io.Writer) error {
-	meters := newProgramLoudnessMeter(s.manifest.Chapters)
+	meters := newProgramLoudnessMeter(s.manifest.Chapters, s.manifest.TruePeakDBTP)
 	pcm := io.NewSectionReader(s.pcm, 0, s.manifest.Frames*media.StereoFrameBytes)
 	if err := media.WriteStereoWAV(w, s.manifest.Frames, io.TeeReader(pcm, meters)); err != nil {
 		return err
 	}
-	s.manifest.Loudness = meters.finish(s.manifest.TruePeakDBTP)
+	s.manifest.Loudness = meters.finish()
 	return nil
 }
 
