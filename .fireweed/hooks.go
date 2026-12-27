@@ -13,9 +13,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 type testCase struct {
@@ -46,6 +49,9 @@ type module struct {
 	} `json:"zones"`
 }
 
+// go test -list also prints a summary line for each package.
+var testName = regexp.MustCompile(`^(Test|Example|Fuzz)`)
+
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: hooks.go eval <module-dir> <report> | boundaries")
@@ -70,50 +76,57 @@ func main() {
 }
 
 func eval(dir, report string) error {
-	cmd := exec.Command("go", "test", "-json", "./"+filepath.ToSlash(filepath.Clean(dir))+"/...")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	runErr := cmd.Run()
+	runs := runTests("./" + filepath.ToSlash(filepath.Clean(dir)) + "/...")
 	var suite testSuite
+	var stdout, stderr bytes.Buffer
+	var runErr error
 	index := map[string]int{}
 	logs := map[string]string{}
 	finished := map[string]bool{}
 	packageFailed := map[string]bool{}
 	packageHasFailure := map[string]bool{}
-	dec := json.NewDecoder(&stdout)
-	for {
-		var event testEvent
-		if err := dec.Decode(&event); err != nil {
-			break
+	for _, run := range runs {
+		stdout.Write(run.stdout.Bytes())
+		stderr.Write(run.stderr.Bytes())
+		if run.err != nil {
+			runErr = run.err
 		}
-		if event.Test == "" {
-			if event.Output != "" {
-				fmt.Print(event.Output)
+		// Each process has its own event stream, so damage to one leaves the others readable.
+		dec := json.NewDecoder(&run.stdout)
+		for {
+			var event testEvent
+			if err := dec.Decode(&event); err != nil {
+				break
 			}
-			if event.Action == "fail" {
-				packageFailed[event.Package] = true
-			}
-			continue
-		}
-		key := event.Package + "/" + event.Test
-		if event.Action == "run" {
-			index[key] = len(suite.Cases)
-			suite.Cases = append(suite.Cases, testCase{Name: event.Test, Classname: event.Package, Time: "0"})
-		}
-		logs[key] += event.Output
-		if i, ok := index[key]; ok {
-			switch event.Action {
-			case "pass", "fail", "skip":
-				finished[key] = true
-				suite.Cases[i].Time = strconv.FormatFloat(event.Elapsed, 'f', -1, 64)
-				if event.Action == "fail" {
-					detail := logs[key]
-					suite.Cases[i].Failure = &detail
-					packageHasFailure[event.Package] = true
+			if event.Test == "" {
+				if event.Output != "" {
+					fmt.Print(event.Output)
 				}
-				if event.Action == "skip" {
-					detail := logs[key]
-					suite.Cases[i].Skipped = &detail
+				if event.Action == "fail" {
+					packageFailed[event.Package] = true
+				}
+				continue
+			}
+			key := event.Package + "/" + event.Test
+			if event.Action == "run" {
+				index[key] = len(suite.Cases)
+				suite.Cases = append(suite.Cases, testCase{Name: event.Test, Classname: event.Package, Time: "0"})
+			}
+			logs[key] += event.Output
+			if i, ok := index[key]; ok {
+				switch event.Action {
+				case "pass", "fail", "skip":
+					finished[key] = true
+					suite.Cases[i].Time = strconv.FormatFloat(event.Elapsed, 'f', -1, 64)
+					if event.Action == "fail" {
+						detail := logs[key]
+						suite.Cases[i].Failure = &detail
+						packageHasFailure[event.Package] = true
+					}
+					if event.Action == "skip" {
+						detail := logs[key]
+						suite.Cases[i].Skipped = &detail
+					}
 				}
 			}
 		}
@@ -152,6 +165,53 @@ func eval(dir, report string) error {
 		fmt.Fprint(os.Stderr, stderr.String())
 	}
 	return runErr
+}
+
+type testRun struct {
+	stdout, stderr bytes.Buffer
+	err            error
+}
+
+// runTests splits the top-level tests among up to four concurrent go test
+// processes. If the tests cannot be listed, as after a compile failure, one
+// ordinary run reports the reason.
+func runTests(packages string) []*testRun {
+	var names []string
+	if listed, err := exec.Command("go", "test", "-list", ".", packages).Output(); err == nil {
+		seen := map[string]bool{}
+		for _, name := range strings.Fields(string(listed)) {
+			if testName.MatchString(name) && !seen[name] {
+				seen[name] = true
+				names = append(names, name)
+			}
+		}
+	}
+	shards := make([][]string, min(4, runtime.NumCPU(), len(names)))
+	for i, name := range names {
+		shards[i%len(shards)] = append(shards[i%len(shards)], name)
+	}
+	if len(shards) == 0 {
+		shards = [][]string{nil}
+	}
+	runs := make([]*testRun, len(shards))
+	var wait sync.WaitGroup
+	for i, shard := range shards {
+		args := []string{"test", "-json"}
+		if len(shard) > 0 {
+			args = append(args, "-run", "^("+strings.Join(shard, "|")+")$")
+		}
+		run := &testRun{}
+		runs[i] = run
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			cmd := exec.Command("go", append(args, packages)...)
+			cmd.Stdout, cmd.Stderr = &run.stdout, &run.stderr
+			run.err = cmd.Run()
+		}()
+	}
+	wait.Wait()
+	return runs
 }
 
 func hasFailure(cases []testCase) bool {

@@ -638,7 +638,7 @@ Defer installing and dispatching local models through Cue. The local sound test 
 
 ### Remote work
 
-Scripts can prepare local quotes. The host issues spending grants through a separate trusted channel. A grant specifies scope, permitted provider and attachments, amount, and expiry. Submission checks the frozen request, current authority, cache, and available funds. Persist the request identity and reservation before sending. A second process cannot spend the same balance or resubmit an outstanding job.
+Scripts can prepare local quotes. The host issues spending grants through a separate command. A trusted channel that authenticates the producer is deferred, so a grant is the agent's report of the producer's decision, and the enforceable limit is a spending cap set at the provider. A grant specifies scope, permitted provider and attachments, amount, and expiry. Submission checks the frozen request, current authority, cache, and available funds. Persist the request identity and reservation before sending. A second process cannot spend the same balance or resubmit an outstanding job.
 
 An ambiguous timeout retains the hold and requires reconciliation. Retry safe status and billing reads. A local budget controls submissions. The final provider charge can exceed a reservation. Expose estimates, outstanding holds, confirmed charges, and overruns separately. Committing a local edit never triggers paid regeneration.
 

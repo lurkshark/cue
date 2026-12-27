@@ -1,57 +1,49 @@
 # Cue
 
-Cue helps an agent turn a story into a radio drama. The [design](cue-design.md) describes the experience. The [Fireweed queue](changes/) defines the rebuild in 86 ordered changes with 212 testable requirements. This branch starts with a Go command boundary, a disposable stub and [original audio fixtures](testdata/radio/README.md). The initial binary deliberately exits with status 2.
+Cue is a command-line tool that lets an agent produce radio drama: multi-speaker dialogue, sound effects, ambience and music. The agent imports a story, casts voices, orders authorized recordings, listens, fixes, mixes and delivers. The [design](cue-design.md) describes the experience and [SYSTEM.md](SYSTEM.md) is the product contract.
 
-## Goal for the coding agent
+## Build and try it
 
-> Complete the Cue rebuild from the entire authored Fireweed queue in this checkout. Follow the controller instructions below. Work through every change in order, including fail-first evals, audit and implementation. Recover from interruptions and keep going across milestones. Use only offline audio and simulated provider requests. Finish when scripts/check-parity.sh passes and report the two delivery journeys, verification evidence and any remaining limitations.
-
-## Verifying the completed rebuild
-
-Use a full clone with the `origin/dev/cue-rebuild-base` remote-tracking branch. From the repository root, run both checks with Go 1.26 and Fireweed 0.3.1.
+Cue needs Go 1.26. It has no Python or FFmpeg dependency.
 
 ```sh
 export CGO_ENABLED=0
+go build -o bin/cue .
+bin/cue help workflows
+bin/cue init my-play
+bin/cue --project my-play next
+```
+
+Every command prints one JSON object. `next` reports the most useful next step, and `next_args` gives the arguments for a follow-up command. `cue help TOPIC` and `cue COMMAND --help` work without a project.
+
+## Spending
+
+Only `cue submit` places a paid order. It needs `OPENROUTER_API_KEY` or `FAL_KEY`, a project budget, a quote and a grant. `cue prices`, `cue poll` and `cue sync-cost` also contact a provider, without ordering anything.
+
+The agent running Cue can set the budget and issue the grant itself, and Cue cannot check that a producer agreed. **Set a spending cap on the provider account before you give an agent a key.** Cue's budget guards against accidents. The provider's cap is the limit that holds.
+
+## Verify a checkout
+
+Use a full clone, because Fireweed checks the commits since the branch left `main`.
+
+```sh
+go install github.com/lurkshark/fireweed@v0.3.1
+export CGO_ENABLED=0
 unset OPENROUTER_API_KEY FAL_KEY
+go vet ./...
 fireweed ci
-scripts/check-parity.sh
 ```
 
-Keep `dev/cue-rebuild-base` at `66e91c1`. It joins the authored setup (`740eeaa`) and its squash on main (`d09060c`). All three have the same tree and the original 86 pending changes. This gives Fireweed one range containing every rebuild phase and subsequent merge. Starting from either setup alone would also include the other setup's initial commit, whose parent predates `fireweed.yaml`. Parity checks the exact baseline commit before comparing the original requirements with the active spec.
+All tests run offline with synthetic audio and simulated providers. CI runs the same checks.
 
-## Original controller instructions
+## Change behavior
 
-Use Go 1.26, Fireweed 0.3.1 and a configured Codex CLI for automatic phases. Work from a clean checkout of `dev/upfront-changes`. Preserve that branch as the baseline. On the first run only, create an execution branch from it.
+Cue is built with [Fireweed](https://github.com/lurkshark/fireweed). The requirements are in [packages/cue/SPEC.md](packages/cue/SPEC.md), and each change to them is a file in [changes](changes/). Finished changes move to `changes/archive`.
 
-```sh
-git switch -c dev/cue-parity-run dev/upfront-changes
-export CGO_ENABLED=0
-unset OPENROUTER_API_KEY FAL_KEY
-fireweed doctor --no-agent
-fireweed check
-fireweed status
-```
+1. Read the output of `fireweed playbook author-change`, then create a file with `fireweed new-change cue SLUG`.
+2. Run `fireweed stamp SLUG` if the change modifies or removes a requirement, then run `fireweed check`.
+3. Review the change file and merge it to `main`. Merging approves it.
+4. On a branch from the updated `main`, run `fireweed next`. It takes one approved change through evals, audit and implementation, using the agents in [fireweed.yaml](fireweed.yaml), and commits each phase. Run one controller at a time.
+5. If it stops, check `fireweed status` and `fireweed context SLUG`, fix the cause and run it again. Don't weaken an eval, skip a change or silence an audit finding to get past it.
 
-1. Read [SYSTEM.md](SYSTEM.md). Check `fireweed list` and `fireweed status`. The first eligible change is [production-root](changes/0001-production-root.md). The initial empty module spec grows as changes land. Use the active change for precise command syntax and acceptance criteria. The design also contains exploratory examples.
-2. Run `fireweed next` repeatedly. It starts or resumes one change, invokes configured Codex workers, verifies the phases and records the commits. Use `fireweed run --max 3` for bounded batches once the loop is reliable. These commands use real coding agents. Keep a single controller. Do not run them from a worker. Automatic workers require a host that allows Codex to start and write the checkout.
-3. After a stop or context reset, return to the same execution branch and worktree. Inspect Git status, Fireweed status, and `fireweed context SLUG` for held work. Preserve partial work. Follow the diagnostic and retry the same change. A blocked queue or a successful no-op is not completion. Do not skip changes, rewrite the baseline, copy code from other branches, weaken evals or silence a real audit finding.
-4. For manual execution use `fireweed start SLUG` only for a new eligible change. For each phase read its context and playbook, perform that step, run `fireweed verify` then `fireweed done`. Fireweed owns the phase commits. Keep the audit separate from implementation. If a genuine specification conflict prevents progress, report the exact change, diagnostic and smallest necessary correction.
-5. At each milestone run `fireweed ci` and exercise the new behavior through the binary. After the queue drains, run [scripts/check-parity.sh](scripts/check-parity.sh) from the repository root. It checks each original archive and requirement, coverage, history, clean tests, native and Linux builds and a CLI smoke test. Include the [end-to-end evals](changes/0086-delivery-audit.md) in the final report. After application, find each change under `changes/archive/`.
-
-## Milestones
-
-| Changes | What the director can demonstrate |
-| --- | --- |
-| 0001–0007 | Discover a nested project, resume intake, edit the bible, write scenes with a narrator or cast and retire or restore scenes. |
-| 0008–0020 | Ingest recordings, manage voice permissions, hear a bounded page, compare speakers and check words, tones and timing. |
-| 0021–0027 | Explain stale decisions, choose a remedy under policy, keep and compare alternate takes. |
-| 0028–0041 | Combine Starlark selections, fix Point Orra’s descending signal, audition alternatives and commit the exact choice after restart. |
-| 0042–0057 | Reuse sounds across rooms, time and duck layers, render stems, revise a stereo program and register a delivery. |
-| 0058–0064 | Reuse pinned recipes and treatments, carry pending choices into independent revisions and reproduce cold audio with a warm cache. |
-| 0065–0073 | Direct integrated Seed and layered Drama productions, compare request fingerprints, forecast a script, audition voices and terms. |
-| 0074–0083 | Exercise OpenRouter and queued fal delivery, local limits, cost reconciliation, recovery and deliberate retakes through fake transports. |
-| 0084–0086 | Resume with embedded help alone, independently verify the master and distinguish technical success from creative approval. |
-
-## Scope
-
-Parity means a director can do the work demonstrated in RadioGen. The new CLI uses project discovery or `--project`, explicit media imports, `issue` and `decide` for defects, and separate quotes, grants and submissions for recordings. The single-scene line editor is covered by change 0035. No historical project migration or exact flag compatibility is required. The design, changes and synthetic inputs stand alone. No prior checkout, production assets, API keys, dollar authorization or hosted audio service is needed to verify the rebuild.
+Setup files such as this one, `SYSTEM.md`, `fireweed.yaml` and the hooks are protected from workers. Commit changes to them directly.
