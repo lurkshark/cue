@@ -411,6 +411,7 @@ type recordingQuoteJob struct {
 	References     []seedReference `json:"references"`
 	RequestDigest  string          `json:"request_digest"`
 	RequestTake    string          `json:"request_take"`
+	Attempt        string          `json:"attempt"`
 	EstimateMicros *int64          `json:"estimate_micros"`
 	ReserveMicros  *int64          `json:"reserve_micros"`
 	Action         string          `json:"action"`

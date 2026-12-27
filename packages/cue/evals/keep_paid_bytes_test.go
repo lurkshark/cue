@@ -166,6 +166,12 @@ func newKeptDelivery(t *testing.T, generationID string) keptDeliveryFixture {
 func refuseDeliveryReceipt(t *testing.T, generationID string) keptDeliveryFixture {
 	t.Helper()
 	f := newKeptDelivery(t, generationID)
+	f.submitWithRefusedReceipt(t)
+	return f
+}
+
+func (f *keptDeliveryFixture) submitWithRefusedReceipt(t *testing.T) {
+	t.Helper()
 	result := f.submit(t, func() {
 		// Reservation has initialized the receipt table by the time Cue sends.
 		_, err := f.db.Exec(`CREATE TRIGGER eval_refuse_delivery_receipt BEFORE INSERT ON spend_delivery_receipts
@@ -175,7 +181,6 @@ func refuseDeliveryReceipt(t *testing.T, generationID string) keptDeliveryFixtur
 	_, err := f.db.Exec(`DROP TRIGGER eval_refuse_delivery_receipt`)
 	requireOK(t, err)
 	f.assertDeliveryFailure(t, result)
-	return f
 }
 
 func (f *keptDeliveryFixture) submit(t *testing.T, beforeResponse func()) commandResult {

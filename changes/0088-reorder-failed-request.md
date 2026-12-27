@@ -6,6 +6,8 @@ bases:
     CUE-194: "83016983"
     CUE-195: 86cce02e
 module: cue
+phase: audit
+run: 20261227T005715-83e12d28a98bd69ade002eb2
 ---
 
 ## Motivation
@@ -20,13 +22,13 @@ An attempt that has a generation ID can be stuck one step earlier. If the provid
 
 ## Added
 
-### new:reorder-settled-attempt
+### CUE-216
 Once a failed or uncertain attempt is settled and has no recoverable delivery, submitting its request with a new quote and an unused grant MUST place exactly one new order, subject to every usual pre-submission check. The settled attempt keeps its status and charge. Replaying its original quote or grant MUST return that attempt without a request.
 
-### new:estimate-pending-attempt
+### CUE-217
 When an unsettled attempt without a delivery already covers a job's exact request, estimate MUST report action `pending`, name that attempt and exclude the job from new quotes and totals. The attempt's own next action leads to polling, recovery or settlement.
 
-### new:charge-after-lookup
+### CUE-218
 When a completed `sync-cost` lookup finds no usable cost for a retained generation ID, `charge` MUST accept an explicitly verified amount for that job. Before such a lookup, or after an authentication or connection failure, `charge` MUST still refuse and point to `sync-cost`.
 
 ## Modified
@@ -50,3 +52,17 @@ On ambiguous timeout, transport error or invalid delivery, Cue MUST retain the a
 CUE-194 and CUE-195 only state when an attempt stops blocking. Their evals can already pass.
 
 A queued fal job is neither failed nor uncertain, so settling its charge early does not allow a second order. CUE-198 requires a failed lookup to leave the job's ledger row unchanged, so record the lookup outcome separately.
+
+The CGO-disabled fail-first evals use `cue.RunWith` with intercepted transports, fake credentials, and synthetic audio. CUE-194 and CUE-195 pass on the current implementation.
+
+- CUE-216 submits a fresh quote and grant after a confirmed zero charge on an HTTP 429 or a nonzero charge on a timed-out order. The current implementation returns the original job and sends zero POSTs. The queued fal and recoverable delivery controls pass.
+- CUE-217 gets `record` and a new quote for reserved, uncertain, rejected, and queued attempts. Priced pending rows also inflate the new estimate and reserve totals. The layered fixture checks both the original scene and another scene with the same sound request.
+- CUE-218 still returns `BILLING_LOOKUP_REQUIRED` for ready jobs after completed lookups with a null or malformed cost. For an uncertain job with a retained generation ID, it accepts a manual charge before lookup and after authentication or connection failure.
+
+The full Fireweed module eval hook passed 506 top-level tests and reproduced six expected top-level failures across CUE-216 through CUE-218. The Fireweed boundary check passed.
+
+Implementation can extend `packages/cue/internal/project/provider_submission.go` and `kept_delivery.go` for replay and recovery, `packages/cue/internal/project/recording_quotes.go` for pending estimates, and `packages/cue/internal/project/spend_settlement.go` with `packages/cue/internal/entry/spend_settlement.go` and `pending_billing.go` for durable lookup evidence. The public `api.go` already supports the command arguments and injected transport.
+## Provenance
+
+- evals 2026-12-27T01:07:14.791164Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1411 failing=13 passing=1398
+
