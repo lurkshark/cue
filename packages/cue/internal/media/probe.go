@@ -22,9 +22,11 @@ var (
 
 type ProbeResult struct {
 	audioInfo
-	Format        string  `json:"-"`
-	Peak          float64 `json:"peak"`
-	DownmixedPeak float64 `json:"downmixed_peak"`
+	Format          string  `json:"-"`
+	Peak            float64 `json:"peak"`
+	DownmixedPeak   float64 `json:"downmixed_peak"`
+	StartTrimFrames *int64  `json:"start_trim_frames"`
+	EndTrimFrames   *int64  `json:"end_trim_frames"`
 }
 
 type audioInfo struct {
@@ -33,6 +35,7 @@ type audioInfo struct {
 	Frames     int64  `json:"frames"`
 	DurationMS int64  `json:"duration_ms"`
 	Digest     string `json:"digest"`
+	trim       mp3Trim
 }
 
 func Probe(path string) (ProbeResult, error) {
@@ -56,6 +59,10 @@ func Inspect(source io.Reader, label string) (ProbeResult, error) {
 	}
 	result.audioInfo = info
 	result.Format = format
+	if info.trim.start != 0 {
+		result.StartTrimFrames = &info.trim.start
+		result.EndTrimFrames = &info.trim.end
+	}
 	return result, nil
 }
 

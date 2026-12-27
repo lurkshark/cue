@@ -78,7 +78,11 @@ func inspectMP3Frames(input *bufio.Reader) (audioInfo, error) {
 	if stream.expectedFrames == 0 {
 		return audioInfo{}, fmt.Errorf("%w: MP3 has no audio frames", ErrDecode)
 	}
-	return audioInfo{SampleRate: int64(stream.sampleRate), Channels: stream.channels, Frames: stream.expectedFrames}, nil
+	frames := stream.expectedFrames
+	if stream.trim.total() < frames {
+		frames -= stream.trim.total()
+	}
+	return audioInfo{SampleRate: int64(stream.sampleRate), Channels: stream.channels, Frames: frames}, nil
 }
 
 func (s AnalysisSource) Analyze(start, end, endMS int64) (SignalAnalysis, error) {

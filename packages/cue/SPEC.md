@@ -701,6 +701,12 @@ In a three-minute integrated scene, two short placed sounds at opposite ends MUS
 ### CUE-231
 Mixing a scene MUST count only the audio it holds at one time toward the 128 MiB scratch limit. A scene that still needs more returns the existing limit error and leaves no output.
 
+### CUE-232
+When an MP3 states its encoder delay and padding, Cue MUST leave both out everywhere it reads the file. Frame zero is the first frame given to the encoder, and the frame count equals the original count.
+
+### CUE-233
+When an MP3 doesn't state its delay and padding, or states values that don't fit its length, Cue MUST decode the whole file as before and report both trim fields as null.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.

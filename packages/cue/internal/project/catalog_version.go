@@ -14,7 +14,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-const catalogVersion = 1
+const catalogVersion = 2
 
 var (
 	ErrCatalogTooNew   = errors.New("project catalog is too new")
@@ -180,6 +180,20 @@ func (c *catalogTx) installCatalogSchema() error {
 	}
 	if err := c.ensureVoiceSamples(); err != nil {
 		return err
+	}
+	// Older catalogs retain their recorded extents. These columns are null
+	// until a take is measured with the gapless decoder at import.
+	for _, column := range []string{"start_trim_frames", "end_trim_frames"} {
+		var exists bool
+		if err := c.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('recording_takes') WHERE name = ?)`, column).
+			Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			if _, err := c.Exec(`ALTER TABLE recording_takes ADD COLUMN ` + column + ` INTEGER`); err != nil {
+				return err
+			}
+		}
 	}
 	_, err := c.ExecContext(c.ctx, fmt.Sprintf("PRAGMA user_version = %d", catalogVersion))
 	return err
