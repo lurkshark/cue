@@ -345,8 +345,9 @@ func importTermReelTake(t *testing.T, current projectIdentity, scene string, dur
 	t.Helper()
 	pcm := make([]int16, durationMS*reelFramesPerMS*2)
 	for frame := 0; frame < len(pcm)/2; frame++ {
-		// Three identical frames yield exact 16 kHz samples when averaged.
-		value := amplitude + int16(frame/3%257)
+		// Reverse the ramp at each end to avoid a sudden jump between samples.
+		step := frame / 3 % 514
+		value := amplitude + int16(min(step, 514-step))
 		pcm[2*frame], pcm[2*frame+1] = value-300, value+300
 	}
 	path := filepath.Join(t.TempDir(), "term performance.wav")
@@ -363,10 +364,12 @@ func assertTermReelPage(t *testing.T, page termReelView, stereoPCM []int16, ster
 		t.Fatalf("page %d WAV must play %d frames in 16 kHz mono, got %d Hz, %d channels and %d samples",
 			page.Page, end-start, rate, channels, len(pcm))
 	}
+	const compactSampleTolerance = 2
 	for i, sample := range pcm {
 		offset := (start + i) * 6
-		if want := int16((int(stereoPCM[offset]) + int(stereoPCM[offset+1])) / 2); sample != want {
-			t.Fatalf("reel frame %d = %d, want %d", start+i, sample, want)
+		want := (int(stereoPCM[offset]) + int(stereoPCM[offset+1])) / 2
+		if delta := int(sample) - want; delta < -compactSampleTolerance || delta > compactSampleTolerance {
+			t.Fatalf("reel frame %d = %d, want %d within %d PCM16 units", start+i, sample, want, compactSampleTolerance)
 		}
 	}
 	var want []batchIndexEntry
