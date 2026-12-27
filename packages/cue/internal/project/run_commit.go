@@ -214,7 +214,7 @@ func (c RunCommit) writeChanges(tx *catalogTx, interview Interview, repairs map[
 	if err := c.work.writeProgramEdit(tx, c.receipt); err != nil {
 		return err
 	}
-	if err := c.writeEdits(tx, interview); err != nil {
+	if err := c.work.writeEdits(tx, interview, c.identity.Revision); err != nil {
 		return err
 	}
 	if err := c.writePerformanceEdits(tx, repairs, published); err != nil {
@@ -277,9 +277,29 @@ func (c RunCommit) writePerformanceEdits(tx *catalogTx, repairs map[string][]rep
 	return nil
 }
 
-func (c RunCommit) writeEdits(tx *catalogTx, interview Interview) error {
-	w := c.work
+// Commands already hold the write transaction. They share the document
+// writer with scripts without creating a script retry receipt.
+func (p *Project) commandWork(tx *catalogTx, live Identity) *WorkingCopy {
+	return (&Inspection{Identity: live, project: p, tx: tx}).WorkingCopy()
+}
 
+func (w *WorkingCopy) saveCommand() (Identity, error) {
+	if !w.documentsChanged() {
+		return w.Identity, nil
+	}
+	interview, err := w.tx.interview()
+	if err != nil {
+		return Identity{}, err
+	}
+	next := w.Identity
+	next.Revision = newContentRevision()
+	if err := w.writeEdits(w.tx, interview, next.Revision); err != nil {
+		return Identity{}, err
+	}
+	return next, w.tx.Commit()
+}
+
+func (w *WorkingCopy) writeEdits(tx *catalogTx, interview Interview, revision string) error {
 	var interviewBody *string
 	if w.Title != w.base.Title {
 		interview.Answers["title"] = w.Title
@@ -297,7 +317,7 @@ func (c RunCommit) writeEdits(tx *catalogTx, interview Interview) error {
 	if err := tx.ensureSchema(); err != nil {
 		return err
 	}
-	if err := tx.insertRevision(c.identity.Revision, interviewBody); err != nil {
+	if err := tx.insertRevision(revision, interviewBody); err != nil {
 		return err
 	}
 	if w.edits.strategy != "" {
@@ -309,13 +329,13 @@ func (c RunCommit) writeEdits(tx *catalogTx, interview Interview) error {
 			if _, err := tx.Exec(strategyChangesSchema); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(`INSERT INTO strategy_changes (revision, strategy) VALUES (?, ?)`, c.identity.Revision, w.edits.strategy); err != nil {
+			if _, err := tx.Exec(`INSERT INTO strategy_changes (revision, strategy) VALUES (?, ?)`, revision, w.edits.strategy); err != nil {
 				return err
 			}
 		}
 	}
 	if w.edits.bible != nil {
-		if err := tx.saveBriefReplacement(c.identity.Revision, *w.edits.bible); err != nil {
+		if err := tx.saveBriefReplacement(revision, *w.edits.bible); err != nil {
 			return err
 		}
 	}
@@ -323,7 +343,7 @@ func (c RunCommit) writeEdits(tx *catalogTx, interview Interview) error {
 	existingVoices = slices.DeleteFunc(existingVoices, func(id string) bool { return slices.Contains(w.edits.newVoices, id) })
 	for _, id := range append(existingVoices, w.edits.newVoices...) {
 		voice := w.edits.voices[id]
-		voice.VoiceRevision = c.identity.Revision
+		voice.VoiceRevision = revision
 		if err := tx.saveVoice(id, voice); err != nil {
 			return err
 		}
@@ -337,25 +357,28 @@ func (c RunCommit) writeEdits(tx *catalogTx, interview Interview) error {
 		if slices.Contains(w.edits.newScenes, id) {
 			continue
 		}
-		if err := saveRunScene(tx, id, c.identity.Revision, w.edits.scenes[id], false); err != nil {
+		if err := saveStagedScene(tx, id, revision, w.edits.scenes[id], false); err != nil {
 			return err
 		}
 	}
 	for _, id := range w.edits.newScenes {
-		if err := saveRunScene(tx, id, c.identity.Revision, w.edits.scenes[id], true); err != nil {
+		if err := saveStagedScene(tx, id, revision, w.edits.scenes[id], true); err != nil {
 			return err
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(w.edits.membership)) {
 		event := w.edits.membership[id]
-		if err := tx.saveSceneMembership(id, c.identity.Revision, event.Action, event.Reason); err != nil {
+		if err := tx.saveSceneMembership(id, revision, event.Action, event.Reason); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func saveRunScene(tx *catalogTx, id, revision string, scene InspectionScene, added bool) error {
+func saveStagedScene(tx *catalogTx, id, revision string, scene InspectionScene, added bool) error {
+	if added && scene.placeholder {
+		return tx.appendScene(id, revision, scene.Source, scene.Draft, nil)
+	}
 	doc := sceneInput{SceneScript: scene.SceneScript, Source: scene.Source, Draft: scene.Draft}
 	if err := doc.validate(tx, scene.Ref, true); err != nil {
 		return err

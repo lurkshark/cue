@@ -151,27 +151,29 @@ func (p *Project) writeScene(id, base string, doc sceneInput, script *string) (I
 	if exists && script == nil {
 		return Identity{}, SceneSummary{}, sceneProblem(ErrSceneConflict, summary.Ref, "choose an unused scene ID")
 	}
-	if err := doc.validate(tx, summary.Ref, script != nil); err != nil {
-		return Identity{}, SceneSummary{}, err
-	}
 	if script != nil && stored.script.Valid && summary == stored.SceneSummary && *script == stored.script.String {
-		return identity, summary, nil
+		return identity, summary, doc.validate(tx, summary.Ref, true)
 	}
-	if err := tx.ensureSceneBook(); err != nil {
+	work := p.commandWork(tx, identity)
+	if err := work.stageDocument(id, doc, !exists, script == nil); err != nil {
 		return Identity{}, SceneSummary{}, err
 	}
-	if err := tx.recordRevision(&identity, nil); err != nil {
-		return Identity{}, SceneSummary{}, err
+	identity, err = work.saveCommand()
+	return identity, summary, err
+}
+
+func (w *WorkingCopy) stageDocument(id string, doc sceneInput, added, placeholder bool) error {
+	summary := SceneSummary{Ref: ScenePrefix + id, Source: doc.Source, Draft: doc.Draft}
+	if err := doc.validate(w.tx, summary.Ref, !placeholder); err != nil {
+		return err
 	}
-	if exists {
-		err = tx.saveSceneDocument(id, identity.Revision, doc.Source, doc.Draft, script)
-	} else {
-		err = tx.appendScene(id, identity.Revision, doc.Source, doc.Draft, script)
+	scene := InspectionScene{Scene: Scene{SceneSummary: summary, SceneScript: doc.SceneScript}, Revision: w.Revision, placeholder: placeholder}
+	w.edits.scenes[id] = scene
+	if added {
+		w.edits.newScenes = append(w.edits.newScenes, id)
 	}
-	if err != nil {
-		return Identity{}, SceneSummary{}, err
-	}
-	return identity, summary, tx.Commit()
+	w.approval = nil
+	return nil
 }
 
 func (p *Project) ShowScene(ref, at string) (Identity, Scene, error) {
@@ -236,16 +238,10 @@ func (p *Project) SetSceneRetired(ref, base, reason string, retire bool) (Identi
 	if err != nil {
 		return Identity{}, SceneSummary{}, err
 	}
-	if err := tx.ensureSceneBook(); err != nil {
-		return Identity{}, SceneSummary{}, err
-	}
-	if err := tx.recordRevision(&identity, nil); err != nil {
-		return Identity{}, SceneSummary{}, err
-	}
-	if err := tx.saveSceneMembership(id, identity.Revision, action, reason); err != nil {
-		return Identity{}, SceneSummary{}, err
-	}
-	return identity, scene.SceneSummary, tx.Commit()
+	work := p.commandWork(tx, identity)
+	work.stageMembership(id, action, reason)
+	identity, err = work.saveCommand()
+	return identity, scene.SceneSummary, err
 }
 
 func validateSceneReason(ref, reason string) error {

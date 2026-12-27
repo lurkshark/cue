@@ -93,19 +93,13 @@ func (p *Project) ImportVoice(path, id, base string) (Identity, VoiceSummary, er
 		return Identity{}, VoiceSummary{}, err
 	}
 
-	if err := tx.ensureSchema(); err != nil {
-		return Identity{}, VoiceSummary{}, err
-	}
-	if err := tx.recordRevision(&identity, nil); err != nil {
+	work := p.commandWork(tx, identity)
+	work.stageVoice(id, voice, errors.Is(err, sql.ErrNoRows))
+	identity, err = work.saveCommand()
+	if err != nil {
 		return Identity{}, VoiceSummary{}, err
 	}
 	voice.VoiceRevision = identity.Revision
-	if err := tx.saveVoice(id, voice); err != nil {
-		return Identity{}, VoiceSummary{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return Identity{}, VoiceSummary{}, err
-	}
 	return identity, voice.VoiceSummary, nil
 }
 
