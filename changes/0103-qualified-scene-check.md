@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261227T073053-a97f0810364dde9c02c93bf6
 ---
 
@@ -31,7 +31,11 @@ Exercise both a playable and a missing recording. Follow the actual suggested ar
 - The ordinary-scene handoff still opened its first review with a bare selector. The `check program` preview and `check program --audit` controls passed with a chapter named `program`.
 - Existing evals for CUE-018, CUE-028 through CUE-030, CUE-034, CUE-036, CUE-129, CUE-207, CUE-208, CUE-211, CUE-212, and CUE-237 passed.
 - The implementation can use `packages/cue/internal/entry/run.go` for scene selector dispatch and the recording check handoff, and `packages/cue/internal/entry/help.go` for the help entry.
+## Audit
+
+No findings; checked CUE-246
 ## Provenance
 
 - evals 2026-12-27T07:37:28.188041Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1552 failing=11 passing=1541
+- audit 2026-12-27T07:37:53.077027Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
