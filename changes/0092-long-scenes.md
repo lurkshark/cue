@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261227T040402-636de0a74ef9da6a9e22e90c
 ---
 
@@ -64,7 +64,11 @@ Generate the long recordings in the evals from a short repeating signal, and sha
 All new paths passed using a temporary Go overlay with six- and ten-second fixtures. `CGO_ENABLED=0 GOPROXY=off fireweed verify long-scenes` accepted the fail-first results. Only the new long-scene cases failed in the full Cue suite. The existing B02 case-count warnings were for CUE-005, CUE-013, CUE-018, CUE-060, CUE-117, and CUE-209. `go vet ./packages/cue/evals` and `git diff --check` passed.
 
 Implementation can use `packages/cue/internal/media/mix.go`, `dialogue_mix.go`, and `stems.go` for placement, dialogue, and stem processing. The command paths and artifact lifetimes are in `packages/cue/internal/project/layered_mix.go`, `mix.go`, `mix_artifact.go`, `program.go`, `layered_store.go`, and `placement_store.go`. Hosted staging and scratch accounting are in `packages/cue/internal/hosted/layered_mix.go`, `placements.go`, and `audio.go`. These files are implementation-writable, and the public entry points need no stubs.
+## Audit
+
+No findings; checked CUE-228, CUE-229, CUE-230, CUE-231
 ## Provenance
 
 - evals 2026-12-27T04:12:49.383488Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1481 failing=11 passing=1470
+- audit 2026-12-27T04:13:20.382626Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
