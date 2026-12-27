@@ -76,6 +76,9 @@ A gain or ceiling that isn't finite, a ceiling above 0 dB, or a sample that isn'
 ### AUD-022
 For valid inputs the streaming limiter MUST emit the same stereo frames in the same order and report the same maximum reduction as LimitTruePeak, independently of input block boundaries. It MUST process with bounded working storage and emit audio before more than two seconds of input accumulate, without requiring the caller to retain consumed input. A failure from the output consumer MUST stop processing and reach the caller.
 
+### AUD-023
+The trial meter MUST return the same integrated loudness, including absence, as LoudnessMeter for the same frames. It MUST report excess exactly when a ceiling and a measured true peak are both present and the peak is strictly above that ceiling. Results MUST be independent of block boundaries.
+
 ## Decisions
 
 - band-limited-resampling: Output ranges use half-open frame indices. An empty range at any position through the output frame count returns zero samples.
@@ -99,3 +102,7 @@ For valid inputs the streaming limiter MUST emit the same stereo frames in the s
 - bounded-limiting: The constructor rejects a nil callback. Invalid samples and callback errors are terminal, and later calls return the same error.
 
 - bounded-limiting: After a successful `Finish`, subsequent `Finish` calls return the recorded reduction and `Add` returns an error.
+
+- loudness-trials: `audio.NewLoudnessTrialMeter` takes a `*float64` ceiling in dBTP and returns an error for nonfinite values. `Add` consumes consecutive stereo blocks and allows the caller to reuse the block storage when it returns.
+
+- loudness-trials: `Result` reports `IntegratedLUFS` as nil when absent and returns `PeakExceedsCeiling` as a boolean. Repeated reads describe the supplied prefix and leave the meter open for more blocks.
