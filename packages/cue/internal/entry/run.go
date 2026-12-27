@@ -1370,7 +1370,9 @@ func projectError(err error) *commandError {
 	case errors.Is(err, project.ErrMixOverload):
 		return &commandError{Code: "MIX_OVERLOAD", Message: message, Hint: "Reduce gain or overlap in the overloaded mix. Check the mix again before rendering."}
 	case errors.Is(err, project.ErrInvalidMasterProfile):
-		return &commandError{Code: "INVALID_MASTER_PROFILE", Message: message, Hint: "Choose a finite gain with a finite multiplier or use the default gain of 0 dB. Set a finite peak ceiling of 0 dBFS or lower."}
+		return &commandError{Code: "INVALID_MASTER_PROFILE", Message: message, Hint: "Use a target from -40 to -5 LUFS with an optional ceiling from -9 to 0 dBTP, or use finite gain and sample peak settings with a ceiling of 0 dBFS or lower."}
+	case errors.Is(err, project.ErrLoudnessUnreachable):
+		return &commandError{Code: "LOUDNESS_UNREACHABLE", Message: message, Hint: "Choose a reachable target or check the duration and level of the selected audio before rendering again."}
 	case errors.Is(err, project.ErrMasterPeakLimit):
 		return &commandError{Code: "MASTER_PEAK_LIMIT", Message: message, Hint: "Reduce master gain until the encoded peak fits the requested ceiling, then render again."}
 	case errors.Is(err, project.ErrMixSelection):

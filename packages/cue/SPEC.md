@@ -726,6 +726,18 @@ A render that reuses saved audio MUST report the same `loudness` as one that byp
 ### CUE-239
 Loudness values MUST NOT block a check, render or publication, and MUST NOT change the audio.
 
+### CUE-240
+With a loudness target, the master MUST measure within 0.5 LU of the target and at or below the true peak ceiling, as its own `loudness` report shows. One gain applies to the whole program, so the balance between scenes stays the same except where a peak is reduced.
+
+### CUE-241
+If the target needs more than 6 dB of peak reduction, or the program is too short or quiet to measure, Cue MUST return `LOUDNESS_UNREACHABLE` and create no render. The message MUST state the loudest target that would work, or that the program can't be measured.
+
+### CUE-242
+Combining a loudness target with a gain or sample peak limit, giving a true peak without a target, a target outside -40 to -5, or a ceiling outside -9 to 0 MUST return `INVALID_MASTER_PROFILE`.
+
+### CUE-243
+The same inputs and target MUST give identical audio in a fresh process, in a script and in a cold check. Publishing records the target, and a different target is a different delivery.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1687,3 +1699,5 @@ Loudness values MUST NOT block a check, render or publication, and MUST NOT chan
 - loudness-report: `cue check program` accepts the same optional plan, gain and sample peak ceiling as `cue render program`. Its next action carries those arguments into render.
 
 - loudness-report: Loudness is saved with the render and excluded from artifact and delivery identities, so measuring an existing master does not create a second delivery for it.
+
+- loudness-target: The master loudness report retains extra true peak precision when rounding to tenths would display a compliant measurement above a fractional ceiling.

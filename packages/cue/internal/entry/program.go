@@ -20,7 +20,10 @@ func validProgramPath(args []string) bool {
 
 func parseProgramMasterArgs(args []string) ([]string, project.MasterProfile, *commandError) {
 	var profile project.MasterProfile
-	flags := map[string]*float64{"--gain-db": &profile.GainDB, "--peak-limit": &profile.PeakLimitDBFS}
+	flags := map[string]string{
+		"--gain-db": "gain_db", "--peak-limit": "peak_limit_dbfs",
+		"--loudness": "loudness_lufs", "--true-peak": "true_peak_dbtp",
+	}
 	var plan []string
 	for len(args) != 0 {
 		arg := args[0]
@@ -40,7 +43,9 @@ func parseProgramMasterArgs(args []string) ([]string, project.MasterProfile, *co
 		if err != nil {
 			return nil, profile, projectCommandError(project.InvalidMasterProfile(arg + " requires a finite number in decibels"))
 		}
-		*setting = value
+		if err := profile.Set(setting, value); err != nil {
+			return nil, profile, projectCommandError(err)
+		}
 		delete(flags, arg)
 		args = args[1:]
 	}

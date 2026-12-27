@@ -126,10 +126,25 @@ func (s *programSpool) prepare(view *Inspection, plan ProgramPlan, purpose progr
 	return nil
 }
 
-func (s *programSpool) master(profile MasterProfile, gain, ceiling float64) error {
-	// Canonicalize signed zero before hashing and storing the settings.
-	profile.GainDB += 0
-	profile.PeakLimitDBFS += 0
+func (s *programSpool) master(profile MasterProfile) error {
+	if profile.LoudnessLUFS != nil {
+		reader := io.NewSectionReader(s.pcm, 0, s.manifest.Frames*media.StereoFrameBytes)
+		pcm, measurements, err := masterLoudnessPCM(reader, s.manifest.Frames, profile, func(int64) error { return nil }, context.Background().Err)
+		if errors.Is(err, ErrLoudnessUnreachable) {
+			return err
+		}
+		if err == nil {
+			_, err = s.pcm.WriteAt(pcm, 0)
+		}
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+		}
+		s.manifest.MasterMeasurements = &measurements
+		s.manifest.Peak = measurements.PostPeak
+		s.recordMasterRange()
+		return nil
+	}
+	gain, ceiling := profile.levels()
 	s.manifest.MasterMeasurements = &MasterMeasurements{MasterProfile: profile}
 	if gain == 1 && ceiling == 1 && len(s.manifest.Transitions) == 0 && len(s.manifest.Placements) == 0 {
 		for _, chapter := range s.manifest.Chapters {
@@ -152,12 +167,16 @@ func (s *programSpool) master(profile MasterProfile, gain, ceiling float64) erro
 	}
 	s.manifest.PrePeak, s.manifest.PostPeak, s.manifest.Peak = pre, post, post
 	if gain != 1 {
-		s.cache.RecomputedRanges = slices.DeleteFunc(s.cache.RecomputedRanges, func(r ProgramCacheRange) bool {
-			return r.Scene == ""
-		})
-		s.cache.RecomputedRanges = append(s.cache.RecomputedRanges, ProgramCacheRange{ReviewSpan: ReviewSpan{EndFrame: s.manifest.Frames}})
+		s.recordMasterRange()
 	}
 	return nil
+}
+
+func (s *programSpool) recordMasterRange() {
+	s.cache.RecomputedRanges = slices.DeleteFunc(s.cache.RecomputedRanges, func(r ProgramCacheRange) bool {
+		return r.Scene == ""
+	})
+	s.cache.RecomputedRanges = append(s.cache.RecomputedRanges, ProgramCacheRange{ReviewSpan: ReviewSpan{EndFrame: s.manifest.Frames}})
 }
 
 func (s *programSpool) writeMaster(w io.Writer) error {
@@ -171,7 +190,7 @@ func (s *programSpool) writeMeasuredMaster(w io.Writer) error {
 	if err := media.WriteStereoWAV(w, s.manifest.Frames, io.TeeReader(pcm, meters)); err != nil {
 		return err
 	}
-	s.manifest.Loudness = meters.finish()
+	s.manifest.Loudness = meters.finish(s.manifest.TruePeakDBTP)
 	return nil
 }
 
@@ -182,7 +201,7 @@ func (s *programSpool) writeChapter(w io.Writer, chapter ProgramChapter) error {
 }
 
 func (p *Project) CheckProgram(plan *ProgramPlan, profile MasterProfile, cache ProgramCacheOptions) (Identity, ProgramManifest, ProgramCacheStats, error) {
-	gain, ceiling, err := profile.levels()
+	profile, err := profile.validated()
 	if err != nil {
 		return Identity{}, ProgramManifest{}, ProgramCacheStats{}, err
 	}
@@ -191,7 +210,7 @@ func (p *Project) CheckProgram(plan *ProgramPlan, profile MasterProfile, cache P
 		return Identity{}, ProgramManifest{}, ProgramCacheStats{}, err
 	}
 	defer spool.close()
-	if err := spool.master(profile, gain, ceiling); err != nil {
+	if err := spool.master(profile); err != nil {
 		return Identity{}, ProgramManifest{}, ProgramCacheStats{}, err
 	}
 
@@ -204,7 +223,7 @@ func (p *Project) CheckProgram(plan *ProgramPlan, profile MasterProfile, cache P
 }
 
 func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile, cache ProgramCacheOptions) (Identity, ProgramRender, ProgramCacheStats, error) {
-	gain, ceiling, err := profile.levels()
+	profile, err := profile.validated()
 	if err != nil {
 		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
@@ -213,7 +232,7 @@ func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile, cache 
 		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
 	defer spool.close()
-	if err := spool.master(profile, gain, ceiling); err != nil {
+	if err := spool.master(profile); err != nil {
 		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
 	staged := make(map[string]string)
