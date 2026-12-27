@@ -750,6 +750,9 @@ A qualified scene:ID passed to check MUST check that scene's recordings, includi
 ### CUE-247
 Under default host limits, project.program.master with a reachable loudness target MUST produce the same digest and frame count as render program on a 45-second stereo program, including when peaks need reduction. The corresponding program check MUST match the render. Target processing MUST respect lowered scratch limits and fail with LIMIT_EXCEEDED without committing a partial result when the required working audio cannot fit.
 
+### CUE-248
+For hosted strings and bytes, concatenating an empty value or repeating once in either operand order MUST preserve the value without charging another full copy against the memory budget when storage is shared. Operations that allocate copies MUST remain subject to the memory limit.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.

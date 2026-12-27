@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261227T084942-6e8e9c5f1028049a99cbfaec
 ---
 
@@ -30,10 +30,14 @@ Use small synthetic values under a reduced test budget through the hosted public
 Fail-first verification used `CGO_ENABLED=0 go test -count=1 -v ./packages/cue/evals -run 'Test_CUE_(225|226|227|244|248)_'` with an offline module cache and a writable Go build cache. All eight identity cases returned `LIMIT_EXCEEDED` for `memory_bytes`. Both unchanged-value baselines passed. The allocation controls rejected the smaller budget and returned the expected content with the larger budget. Existing CUE-225, CUE-226, CUE-227, and CUE-244 evals passed, including rollback checks.
 
 The implementation-writable file for the binary-operation memory checks is `packages/cue/internal/hosted/memory_syntax.go`.
+
+Implementation verification passed for CUE-225, CUE-226, CUE-227, CUE-244, and CUE-248, including all eight identity cases, the allocation controls, and rollback checks. Full `fireweed verify shared-text` passed with CGO disabled and Go module downloads disabled.
+
 ## Provenance
 
 - evals 2026-12-27T08:54:25.793376Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1571 failing=11 passing=1560
 - audit 2026-12-27T08:54:54.112127Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-27T09:01:36.206354Z agent=sh fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1571 failing=0 passing=1571
 
 ## Audit
 

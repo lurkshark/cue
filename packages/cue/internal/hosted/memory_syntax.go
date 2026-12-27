@@ -124,11 +124,11 @@ func (r checkedOperand) check(left starlark.Value) error {
 		switch left := left.(type) {
 		case starlark.String:
 			if right, ok := r.Value.(starlark.String); ok {
-				return r.memory.reserve(uint64(len(left)) + uint64(len(right)))
+				return r.memory.checkTextConcat(len(left), len(right))
 			}
 		case starlark.Bytes:
 			if right, ok := r.Value.(starlark.Bytes); ok {
-				return r.memory.reserve(uint64(len(left)) + uint64(len(right)))
+				return r.memory.checkTextConcat(len(left), len(right))
 			}
 		case starlark.Tuple:
 			if right, ok := r.Value.(starlark.Tuple); ok {
@@ -147,6 +147,14 @@ func (r checkedOperand) check(left starlark.Value) error {
 	return nil
 }
 
+func (m *memoryBudget) checkTextConcat(left, right int) error {
+	// Starlark uses Go string concatenation for both strings and bytes.
+	if left == 0 || right == 0 {
+		return m.reserve(0)
+	}
+	return m.reserve(uint64(left) + uint64(right))
+}
+
 func (m *memoryBudget) checkRepeat(seq, count starlark.Value) error {
 	if x, ok := seq.(starlark.Int); ok {
 		if y, integer := count.(starlark.Int); integer {
@@ -158,9 +166,14 @@ func (m *memoryBudget) checkRepeat(seq, count starlark.Value) error {
 	if !ok || n.Sign() <= 0 {
 		return nil
 	}
+	repeats, fitsUint64 := n.Uint64()
 	var unit uint64
 	switch seq.(type) {
 	case starlark.String, starlark.Bytes:
+		// strings.Repeat shares the input storage when the count is one.
+		if fitsUint64 && repeats == 1 {
+			return m.reserve(0)
+		}
 		unit = 1
 	case starlark.Tuple, *starlark.List:
 		unit = valueBytes
@@ -171,8 +184,7 @@ func (m *memoryBudget) checkRepeat(seq, count starlark.Value) error {
 	if length == 0 {
 		return nil
 	}
-	repeats, ok := n.Uint64()
-	if !ok || length > m.limit/unit {
+	if !fitsUint64 || length > m.limit/unit {
 		return m.fail()
 	}
 	return m.product(repeats, length*unit)
