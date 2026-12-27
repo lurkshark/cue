@@ -9,6 +9,11 @@ agent:
             - -c
             - &codex_prompt |
               awk -v file="$0" '
+                  /^# Evals$/ {
+                      print "Fireweed requires each finding on one line in this format:"
+                      print "- ID: \"exact spec clause\" — missing assertion"
+                      print "On a passing re-audit, include all changed IDs in Checked IDs, including prior passes."
+                  }
                   /^# (Other relevant files|Evals)$/ {
                       print "The remaining reference files are in " file ". Read only what your playbook allows."
                       exit
