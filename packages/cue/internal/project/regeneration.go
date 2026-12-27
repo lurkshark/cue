@@ -106,17 +106,21 @@ func (tx *catalogTx) regenerationForVersion(version string) (*Regeneration, erro
 	return &task, err
 }
 
-func (tx *catalogTx) regenerationAttempt(version string) (SpendAttempt, error) {
-	if !tx.hasRegenerationGrants {
+func (v *Inspection) regenerationAttempt(version string) (SpendAttempt, error) {
+	if !v.tx.hasRegenerationGrants {
 		return SpendAttempt{}, nil
 	}
-	attempt, err := scanSpendAttempt(tx.QueryRow(tx.spendAttemptQuery()+`
-		JOIN regeneration_grants g ON g.grant_id = a.grant_id
-		WHERE g.version = ? AND a.project_id = ? ORDER BY a.position LIMIT 1`, version, tx.projectID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return SpendAttempt{}, nil
+	attempts, err := v.tx.readSpendAttempts(` AND EXISTS (
+		SELECT 1 FROM regeneration_grants g WHERE g.grant_id = a.grant_id AND g.version = ?)`, []any{version})
+	if err != nil {
+		return SpendAttempt{}, err
 	}
-	return attempt, err
+	for _, attempt := range attempts {
+		if blocks, err := v.blocksNewSubmission(attempt); blocks || err != nil {
+			return attempt, err
+		}
+	}
+	return SpendAttempt{}, nil
 }
 
 // A purchase is scoped to the current resolution for this scene's performance.
@@ -160,7 +164,8 @@ func (p *Project) checkRegenerationOrder(tx *catalogTx, quote RecordingQuote) (*
 	if task.ReplacementTake != "" {
 		return nil, sceneProblem(ErrRegenerationOrder, subject, "compare the delivered retake before making another decision")
 	}
-	attempt, err := tx.regenerationAttempt(task.IssueVersion)
+	view := Inspection{project: p, tx: tx}
+	attempt, err := view.regenerationAttempt(task.IssueVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -252,7 +257,8 @@ func (p *Project) inspectRegeneration(tx *catalogTx, issue *Issue, now time.Time
 		return err
 	}
 	issue.Regeneration = task
-	task.Attempt, err = tx.regenerationAttempt(task.IssueVersion)
+	view := Inspection{Identity: Identity{Project: tx.projectID}, project: p, tx: tx}
+	task.Attempt, err = view.regenerationAttempt(task.IssueVersion)
 	if err != nil {
 		return err
 	}
@@ -261,7 +267,6 @@ func (p *Project) inspectRegeneration(tx *catalogTx, issue *Issue, now time.Time
 		task.RequestDigest, task.Grant = task.Attempt.RequestDigest, task.Attempt.Grant
 		task.IncrementalCostMicros = task.Attempt.ChargeMicros
 	} else if task.ReplacementTake == "" {
-		view := Inspection{Identity: Identity{Project: tx.projectID}, project: p, tx: tx}
 		digest, err := view.performanceRequest(scene)
 		if err != nil {
 			return err
@@ -305,6 +310,8 @@ func (v *Inspection) findRegenerationGrant(task *Regeneration, now time.Time) er
 	rows, err := v.tx.Query(`SELECT s.id, s.quote_id FROM spend_grants s
 		JOIN regeneration_grants g ON g.grant_id = s.id
 		WHERE g.version = ? AND s.project_id = ? AND s.request_digest = ? AND s.expires_at > ?
+		AND NOT EXISTS (SELECT 1 FROM spend_attempts a
+			WHERE a.project_id = s.project_id AND (a.quote_id = s.quote_id OR a.grant_id = s.id))
 		ORDER BY s.rowid DESC`, task.IssueVersion, v.Project, task.RequestDigest, now.UnixMilli())
 	if err != nil {
 		return err

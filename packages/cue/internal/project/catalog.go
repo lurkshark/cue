@@ -82,6 +82,7 @@ type catalogTx struct {
 	hasSpendDelivery      bool
 	hasFalQueue           bool
 	hasProviderRecordings bool
+	hasUnusableCosts      bool
 
 	hasReferenceProvenance bool
 }
@@ -139,8 +140,9 @@ func (p *Project) beginCatalogContext(ctx context.Context, mode catalogMode) (*c
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_submissions'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_delivery_receipts'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_fal_queue'),
-		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'provider_recording_takes')`).
-		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasRecordingReceipts, &c.hasPerformanceNames, &c.hasEditNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReferenceProvenance, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents, &c.hasRegenerations, &c.hasRegenerationGrants, &c.hasRunReceipts, &c.hasStrategyChanges, &c.hasStrategies, &c.hasPerformanceEdits, &c.hasProposals, &c.hasProposalReceipts, &c.hasSounds, &c.hasPlacementMixes, &c.hasTakeMarks, &c.hasRecipes, &c.hasRecordingQuotes, &c.hasPronunciationNotes, &c.hasSpendLedger, &c.hasSpendSubmissions, &c.hasSpendDelivery, &c.hasFalQueue, &c.hasProviderRecordings)
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'provider_recording_takes'),
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_unusable_costs')`).
+		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasRecordingReceipts, &c.hasPerformanceNames, &c.hasEditNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReferenceProvenance, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents, &c.hasRegenerations, &c.hasRegenerationGrants, &c.hasRunReceipts, &c.hasStrategyChanges, &c.hasStrategies, &c.hasPerformanceEdits, &c.hasProposals, &c.hasProposalReceipts, &c.hasSounds, &c.hasPlacementMixes, &c.hasTakeMarks, &c.hasRecipes, &c.hasRecordingQuotes, &c.hasPronunciationNotes, &c.hasSpendLedger, &c.hasSpendSubmissions, &c.hasSpendDelivery, &c.hasFalQueue, &c.hasProviderRecordings, &c.hasUnusableCosts)
 	if err != nil {
 		c.close()
 		return nil, err

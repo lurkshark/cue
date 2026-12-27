@@ -46,6 +46,18 @@ func keptDeliveryAudioName(receipt []byte) string {
 	return fmt.Sprintf("%x.mp3", sha256.Sum256(receipt))
 }
 
+func (p *Project) hasKeptDelivery(ref string) (bool, error) {
+	name := keptDeliveryDir(ref)
+	if name == "" {
+		return false, nil
+	}
+	_, err := p.metadata.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (p *Project) keepProviderResponse(sub ProviderSubmission, data []byte, digest string, generationID *string) error {
 	name := keptDeliveryDir(sub.Ref)
 	if name == "" {
@@ -95,15 +107,10 @@ func (p *Project) keepProviderResponse(sub ProviderSubmission, data []byte, dige
 
 func (v *Inspection) recordKeptDelivery(attempt *SpendAttempt) (bool, string, error) {
 	p, tx := v.project, v.tx
-	name := keptDeliveryDir(attempt.Ref)
-	if name == "" {
-		return false, "", nil
-	}
-	if _, err := p.metadata.Lstat(name); errors.Is(err, fs.ErrNotExist) {
-		return false, "", nil
-	} else if err != nil {
+	if kept, err := p.hasKeptDelivery(attempt.Ref); !kept || err != nil {
 		return false, "", err
 	}
+	name := keptDeliveryDir(attempt.Ref)
 	var hasReceipt, hasRecordedTable bool
 	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM spend_delivery_receipts WHERE ref = ?),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_recorded_deliveries')`, attempt.Ref).

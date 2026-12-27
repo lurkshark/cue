@@ -117,18 +117,13 @@ func reconcilePendingCosts(p *project.Project, pending []string, wait time.Durat
 				continue
 			}
 			lookupCtx, cancel := context.WithTimeout(ctx, billingDeadline)
-			micros, failure := fetchOpenRouterCost(lookupCtx, transport, key, ref, generationID)
+			_, _, recorded, failure := reconcileOpenRouterCost(lookupCtx, p, transport, key, ref, generationID)
 			cancel()
 			if failure != nil {
 				outcomes[ref] = billingOutcome{failure: failure.commandError}
 				if failure.retryable {
 					retry = append(retry, ref)
 				}
-				continue
-			}
-			_, _, recorded, err := p.ConfirmOpenRouterCost(ref, generationID, micros)
-			if err != nil {
-				outcomes[ref] = billingOutcome{failure: projectCommandError(err)}
 				continue
 			}
 			outcomes[ref] = billingOutcome{settled: recorded}

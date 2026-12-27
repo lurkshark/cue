@@ -349,15 +349,20 @@ func (v *Inspection) pendingProviderRecording(sceneID, job string) (SpendAttempt
 		if request.Job != job {
 			continue
 		}
-		attempt, err := scanSpendAttempt(v.tx.QueryRow(v.tx.spendAttemptQuery()+pending+
-			` AND s.provider = ? AND s.request_digest = ? AND EXISTS (
+		attempts, err := v.tx.readSpendAttempts(
+			` AND s.status = 'reserved' AND s.provider = ? AND s.request_digest = ? AND EXISTS (
 				SELECT 1 FROM recording_quotes q JOIN current_scenes c ON c.id = q.scene_id
-				WHERE q.id = a.quote_id AND q.project_id = a.project_id AND NOT c.retired)
-				ORDER BY a.position LIMIT 1`, v.Project, request.Via, request.RequestDigest))
-		if errors.Is(err, sql.ErrNoRows) {
-			return SpendAttempt{}, nil
+				WHERE q.id = a.quote_id AND q.project_id = a.project_id AND NOT c.retired)`,
+			[]any{request.Via, request.RequestDigest})
+		if err != nil {
+			return SpendAttempt{}, err
 		}
-		return attempt, err
+		for _, attempt := range attempts {
+			if blocks, err := v.blocksNewSubmission(attempt); blocks || err != nil {
+				return attempt, err
+			}
+		}
+		break
 	}
 	return SpendAttempt{}, nil
 }

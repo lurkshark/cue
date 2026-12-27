@@ -327,7 +327,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"estimate", []string{"cue [--project DIR] estimate SCENE [--unknown-rate]", "cue [--project DIR] estimate --script"},
-		"Estimate a scene to see fresh work, matching recordings, exact duplicates, and unresolved jobs. Fresh priced jobs receive offline quotes that expire after one hour. Use --unknown-rate to quote eligible fresh requests without a price. Those quotes require explicit acknowledgment and a positive reservation when issuing a grant. Use cue show QUOTE to check applicability. Use --script to forecast one recording pass for the active script in integer USD micros using an offline historical rate preset. Directed drafts can be priced before generation references or Fish Audio IDs are available. Review missing bindings and blocked jobs separately. When a job is unpriced, use the known subtotal until its direction is complete. Suggested holds are informational. Casting, tests, and retakes are excluded. Scene estimates link retained pronunciation evidence and suggest optional line tests for uncovered speakers.",
+		"Estimate a scene to see fresh work, matching recordings, exact duplicates, pending attempts, and unresolved jobs. Use cue show with the pending attempt's job reference to find its next action. Fresh priced jobs receive offline quotes that expire after one hour. Use --unknown-rate to quote eligible fresh requests without a price. Those quotes require explicit acknowledgment and a positive reservation when issuing a grant. Use cue show QUOTE to check applicability. Use --script to forecast one recording pass for the active script in integer USD micros using an offline historical rate preset. Directed drafts can be priced before generation references or Fish Audio IDs are available. Review missing bindings and blocked jobs separately. When a job is unpriced, use the known subtotal until its direction is complete. Suggested holds are informational. Casting, tests, and retakes are excluded. Scene estimates link retained pronunciation evidence and suggest optional line tests for uncovered speakers.",
 		[]string{"cue estimate scene:01", "cue estimate scene:01 --unknown-rate", "cue estimate --script"},
 	},
 	{
@@ -342,7 +342,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"submit", []string{submitUsage},
-		"Submit an OpenRouter or fal quote with its spending grant. New purchases require OPENROUTER_API_KEY or FAL_KEY for the quote's provider, current request inputs and generation permission, applicable producer authorization, available funds, and no unsettled provider costs without holds. Cue reuses a matching retained attempt or verified delivery. Follow next_args to poll a queued job or recover an interrupted order.",
+		"Submit an OpenRouter or fal quote with its spending grant. New purchases require OPENROUTER_API_KEY or FAL_KEY for the quote's provider, current request inputs and generation permission, applicable producer authorization, available funds, and no unsettled provider costs without holds. Cue reuses matching pending attempts and verified deliveries. Once a failed or uncertain job has a settled charge and no retained delivery, use a fresh quote and grant to order it again. Follow next_args to poll a queued job or recover an interrupted order.",
 		[]string{"cue submit q_19cs --grant g_6k"},
 	},
 	{
@@ -362,7 +362,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"charge", []string{chargeUsage},
-		"Settle a fal job, a job without a generation ID, or an uncertain attempt using the verified provider charge in whole USD micros. Use zero for a confirmed zero charge. Give a reason that identifies how you verified the amount. An identical retry reuses the recorded charge.",
+		"Settle a fal job or a job without an OpenRouter generation ID using the verified provider charge in whole USD micros. For a job with an OpenRouter generation ID, run cue sync-cost first. If the completed lookup finds no usable cost, you can enter an independently verified charge. Use zero for a confirmed zero charge. Give a reason that identifies how you verified the amount. An identical retry reuses the recorded charge.",
 		[]string{`cue charge job:j_28 27500 --reason "Verified against the provider invoice"`},
 	},
 	{

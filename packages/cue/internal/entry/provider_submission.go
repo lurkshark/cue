@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lurkshark/cue/packages/cue/internal/cliargs"
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
@@ -120,6 +121,8 @@ func providerJobDetail(root string, identity project.Identity, attempt project.S
 		next = scopedArgs(root, "poll", attempt.Ref)
 	case attempt.Status == "uncertain" || attempt.Status == "reserved":
 		next = scopedArgs(root, "recover", attempt.Ref)
+	case attempt.Status == "failed" && attempt.ChargeMicros == nil:
+		next = cliargs.BillingNextArgs(root, attempt)
 	}
 	return providerJobResult(identity, attempt, next)
 }

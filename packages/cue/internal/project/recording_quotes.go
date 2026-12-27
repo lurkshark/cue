@@ -28,6 +28,7 @@ type RecordingQuoteSummary struct {
 	ReserveMicros  *int64             `json:"reserve_micros,omitempty"`
 	UnknownRate    bool               `json:"unknown_rate,omitempty"`
 	Action         string             `json:"action"`
+	Attempt        string             `json:"attempt,omitempty"`
 	Quote          string             `json:"quote,omitempty"`
 	ExpiresAt      *int64             `json:"expires_at,omitempty"`
 	Applicability  string             `json:"applicability,omitempty"`
@@ -104,16 +105,28 @@ func (v *Inspection) EstimateRecordings(id string, now time.Time, unknownRate bo
 		return RecordingEstimate{}, nil, err
 	}
 	integrity := make(map[string]string)
-	seen := make(map[string]bool, len(requests))
+	seen := make(map[string]string, len(requests))
 	var quotes []RecordingQuote
 	for _, request := range requests {
 		row := summarizeQuote(request)
-		switch {
-		case seen[request.RequestDigest]:
+		if pending, duplicate := seen[request.RequestDigest]; pending != "" {
+			row.Action, row.Attempt = "pending", pending
+		} else if duplicate {
 			row.Action = "duplicate"
-		case row.Action == "record":
-			if err := v.checkQuoteReuse(id, request, selections[id], integrity, &row, CompileOptions{}); err != nil {
-				return RecordingEstimate{}, nil, err
+		} else {
+			if row.Action == "record" {
+				if err := v.checkQuoteReuse(id, request, selections[id], integrity, &row, CompileOptions{}); err != nil {
+					return RecordingEstimate{}, nil, err
+				}
+			}
+			if row.Action != "reuse" {
+				attempt, err := v.blockingRequestAttempt(request.Via, request.RequestDigest)
+				if err != nil {
+					return RecordingEstimate{}, nil, err
+				}
+				if attempt.Ref != "" && attempt.Status != "ready" && attempt.Take == "" {
+					row.Action, row.Attempt = "pending", attempt.Ref
+				}
 			}
 			if row.Action == "record" {
 				if unknownRate {
@@ -135,7 +148,7 @@ func (v *Inspection) EstimateRecordings(id string, now time.Time, unknownRate bo
 				row = quote.Summary()
 			}
 		}
-		seen[request.RequestDigest] = true
+		seen[request.RequestDigest] = row.Attempt
 		estimate.Jobs = append(estimate.Jobs, row)
 	}
 	return estimate, quotes, nil

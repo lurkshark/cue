@@ -6,7 +6,7 @@ bases:
     CUE-194: "83016983"
     CUE-195: 86cce02e
 module: cue
-phase: impl
+phase: applied
 run: 20261227T005715-83e12d28a98bd69ade002eb2
 ---
 
@@ -47,6 +47,9 @@ On ambiguous timeout, transport error or invalid delivery, Cue MUST retain the a
 
 ## Decisions
 
+- billing-lookup: A fully read HTTP 404, a valid response with no billing record, or a matching billing record with an unusable cost enables manual settlement. An intervening failed lookup clears that eligibility while the job remains unsettled.
+- recording-quotes: Exact duplicates of a pending request each identify the same attempt. A queued job or a job with retained delivery evidence can still block a new quote after its charge is settled.
+
 ## Notes
 
 CUE-194 and CUE-195 only state when an attempt stops blocking. Their evals can already pass.
@@ -62,10 +65,14 @@ The CGO-disabled fail-first evals use `cue.RunWith` with intercepted transports,
 The full Fireweed module eval hook passed 506 top-level tests and reproduced six expected top-level failures across CUE-216 through CUE-218. The Fireweed boundary check passed.
 
 Implementation can extend `packages/cue/internal/project/provider_submission.go` and `kept_delivery.go` for replay and recovery, `packages/cue/internal/project/recording_quotes.go` for pending estimates, and `packages/cue/internal/project/spend_settlement.go` with `packages/cue/internal/entry/spend_settlement.go` and `pending_billing.go` for durable lookup evidence. The public `api.go` already supports the command arguments and injected transport.
+
+Implementation verification passed with `CGO_ENABLED=0 fireweed verify changes/0088-reorder-failed-request.md`, including the module evals and boundary check. Go needed a writable build cache in `/tmp` because the default cache was inaccessible in the sandbox.
+
 ## Provenance
 
 - evals 2026-12-27T01:07:14.791164Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1411 failing=13 passing=1398
 - audit 2026-12-27T01:08:00.677139Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-27T01:14:44.682984Z agent=sh fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1411 failing=0 passing=1411
 
 ## Audit
 

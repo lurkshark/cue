@@ -35,6 +35,13 @@ func estimateRecordingsCommand(p *project.Project, override, ref string, now tim
 	next := scopedArgs(override, "status", estimate.Scene)
 	if len(quotes) != 0 {
 		next = scopedArgs(override, "show", quotes[0].Summary().Quote)
+	} else {
+		for _, row := range estimate.Jobs {
+			if row.Attempt != "" {
+				next = scopedArgs(override, "show", row.Attempt)
+				break
+			}
+		}
 	}
 	return struct {
 		projectResult

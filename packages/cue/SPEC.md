@@ -588,10 +588,10 @@ Persist a verified, nonsilent MP3 and receipt before marking ready. Judge a comp
 Before the transport observes a request, other invocations MUST see an attempt and its exact hold. Serialize budget checks with durable reservation. Competing different requests that only fit one at a time MUST yield one submit and a budget refusal. Block new orders with unreserved unknown costs.
 
 ### CUE-194
-Identical concurrent submissions and repeated commands after restart MUST reuse an existing receipt or return the pending attempt, never another POST or hold. Check cache before requiring new spending. A known damaged delivery requires recovery. Repeated intent cannot silently regenerate it.
+Identical concurrent submissions and repeated commands after restart MUST reuse an existing receipt or return the pending attempt, never another POST or hold. An attempt without a delivery stays pending until its charge is settled. Check cache before requiring new spending. A known damaged delivery requires recovery. Repeated intent cannot silently regenerate it.
 
 ### CUE-195
-On ambiguous timeout, transport error or invalid delivery, Cue MUST retain the attempt and hold as uncertain, expose recovery instructions and block duplicate submissions. Distinguish provider HTTP rejection evidence from connection failure. Do not assume a zero charge or retry an ambiguous POST.
+On ambiguous timeout, transport error or invalid delivery, Cue MUST retain the attempt and hold as uncertain, expose recovery instructions and block duplicate submissions until the charge is settled. Distinguish provider HTTP rejection evidence from connection failure. Do not assume a zero charge or automatically retry an ambiguous POST.
 
 ### CUE-196
 If local receipt and bytes are complete but ready status was interrupted, recover MUST validate the saved request, digest, decode and all recorded provider identifiers before atomically marking ready without a network call. Reject missing, partial or mismatched evidence and keep the hold. Repeating recovery is idempotent.
@@ -652,6 +652,15 @@ Recovery MUST reject a kept recording if its bytes, job or generation ID differ 
 
 ### CUE-215
 When another process holds the catalog past the wait, a refused command MUST change nothing and return `CATALOG_BUSY` with a hint to retry it. A damaged or inaccessible catalog MUST return a different code. If a provider has already responded, submit reports the delivery failure and points to recovery instead.
+
+### CUE-216
+Once a failed or uncertain attempt is settled and has no recoverable delivery, submitting its request with a new quote and an unused grant MUST place exactly one new order, subject to every usual pre-submission check. The settled attempt keeps its status and charge. Replaying its original quote or grant MUST return that attempt without a request.
+
+### CUE-217
+When an unsettled attempt without a delivery already covers a job's exact request, estimate MUST report action `pending`, name that attempt and exclude the job from new quotes and totals. The attempt's own next action leads to polling, recovery or settlement.
+
+### CUE-218
+When a completed `sync-cost` lookup finds no usable cost for a retained generation ID, `charge` MUST accept an explicitly verified amount for that job. Before such a lookup, or after an authentication or connection failure, `charge` MUST still refuse and point to `sync-cost`.
 
 ## Decisions
 
@@ -1545,8 +1554,6 @@ When another process holds the catalog past the wait, a refused command MUST cha
 
 - settle-charges: OpenRouter billing accepts a JSON number or a string using JSON number syntax, including decimal exponent notation. Both the charge and the confirmed project total must fit in signed 64-bit micros.
 
-- settle-charges: An OpenRouter job with a retained generation ID uses `sync-cost` for initial settlement. An uncertain attempt also accepts a verified manual charge.
-
 - pending-billing: A pending batch returns job rows in `settled`, `skipped`, and `outstanding`. `settled` lists newly confirmed charges, `skipped` includes previously settled jobs and jobs without an eligible remote ID, and `outstanding` lists every still-unsettled job, including those skipped for manual settlement. An individual lookup failure or a batch deadline still returns the partial receipt.
 
 - pending-billing: Valid OpenRouter records whose cost is absent or null can be delayed metadata. A mismatched generation ID or malformed non-null amount is an invalid record and does not qualify for a timed retry.
@@ -1604,3 +1611,7 @@ When another process holds the catalog past the wait, a refused command MUST cha
 - delivery-audit: Inspect the latest saved render, including an unpublished master or a missing output. Report technical failures with a nonzero exit and retain the full report. Stale approvals and billing holds supply separate recovery actions without making intact audio fail verification.
 
 - delivery-audit: Keep the take references used to render each chapter in the receipt. Show them in `rendered_takes` alongside the current selections so a changed recording can be traced.
+
+- reorder-failed-request: billing-lookup: A fully read HTTP 404, a valid response with no billing record, or a matching billing record with an unusable cost enables manual settlement. An intervening failed lookup clears that eligibility while the job remains unsettled.
+
+- reorder-failed-request: recording-quotes: Exact duplicates of a pending request each identify the same attempt. A queued job or a job with retained delivery evidence can still block a new quote after its charge is settled.
