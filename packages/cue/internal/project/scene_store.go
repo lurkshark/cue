@@ -8,11 +8,11 @@ import (
 )
 
 const sceneBookSchema = `
-CREATE TABLE scene_book (
+CREATE TABLE IF NOT EXISTS scene_book (
 	position INTEGER PRIMARY KEY,
 	id TEXT NOT NULL UNIQUE
 ) STRICT;
-CREATE TABLE scene_documents (
+CREATE TABLE IF NOT EXISTS scene_documents (
 	position INTEGER PRIMARY KEY,
 	scene_id TEXT NOT NULL REFERENCES scene_book(id),
 	revision TEXT NOT NULL REFERENCES content_revisions(revision),
@@ -21,8 +21,8 @@ CREATE TABLE scene_documents (
 	script TEXT,
 	UNIQUE (scene_id, revision)
 ) STRICT;
-CREATE INDEX scene_documents_latest ON scene_documents (scene_id, position DESC);
-CREATE TABLE scene_membership (
+CREATE INDEX IF NOT EXISTS scene_documents_latest ON scene_documents (scene_id, position DESC);
+CREATE TABLE IF NOT EXISTS scene_membership (
 	position INTEGER PRIMARY KEY,
 	scene_id TEXT NOT NULL REFERENCES scene_book(id),
 	revision TEXT NOT NULL REFERENCES content_revisions(revision),
@@ -30,8 +30,8 @@ CREATE TABLE scene_membership (
 	reason TEXT NOT NULL,
 	UNIQUE (scene_id, revision)
 ) STRICT;
-CREATE INDEX scene_membership_latest ON scene_membership (scene_id, position DESC);
-CREATE TABLE pronunciations (
+CREATE INDEX IF NOT EXISTS scene_membership_latest ON scene_membership (scene_id, position DESC);
+CREATE TABLE IF NOT EXISTS pronunciations (
 	term TEXT PRIMARY KEY NOT NULL,
 	reading TEXT NOT NULL
 ) STRICT;` + currentScenesView + `
@@ -39,7 +39,7 @@ JOIN scene_documents AS d ON d.position = (SELECT position FROM scene_documents
 	WHERE scene_id = b.id ORDER BY position DESC LIMIT 1);`
 
 const currentScenesView = `
-CREATE VIEW current_scenes AS
+CREATE VIEW IF NOT EXISTS current_scenes AS
 SELECT b.position, b.id, COALESCE('source:' || d.source_id, '') AS source, d.draft, d.script,
 	COALESCE((SELECT action = 'retire' FROM scene_membership
 		WHERE scene_id = b.id ORDER BY position DESC LIMIT 1), 0) AS retired,

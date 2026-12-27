@@ -11,7 +11,7 @@ import (
 const briefRef = "brief"
 
 const briefReplacementsSchema = `
-CREATE TABLE brief_replacements (
+CREATE TABLE IF NOT EXISTS brief_replacements (
 	position INTEGER PRIMARY KEY,
 	revision TEXT NOT NULL UNIQUE REFERENCES content_revisions(revision),
 	body TEXT NOT NULL

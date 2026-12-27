@@ -1,0 +1,186 @@
+package project
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"time"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+)
+
+const catalogVersion = 1
+
+var (
+	ErrCatalogTooNew   = errors.New("project catalog is too new")
+	errCatalogChanged  = errors.New("catalog changed during the compatibility check")
+	errCatalogProbeWAL = errors.New("catalog version must be read from a WAL snapshot")
+)
+
+func readCatalogVersion(row *sql.Row) (int, error) {
+	var version int
+	if err := row.Scan(&version); err != nil {
+		return 0, err
+	}
+	if version > catalogVersion {
+		return 0, fmt.Errorf("%w: catalog schema version %d, Cue supports version %d", ErrCatalogTooNew, version, catalogVersion)
+	}
+	if version < 0 {
+		return 0, fmt.Errorf("invalid catalog schema version %d", version)
+	}
+	return version, nil
+}
+
+// PrepareCatalog checks compatibility before a command can use project files
+// or a provider. Only older catalogs need to acquire the writer.
+func (p *Project) PrepareCatalog() error {
+	ctx := context.Background()
+	deadline := time.Now().Add(catalogBusyWait)
+	for {
+		version, found, err := p.probeCatalogVersion(ctx)
+		if errors.Is(err, errCatalogChanged) && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		if err != nil || !found || version == catalogVersion {
+			return err
+		}
+		return p.upgradeCatalog(ctx)
+	}
+}
+
+func (p *Project) probeCatalogVersion(ctx context.Context) (version int, found bool, err error) {
+	db, err := p.openCatalog(ctx, catalogProbe)
+	if errors.Is(err, errCatalogProbeWAL) {
+		version, err = p.probeCatalogSnapshot(ctx)
+		return version, true, err
+	}
+	if db == nil || err != nil {
+		return 0, false, err
+	}
+	version, err = readCatalogVersion(db.QueryRowContext(ctx, `PRAGMA user_version`))
+	db.Close()
+	var sqliteErr *sqlite.Error
+	if errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_READONLY_ROLLBACK {
+		version, err = p.probeCatalogSnapshot(ctx)
+	}
+	return version, true, err
+}
+
+// Let SQLite examine a private snapshot before allowing it to touch the real
+// journal or WAL. In particular, recovery must not rewrite a newer catalog.
+func (p *Project) probeCatalogSnapshot(ctx context.Context) (int, error) {
+	dir, err := os.MkdirTemp("", "cue-catalog-")
+	if err != nil {
+		return 0, err
+	}
+	defer os.RemoveAll(dir)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
+	files := []string{catalogName, catalogName + "-journal", catalogName + "-wal"}
+	stats := make([]fs.FileInfo, len(files))
+	for i, name := range files {
+		file, err := openStoredFile(p.metadata, name)
+		if i > 0 && errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		stats[i], err = file.Stat()
+		if err == nil {
+			var dst *os.File
+			dst, err = root.Create(name)
+			if err == nil {
+				_, err = io.Copy(dst, file)
+				err = errors.Join(err, dst.Close())
+			}
+		}
+		file.Close()
+		if err != nil {
+			return 0, err
+		}
+	}
+	for i, name := range files {
+		before := stats[i]
+		after, err := p.metadata.Lstat(name)
+		if before == nil && errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if before == nil || err != nil || !os.SameFile(before, after) ||
+			before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
+			return 0, errCatalogChanged
+		}
+	}
+	snapshot := Project{metadata: root}
+	db, err := snapshot.openCatalog(ctx, catalogRead)
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	return readCatalogVersion(db.QueryRowContext(ctx, `PRAGMA user_version`))
+}
+
+func (p *Project) upgradeCatalog(ctx context.Context) error {
+	c, err := p.beginCatalogTx(ctx, catalogWrite)
+	if c == nil || err != nil {
+		return err
+	}
+	defer c.close()
+	// Recheck under the immediate transaction. A competing opener may have
+	// upgraded the catalog while this connection was waiting for the writer.
+	version, err := readCatalogVersion(c.QueryRow(`PRAGMA user_version`))
+	if err != nil || version == catalogVersion {
+		return err
+	}
+	if err := c.installCatalogSchema(); err != nil {
+		return err
+	}
+	return c.Commit()
+}
+
+func (c *catalogTx) installCatalogSchema() error {
+	// Version zero includes catalogs with just a source as well as catalogs
+	// that already have most of the production and spending tables.
+	if err := c.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'scenes')`).
+		Scan(&c.legacyScenes); err != nil {
+		return err
+	}
+	if err := c.ensureSceneBook(); err != nil {
+		return err
+	}
+	for _, schema := range []string{
+		briefReplacementsSchema, strategyChangesSchema, strategySchema, voiceSchema,
+		voiceListeningSchema, voiceGenerationSchema,
+		recordingSchema, recordingReceiptSchema, recordingSwitchSchema, performanceNamesSchema, editNamesSchema,
+		reviewObservationsSchema, transcriptSchema, decisionSchema, issueSchema, issueResolutionSchema,
+		issueOutcomeSchema, regenerationSchema, regenerationGrantSchema, runReceiptsSchema,
+		editSchema, proposalSchema, proposalReceiptsSchema, soundSchema, placementMixSchema, takeMarkSchema,
+		recipeSchema, recordingQuoteSchema, pronunciationNoteSchema, retainedAuditionSchema,
+		mixArtifactSchema, programRenderSchema, programEditHistorySchema, programRepairSchema, deliverySchema, storageMembersSchema,
+		spendLedgerSchema, spendSubmissionSchema, spendDeliverySchema, spendFalQueueSchema,
+		providerRecordingSchema, manualChargeSchema, unusableCostSchema, recordedDeliverySchema,
+	} {
+		if _, err := c.ExecContext(c.ctx, schema); err != nil {
+			return err
+		}
+	}
+	c.hasVoiceSamples = true
+	if err := c.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('voice_generation_events') WHERE name = 'source_take')`).
+		Scan(&c.hasReferenceProvenance); err != nil {
+		return err
+	}
+	if err := c.ensureVoiceSamples(); err != nil {
+		return err
+	}
+	_, err := c.ExecContext(c.ctx, fmt.Sprintf("PRAGMA user_version = %d", catalogVersion))
+	return err
+}

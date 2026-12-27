@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS spend_manual_charges (
 ) STRICT;`
 
 const unusableCostSchema = `
-CREATE TABLE spend_unusable_costs (
+CREATE TABLE IF NOT EXISTS spend_unusable_costs (
 	ref TEXT PRIMARY KEY REFERENCES spend_attempts(ref),
 	generation_id TEXT NOT NULL
 ) STRICT;`

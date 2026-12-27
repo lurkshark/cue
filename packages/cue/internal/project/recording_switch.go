@@ -9,7 +9,7 @@ import (
 )
 
 const recordingSwitchSchema = `
-CREATE TABLE recording_switches (
+CREATE TABLE IF NOT EXISTS recording_switches (
 	revision TEXT PRIMARY KEY NOT NULL REFERENCES content_revisions(revision),
 	scene_id TEXT NOT NULL,
 	scene_revision TEXT NOT NULL,
@@ -24,8 +24,8 @@ CREATE TABLE recording_switches (
 	FOREIGN KEY (scene_id, job, take_id) REFERENCES recording_takes(scene_id, job, id),
 	FOREIGN KEY (scene_id, job, previous_take_id) REFERENCES recording_takes(scene_id, job, id)
 ) STRICT;
-CREATE INDEX recording_switches_scene ON recording_switches (scene_id, action);
-CREATE VIEW scene_document_activations AS
+CREATE INDEX IF NOT EXISTS recording_switches_scene ON recording_switches (scene_id, action);
+CREATE VIEW IF NOT EXISTS scene_document_activations AS
 	SELECT d.scene_id, d.revision AS scene_revision, r.position
 	FROM scene_documents AS d JOIN content_revisions AS r ON r.revision = d.revision
 	UNION ALL

@@ -294,7 +294,7 @@ func (c *catalogTx) reviewCueIDs(source ReviewSource, span ReviewSpan) ([]string
 }
 
 const reviewObservationsSchema = `
-CREATE TABLE review_observations (
+CREATE TABLE IF NOT EXISTS review_observations (
 	position INTEGER PRIMARY KEY,
 	ref TEXT NOT NULL,
 	digest TEXT NOT NULL,
@@ -306,7 +306,7 @@ CREATE TABLE review_observations (
 	actor TEXT NOT NULL,
 	note TEXT NOT NULL
 ) STRICT;
-CREATE INDEX review_observations_coverage ON review_observations (ref, stage, digest, start_frame, end_frame);`
+CREATE INDEX IF NOT EXISTS review_observations_coverage ON review_observations (ref, stage, digest, start_frame, end_frame);`
 
 type ReviewObservation struct {
 	Ref     string `json:"ref"`

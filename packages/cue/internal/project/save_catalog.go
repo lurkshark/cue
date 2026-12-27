@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -57,6 +58,9 @@ func (p *Project) copySaveCatalog(ctx context.Context, child *Project) error {
 		return err
 	}
 	defer tx.Rollback()
+	if _, err := readCatalogVersion(tx.QueryRowContext(ctx, `PRAGMA parent_copy.user_version`)); err != nil {
+		return fmt.Errorf("read parent catalog version: %w", err)
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT type, name, tbl_name, sql FROM parent_copy.sqlite_schema
 		WHERE type IN ('table', 'index', 'view') AND sql IS NOT NULL
 		ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'view' THEN 1 ELSE 2 END, name`)
@@ -96,6 +100,10 @@ func (p *Project) copySaveCatalog(ctx context.Context, child *Project) error {
 		if _, err := tx.ExecContext(ctx, query+` ORDER BY rowid`); err != nil {
 			return err
 		}
+	}
+	catalog := &catalogTx{Tx: tx, ctx: ctx}
+	if err := catalog.installCatalogSchema(); err != nil {
+		return fmt.Errorf("initialize saved catalog: %w", err)
 	}
 	return tx.Commit()
 }

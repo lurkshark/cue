@@ -13,7 +13,7 @@ import (
 )
 
 const spendDeliverySchema = `
-CREATE TABLE spend_delivery_receipts (
+CREATE TABLE IF NOT EXISTS spend_delivery_receipts (
 	ref TEXT PRIMARY KEY REFERENCES spend_submissions(ref),
 	scene_revision TEXT NOT NULL,
 	provider TEXT NOT NULL,
@@ -21,14 +21,14 @@ CREATE TABLE spend_delivery_receipts (
 	audio_sha256 TEXT NOT NULL,
 	inputs TEXT NOT NULL
 ) STRICT;
-CREATE TABLE spend_submission_failures (
+CREATE TABLE IF NOT EXISTS spend_submission_failures (
 	ref TEXT PRIMARY KEY REFERENCES spend_submissions(ref),
 	failure_code TEXT NOT NULL,
 	http_status INTEGER
 ) STRICT;`
 
 const providerRecordingSchema = `
-CREATE TABLE provider_recording_takes (
+CREATE TABLE IF NOT EXISTS provider_recording_takes (
 	take_id TEXT PRIMARY KEY REFERENCES recording_takes(id),
 	scene_revision TEXT NOT NULL,
 	provider TEXT NOT NULL,

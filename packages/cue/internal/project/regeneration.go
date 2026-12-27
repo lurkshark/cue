@@ -9,7 +9,7 @@ import (
 )
 
 const regenerationSchema = `
-CREATE TABLE issue_regenerations (
+CREATE TABLE IF NOT EXISTS issue_regenerations (
 	version TEXT PRIMARY KEY REFERENCES issue_resolutions(version),
 	prior_take TEXT NOT NULL,
 	baseline_digest TEXT NOT NULL,

@@ -13,7 +13,7 @@ import (
 )
 
 const recordingReceiptSchema = `
-CREATE TABLE recording_receipts (
+CREATE TABLE IF NOT EXISTS recording_receipts (
 	position INTEGER PRIMARY KEY,
 	take_id TEXT NOT NULL REFERENCES recording_takes(id),
 	request_digest TEXT NOT NULL,
@@ -22,7 +22,7 @@ CREATE TABLE recording_receipts (
 	inputs TEXT NOT NULL,
 	UNIQUE (take_id, request_digest)
 ) STRICT;
-CREATE INDEX recording_receipts_by_request ON recording_receipts(request_digest);`
+CREATE INDEX IF NOT EXISTS recording_receipts_by_request ON recording_receipts(request_digest);`
 
 var ErrRecordingReceipt = errors.New("invalid recording receipt")
 

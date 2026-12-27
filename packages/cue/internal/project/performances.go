@@ -14,7 +14,7 @@ const (
 )
 
 const performanceNamesSchema = `
-CREATE TABLE performance_names (
+CREATE TABLE IF NOT EXISTS performance_names (
 	position INTEGER PRIMARY KEY,
 	scene_id TEXT NOT NULL,
 	job TEXT NOT NULL CHECK (job = 'performance'),

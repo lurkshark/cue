@@ -8,7 +8,7 @@ import (
 )
 
 const issueResolutionSchema = `
-CREATE TABLE issue_resolutions (
+CREATE TABLE IF NOT EXISTS issue_resolutions (
 	position INTEGER PRIMARY KEY,
 	issue_id TEXT NOT NULL REFERENCES review_issues(id),
 	version TEXT NOT NULL UNIQUE,
@@ -20,7 +20,7 @@ CREATE TABLE issue_resolutions (
 	attribution_source TEXT NOT NULL,
 	reason TEXT NOT NULL
 ) STRICT;
-CREATE INDEX issue_resolutions_history ON issue_resolutions (issue_id, position);`
+CREATE INDEX IF NOT EXISTS issue_resolutions_history ON issue_resolutions (issue_id, position);`
 
 var (
 	ErrIssueVersion   = errors.New("the issue version is stale or missing")

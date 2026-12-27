@@ -21,7 +21,7 @@ const (
 var ErrPlacementMixMissing = errors.New("placement mix not found")
 
 const placementMixSchema = `
-CREATE TABLE scene_placement_mixes (
+CREATE TABLE IF NOT EXISTS scene_placement_mixes (
 	position INTEGER PRIMARY KEY,
 	ref TEXT NOT NULL UNIQUE,
 	scene_id TEXT NOT NULL,
@@ -31,8 +31,8 @@ CREATE TABLE scene_placement_mixes (
 	placements TEXT NOT NULL,
 	timing TEXT NOT NULL
 ) STRICT;
-CREATE INDEX scene_placement_mix_current ON scene_placement_mixes (scene_id, position DESC);
-CREATE TABLE placement_repair_links (
+CREATE INDEX IF NOT EXISTS scene_placement_mix_current ON scene_placement_mixes (scene_id, position DESC);
+CREATE TABLE IF NOT EXISTS placement_repair_links (
 	mix_ref TEXT NOT NULL REFERENCES scene_placement_mixes(ref),
 	issue_id TEXT NOT NULL,
 	issue_version TEXT NOT NULL,

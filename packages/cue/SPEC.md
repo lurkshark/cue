@@ -671,6 +671,15 @@ After COMPLETED, any other unsuccessful result response MUST leave the job queue
 ### CUE-221
 When fal accepts a request but the catalog cannot record it, submit MUST fail, report the job and `request_id`, and keep that ID with the job across restarts. `recover JOB` MUST restore the queued job without a network call or second submission. Polling then continues normally.
 
+### CUE-222
+Cue MUST record its current schema version in every catalog it creates, including one created for a saved working copy.
+
+### CUE-223
+The first command to open an older or unversioned catalog MUST upgrade it to the current version in one transaction, with every project record and the content revision unchanged. Simultaneous first commands MUST both succeed. An interrupted or failed upgrade leaves the catalog as it was, and the next command can retry.
+
+### CUE-224
+When a catalog's version is newer than Cue supports, every command that uses the project MUST fail with `CATALOG_TOO_NEW`, state both versions and recommend updating Cue. It changes no project file and contacts no provider. Help still works.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1626,3 +1635,5 @@ When fal accepts a request but the catalog cannot record it, submit MUST fail, r
 - reorder-failed-request: recording-quotes: Exact duplicates of a pending request each identify the same attempt. A queued job or a job with retained delivery evidence can still block a new quote after its charge is settled.
 
 - fal-terminal-states: If multiple attempts tied to the same regeneration choice deliver recordings, the first verified delivery remains linked to that choice. Each later delivery remains available as a separate take.
+
+- catalog-version: The first versioned catalog uses schema version 1.

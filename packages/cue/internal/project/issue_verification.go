@@ -8,7 +8,7 @@ import (
 )
 
 const issueOutcomeSchema = `
-CREATE TABLE issue_outcome_events (
+CREATE TABLE IF NOT EXISTS issue_outcome_events (
 	version TEXT PRIMARY KEY NOT NULL,
 	based_on TEXT NOT NULL UNIQUE,
 	verification TEXT,
