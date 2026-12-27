@@ -744,6 +744,9 @@ Cue MUST count temporary copies of collections and text together with their live
 ### CUE-245
 A script MUST be able to apply a listening reference and, with explicit generation permission and an eligible duration, a generation reference from an unchanged verified MP3 audition with encoder trim. Preserve the original digest and the trimmed audio. Missing generation permission MUST still give GENERATION_PERMISSION_REQUIRED and changed original bytes MUST still give STALE_AUDIO_SOURCE, leaving prior references intact.
 
+### CUE-246
+A qualified scene:ID passed to check MUST check that scene's recordings, including scene:program, with the same jobs, diagnostics and review actions as ordinary scene checks. Whenever Cue directs the caller to check the recordings of the scene named program, next_args MUST use scene:program. Bare check program MUST keep previewing the whole program, and check help must explain the two forms.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.

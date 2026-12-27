@@ -538,7 +538,7 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		if args[1] == "program" {
 			return programCommand(p, override, args[2:], true, handles.getenv)
 		}
-		return checkRecordings(p, override, args[1])
+		return checkRecordings(p, override, strings.TrimPrefix(args[1], project.ScenePrefix))
 	case "program":
 		if len(args) > 1 && args[1] == "--check" {
 			return programCommand(p, override, args[2:], true, handles.getenv)
@@ -1052,7 +1052,11 @@ func nextRecordingReview(override string, scenes []project.SceneStatus, result *
 		result.Scene = scene.Ref
 		result.Stage = scene.Readiness
 		result.Task = "The director checks the selected recordings for " + scene.Ref + " before listening."
-		result.NextArgs = scopedArgs(override, "check", strings.TrimPrefix(scene.Ref, project.ScenePrefix))
+		selector := strings.TrimPrefix(scene.Ref, project.ScenePrefix)
+		if selector == "program" {
+			selector = scene.Ref
+		}
+		result.NextArgs = scopedArgs(override, "check", selector)
 		return
 	}
 	result.Stage = "review"
