@@ -29,6 +29,11 @@ type audioExecution struct {
 func (e *execution) checkTime() error { return CheckDeadline(e.deadline) }
 
 func (e *execution) debitScratch(bytes int64) error {
+	if bytes < 0 {
+		e.audio.budget.ScratchBytes -= int(bytes)
+		e.audio.scratch += bytes
+		return nil
+	}
 	if bytes > int64(e.audio.budget.ScratchBytes) {
 		return LimitError("scratch_bytes")
 	}
@@ -112,15 +117,15 @@ func (e *execution) loadAudio(ref string, info media.ProbeResult, load func() (m
 	if err := e.debitDecode(info); err != nil {
 		return media.Audio{}, err
 	}
-	// MP3 can decode into stereo even for a mono source. Reserve both the
-	// decoded input and the working audio used during conversion.
-	frames := media.StereoFrames(info.Frames, info.SampleRate)
-	if err := e.debitScratch((info.Frames + frames) * media.StereoFrameBytes); err != nil {
-		return media.Audio{}, err
-	}
-	source, err := load()
+	source, err := media.ReadReservedAudio(info, e.debitScratch, func() (media.Audio, error) {
+		source, err := load()
+		if err != nil {
+			return media.Audio{}, &Error{Subject: &ref, Err: err}
+		}
+		return source, nil
+	})
 	if err != nil {
-		return media.Audio{}, &Error{Subject: &ref, Err: err}
+		return media.Audio{}, err
 	}
 	if e.audio.sources == nil {
 		e.audio.sources = make(map[string]media.Audio)

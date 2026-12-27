@@ -689,6 +689,18 @@ The memory limit MUST also stop one operation that asks for more than the comput
 ### CUE-227
 Memory that a script no longer uses MUST NOT count toward `memory_bytes`. A loop that builds and drops a large value many times succeeds if each value fits.
 
+### CUE-228
+For a five-minute layered scene with dialogue, looped and ducked ambience and an effect near each end, `mix-check`, `render`, `render --stems`, `master` and `render program` MUST succeed.
+
+### CUE-229
+A script MUST be able to commit a three-minute layered scene with `set_layers` under the default script limits. The committed mix MUST equal the `master` stem rendered from the same draft.
+
+### CUE-230
+In a three-minute integrated scene, two short placed sounds at opposite ends MUST mix in commands and scripts just as they do side by side. The distance between sounds doesn't decide whether a mix succeeds.
+
+### CUE-231
+Mixing a scene MUST count only the audio it holds at one time toward the 128 MiB scratch limit. A scene that still needs more returns the existing limit error and leaves no output.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.

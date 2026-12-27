@@ -54,6 +54,7 @@ type SceneMix struct {
 	mixRef       string
 	cues         []Cue
 	refinedDraft json.RawMessage
+	writeStems   func(map[string]io.Writer) (MixReport, error)
 }
 
 // CheckSceneMix meters the active finishing settings without writing media.
@@ -103,7 +104,14 @@ func (v *Inspection) checkPlacementMix(id string, settings placementSettings) (M
 		return MixReport{}, missingMixSelection(scene.Ref)
 	}
 	check := v.tx.ctx.Err
-	dry, err := v.project.readMixPerformance(take, edit, check)
+	reserve := placementScratch(check)
+	info := take.ProbeResult
+	if edit != nil {
+		info = edit.Probe()
+	}
+	dry, err := media.ReadReservedAudio(info, reserve, func() (media.Audio, error) {
+		return v.project.readMixPerformance(take, edit, check)
+	})
 	if err != nil {
 		return MixReport{}, err
 	}
@@ -111,7 +119,6 @@ func (v *Inspection) checkPlacementMix(id string, settings placementSettings) (M
 	if err != nil {
 		return MixReport{}, err
 	}
-	reserve := placementScratch(check)
 	load := v.placementSoundLoader(reserve, check)
 	audio, levels, err := RenderPlacements(id, dry, resolved, settings.Envelopes, load, reserve, check, false)
 	if err != nil {

@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261227T040402-636de0a74ef9da6a9e22e90c
 ---
 
@@ -64,6 +64,14 @@ Generate the long recordings in the evals from a short repeating signal, and sha
 All new paths passed using a temporary Go overlay with six- and ten-second fixtures. `CGO_ENABLED=0 GOPROXY=off fireweed verify long-scenes` accepted the fail-first results. Only the new long-scene cases failed in the full Cue suite. The existing B02 case-count warnings were for CUE-005, CUE-013, CUE-018, CUE-060, CUE-117, and CUE-209. `go vet ./packages/cue/evals` and `git diff --check` passed.
 
 Implementation can use `packages/cue/internal/media/mix.go`, `dialogue_mix.go`, and `stems.go` for placement, dialogue, and stem processing. The command paths and artifact lifetimes are in `packages/cue/internal/project/layered_mix.go`, `mix.go`, `mix_artifact.go`, `program.go`, `layered_store.go`, and `placement_store.go`. Hosted staging and scratch accounting are in `packages/cue/internal/hosted/layered_mix.go`, `placements.go`, and `audio.go`. These files are implementation-writable, and the public entry points need no stubs.
+
+### Implementation evidence
+
+The long-scene evals passed at their full durations. The three-minute scripted commit and draft master stem had the same digest. The distant placements matched the expected samples in both playback windows, and the lowered 1 MiB scratch limit left the catalog and project files untouched. A temporary eval overlay also passed the five-minute workflow with a faded dialogue boundary.
+
+A temporary comparison against the previous implementation produced identical WAV digests and peaks for a short integrated mix, a full-precision layered mix, and all six aligned stems. The fixture crossed block boundaries with looping, ducking, filters, panning, delayed returns, dialogue fades, and an integrated replacement.
+
+Full `fireweed verify long-scenes` passed with the existing B02 case-count warnings. Go vet for media, project, and hosted code and `git diff --check` also passed.
 ## Audit
 
 No findings; checked CUE-228, CUE-229, CUE-230, CUE-231
@@ -71,4 +79,5 @@ No findings; checked CUE-228, CUE-229, CUE-230, CUE-231
 
 - evals 2026-12-27T04:12:49.383488Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1481 failing=11 passing=1470
 - audit 2026-12-27T04:13:20.382626Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-27T04:26:49.283525Z agent=sh fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1481 failing=0 passing=1481
 

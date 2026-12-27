@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"math"
 	"slices"
@@ -43,14 +44,19 @@ type layeredMix struct {
 	report LayeredMixReport
 	audio  media.Audio
 	levels media.MixLevels
-	stems  map[string]media.Audio
+	frames int64
+	spans  []media.AudioSpan
 }
 
 func (m layeredMix) mixReport(source MixSource) MixReport {
+	frames, spans := m.frames, m.spans
+	if m.audio.Frames() != 0 {
+		frames, spans = m.audio.Frames(), slices.Collect(m.audio.Contributors())
+	}
 	return MixReport{
 		MixSource: source, LayeredMixReport: &m.report,
-		SampleRate: media.StereoRate, Channels: 2, Frames: m.audio.Frames(),
-		MixLevels: m.levels, TimeMap: media.MixTimeMap{Spans: slices.Collect(m.audio.Contributors())},
+		SampleRate: media.StereoRate, Channels: 2, Frames: frames,
+		MixLevels: m.levels, TimeMap: media.MixTimeMap{Spans: spans},
 	}
 }
 
@@ -106,7 +112,19 @@ func (p *Project) prepareLayeredScene(tx *catalogTx, stored storedScene, id stri
 			return SceneMix{}, err
 		}
 	}
-	layered, err := compileLayeredMix(tx, scene, take, selected, draft, path, p.defaultLayeredRender(tx, stems))
+	options := p.defaultLayeredRender(tx, stems)
+	if stems {
+		plan, err := resolveLayeredMix(tx, scene, take, selected, draft, path, options)
+		if err != nil {
+			return SceneMix{}, err
+		}
+		mix.writeStems = func(writers map[string]io.Writer) (MixReport, error) {
+			layered, err := plan.render(scene.Ref, options, writers)
+			return layered.mixReport(mixSource(take, stored.revision)), err
+		}
+		return mix, nil
+	}
+	layered, err := compileLayeredMix(tx, scene, take, selected, draft, path, options)
 	if err != nil {
 		return SceneMix{}, err
 	}
@@ -148,22 +166,28 @@ func compileLayeredMix(tx *catalogTx, scene Scene, take Take, selected map[strin
 	if err != nil {
 		return layeredMix{}, err
 	}
+	return plan.render(scene.Ref, options, nil)
+}
+
+func (plan layeredMixPlan) render(sceneRef string, options layeredRenderOptions, writers map[string]io.Writer) (layeredMix, error) {
 	report, timeline := plan.report, plan.timeline
 	reserve, check := options.reserve, options.check
-	report.ActiveSpeechSpans, err = timeline.ActiveSpeech(reserve, check)
+	active, err := timeline.ActiveSpeech(reserve, check)
 	if err != nil {
 		return layeredMix{}, err
 	}
+	report.ActiveSpeechSpans = active
 	if options.stems {
-		stems, peaks, err := timeline.MixStems(plan.groups, report.ActiveSpeechSpans, plan.lastSound+plan.tailFrames, reserve, check)
+		frames := plan.lastSound + plan.tailFrames
+		audio, spans, peaks, err := timeline.MixStems(plan.groups, active, frames, writers, reserve, check)
 		if errors.Is(err, media.ErrStemOverload) {
-			return layeredMix{}, sceneProblem(ErrMixOverload, scene.Ref, err.Error())
+			return layeredMix{}, sceneProblem(ErrMixOverload, sceneRef, err.Error())
 		}
 		if err != nil {
 			return layeredMix{}, err
 		}
 		report.Peaks = peaks
-		return layeredMix{report: report, audio: stems[media.MasterStem], levels: media.MixLevels{Peak: peaks[media.MasterStem]}, stems: stems}, nil
+		return layeredMix{report: report, audio: audio, frames: frames, spans: spans, levels: media.MixLevels{Peak: peaks[media.MasterStem]}}, nil
 	}
 	audio, levels, err := timeline.Mix(plan.placements, report.ActiveSpeechSpans, plan.tailFrames, reserve, check)
 	return layeredMix{report: report, audio: audio, levels: levels}, err
@@ -309,20 +333,13 @@ func layeredSoundStems(scene Scene) map[string]string {
 }
 
 func (p *Project) readLayeredAudio(take Take, subject string, reserve func(int64) error, check func() error) (media.Audio, error) {
-	frames := media.StereoFrames(take.Frames, take.SampleRate)
-	// Conversion holds both the decoded signal and the working PCM for nonnative input.
-	bytes := frames * media.StereoFrameBytes
-	if take.SampleRate != media.StereoRate || take.Channels != 2 {
-		bytes += take.Frames * media.StereoFrameBytes
-	}
-	if err := reserve(bytes); err != nil {
-		return media.Audio{}, err
-	}
-	audio, err := p.readTakeAudio(take, check)
-	if err != nil {
-		return media.Audio{}, sceneProblem(ErrReviewSource, subject, err.Error())
-	}
-	return audio, nil
+	return media.ReadReservedAudio(take.ProbeResult, reserve, func() (media.Audio, error) {
+		audio, err := p.readTakeAudio(take, check)
+		if err != nil {
+			return media.Audio{}, sceneProblem(ErrReviewSource, subject, err.Error())
+		}
+		return audio, nil
+	})
 }
 
 func confirmedMixSpeech(tx *catalogTx, scene Scene, take Take) ([]layeredSpeechSpan, error) {

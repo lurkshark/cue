@@ -67,9 +67,6 @@ func (v *Inspection) rebuildLayeredMix(chapter programScene, take Take, settings
 	}
 	scene := chapter.scene.Scene
 	selected := view.selections[chapter.id]
-	if err := v.project.verifyLayeredInputs(v.tx, scene, selected, settings.Manifest, v.tx.ctx.Err); err != nil {
-		return media.Audio{}, err
-	}
 	draft, err := parseLayeredDraft(settings.Draft, scene.Ref)
 	if err != nil {
 		return media.Audio{}, err

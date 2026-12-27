@@ -71,6 +71,31 @@ func StereoFrames(frames, rate int64) int64 {
 	return outputFrames(frames, rate, StereoRate)
 }
 
+// ReadReservedAudio charges working PCM for its retained lifetime and the
+// decoded input only while converting it. Reserve accepts negative deltas.
+func ReadReservedAudio(info ProbeResult, reserve func(int64) error, read func() (Audio, error)) (Audio, error) {
+	working := StereoFrames(info.Frames, info.SampleRate) * StereoFrameBytes
+	var decoded int64
+	if info.SampleRate != StereoRate || info.Channels != 2 {
+		channels := info.Channels
+		if info.Format == "mp3" {
+			channels = 2
+		}
+		decoded = info.Frames * int64(2*channels)
+	}
+	if err := reserve(working + decoded); err != nil {
+		return Audio{}, err
+	}
+	audio, err := read()
+	if err != nil {
+		decoded += working
+	}
+	if decoded != 0 {
+		_ = reserve(-decoded)
+	}
+	return audio, err
+}
+
 // ReadWorkingAudio validates and converts the entire bounded source at the same
 // origin as full stereo playback. All subsequent clips index into that PCM.
 func ReadWorkingAudio(source io.Reader, label string, expected ProbeResult, check func() error) (Audio, error) {

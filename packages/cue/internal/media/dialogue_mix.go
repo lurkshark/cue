@@ -28,7 +28,7 @@ const (
 // DialogueTimeline keeps the split dialogue and its linear boundary fades
 // together. Fades are applied during summation at full precision.
 type DialogueTimeline struct {
-	audio Audio
+	base  mixBase
 	fades []GainEnvelope
 	Gaps  []DialogueGapSpan
 }
@@ -39,7 +39,10 @@ func CompileDialogue(source Audio, leadFrames int64, gaps []DialogueGap, reserve
 	if leadFrames < 0 || leadFrames > MaxStereoWAVFrames-sourceFrames {
 		return timeline, &MixProblem{Reason: "lead-in and dialogue must fit within the WAV size limit"}
 	}
-	var spans []AudioSpan
+	if err := reserve(160 * (int64(len(gaps))*2 + 2)); err != nil {
+		return timeline, err
+	}
+	spans := make([]AudioSpan, 0, len(gaps)*2+2)
 	var previousCut, fadeIn, position int64
 	extent := leadFrames + sourceFrames
 	addSilence := func(end int64, name string) {
@@ -98,25 +101,16 @@ func CompileDialogue(source Audio, leadFrames int64, gaps []DialogueGap, reserve
 		fadeIn = gap.FadeFrames
 	}
 	addSource(sourceFrames, 0)
-	if err := reserve(extent * StereoFrameBytes); err != nil {
-		return DialogueTimeline{}, err
-	}
-	timeline.audio = Audio{pcm: make([]byte, extent*StereoFrameBytes), spans: spans}
-	for _, span := range spans {
-		if span.SourceDigest != "" {
-			copy(timeline.audio.pcm[span.ResultStart*StereoFrameBytes:span.ResultEnd*StereoFrameBytes],
-				source.pcm[span.SourceStart*StereoFrameBytes:span.SourceEnd*StereoFrameBytes])
-		}
-	}
+	timeline.base = mixBase{audio: source, frames: extent, spans: spans}
 	return timeline, nil
 }
 
-func (d DialogueTimeline) Frames() int64 { return d.audio.Frames() }
+func (d DialogueTimeline) Frames() int64 { return d.base.frames }
 
 // DryAudio includes dialogue boundary fades and gaps on the chapter clock.
 func (d DialogueTimeline) DryAudio(reserve func(int64) error, check func() error) (Audio, error) {
-	if len(d.fades) == 0 {
-		return d.audio, nil
+	if len(d.fades) == 0 && len(d.base.spans) == 1 && d.Frames() == d.base.audio.Frames() {
+		return Audio{pcm: d.base.audio.pcm, spans: d.base.spans}, nil
 	}
 	dry, _, err := d.Mix(nil, nil, 0, reserve, check)
 	return dry, err
@@ -125,7 +119,8 @@ func (d DialogueTimeline) DryAudio(reserve func(int64) error, check func() error
 // ActiveSpeech measures the audible dry dialogue on chapter-aligned windows.
 func (d DialogueTimeline) ActiveSpeech(reserve func(int64) error, check func() error) ([]SpeechActivitySpan, error) {
 	spans := []SpeechActivitySpan{}
-	fades := d.fades
+	fades, base := d.fades, d.base
+	var pcm [speechWindow * StereoFrameBytes]byte
 	const threshold = quietThreshold * pcmFullScale
 	for start := int64(0); start < d.Frames(); start += speechWindow {
 		if err := check(); err != nil {
@@ -133,10 +128,12 @@ func (d DialogueTimeline) ActiveSpeech(reserve func(int64) error, check func() e
 		}
 		end := min(start+speechWindow, d.Frames())
 		var leftEnergy, rightEnergy float64
+		base.copyBlock(pcm[:(end-start)*StereoFrameBytes], start, end)
 		for frame := start; frame < end; frame++ {
-			left, right, _ := d.audio.stereoSample(frame)
+			offset := (frame - start) * StereoFrameBytes
 			gain := envelopeGainAt(frame, &fades)
-			left, right = left*gain, right*gain
+			left := float64(pcm16(pcm[offset:])) * gain
+			right := float64(pcm16(pcm[offset+2:])) * gain
 			leftEnergy += left * left
 			rightEnergy += right * right
 		}
@@ -184,5 +181,5 @@ func (d *duckingEnvelope) gainAt(frame int64) float64 {
 }
 
 func (d DialogueTimeline) Mix(layers []PositionedTreatment, speech []SpeechActivitySpan, tailFrames int64, reserve func(int64) error, check func() error) (Audio, MixLevels, error) {
-	return mixPlacements(d.audio, layers, d.fades, speech, tailFrames, reserve, check)
+	return mixPlacements(d.base, layers, d.fades, speech, tailFrames, reserve, check)
 }

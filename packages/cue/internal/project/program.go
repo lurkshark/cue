@@ -101,15 +101,8 @@ func (options programAudioOptions) programUnit() (programAudioOptions, func()) {
 				if err := decode(info); err != nil {
 					return media.Audio{}, err
 				}
-				bytes := media.StereoFrames(info.Frames, info.SampleRate) * media.StereoFrameBytes
-				if info.SampleRate != media.StereoRate || info.Channels != 2 {
-					bytes += info.Frames * media.StereoFrameBytes
-				}
-				if err := reserve(bytes); err != nil {
-					return media.Audio{}, err
-				}
 			}
-			audio, err := read()
+			audio, err := media.ReadReservedAudio(info, reserve, read)
 			if err == nil {
 				loaded[ref] = audio
 			}
@@ -202,7 +195,7 @@ func (v *Inspection) walkProgramChapter(chapter programScene, strategy Strategy,
 			options.trackInput(input)
 		}
 	}
-	audio, dryDigest, err := v.programSceneAudio(chapter, strategy, start, unit)
+	audio, dryDigest, err := v.programSceneAudio(chapter, strategy, start, unit, options.programUnit)
 	if err != nil {
 		if stopped := options.check(); stopped != nil {
 			return stopped
@@ -397,7 +390,7 @@ func programOverload() error {
 	return sceneProblem(ErrMixOverload, "program", "reduce transition or program placement levels before rendering")
 }
 
-func (v *Inspection) programSceneAudio(chapter programScene, strategy Strategy, start int64, options programAudioOptions) (media.Audio, string, error) {
+func (v *Inspection) programSceneAudio(chapter programScene, strategy Strategy, start int64, options programAudioOptions, dryUnit func() (programAudioOptions, func())) (media.Audio, string, error) {
 	scene, id := chapter.scene, chapter.id
 	load, reserve, check := options.load, options.reserve, options.check
 	if err := checkMixSceneReadiness(scene.SceneSummary, scene.Retired); err != nil {
@@ -430,11 +423,30 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy Strategy, 
 		if _, err := advanceProgram(start, settings.Layered.Manifest.Frames); err != nil {
 			return media.Audio{}, "", err
 		}
+		view, err := v.approvals()
+		if err != nil {
+			return media.Audio{}, "", err
+		}
+		if err := v.project.verifyLayeredInputs(v.tx, scene.Scene, view.selections[id], settings.Layered.Manifest, check); err != nil {
+			return media.Audio{}, "", err
+		}
+		hits := options.cache.dryHits()
+		var digest string
+		if options.measureDry {
+			// Shaping the dry dialogue may require both its source and its
+			// edited PCM. Finish that work before loading the scene mix.
+			dryOptions, release := dryUnit()
+			digest, err = v.programLayeredDryDigest(chapter, settings.Layered, take, dryOptions)
+			release()
+			if err != nil {
+				return media.Audio{}, "", err
+			}
+		}
 		var mix media.Audio
 		if options.rebuildLayers {
 			mix, err = v.rebuildLayeredMix(chapter, take, settings.Layered)
 		} else {
-			mix, _, err = v.LayeredMixAudio(id, load, check)
+			mix, err = v.loadLayeredMixAudio(id, load, check)
 		}
 		if err != nil {
 			return mix, "", err
@@ -444,19 +456,14 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy Strategy, 
 				return media.Audio{}, "", err
 			}
 		}
-		if !options.measureDry {
-			return mix, "", nil
-		}
-		hits := options.cache.dryHits()
-		digest, err := v.programLayeredDryDigest(chapter, settings.Layered, take, options)
-		if err == nil {
+		if options.measureDry {
 			var staged bool
 			if v.edits != nil {
 				_, staged = v.edits.placementMixes[id]
 			}
 			options.cache.trackChapter(scene.Ref, mix.Frames(), options.cache.dryHits() > hits && !staged)
 		}
-		return mix, digest, err
+		return mix, digest, nil
 	case integratedLayout:
 	default:
 		return media.Audio{}, "", sceneProblem(ErrMixStrategy, scene.Ref, "choose an integrated or layered scene")

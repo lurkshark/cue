@@ -326,10 +326,17 @@ func (v *Inspection) placementSoundLoader(reserve func(int64) error, check func(
 func placementScratch(check func() error) func(int64) error {
 	remaining := int64(128 << 20)
 	return func(bytes int64) error {
-		remaining -= bytes
-		if remaining < 0 {
+		if bytes <= 0 {
+			remaining -= bytes
+			return nil
+		}
+		if bytes > remaining {
 			return ErrPlacementMixLimit
 		}
-		return check()
+		if err := check(); err != nil {
+			return err
+		}
+		remaining -= bytes
+		return nil
 	}
 }
