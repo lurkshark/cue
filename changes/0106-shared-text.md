@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261227T084942-6e8e9c5f1028049a99cbfaec
 ---
 
@@ -33,4 +33,8 @@ The implementation-writable file for the binary-operation memory checks is `pack
 ## Provenance
 
 - evals 2026-12-27T08:54:25.793376Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1571 failing=11 passing=1560
+- audit 2026-12-27T08:54:54.112127Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-248
