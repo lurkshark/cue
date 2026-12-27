@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261227T042650-6d8bef2f0ac58133e94b82c5
 ---
 
 ## Motivation
@@ -12,10 +14,10 @@ A director must hear a line start when the recording starts. MP3 encoders add si
 
 ## Added
 
-### new:mp3-start
+### CUE-232
 When an MP3 states its encoder delay and padding, Cue MUST leave both out everywhere it reads the file. Frame zero is the first frame given to the encoder, and the frame count equals the original count.
 
-### new:mp3-unknown-start
+### CUE-233
 When an MP3 doesn't state its delay and padding, or states values that don't fit its length, Cue MUST decode the whole file as before and report both trim fields as null.
 
 ## Modified
@@ -33,3 +35,13 @@ Every reader must use the same trim. Cue compares a take's stored frame count wi
 The MP3 in `testdata/radio` has no header, so it can't show the problem. Generate an encoded tone with a header and keep it under `evals/`.
 
 Nobody has checked whether OpenRouter and fal send this header. Files without it keep their silence.
+
+The eval fixtures are synthetic 1 kHz tones encoded offline with LAME 3.100. The one-second inputs have active ranges at 0–50 ms, 500–700 ms, and 950–1,000 ms. The 48 kHz stereo fixture uses CBR at 128 kbps with an Info header. The 24 kHz mono fixture uses VBR quality 4 with an ID3v2 tag before Xing. The short 48 kHz stereo fixture contains 30 ms of tone and uses the same CBR settings. The evals derive missing and oversized trim cases from that file and recompute the LAME tag checksum for the oversized values.
+
+Fail-first verification with `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_(232|233)_' -count=1 -v` ran both tests and exited 1. CUE-232 got 50,688 frames and an onset at 547.083 ms at 48 kHz, and 25,920 frames and 570.104 ms at 24 kHz. The expected counts are 48,000 and 24,000, with onset at 500 ms within 1 ms. Cropping the current decoder output by the expected trims put both test onsets at 500.062 ms. CUE-233 decoded all 4,608 frames for each MP3 fallback case but omitted the explicit null trim fields in `probe` and `show`, including for WAV. Existing probe, listen, ingest, analysis, and mix evals selected by `^(Test_CUE_0(2[0-9]|30|48|49|8[5-9]|90)_)` passed. The runs used a writable temporary `GOCACHE` because the default cache was inaccessible in the sandbox.
+
+Implementation can use `packages/cue/internal/media/mp3.go` for shared MP3 decoding, `analysis_source.go` in the same directory for analysis extent and windowing, and `probe.go` there for probe metadata. Retained take metadata can be handled in `packages/cue/internal/project/recording.go` and its catalog helpers. These paths are implementation-writable.
+## Provenance
+
+- evals 2026-12-27T04:33:30.917058Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1489 failing=8 passing=1481
+
