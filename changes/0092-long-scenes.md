@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261227T040402-636de0a74ef9da6a9e22e90c
 ---
 
 ## Motivation
@@ -14,16 +16,16 @@ The commands, drafts and results stay the same. The error for a mix that exceeds
 
 ## Added
 
-### new:five-minute-layers
+### CUE-228
 For a five-minute layered scene with dialogue, looped and ducked ambience and an effect near each end, `mix-check`, `render`, `render --stems`, `master` and `render program` MUST succeed.
 
-### new:commit-long-layers
+### CUE-229
 A script MUST be able to commit a three-minute layered scene with `set_layers` under the default script limits. The committed mix MUST equal the `master` stem rendered from the same draft.
 
-### new:distant-placements
+### CUE-230
 In a three-minute integrated scene, two short placed sounds at opposite ends MUST mix in commands and scripts just as they do side by side. The distance between sounds doesn't decide whether a mix succeeds.
 
-### new:mix-memory
+### CUE-231
 Mixing a scene MUST count only the audio it holds at one time toward the 128 MiB scratch limit. A scene that still needs more returns the existing limit error and leaves no output.
 
 ## Modified
@@ -49,3 +51,20 @@ Raising the limit alone isn't enough. Mix in fixed-size blocks and write stems t
 `set_layers` runs inside the 5-second script limit. That is why the script promise is three minutes and the command promise is five.
 
 Generate the long recordings in the evals from a short repeating signal, and share one project between the cases.
+
+### Evals fail-first evidence
+
+`go test ./packages/cue/evals -run '^Test_CUE_228_LongScenes$' -count=1 -v` compiled and reproduced a scratch-limit failure for every assigned ID through the public command boundary.
+
+- CUE-228. The five-minute `mix-check`, draft `render`, and `render --stems` returned `LIMIT_EXCEEDED`. The prerequisite `set_layers` failed under the hosted scratch limit, so the active `master` and `render program` checks could not run at full length.
+- CUE-229. The three-minute `set_layers` apply returned `LIMIT_EXCEEDED` for `scratch_bytes` under default limits before the committed master could be compared with the draft stem.
+- CUE-230. The side-by-side control passed the hosted render and apply, `mix-check`, program render, and exact playback windows. Moving only the second placement to the far end caused `SceneMix.render` to return `LIMIT_EXCEEDED` for `scratch_bytes`.
+- CUE-231. Aligning six stems for a three-minute dialogue-only draft returned `LIMIT_EXCEEDED`. With a separate, lowered 1 MiB hosted limit, the full layered draft correctly returned the scratch diagnostic and left the project tree, revision, and outputs untouched.
+
+All new paths passed using a temporary Go overlay with six- and ten-second fixtures. `CGO_ENABLED=0 GOPROXY=off fireweed verify long-scenes` accepted the fail-first results. Only the new long-scene cases failed in the full Cue suite. The existing B02 case-count warnings were for CUE-005, CUE-013, CUE-018, CUE-060, CUE-117, and CUE-209. `go vet ./packages/cue/evals` and `git diff --check` passed.
+
+Implementation can use `packages/cue/internal/media/mix.go`, `dialogue_mix.go`, and `stems.go` for placement, dialogue, and stem processing. The command paths and artifact lifetimes are in `packages/cue/internal/project/layered_mix.go`, `mix.go`, `mix_artifact.go`, `program.go`, `layered_store.go`, and `placement_store.go`. Hosted staging and scratch accounting are in `packages/cue/internal/hosted/layered_mix.go`, `placements.go`, and `audio.go`. These files are implementation-writable, and the public entry points need no stubs.
+## Provenance
+
+- evals 2026-12-27T04:12:49.383488Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1481 failing=11 passing=1470
+
