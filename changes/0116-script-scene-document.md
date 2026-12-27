@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261227T225812-270036de2c6ef4b693b5e31e
 ---
 
@@ -51,7 +51,11 @@ One method that takes the whole document covers every scene field, including fie
 Keep `say`, `effect` and `pause`. They stay the shortest way to append a cue. Add both members to `cue api` with runnable examples.
 
 The focused evals for CUE-264 through CUE-266 built and failed on the missing document methods and API entries. Implementation can update internal/hosted/script_authoring.go and registry.go for the two members, and internal/project/scene_input.go and scene.go for shared decoding, staging and voice lookup.
+## Audit
+
+No findings; checked CUE-264, CUE-265, CUE-266
 ## Provenance
 
 - evals 2026-12-27T23:04:13.188790163Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1614 failing=6 passing=1608
+- audit 2026-12-27T23:04:32.461024944Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
