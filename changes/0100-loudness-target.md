@@ -1,0 +1,46 @@
+---
+module: cue
+set:
+    depends_on:
+        - audio
+---
+
+## Motivation
+
+The design promises a master with explicit loudness, peak and format settings. Today `cue render program` offers only gain and a sample peak limit. A program at -21 LUFS with normal speech peaks can't reach -16 LUFS: the render stops with `MIX_OVERLOAD`, and the director has to finish the master in another tool.
+
+## Interface
+
+`cue render program --loudness LUFS [--true-peak DBTP]` masters to a loudness target. The true peak ceiling defaults to -1. The hosted `project.program.master` settings accept the same values as `loudness_lufs` and `true_peak_dbtp`. There is no default target: without `--loudness`, mastering works as it does now.
+
+The manifest and delivery settings record the target, the ceiling, the gain Cue chose in `gain_db` and the largest peak reduction in `max_reduction_db`. `LOUDNESS_UNREACHABLE` is a new error code.
+
+## Added
+
+### new:loudness-target
+With a loudness target, the master MUST measure within 0.5 LU of the target and at or below the true peak ceiling, as its own `loudness` report shows. One gain applies to the whole program, so the balance between scenes stays the same except where a peak is reduced.
+
+### new:reduction-limit
+If the target needs more than 6 dB of peak reduction, or the program is too short or quiet to measure, Cue MUST return `LOUDNESS_UNREACHABLE` and create no render. The message MUST state the loudest target that would work, or that the program can't be measured.
+
+### new:target-settings
+Combining a loudness target with a gain or sample peak limit, giving a true peak without a target, a target outside -40 to -5, or a ceiling outside -9 to 0 MUST return `INVALID_MASTER_PROFILE`.
+
+### new:repeat-target
+The same inputs and target MUST give identical audio in a fresh process, in a script and in a cold check. Publishing records the target, and a different target is a different delivery.
+
+## Modified
+
+## Removed
+
+## Decisions
+
+## Notes
+
+Needs the changes that add the limiter to the `audio` module and the loudness report to program renders.
+
+CUE-139 still applies. The gain and any reduction are reported, so nothing is normalized without the director asking.
+
+Reducing peaks also lowers loudness slightly. Measure, choose a gain, limit, measure again and adjust until the result is within tolerance. Stop after a fixed number of passes so the result is repeatable.
+
+Matching the loudness of one scene to another isn't part of this change. The per-chapter report shows where it is needed, and scene gain can already correct it.
