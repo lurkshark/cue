@@ -774,6 +774,18 @@ A playback file MUST stay available for at least one hour after Cue last returne
 ### CUE-255
 Cue MUST save playback in its user cache directory, readable only by the user. If that directory is unavailable, use a private directory under the system's temporary directory. If neither works, fail with `PLAYBACK_STORE_FAILED` and recommend setting `XDG_CACHE_HOME`.
 
+### CUE-256
+`cue mcp` MUST complete MCP initialization, list the `listen` tool with a description and input schema, and answer calls until its input closes. Stdout carries only protocol messages. A failed call leaves the server ready for the next one.
+
+### CUE-257
+A successful call MUST return the command's JSON result as text, followed by one `audio/wav` content item for each `audio_url` in the result, in the same order. Each item holds exactly the WAV at that URL. A result without `audio_url` returns text alone.
+
+### CUE-258
+The text MUST match what the same command prints. A command failure returns a tool error with the command's error JSON. The tool accepts returned `next_args` and `listen_args` unchanged, and treats `--out <path>` with that literal placeholder as absent.
+
+### CUE-259
+The tool MUST refuse other commands, `review --heard`, `--max-bytes` and any `--out` with a real path. It fails with `MCP_PLAYBACK_ONLY`, names the `cue` command to run instead, and changes nothing. No call through the tool changes a project's revision or records that anyone listened.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1739,3 +1751,5 @@ Cue MUST save playback in its user cache directory, readable only by the user. I
 - loudness-target: The master loudness report retains extra true peak precision when rounding to tenths would display a compliant measurement above a fractional ceiling.
 
 - listen-to-file: Cache playback by WAV digest and refresh its one-hour lifetime on each return. Handle time ranges remain relative to the excerpt and continuations retain the project override.
+
+- mcp-listen: Return the command JSON without its terminal newline. Attach audio directly from the per-call playback writer so the server never follows arbitrary file URLs from project data.

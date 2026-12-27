@@ -31,6 +31,9 @@ func (h audioHandles) savePlayback(wav []byte) (string, *commandError) {
 			continue
 		}
 		if storePlayback(dir, name, wav, now) == nil {
+			if h.attach != nil {
+				h.attach(wav)
+			}
 			path := filepath.ToSlash(filepath.Join(dir, name))
 			if !strings.HasPrefix(path, "/") {
 				path = "/" + path

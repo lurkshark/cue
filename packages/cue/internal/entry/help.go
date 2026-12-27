@@ -25,6 +25,11 @@ type helpEntry struct {
 }
 
 var helpEntries = []helpEntry{
+	{
+		"mcp", []string{"cue mcp"},
+		"Configure a local MCP server in your client with command cue and argument mcp, using stdin and stdout. Start in the desired project or pass --project PATH in args. Call the read-only listen tool with args for listen, review, compare, reel or audition. Supply stdin for a plan read from -. Each audio_url remains in the JSON text and the matching WAV follows as audio. The agent hears it only if its model accepts audio. Run edits, heard reports, exports and byte-limited requests in the CLI.",
+		[]string{`{"mcpServers":{"cue":{"command":"cue","args":["mcp"]}}}`, `{"args":["listen","take:01","--stereo"]}`},
+	},
 	workflowHelp,
 	{
 		"help", []string{"cue help [TOPIC]", "cue COMMAND --help", "cue --help"},

@@ -40,7 +40,15 @@ func (e commandError) MarshalJSON() ([]byte, error) {
 }
 
 func Run(args []string, in io.Reader, out, _ io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper) int {
-	result, err := dispatch(args, in, audioHandles{getenv: getenv, now: now}, transport)
+	handles := audioHandles{getenv: getenv, now: now}
+	if len(args) == 1 && args[0] == "mcp" {
+		return serveMCP(in, out, handles, transport)
+	}
+	result, err := dispatch(args, in, handles, transport)
+	return writeResult(out, result, err)
+}
+
+func writeResult(out io.Writer, result any, err *commandError) int {
 	status := 0
 	if err != nil {
 		if result == nil {

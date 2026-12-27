@@ -28,6 +28,7 @@ var cacheTokenID = regexp.MustCompile(`^[A-Z2-7]{26,64}$`)
 type audioHandles struct {
 	getenv func(string) string
 	now    func() time.Time
+	attach func([]byte)
 }
 
 type playbackReceipt struct {
