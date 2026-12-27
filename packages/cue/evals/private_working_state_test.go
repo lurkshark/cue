@@ -183,6 +183,7 @@ func Test_CUE_077_ApplyRechecksTheBaseAndAuthorityAfterStaging(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, base, scene := workingProject(t)
+			base, _, _ = transcriptTake(t, base, "01", "previous", 1000, 3100)
 			var competing commandResult
 			var afterCompeting map[string]treeEntry
 			var out, errOut bytes.Buffer
