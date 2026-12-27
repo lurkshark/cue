@@ -582,7 +582,7 @@ Before sending, Cue MUST revalidate quote, grant, attachment permission, policy,
 After durably reserving, Cue MUST send one POST to https://openrouter.ai/api/v1/audio/speech with Bearer authentication and only the exact compiled body. Use the same adapter for the built binary and RunWith. Demonstrate delivery only through an intercepted transport. Capture X-Generation-Id when supplied and explicitly record its absence otherwise. Retain provider, job, estimate and request identity. No credentials in output, history or receipts.
 
 ### CUE-192
-Persist a verified, nonsilent MP3 and receipt before marking ready. Reopen as a playable take or casting/test result with provenance. Preserve prior selections and all component decisions. A new scene with no prior selection uses its matching take. Wrong content, invalid bytes, redirects and interrupted responses MUST NOT become ready or overwrite earlier files.
+Persist a verified, nonsilent MP3 and receipt before marking ready. Judge a complete successful response by its decoded bytes, whatever its Content-Type. Reopen as a playable take or casting/test result with provenance. Preserve prior selections and all component decisions. A new scene with no prior selection uses its matching take. Other content, invalid bytes, redirects and interrupted responses MUST NOT become ready or overwrite earlier files.
 
 ### CUE-193
 Before the transport observes a request, other invocations MUST see an attempt and its exact hold. Serialize budget checks with durable reservation. Competing different requests that only fit one at a time MUST yield one submit and a budget refusal. Block new orders with unreserved unknown costs.
@@ -643,6 +643,15 @@ Produce a compact verification report of chapter and master hashes, exact frames
 
 ### CUE-212
 A missing chapter, altered source, obsolete selection, stale approval and outstanding hold MUST be distinguishable with affected targets and recovery actions. A technically intact but artistically unapproved or incompletely reviewed delivery MUST remain identifiable as such. Do not equate an intact file with a human verdict.
+
+### CUE-213
+When a complete, verified recording arrives but the catalog cannot record it, Cue MUST keep its exact bytes, and its generation ID or the absence of one, with the job across restarts. Submit still fails and names the job. Once the catalog is usable, `recover JOB` MUST make the recording ready without a network call or another hold.
+
+### CUE-214
+Recovery MUST reject a kept recording if its bytes, job or generation ID differ from what arrived, and leave the hold unchanged. A kept recording MUST NOT be playable, selected or reused before recovery succeeds.
+
+### CUE-215
+When another process holds the catalog past the wait, a refused command MUST change nothing and return `CATALOG_BUSY` with a hint to retry it. A damaged or inaccessible catalog MUST return a different code. If a provider has already responded, submit reports the delivery failure and points to recovery instead.
 
 ## Decisions
 

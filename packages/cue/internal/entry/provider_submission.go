@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -126,8 +125,7 @@ func providerJobDetail(root string, identity project.Identity, attempt project.S
 }
 
 func readProviderMP3(ctx context.Context, resp *http.Response, provider string, failure func(string, string) *commandError) ([]byte, *commandError) {
-	contentType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if err != nil || contentType != "audio/mpeg" && contentType != "audio/mp3" || resp.Body == nil {
+	if resp.Body == nil || resp.Header.Get("Content-Range") != "" {
 		return nil, failure("INVALID_AUDIO", provider+" did not return an MP3 response.")
 	}
 	if resp.ContentLength > maxSpeechAudio {

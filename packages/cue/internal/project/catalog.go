@@ -5,6 +5,9 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 type catalogMode int
@@ -14,6 +17,16 @@ const (
 	catalogWrite
 	catalogCreate
 )
+
+func IsCatalogBusy(err error) bool {
+	var sqliteErr *sqlite.Error
+	if !errors.As(err, &sqliteErr) {
+		return false
+	}
+	// The low byte is the primary result code, including for extended errors.
+	code := sqliteErr.Code() & 0xff
+	return code == sqlite3.SQLITE_BUSY || code == sqlite3.SQLITE_LOCKED
+}
 
 const productionSchema = `
 CREATE TABLE IF NOT EXISTS content_revisions (

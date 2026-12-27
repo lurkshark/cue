@@ -23,7 +23,7 @@ func submitOpenRouter(p *project.Project, override string, sub project.ProviderS
 		if errors.Is(err, project.ErrSubmissionAudio) {
 			diagnostic = openRouterDeliveryError(sub.Ref, "OPENROUTER_INVALID_AUDIO", "OpenRouter did not deliver a complete, nonsilent MP3.")
 		} else {
-			diagnostic = openRouterDeliveryError(sub.Ref, "OPENROUTER_RECORDING_STORE_FAILED", "Cue could not retain the verified recording.")
+			diagnostic = openRouterDeliveryError(sub.Ref, "OPENROUTER_RECORDING_STORE_FAILED", "Cue could not finish recording the verified delivery in the project.")
 		}
 	}
 	return submissionFailure(p, override, diagnostic, delivery.httpStatus, delivery.generationID, delivery.rejected)

@@ -1085,6 +1085,8 @@ func scopedArgs(override string, args ...string) []string {
 func projectError(err error) *commandError {
 	message := err.Error()
 	switch {
+	case project.IsCatalogBusy(err):
+		return &commandError{Code: "CATALOG_BUSY", Message: "Another operation is holding the project catalog.", Hint: "Retry the command once the catalog is available."}
 	case errors.Is(err, project.ErrSaveName):
 		return &commandError{Code: "INVALID_SAVE_NAME", Message: message, Hint: "Pass a bare name to cue run --save NAME FILE."}
 	case errors.Is(err, project.ErrSaveExists):

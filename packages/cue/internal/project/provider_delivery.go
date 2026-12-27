@@ -40,6 +40,12 @@ func (p *Project) AcceptProviderDelivery(sub ProviderSubmission, data []byte, ge
 	if err != nil || facts.Format != "mp3" || facts.Peak == 0 {
 		return Identity{}, SpendAttempt{}, ErrSubmissionAudio
 	}
+	if sub.Provider == openRouter {
+		if err := p.keepProviderResponse(sub, data, facts.Digest, generationID); err != nil {
+			return Identity{}, SpendAttempt{}, err
+		}
+		return p.recoverProviderDelivery(sub.Ref, true)
+	}
 	stage := "recording-stage-" + rand.Text()
 	if err := p.stageMedia(stage, func(file *os.File) error {
 		_, err := file.Write(data)
@@ -48,18 +54,10 @@ func (p *Project) AcceptProviderDelivery(sub ProviderSubmission, data []byte, ge
 		return Identity{}, SpendAttempt{}, ErrSubmissionDelivery
 	}
 	defer p.metadata.Remove(stage)
-	identity, attempt, err := p.saveProviderDelivery(sub, stage, facts.Digest, generationID)
-	if err != nil || sub.Provider == fal {
-		return identity, attempt, err
-	}
-	return p.RecoverProviderDelivery(sub.Ref)
+	return p.saveFalDelivery(sub, stage, facts.Digest)
 }
 
-func (p *Project) saveProviderDelivery(sub ProviderSubmission, stage, digest string, generationID *string) (Identity, SpendAttempt, error) {
-	inputs, err := json.Marshal(sub.quote.request.receiptInputs())
-	if err != nil {
-		return Identity{}, SpendAttempt{}, err
-	}
+func (p *Project) saveFalDelivery(sub ProviderSubmission, stage, digest string) (Identity, SpendAttempt, error) {
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
 		return Identity{}, SpendAttempt{}, err
@@ -76,48 +74,46 @@ func (p *Project) saveProviderDelivery(sub ProviderSubmission, stage, digest str
 		return Identity{}, SpendAttempt{}, err
 	}
 	changed := sceneProblem(ErrSubmissionRecovery, sub.Ref, "the job is no longer awaiting this delivery")
-	if attempt.Provider != sub.Provider {
+	if attempt.Provider != fal || sub.RequestID != attempt.RequestID || !ValidFalRequestID(attempt.RequestID) {
 		return Identity{}, SpendAttempt{}, changed
 	}
 	view := Inspection{Identity: identity, project: p, tx: tx}
-	expectedStatus := "reserved"
-	if sub.Provider == fal {
-		if sub.RequestID != attempt.RequestID || !ValidFalRequestID(attempt.RequestID) {
-			return Identity{}, SpendAttempt{}, changed
-		}
-		if attempt.Status == "ready" {
-			// A concurrent poll already retained the original result.
-			return view.finalizeProviderDelivery(attempt)
-		}
-		expectedStatus = "queued"
+	if attempt.Status == "ready" {
+		// A concurrent poll already retained the original result.
+		return view.finalizeProviderDelivery(attempt)
 	}
-	if attempt.Status != expectedStatus {
+	if attempt.Status != "queued" {
 		return Identity{}, SpendAttempt{}, changed
 	}
-	if generationID != nil {
-		if _, err := tx.Exec(`UPDATE spend_submissions SET generation_id = ? WHERE ref = ?`, generationID, sub.Ref); err != nil {
-			return Identity{}, SpendAttempt{}, err
-		}
-	}
-	if _, err := tx.Exec(`INSERT INTO spend_delivery_receipts (ref, scene_revision, provider, generation_id, audio_sha256, inputs)
-		VALUES (?, ?, ?, ?, ?, ?)`, sub.Ref, sub.sceneRevision, sub.Provider, generationID, digest, string(inputs)); err != nil {
+	if err := tx.insertDeliveryReceipt(sub.Ref, sub.sceneRevision, fal, digest, nil, sub.quote); err != nil {
 		return Identity{}, SpendAttempt{}, err
 	}
 	if err := p.publishMedia(stage, recordingMediaName(digest, "mp3"), digest); err != nil {
 		return Identity{}, SpendAttempt{}, err
 	}
-	if sub.Provider == fal {
-		// A completed poll installs the receipt and take in the same catalog transaction.
-		identity, attempt, err = view.finalizeProviderDelivery(attempt)
-		if err != nil {
-			return Identity{}, SpendAttempt{}, err
-		}
+	// A completed poll installs the receipt and take in the same catalog transaction.
+	identity, attempt, err = view.finalizeProviderDelivery(attempt)
+	if err != nil {
+		return Identity{}, SpendAttempt{}, err
 	}
-	// OpenRouter retains its original and receipt before a separate recovery step.
 	return identity, attempt, tx.Commit()
 }
 
+func (tx *catalogTx) insertDeliveryReceipt(ref, sceneRevision, provider, digest string, generationID *string, quote RecordingQuote) error {
+	inputs, err := json.Marshal(quote.request.receiptInputs())
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`INSERT INTO spend_delivery_receipts (ref, scene_revision, provider, generation_id, audio_sha256, inputs)
+		VALUES (?, ?, ?, ?, ?, ?)`, ref, sceneRevision, provider, generationID, digest, string(inputs))
+	return err
+}
+
 func (p *Project) RecoverProviderDelivery(ref string) (Identity, SpendAttempt, error) {
+	return p.recoverProviderDelivery(ref, false)
+}
+
+func (p *Project) recoverProviderDelivery(ref string, commitReceiptFirst bool) (Identity, SpendAttempt, error) {
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
 		return Identity{}, SpendAttempt{}, err
@@ -134,11 +130,39 @@ func (p *Project) RecoverProviderDelivery(ref string) (Identity, SpendAttempt, e
 		return Identity{}, SpendAttempt{}, err
 	}
 	view := Inspection{Identity: identity, project: p, tx: tx}
-	identity, attempt, err = view.finalizeProviderDelivery(attempt)
-	if err != nil {
+	stored, committed := false, false
+	if attempt.Provider == openRouter && tx.hasSpendDelivery {
+		var original string
+		stored, original, err = view.recordKeptDelivery(&attempt)
+		if err != nil {
+			return Identity{}, SpendAttempt{}, err
+		}
+		if original != "" {
+			defer func() {
+				if !committed {
+					p.metadata.Remove(original)
+				}
+			}()
+		}
+	}
+	if !stored || !commitReceiptFirst {
+		identity, attempt, err = view.finalizeProviderDelivery(attempt)
+		if err != nil {
+			return Identity{}, SpendAttempt{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return Identity{}, SpendAttempt{}, err
 	}
-	return identity, attempt, tx.Commit()
+	committed = true
+	if stored {
+		p.metadata.RemoveAll(keptDeliveryDir(ref))
+		if commitReceiptFirst {
+			// Submit's receipt must survive interruption at the ready update.
+			return p.RecoverProviderDelivery(ref)
+		}
+	}
+	return identity, attempt, nil
 }
 
 func (v *Inspection) finalizeProviderDelivery(attempt SpendAttempt) (Identity, SpendAttempt, error) {
