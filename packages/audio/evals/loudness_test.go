@@ -151,37 +151,59 @@ func Test_AUD_010_LoudnessRange(t *testing.T) {
 }
 
 func Test_AUD_011_IntersampleTruePeak(t *testing.T) {
-	// EBU Tech 3341 cases 16–19 and a quarter-frame peak. The latter
-	// still misses the allowed lower bound when sampled at double rate.
+	// EBU Tech 3341 cases 16–19, followed by tones whose peaks land on
+	// the 4× grid but miss the accuracy tolerance on the 2× or 3× grid.
 	for _, tc := range []struct {
-		name         string
-		periodFrames int
-		phaseDegrees float64
-		amplitude    float64
-		peakChannel  int
+		name           string
+		frequencyHz    int
+		phaseDegrees   float64
+		amplitude      float64
+		peakChannel    int
+		missesAtFactor int
 	}{
-		{"ebu_16_phase_45", 4, 45, 0.5, 0},
-		{"ebu_17_phase_60", 6, 60, 0.5, 1},
-		{"ebu_18_phase_67_5", 8, 67.5, 0.5, 0},
-		{"ebu_19_above_full_scale", 4, 45, 1.41, 1},
-		{"quarter_frame_peak", 4, 22.5, 1, 0},
+		{"ebu_16_phase_45", 12000, 45, 0.5, 0, 0},
+		{"ebu_17_phase_60", 8000, 60, 0.5, 1, 0},
+		{"ebu_18_phase_67_5", 6000, 67.5, 0.5, 0, 0},
+		{"ebu_19_above_full_scale", 12000, 45, 1.41, 1, 0},
+		{"quarter_frame_peak", 12000, 22.5, 1, 0, 2},
+		{"three_times_grid_misses_peak", 18000, 67.5, 0.5, 1, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const duration = 200 * framesPerMS
 			const fade = 10 * framesPerMS
 			const under, over = 0.4, 0.2 // dB
+			toneSample := func(index, rate int) float64 {
+				cycle := float64(index*tc.frequencyHz%rate) / float64(rate)
+				return tc.amplitude * math.Sin(2*math.Pi*cycle+tc.phaseDegrees*math.Pi/180)
+			}
 			block := make([][2]float64, duration)
 			var samplePeak float64
 			for i := range block {
 				envelope := float64(min(i, duration-1-i, fade)) / fade
-				angle := 2*math.Pi*float64(i%tc.periodFrames)/float64(tc.periodFrames) + tc.phaseDegrees*math.Pi/180
-				sample := envelope * tc.amplitude * math.Sin(angle)
+				sample := envelope * toneSample(i, loudnessRate)
 				block[i][tc.peakChannel], block[i][1-tc.peakChannel] = sample, -sample/2
 				samplePeak = max(samplePeak, math.Abs(sample))
 			}
 			want := decibels(tc.amplitude)
 			if !(decibels(samplePeak) < want-under) {
 				t.Fatalf("fixture sample peak %.3f dBFS is too close to its %.3f dBTP true peak", decibels(samplePeak), want)
+			}
+			if tc.missesAtFactor != 0 {
+				// Both diagnostic tones repeat after eight input frames. The
+				// untapered cycle gives the largest possible sampled peak.
+				gridPeak := func(factor int) float64 {
+					var peak float64
+					for i := range 8 * factor {
+						peak = max(peak, math.Abs(toneSample(i, loudnessRate*factor)))
+					}
+					return decibels(peak)
+				}
+				if got := gridPeak(tc.missesAtFactor); got >= want-under {
+					t.Fatalf("fixture peak at %d× is %.3f dBTP, want below %.3f dBTP", tc.missesAtFactor, got, want-under)
+				}
+				if got := gridPeak(4); got < want-under || got > want+over {
+					t.Fatalf("fixture peak at 4× is %.3f dBTP, want %.3f dBTP (+%.1f/−%.1f dB)", got, want, over, under)
+				}
 			}
 			var meter audio.LoudnessMeter
 			meter.Add(block)
