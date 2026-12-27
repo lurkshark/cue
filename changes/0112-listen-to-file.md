@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261227T222243-5bb48e2eb644ab66b4f67e38
 ---
 
 ## Motivation
@@ -20,16 +22,16 @@ Every command that returns `audio_url` now returns a `file://` URL to a WAV that
 
 ## Added
 
-### new:playback-file
+### CUE-252
 Without `--max-bytes` or `--out`, a command that plays audio MUST save each WAV and return its absolute `file://` URL in `audio_url`. The file holds the same audio as the inline response for that request. With `--max-bytes`, `listen` returns inline audio as before.
 
-### new:play-handle
+### CUE-253
 `cue listen HANDLE` without `--out` MUST play the handle's excerpt in its selected format, in parts of at most 20 seconds of compact or 3500 ms of stereo audio. `next_args` continues until every frame has played. Optional times select part of the excerpt. Expired, stale and wrong-project handles fail as they do with `--out`.
 
-### new:playback-file-lifetime
+### CUE-254
 A playback file MUST stay available for at least one hour after Cue last returned it. Playing the same audio again returns the same URL. Later playback deletes files past their hour. Cue never deletes a file written with `--out`.
 
-### new:playback-file-location
+### CUE-255
 Cue MUST save playback in its user cache directory, readable only by the user. If that directory is unavailable, use a private directory under the system's temporary directory. If neither works, fail with `PLAYBACK_STORE_FAILED` and recommend setting `XDG_CACHE_HOME`.
 
 ## Modified
@@ -51,3 +53,9 @@ A handle from `cue run` can cover 120 seconds of stereo, which is a 23 MB file. 
 Keep the current page sizes and keep the point at which `audition` switches from audio to handles. The change that adds the MCP server relies on them to limit the size of one response.
 
 Update the help for each command and the guidance that tells the agent to replace `<path>`.
+
+- The focused CUE-252 through CUE-255 tests failed against inline URLs and USAGE for handles without --out. Implementation belongs in packages/cue/internal/entry, including the playback store, listen, handle resolution, comparison, reel, audition and help paths.
+## Provenance
+
+- evals 2026-12-27T22:26:53.126840769Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1589 failing=6 passing=1583
+
