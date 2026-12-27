@@ -54,3 +54,32 @@ func (m *LoudnessMeter) Result() LoudnessResult {
 func LimitTruePeak(gainDB, ceilingDBTP float64, blocks ...[][2]float64) (frames [][2]float64, maxReductionDB float64, err error) {
 	return limiter.Apply(gainDB, ceilingDBTP, blocks)
 }
+
+// TruePeakLimiter streams gain and true peak limiting for 48 kHz stereo.
+type TruePeakLimiter struct {
+	stream *limiter.Stream
+}
+
+// NewTruePeakLimiter starts a stream with the gain and ceiling used by
+// LimitTruePeak. Add and Finish call emit synchronously with completed stereo
+// frames in playback order. The callback may use a block until it returns.
+// A callback error stops the stream and is returned by the active call.
+func NewTruePeakLimiter(gainDB, ceilingDBTP float64, emit func([][2]float64) error) (*TruePeakLimiter, error) {
+	stream, err := limiter.NewStream(gainDB, ceilingDBTP, emit)
+	if err != nil {
+		return nil, err
+	}
+	return &TruePeakLimiter{stream: stream}, nil
+}
+
+// Add consumes the next block in playback order. The caller may reuse the
+// block's storage when Add returns.
+func (l *TruePeakLimiter) Add(block [][2]float64) error {
+	return l.stream.Add(block)
+}
+
+// Finish sends any remaining frames to the callback and returns the program's
+// maximum reduction in dB.
+func (l *TruePeakLimiter) Finish() (maxReductionDB float64, err error) {
+	return l.stream.Finish()
+}

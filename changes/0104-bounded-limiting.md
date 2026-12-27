@@ -1,5 +1,7 @@
 ---
 module: audio
+phase: audit
+run: 20261227T074750-584abba996448e2bf17f1c60
 ---
 
 ## Motivation
@@ -12,7 +14,7 @@ Provide a streaming form of LimitTruePeak for 48 kHz stereo. The caller supplies
 
 ## Added
 
-### new:streaming-limiter
+### AUD-022
 For valid inputs the streaming limiter MUST emit the same stereo frames in the same order and report the same maximum reduction as LimitTruePeak, independently of input block boundaries. It MUST process with bounded working storage and emit audio before more than two seconds of input accumulate, without requiring the caller to retain consumed input. A failure from the output consumer MUST stop processing and reach the caller.
 
 ## Modified
@@ -21,6 +23,18 @@ For valid inputs the streaming limiter MUST emit the same stereo frames in the s
 
 ## Decisions
 
+- `audio.NewTruePeakLimiter` takes the gain, ceiling, and a synchronous output callback. `Add` takes consecutive blocks, and `Finish` sends remaining frames through the same callback and returns the maximum reduction.
+- Callback output blocks are valid for the duration of the callback. A callback error ends output for the stream and is returned by the `Add` or `Finish` call that encountered it.
+
 ## Notes
 
 The caller will process a PCM spool in small blocks. Include uneven block divisions, a peak near a block boundary, intersample limiting, and a below-ceiling case. Test bounded delay by observing actual output while feeding the stream. Keep the existing limiter contracts including transparency below the ceiling. Share processing between both APIs. Cue needs a fast path for common programs under its existing script deadline.
+
+- Fail-first evidence for AUD-022. `CGO_ENABLED=0 GOPROXY=off go test ./packages/audio/... -run '^Test_AUD_022_' -count=1 -v` compiled and ran. The stub emitted zero frames after `Finish` for the 4,807-frame sample-peak program and reported zero reduction. For both long programs it left all 96,001 frames pending during `Add`. It never called the output consumer, so the sentinel error did not reach either caller.
+- The storage eval measures live heap with the stream open after a four-second warmup and again after 24 more seconds. It reuses one input block and discards emitted frames.
+- `fireweed verify bounded-limiting` accepted the fail-first evidence. The prior audio evals passed with `-skip '^Test_AUD_022_'`. `go vet ./packages/audio/...` and `git diff --check` passed.
+- Implementation can replace `packages/audio/internal/limiter/stream_stub.go` for streaming state, output and error handling, and edit `packages/audio/internal/limiter/limiter.go` to share the processing with the batch API. Both paths are in the disposable zone.
+## Provenance
+
+- evals 2026-12-27T07:53:26.175643Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=126 failing=14 passing=112
+
