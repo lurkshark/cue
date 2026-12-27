@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261227T053457-b33701821777828a59a425f0
 set:
     depends_on:
         - audio
@@ -21,13 +23,13 @@ A value the audio is too short or too quiet to support is null. Existing peak fi
 
 ## Added
 
-### new:program-loudness
+### CUE-237
 Program checks and renders MUST report `loudness` for the finished stereo master, after gain, and for each chapter's part of that master. Check and render report the same values for the same inputs and settings.
 
-### new:loudness-from-cache
+### CUE-238
 A render that reuses saved audio MUST report the same `loudness` as one that bypasses the cache.
 
-### new:loudness-is-advice
+### CUE-239
 Loudness values MUST NOT block a check, render or publication, and MUST NOT change the audio.
 
 ## Modified
@@ -43,3 +45,17 @@ Needs the change that adds loudness measurement to the `audio` module.
 Round the reported values to 0.1 so that manifests stay the same across processors.
 
 Measure while the master is being written instead of reading it again. Keep each chapter's values with its cached audio only if they are measured after gain, because a gain change moves them.
+
+Fail-first verification ran with `CGO_ENABLED=0 GOCACHE=/tmp/cue-0098-go-build go test ./packages/cue/evals -run '^Test_CUE_(237|238|239)_' -count=1 -v`.
+
+- CUE-237 failed because checks and renders omit the master and chapter `loudness` objects. `check program` also returned `SCENE_NOT_FOUND`. The eval compares both check routes at default settings with the render and compares rendered values with measurements of the actual post-gain PCM, including chapter overlap, quiet audio, and a program-only tail.
+- CUE-238 confirmed dry cache hits after a gain change and dry misses on bypass. It failed because the bypass render omitted the master and chapter `loudness` objects that both paths must report.
+- CUE-239 failed because the short intersample-peak fixture has no advisory report in the check or render. The check, render, byte-preserving exports, and publication themselves succeeded.
+
+The existing Cue and audio evals passed with `CGO_ENABLED=0 GOCACHE=/tmp/cue-0098-go-build go test ./packages/cue/evals ./packages/audio/evals -skip '^Test_CUE_(237|238|239)_' -count=1`.
+
+The check route and its help are implementation-writable in `packages/cue/internal/entry` through `run.go`, `program.go`, and `help.go`. The manifest and shared PCM stream are implementation-writable in `packages/cue/internal/project` through `program.go` and `program_artifact.go`. The spool receives audio from both cache paths, and `delivery.go` uses the saved manifest at publication.
+## Provenance
+
+- evals 2026-12-27T05:44:13.703386Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1510 failing=5 passing=1505
+
