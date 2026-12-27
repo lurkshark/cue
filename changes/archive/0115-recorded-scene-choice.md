@@ -2,7 +2,7 @@
 bases:
     CUE-077: 8e7b4579
 module: cue
-phase: impl
+phase: applied
 run: 20261227T225115-488813b6ebd8225c66a4e6c3
 ---
 
@@ -47,6 +47,8 @@ Require a nonblank key and reason for --apply. Direct apply MUST validate and at
 
 ## Decisions
 
+- Check the current cast and selected recordings in the write transaction. Notes leave the last verdict in force. A retake choice applies to the bound pair, including a named restoration when the original has a different script.
+
 ## Notes
 
 Needs the change that moves scene and voice commands onto the save path that scripts use. Check the choice inside the write transaction, before the first write, so a policy change or a new decision during a run counts.
@@ -76,4 +78,5 @@ No findings; checked CUE-077, CUE-260, CUE-261, CUE-262, CUE-263
 
 - evals 2026-12-27T22:54:14.59431403Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1608 failing=15 passing=1593
 - audit 2026-12-27T22:54:33.504619262Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-27T22:58:06.729310023Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1608 failing=0 passing=1608
 

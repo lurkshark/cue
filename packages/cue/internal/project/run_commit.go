@@ -168,10 +168,13 @@ func (c RunCommit) commit(ctx context.Context, result []byte, auditions []RunAud
 			return nil, err
 		}
 		policy := interview.Policy().Policy
+		if err := c.work.checkDocumentChoices(tx, policy); err != nil {
+			return nil, err
+		}
 		if err := c.work.writeIssueChanges(tx, policy); err != nil {
 			return nil, err
 		}
-		repairs, err := c.work.validateRunAuthority(tx, policy, nil)
+		repairs, err := c.work.validateRepairAuthority(tx, policy, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -289,6 +292,9 @@ func (w *WorkingCopy) saveCommand() (Identity, error) {
 	}
 	interview, err := w.tx.interview()
 	if err != nil {
+		return Identity{}, err
+	}
+	if err := w.checkDocumentChoices(w.tx, interview.Policy().Policy); err != nil {
 		return Identity{}, err
 	}
 	next := w.Identity

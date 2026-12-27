@@ -238,7 +238,7 @@ Large reports MUST return bounded summaries, requested fields, total and omitted
 During a run reads MUST see prior staged changes, including affected scenes and derived stale status, while project.base stays immutable. Preview returns an impact summary and discards staged changes. A collection iteration MUST preserve membership at iteration start.
 
 ### CUE-077
-Require a nonblank key and reason for --apply. Direct apply MUST validate and atomically commit all permitted changes with actor, reason, prior and resulting revisions and a receipt. A read-only or no-op execution cannot advance content. A late error, changed base or lost authority MUST leave no partial update and identify the conflict.
+Require a nonblank key and reason for --apply. Direct apply MUST validate and atomically commit all permitted changes with actor, reason, prior and resulting revisions and a receipt. A read-only or no-op execution cannot advance content. A late error, changed base or lost authority MUST leave no partial update and identify the conflict. Under consultative policy, authority is lost only for an edit that needs a producer choice it does not have.
 
 ### CUE-078
 A retry using the same key, caller, project, script, imports and arguments MUST return the original successful receipt even after later changes. Reject different inputs under an existing key. A script MUST NOT elevate its mode or make a purchase.
@@ -785,6 +785,18 @@ The text MUST match what the same command prints. A command failure returns a to
 
 ### CUE-259
 The tool MUST refuse other commands, `review --heard`, `--max-bytes` and any `--out` with a real path. It fails with `MCP_PLAYBACK_ONLY`, names the `cue` command to run instead, and changes nothing. No call through the tool changes a project's revision or records that anyone listened.
+
+### CUE-260
+Under consultative policy, a command or script MUST refuse with `RUN_AUTHORITY_REQUIRED`, and change nothing, when it would do any of these without the producer's choice: change a recorded scene's document, a voice card it uses, its spoken readings or its strategy, replace its selected recording, or retire it. One edit that affects several recorded scenes needs a choice covering each of them.
+
+### CUE-261
+The producer's choice is a current `revise` decision recorded with `--actor producer`. On `scene:ID` it MUST cover any edit to that scene. On `script:ID` it covers that scene's document and spoken readings. On `voice:ID` it covers that voice card in every scene. An agent's decision never counts. A decision stops counting once an edit changes what it was recorded against.
+
+### CUE-262
+A producer's `regenerate` choice on an issue MUST also cover selecting its replacement recording, and switching back to the original, without a separate `revise` decision. Selecting any other recording, or editing the scene's document or voice cards for the retake, still needs one.
+
+### CUE-263
+Under consultative policy, commands and scripts MUST save these without a producer choice: edits to a scene with no selected recording, new scenes, voice cards and sounds, brief and title edits, voice cards that no recorded scene uses, the first recording selected for a job, and restoring a retired scene.
 
 ## Decisions
 
@@ -1753,3 +1765,5 @@ The tool MUST refuse other commands, `review --heard`, `--max-bytes` and any `--
 - listen-to-file: Cache playback by WAV digest and refresh its one-hour lifetime on each return. Handle time ranges remain relative to the excerpt and continuations retain the project override.
 
 - mcp-listen: Return the command JSON without its terminal newline. Attach audio directly from the per-call playback writer so the server never follows arbitrary file URLs from project data.
+
+- recorded-scene-choice: Check the current cast and selected recordings in the write transaction. Notes leave the last verdict in force. A retake choice applies to the bound pair, including a named restoration when the original has a different script.

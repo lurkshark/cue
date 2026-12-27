@@ -107,7 +107,7 @@ func (p *Project) SelectRecording(scene, ref, base, reason string) (Identity, Re
 	}
 	event := RecordingSwitch{Action: "select", Scene: stored.Ref, SceneRevision: stored.revision,
 		Job: take.Job, Take: take.Ref, Reason: reason}
-	return tx.commitRecordingSwitch(identity, event, selections[id][take.Job], stored.revision)
+	return p.commitRecordingSwitch(tx, identity, event, selections[id][take.Job], stored.revision)
 }
 
 func (p *Project) RestorePerformance(scene, name, from string) (Identity, RecordingSwitch, error) {
@@ -172,7 +172,7 @@ func (p *Project) RestorePerformance(scene, name, from string) (Identity, Record
 	}
 	event := RecordingSwitch{Action: "restore", Scene: stored.Ref, SceneRevision: saved.revision,
 		Job: performanceJob, Take: TakePrefix + destination.id, Name: name, From: from}
-	return tx.commitRecordingSwitch(identity, event, origin.id, stored.revision)
+	return p.commitRecordingSwitch(tx, identity, event, origin.id, stored.revision)
 }
 
 func namedPerformance(items []sceneTake, name string) (sceneTake, error) {
@@ -273,12 +273,15 @@ func (p *Project) verifySwitchAudio(take Take) error {
 	return nil
 }
 
-func (c *catalogTx) commitRecordingSwitch(identity Identity, event RecordingSwitch, previousID, previousSceneRevision string) (Identity, RecordingSwitch, error) {
+func (p *Project) commitRecordingSwitch(c *catalogTx, identity Identity, event RecordingSwitch, previousID, previousSceneRevision string) (Identity, RecordingSwitch, error) {
 	if previousID != "" {
 		event.PreviousTake = TakePrefix + previousID
 	}
 	if event.Take == event.PreviousTake && event.SceneRevision == previousSceneRevision {
 		return identity, event, nil
+	}
+	if err := p.checkSwitchChoice(c, event); err != nil {
+		return Identity{}, RecordingSwitch{}, err
 	}
 	id := strings.TrimPrefix(event.Scene, ScenePrefix)
 	if event.Job == performanceJob {

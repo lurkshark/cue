@@ -1137,6 +1137,12 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "STALE_RUN_BASE", Message: message, Hint: "Run a fresh preview against the current revision before saving alternatives or applying."}
 	case errors.Is(err, project.ErrProposalMissing):
 		return &commandError{Code: "PROPOSAL_NOT_FOUND", Message: message, Hint: "Choose an ID from cue proposals in the originating project."}
+	case errors.Is(err, project.ErrSceneChoice):
+		var problem *project.SceneProblem
+		if errors.As(err, &problem) {
+			return &commandError{Code: "RUN_AUTHORITY_REQUIRED", Subject: problem.Subject, Message: message, Hint: "Ask the producer and use the current token from cue status to report the choice with cue decide " + problem.Subject + " TOKEN revise --actor producer --reason TEXT."}
+		}
+		return &commandError{Code: "RUN_AUTHORITY_REQUIRED", Message: message, Hint: "Ask the producer for a revision decision using cue decide."}
 	case errors.Is(err, project.ErrRunAuthority):
 		return &commandError{Code: "RUN_AUTHORITY_REQUIRED", Message: message, Hint: "Preview the edit and ask the producer to choose it under the current policy."}
 	case errors.Is(err, project.ErrRepairLink):

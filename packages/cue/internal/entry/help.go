@@ -6,6 +6,7 @@ import (
 )
 
 const (
+	recordedSceneGuidance = " In consultative mode ask the producer before changing each active scene with a selected recording. Use the current token from cue status to report the choice with cue decide scene:ID TOKEN revise --actor producer --reason TEXT."
 	importSourceUsage     = "cue [--project DIR] import source PATH --id ID"
 	importVoiceUsage      = "cue [--project DIR] import voice FILE --id ID [--base REV]"
 	importSceneUsage      = "cue [--project DIR] import scene FILE --id ID [--base REV]"
@@ -121,12 +122,12 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"import voice", []string{importVoiceUsage},
-		"Import a UTF-8 JSON voice card with nonblank name and direction strings. The character and fish_id strings are optional. For an existing card, pass the current project revision as --base. Assign the bare voice ID in scene dialogue cues.",
+		"Import a UTF-8 JSON voice card with nonblank name and direction strings. The character and fish_id strings are optional. For an existing card, pass the current project revision as --base. Assign the bare voice ID in scene dialogue cues." + recordedSceneGuidance + " A producer revision request on voice:ID covers that card across all scenes.",
 		[]string{`narrator.json contains {"name":"Narrator","direction":"Read quietly with a pause between sentences."}`, "cue import voice narrator.json --id narrator"},
 	},
 	{
 		"import scene", []string{importSceneUsage},
-		"Import UTF-8 JSON for a new scene or an existing draft. Pass the current project revision as --base when replacing an authored scene. A ready scene has a title, a cited source, a beat, and at least one dialogue cue with a voice ID, canonical text, and a matching turn with delivery direction. Set draft to true for incomplete work. Optional notes and location are strings. Pause, sfx, ambience, and music cues have an ID, kind, description, positive duration_ms, and optional nonnegative start_ms.",
+		"Import UTF-8 JSON for a new scene or an existing draft. Pass the current project revision as --base when replacing an authored scene. A ready scene has a title, a cited source, a beat, and at least one dialogue cue with a voice ID, canonical text, and a matching turn with delivery direction. Set draft to true for incomplete work. Optional notes and location are strings. Pause, sfx, ambience, and music cues have an ID, kind, description, positive duration_ms, and optional nonnegative start_ms." + recordedSceneGuidance + " A producer revision request on script:ID also covers its document.",
 		[]string{
 			`opening.json contains {"title":"Opening","source":"source:story","beat":"The narrator notices a light.","draft":false,"cues":[{"id":"first","kind":"dialogue","voice":"narrator","text":"A light came on."}],"turns":[{"cue":"first","delivery":"Quietly, with surprise."}]}`,
 			"cue import scene opening.json --id 01",
@@ -239,7 +240,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"takes", []string{takesUsage, keepPerformanceUsage, comparePerformancesUsage, replayPerformanceUsage, selectRecordingUsage, restorePerformanceUsage},
-		"Each audio_url points to a private file:// WAV available for at least one hour. List a scene's earlier and matching performances, auditions, sound jobs, and chronological edits with reasons and parents. Use a bare scene ID or scene:ID. Use current to refer to the raw selection. Use --keep to save a case-sensitive name and reason with the retained performance. Pass edited in place of REF to keep the current committed edit. Quote names with spaces and use names without colons. Use cue show scene:ID --at REV with the listed scene_revision to recover a saved take's script. To compare, give each short ref or saved name its own half-open millisecond range on that version's clock. Give a single saved name to play the full take or edit. Follow next_args for more compact pages, or use --out to export the full stereo reel to a fresh path. Use --select with a retained take:ID and the project revision from cue status to switch a recording for its matching job. Use --restore with two saved take names to switch the entire script and its performance together. The --from name must match the live script and raw selection. Read switch history with cue history scene:ID. Use cue api Scene.edit_at to stage a historical edit. Approval requires a separate decision.",
+		"Each audio_url points to a private file:// WAV available for at least one hour. List a scene's earlier and matching performances, auditions, sound jobs, and chronological edits with reasons and parents. Use a bare scene ID or scene:ID. Use current to refer to the raw selection. Use --keep to save a case-sensitive name and reason with the retained performance. Pass edited in place of REF to keep the current committed edit. Quote names with spaces and use names without colons. Use cue show scene:ID --at REV with the listed scene_revision to recover a saved take's script. To compare, give each short ref or saved name its own half-open millisecond range on that version's clock. Give a single saved name to play the full take or edit. Follow next_args for more compact pages, or use --out to export the full stereo reel to a fresh path. Use --select with a retained take:ID and the project revision from cue status to switch a recording for its matching job. Use --restore with two saved take names to switch the entire script and its performance together. The --from name must match the live script and raw selection. Read switch history with cue history scene:ID. Use cue api Scene.edit_at to stage a historical edit. Approval requires a separate decision." + recordedSceneGuidance + " A producer regeneration choice covers the switch to its replacement and back to the original. First recordings need no choice.",
 		[]string{"cue takes scene:01", `cue takes 01 --keep first-reading current --reason "Keep the quiet opening."`,
 			`cue takes 01 --keep shorter-pause edited --reason "Keep the trimmed pause for comparison."`,
 			"cue takes 01 --compare first-reading:400:2500 t2:700:2700 --out readings.wav", "cue takes 01 --compare first-reading",
@@ -424,7 +425,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 			"cue [--project DIR] terms --remove TERM [--apply --base REV]",
 			"cue [--project DIR] terms --note TERM --voice ID --reading TEXT --reason TEXT --evidence take:ID [--supersedes NOTE]",
 		},
-		"Suggest names and unusual words from active scenes, or find exact phrases with neighboring dialogue. Use --note to record a speaker's intentional variant with a reason and retained audio. Use --supersedes to replace that speaker's current note while keeping its history. Set and remove preview changes to spoken lines, recording dependencies, approvals, and listening work. Use --apply with the preview's revision. Readings match case and use the longest whole phrase at each position. Move acting tags outside a phrase to resolve blocked substitutions.",
+		"Suggest names and unusual words from active scenes, or find exact phrases with neighboring dialogue. Use --note to record a speaker's intentional variant with a reason and retained audio. Use --supersedes to replace that speaker's current note while keeping its history. Set and remove preview changes to spoken lines, recording dependencies, approvals, and listening work. Use --apply with the preview's revision. Readings match case and use the longest whole phrase at each position. Move acting tags outside a phrase to resolve blocked substitutions." + recordedSceneGuidance + " A producer revision request on script:ID also covers that scene's spoken readings.",
 		[]string{`cue terms --find "river gate"`, `cue terms --set "river gate" "RIV-er gayt"`, `cue terms --remove "river gate" --apply --base "$REVISION"`, `cue terms --note sough --voice narrator --reading sow --reason "Use the regional vowel" --evidence take:local-01`},
 	},
 	{
@@ -444,7 +445,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"decide", []string{decideUsage, decideIssueUsage},
-		"Review a script:ID, voice:ID, take:ID, or scene:ID and use its current token from cue status. Approve the current inputs, request a revision, or add a note. A note preserves the current verdict and refreshes the token. A scene requires approvals of its script, used voices, and usable selected takes. For a delivery:ID, report the producer’s approval or revision request with --actor producer. Get a historical delivery’s token from cue history delivery:ID. Use --actor agent for your own decision or --actor producer to report a producer choice. For issue:ID, choose an offered remedy with the issue_version from cue issues ID as --revision and a nonblank reason. The issue form defaults to agent. Consultative policy requires the producer for every remedy. Delegated policy requires the producer for significant changes and extra spending. Autonomous choices stay within the brief, and purchases require separate authorization. A policy change reopens a selected issue for a new decision.",
+		"Review a script:ID, voice:ID, take:ID, or scene:ID and use its current token from cue status. Approve the current inputs, request a revision, or add a note. A note preserves the current verdict and refreshes the token. A scene requires approvals of its script, used voices, and usable selected takes. For a delivery:ID, report the producer’s approval or revision request with --actor producer. Get a historical delivery’s token from cue history delivery:ID. Use --actor agent for your own decision or --actor producer to report a producer choice. For issue:ID, choose an offered remedy with the issue_version from cue issues ID as --revision and a nonblank reason. The issue form defaults to agent. Consultative policy requires the producer for every remedy. Delegated policy requires the producer for significant changes and extra spending. Autonomous choices stay within the brief, and purchases require separate authorization. A policy change reopens a selected issue for a new decision." + recordedSceneGuidance + " A scene choice covers any edit to that scene. A script:ID choice covers its document and readings. A voice:ID choice covers that card across all scenes. Only a current producer revise decision counts. Changes to the reviewed inputs invalidate it. Repair choices and generation permissions remain separate.",
 		[]string{`cue decide script:01 "$TOKEN" approve --reason "The producer accepted the wording" --actor producer`,
 			`cue decide issue:bell-overlap edit --revision "$ISSUE_VERSION" --reason "Preserve the delivery and fade the bell tail"`},
 	},
@@ -455,7 +456,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"retire", []string{"cue [--project DIR] retire scene:ID --base REV --reason TEXT"},
-		"Remove a scene from active work while retaining its document, history, and position. Substitute the current project revision from cue status for r42 and record the director's reason.",
+		"Remove a scene from active work while retaining its document, history, and position. Substitute the current project revision from cue status for r42 and record the director's reason." + recordedSceneGuidance + " Restoring a retired scene needs no additional choice.",
 		[]string{`cue retire scene:01 --base r42 --reason "Cut from rehearsal"`},
 	},
 	{
