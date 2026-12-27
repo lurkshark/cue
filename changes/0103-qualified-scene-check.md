@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261227T073053-a97f0810364dde9c02c93bf6
 ---
 
 ## Motivation
@@ -12,7 +14,7 @@ Accept cue check scene:ID for a scene recording check. Keep check program for th
 
 ## Added
 
-### new:qualified-scene-check
+### CUE-246
 A qualified scene:ID passed to check MUST check that scene's recordings, including scene:program, with the same jobs, diagnostics and review actions as ordinary scene checks. Whenever Cue directs the caller to check the recordings of the scene named program, next_args MUST use scene:program. Bare check program MUST keep previewing the whole program, and check help must explain the two forms.
 
 ## Modified
@@ -24,3 +26,12 @@ A qualified scene:ID passed to check MUST check that scene's recordings, includi
 ## Notes
 
 Exercise both a playable and a missing recording. Follow the actual suggested arguments in a project whose first review is for scene:program. Keep existing bare-ID suggestions for ordinary scenes.
+
+- Fail-first for CUE-246. `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_246_' -count=1 -v` compiled and ran. Both qualified scene IDs returned `INVALID_SCENE_ID` for the missing and playable fixtures. Following the first `scene:program` review's emitted `check program` arguments returned the two-chapter preview. Check help omitted the qualified form.
+- The ordinary-scene handoff still opened its first review with a bare selector. The `check program` preview and `check program --audit` controls passed with a chapter named `program`.
+- Existing evals for CUE-018, CUE-028 through CUE-030, CUE-034, CUE-036, CUE-129, CUE-207, CUE-208, CUE-211, CUE-212, and CUE-237 passed.
+- The implementation can use `packages/cue/internal/entry/run.go` for scene selector dispatch and the recording check handoff, and `packages/cue/internal/entry/help.go` for the help entry.
+## Provenance
+
+- evals 2026-12-27T07:37:28.188041Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1552 failing=11 passing=1541
+
