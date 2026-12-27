@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261227T222243-5bb48e2eb644ab66b4f67e38
 ---
 
@@ -55,7 +55,11 @@ Keep the current page sizes and keep the point at which `audition` switches from
 Update the help for each command and the guidance that tells the agent to replace `<path>`.
 
 - The focused CUE-252 through CUE-255 tests failed against inline URLs and USAGE for handles without --out. Implementation belongs in packages/cue/internal/entry, including the playback store, listen, handle resolution, comparison, reel, audition and help paths.
+## Audit
+
+No findings; checked CUE-252, CUE-253, CUE-254, CUE-255
 ## Provenance
 
 - evals 2026-12-27T22:26:53.126840769Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1589 failing=6 passing=1583
+- audit 2026-12-27T22:27:14.419744847Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
