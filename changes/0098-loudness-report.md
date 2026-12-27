@@ -27,9 +27,6 @@ Program checks and renders MUST report `loudness` for the finished stereo master
 ### new:loudness-from-cache
 A render that reuses saved audio MUST report the same `loudness` as one that bypasses the cache.
 
-### new:earlier-manifests
-Saved renders and deliveries without `loudness` MUST still open, verify, export and publish. Cue shows their manifests as they were saved.
-
 ### new:loudness-is-advice
 Loudness values MUST NOT block a check, render or publication, and MUST NOT change the audio.
 

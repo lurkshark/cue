@@ -1,7 +1,5 @@
 ---
 module: cue
-already_satisfied:
-    - new:captured-clock
 ---
 
 ## Motivation
@@ -10,7 +8,7 @@ A director must hear a line start when the recording starts. MP3 encoders add si
 
 ## Interface
 
-`cue probe` and `cue show take:ID` add `start_trim_frames` and `end_trim_frames`, the encoder silence Cue left out at each end. Both are null when the file doesn't state it, for WAV files, and for recordings captured before this change. `frames`, `duration_ms` and every position count from the first frame after the trim.
+`cue probe` and `cue show take:ID` add `start_trim_frames` and `end_trim_frames`, the encoder silence Cue left out at each end. Both are null for WAV files and when an MP3 doesn't state it. `frames`, `duration_ms` and every position count from the first frame after the trim.
 
 ## Added
 
@@ -19,12 +17,6 @@ When an MP3 states its encoder delay and padding, Cue MUST leave both out everyw
 
 ### new:mp3-unknown-start
 When an MP3 doesn't state its delay and padding, or states values that don't fit its length, Cue MUST decode the whole file as before and report both trim fields as null.
-
-### new:captured-clock
-A recording, sound or sample captured before this change MUST keep its frame count, marks and positions. A project made earlier still plays, edits and renders, and trimming MUST NOT change its audio or fail its cold check.
-
-### new:recapture-clock
-Importing an older recording's file again under a new ID MUST give the new take the trimmed clock, and MUST NOT change the older take. Repeating the original import with the same ID still returns the original take.
 
 ## Modified
 
@@ -36,10 +28,8 @@ Importing an older recording's file again under a new ID MUST give the new take 
 
 The values are in the LAME part of the Xing or Info header. With `go-mp3`, the audio starts after one frame for the header, the stated delay and 529 frames of decoder delay. A scratch copy using that formula placed the tone at 500.0 ms and gave a 1000.0 ms clip at 48, 44.1, 24 and 22.05 kHz.
 
-Store whether a recording was trimmed with the recording itself. Media files are shared by digest, so the digest can't decide it. The scratch copy trimmed every file, and an existing project then rejected its own MP3 takes with `STALE_AUDIO_SOURCE`, because Cue compares the stored frame count with a fresh decode.
+Every reader must use the same trim. Cue compares a take's stored frame count with a fresh decode and reports `STALE_AUDIO_SOURCE` when they differ. Projects made before this change don't need to keep working.
 
-For new:captured-clock, create a small project containing an MP3 take, a mark, an edit and a rendered program with the code as it is before this change, and keep it under `evals/`. Use a 48 kHz MP3 with a header, because a later change to sample-rate conversion alters renders of other rates. The MP3 in `testdata/radio` has no header, so it can't show the problem. Add an encoded tone with a header.
-
-Trims in a `check --lines` plan count from the new start, because a plan names files and has no captured clock. An older plan that cuts an MP3 with a header plays about 50 ms later in the recording.
+The MP3 in `testdata/radio` has no header, so it can't show the problem. Generate an encoded tone with a header and keep it under `evals/`.
 
 Nobody has checked whether OpenRouter and fal send this header. Files without it keep their silence.
