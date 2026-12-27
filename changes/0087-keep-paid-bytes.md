@@ -1,8 +1,9 @@
 ---
+audit_rounds: 1
 bases:
     CUE-192: cde77308
 module: cue
-phase: audit
+phase: evals
 run: 20261227T003022-fd5465b31a45bfd1117ee869
 ---
 
@@ -53,4 +54,8 @@ Implementation locations are `packages/cue/internal/entry/provider_submission.go
 ## Provenance
 
 - evals 2026-12-27T00:39:22.256436Z agent=fireweed-codex fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1395 failing=13 passing=1382
+- audit 2026-12-27T00:43:21.534369Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
+## Audit
+
+- CUE-213: "Once the catalog is usable, `recover JOB` MUST make the recording ready without a network call or another hold." — The eval asserts zero network calls on repeat submission but never checks that the first `recover JOB` makes zero network calls after the catalog refuses the receipt.
