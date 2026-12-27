@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261227T033635-16d212b20f9ff566f29a93a7
 ---
 
@@ -55,7 +55,11 @@ Ran `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_(225|226|227)_' 
 The full Cue module run passed all 523 existing top-level tests and failed only the eight new top-level memory tests. `go vet ./packages/cue/...` passed with CGO disabled.
 
 Implementation can use `packages/cue/internal/hosted/limits.go` for limit configuration, `packages/cue/internal/hosted/execute.go` and `packages/cue/internal/hosted/audio.go` for execution and working audio, and `packages/cue/internal/entry/hosted.go` for the diagnostic and the boundary before publication. These files are implementation-writable, and the existing public entry points require no stubs.
+## Audit
+
+No findings; checked CUE-225, CUE-226, CUE-227
 ## Provenance
 
 - evals 2026-12-27T03:46:04.164073Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1468 failing=20 passing=1448
+- audit 2026-12-27T03:46:30.73026Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
