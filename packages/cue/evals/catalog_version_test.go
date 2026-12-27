@@ -2,6 +2,7 @@ package evals_test
 
 import (
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -98,6 +99,65 @@ func Test_CUE_223_ConcurrentFirstCommandsCanBothOpen(t *testing.T) {
 		assertProjectResult(t, result, id)
 	}
 	assertUpgradedCatalog(t, root, current, "recording_takes", "raw_recordings")
+}
+
+func Test_CUE_223_SchemaAndVersionCommitTogether(t *testing.T) {
+	root, id, ref := catalogSourceProject(t)
+	host := newQuoteHost(t, root)
+	current := readCatalogVersion(t, root)
+	missing := []string{"recording_takes", "raw_recordings", "review_observations"}
+	makeUnversionedCatalog(t, root, missing...)
+	db := catalogVersionDB(t, root)
+	var mode string
+	requireOK(t, db.QueryRow(`PRAGMA journal_mode = WAL`).Scan(&mode))
+	if mode != "wal" {
+		t.Fatalf("cannot observe upgrade commits in journal mode %q", mode)
+	}
+	var busy, frames, checkpointed int
+	requireOK(t, db.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &frames, &checkpointed))
+	if busy != 0 || frames != 0 || checkpointed != 0 {
+		t.Fatalf("could not start with an empty WAL: busy=%d, frames=%d, checkpointed=%d", busy, frames, checkpointed)
+	}
+
+	// Pin the legacy snapshot so checkpoints cannot erase the upgrade's commit records.
+	reader, err := db.Begin()
+	requireOK(t, err)
+	defer reader.Rollback()
+	var version int
+	requireOK(t, reader.QueryRow(`PRAGMA user_version`).Scan(&version))
+	if version != 0 {
+		t.Fatalf("legacy fixture has user_version %d, want zero", version)
+	}
+	assertProjectResult(t, host.playback.reopen(t, root, host.at, "show", ref), id)
+	if commits := catalogWALCommits(t, root); commits != 1 {
+		t.Errorf("first read committed %d catalog write transactions, want one for the schema and version", commits)
+	}
+	assertUpgradedCatalog(t, root, current, missing...)
+}
+
+func catalogWALCommits(t *testing.T, root string) int {
+	t.Helper()
+	wal, err := os.ReadFile(catalogVersionPath(root) + "-wal")
+	if os.IsNotExist(err) || err == nil && len(wal) == 0 {
+		return 0
+	}
+	requireOK(t, err)
+	const walHeader, frameHeader = 32, 24
+	if len(wal) < walHeader {
+		t.Fatalf("truncated SQLite WAL header (%d bytes)", len(wal))
+	}
+	pageSize := int(binary.BigEndian.Uint32(wal[8:12]))
+	if pageSize < 512 || pageSize > 65536 || pageSize&(pageSize-1) != 0 {
+		t.Fatalf("invalid SQLite WAL page size %d", pageSize)
+	}
+	commits := 0
+	for offset := walHeader; offset+frameHeader+pageSize <= len(wal); offset += frameHeader + pageSize {
+		// Only a commit frame stores the resulting database size in pages.
+		if binary.BigEndian.Uint32(wal[offset+4:offset+8]) != 0 {
+			commits++
+		}
+	}
+	return commits
 }
 
 func Test_CUE_223_BlockedUpgradeRollsBackAndCanRetry(t *testing.T) {

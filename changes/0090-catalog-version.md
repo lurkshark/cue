@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20261227T014424-8fed89ec205e4fb83ec43c39
 ---
 
@@ -45,6 +45,10 @@ Fail-first verification used `CGO_ENABLED=0 go test ./packages/cue/evals -run '^
 The existing evals for CUE-004, CUE-029, CUE-148, CUE-188, CUE-191, and CUE-215 passed. `go vet ./packages/cue/evals` passed with CGO disabled.
 
 The implementation phase can use `packages/cue/internal/project/source.go` and `save_catalog.go` for CUE-222, `packages/cue/internal/project/catalog.go` and `source.go` for CUE-223, and `packages/cue/internal/project/project.go` and `packages/cue/internal/entry/run.go` for CUE-224. All are in the implementation-writable zone.
+
+The audit follow-up adds a CUE-223 eval that holds the legacy read snapshot in SQLite WAL mode while a fresh process opens the project. It requires one durable write transaction and verifies both the restored tables and the new `user_version`. A temporary SQLite calibration observed one commit when the schema and version changed together and two commits when they changed separately in either order. The three assigned IDs still fail on the current implementation with CGO disabled and provider credentials unset. The new eval observed zero commits, version zero, and all three tables still absent.
+
+With the three fail-first IDs skipped, `go test ./... -skip '^Test_CUE_(222|223|224)_' -count=1` passed. `go vet ./packages/cue/evals` also passed.
 ## Audit
 
 - CUE-223: "The first command to open an older or unversioned catalog MUST upgrade it to the current version in one transaction, with every project record and the content revision unchanged." — No assertion checks that the schema changes and version update commit in a single transaction. Separate commits would also pass the successful upgrade and blocked first commit checks.
@@ -52,4 +56,5 @@ The implementation phase can use `packages/cue/internal/project/source.go` and `
 
 - evals 2026-12-27T01:51:37.481922Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1443 failing=21 passing=1422
 - audit 2026-12-27T01:52:22.636463Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- evals 2026-12-27T01:57:56.160151Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1444 failing=22 passing=1422
 
