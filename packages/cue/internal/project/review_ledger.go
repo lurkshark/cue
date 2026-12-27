@@ -10,7 +10,7 @@ import (
 )
 
 const decisionSchema = `
-CREATE TABLE review_decisions (
+CREATE TABLE IF NOT EXISTS review_decisions (
 	position INTEGER PRIMARY KEY,
 	target TEXT NOT NULL,
 	inputs TEXT NOT NULL,
@@ -23,8 +23,8 @@ CREATE TABLE review_decisions (
 	revision TEXT NOT NULL REFERENCES content_revisions(revision),
 	scene_revision TEXT REFERENCES content_revisions(revision)
 ) STRICT;
-CREATE INDEX review_decisions_target ON review_decisions (target, position DESC);
-CREATE INDEX review_decisions_verdict ON review_decisions (target, position DESC) WHERE action <> 'note';`
+CREATE INDEX IF NOT EXISTS review_decisions_target ON review_decisions (target, position DESC);
+CREATE INDEX IF NOT EXISTS review_decisions_verdict ON review_decisions (target, position DESC) WHERE action <> 'note';`
 
 var (
 	ErrDecisionTarget  = errors.New("invalid decision target")

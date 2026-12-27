@@ -65,8 +65,12 @@ func Test_CUE_195_LostResponseKeepsOneUncertainOrder(t *testing.T) {
 			ledger := read("jobs")
 			job := interruptedJob(t, ledger, current, orders[0])
 			assertSceneErrorSubject(t, submit, job.Ref)
-			if tc.httpStatus != http.StatusServiceUnavailable && job.Status != "uncertain" {
-				t.Errorf("ambiguous delivery must be uncertain, got %s", ledger.body)
+			wantStatus := "uncertain"
+			if tc.httpStatus == http.StatusServiceUnavailable {
+				wantStatus = "failed"
+			}
+			if job.Status != wantStatus {
+				t.Errorf("%s must retain status %q, got %s", tc.name, wantStatus, ledger.body)
 			}
 			failures := editorialField[[]struct {
 				Code       string `json:"failure_code"`

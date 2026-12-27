@@ -18,7 +18,7 @@ const (
 	TakePrefix      = "take:"
 	performanceJob  = "performance"
 	recordingSchema = `
-CREATE TABLE recording_takes (
+CREATE TABLE IF NOT EXISTS recording_takes (
 	id TEXT PRIMARY KEY NOT NULL,
 	scene_id TEXT NOT NULL REFERENCES scene_book(id),
 	job TEXT NOT NULL,
@@ -34,7 +34,7 @@ CREATE TABLE recording_takes (
 	downmixed_peak REAL NOT NULL,
 	UNIQUE (scene_id, job, id)
 ) STRICT;
-CREATE TABLE raw_recordings (
+CREATE TABLE IF NOT EXISTS raw_recordings (
 	scene_id TEXT NOT NULL,
 	job TEXT NOT NULL,
 	take_id TEXT NOT NULL,

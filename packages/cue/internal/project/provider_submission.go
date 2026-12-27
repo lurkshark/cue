@@ -194,21 +194,16 @@ func (p *Project) PrepareSubmission(quoteID, grantID string, now func() time.Tim
 
 func (v *Inspection) replaySubmission(quote RecordingQuote, grantID string) (SpendAttempt, error) {
 	tx := v.tx
-	query := tx.spendAttemptQuery() + ` WHERE a.project_id = ? AND (a.quote_id = ? OR a.grant_id = ?`
-	args := []any{tx.projectID, quote.summary.Quote, grantID}
-	order := `a.position`
-	if tx.hasSpendSubmissions {
-		query += ` OR (s.provider = ? AND s.request_digest = ?)`
-		args = append(args, quote.summary.Provider, quote.summary.RequestDigest)
-		order = `(s.status = 'ready') DESC, a.position`
+	attempt, err := scanSpendAttempt(tx.QueryRow(tx.spendAttemptQuery()+`
+		WHERE a.project_id = ? AND (a.quote_id = ? OR a.grant_id = ?)
+		ORDER BY a.position LIMIT 1`, tx.projectID, quote.summary.Quote, grantID))
+	if errors.Is(err, sql.ErrNoRows) {
+		attempt, err = v.blockingRequestAttempt(quote.summary.Provider, quote.summary.RequestDigest)
 	}
-	attempt, err := scanSpendAttempt(tx.QueryRow(query+`) ORDER BY `+order+` LIMIT 1`, args...))
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return SpendAttempt{}, nil
-	case err != nil:
+	if err != nil {
 		return SpendAttempt{}, err
-	case attempt.Status != "ready":
+	}
+	if attempt.Status != "ready" {
 		return attempt, nil
 	}
 	take, err := tx.take(strings.TrimPrefix(attempt.Take, TakePrefix))
@@ -219,6 +214,64 @@ func (v *Inspection) replaySubmission(quote RecordingQuote, grantID string) (Spe
 		return SpendAttempt{}, sceneProblem(ErrSubmissionRecovery, attempt.Ref, "restore the original bytes for "+attempt.Take+" and run cue recover "+attempt.Ref)
 	}
 	return attempt, nil
+}
+
+func (v *Inspection) blockingRequestAttempt(provider, digest string) (SpendAttempt, error) {
+	tx := v.tx
+	if !tx.hasSpendSubmissions {
+		return SpendAttempt{}, nil
+	}
+	attempts, err := tx.readSpendAttempts(` AND s.provider = ? AND s.request_digest = ?`, []any{provider, digest})
+	if err != nil {
+		return SpendAttempt{}, err
+	}
+	var blocking SpendAttempt
+	for _, attempt := range attempts {
+		if attempt.Status == "ready" {
+			return attempt, nil
+		}
+		if blocking.Ref != "" {
+			continue
+		}
+		blocks, err := v.blocksNewSubmission(attempt)
+		if err != nil {
+			return SpendAttempt{}, err
+		}
+		if blocks {
+			blocking = attempt
+		}
+	}
+	return blocking, nil
+}
+
+func (v *Inspection) blocksNewSubmission(attempt SpendAttempt) (bool, error) {
+	if attempt.ChargeMicros == nil || attempt.Take != "" {
+		return true, nil
+	}
+	switch attempt.Status {
+	case "failed", "uncertain":
+	case "queued":
+		// A settled fal result failure is still pollable, but no longer blocks a new order.
+		if attempt.Provider != fal || attempt.FailureCode == "" || attempt.HTTPStatus == nil {
+			return true, nil
+		}
+	default:
+		return true, nil
+	}
+	// A recorded fal request ID supersedes its kept acknowledgment, even if
+	// the process stopped before removing the file.
+	if attempt.Provider != fal || attempt.RequestID == "" {
+		kept, err := v.project.hasKeptDelivery(attempt.Ref)
+		if err != nil || kept {
+			return kept, err
+		}
+	}
+	if !v.tx.hasSpendDelivery {
+		return false, nil
+	}
+	var receipt bool
+	err := v.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM spend_delivery_receipts WHERE ref = ?)`, attempt.Ref).Scan(&receipt)
+	return receipt, err
 }
 
 func (v *Inspection) checkSubmissionReuse(quote RecordingQuote) error {

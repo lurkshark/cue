@@ -13,7 +13,7 @@ import (
 const IssuePrefix = "issue:"
 
 const issueSchema = `
-CREATE TABLE review_issues (
+CREATE TABLE IF NOT EXISTS review_issues (
 	position INTEGER PRIMARY KEY,
 	id TEXT NOT NULL UNIQUE,
 	scene_id TEXT NOT NULL REFERENCES scene_book(id),

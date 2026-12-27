@@ -222,11 +222,14 @@ func dispatchResumeRead(root string, args []string, in io.Reader, handles audioH
 			Hint: "Open the original project or run cue next again to get an action for its current revision."}
 	}
 	check := func() *commandError {
-		p, diagnostic := resolveProject(root)
+		p, diagnostic := resolveProjectMarker(root)
 		if diagnostic != nil {
 			return conflict("The project for this saved resume action is unavailable.")
 		}
 		defer p.Close()
+		if err := p.PrepareCatalog(); err != nil {
+			return projectError(err)
+		}
 		view, err := p.Inspect(context.Background())
 		if err != nil {
 			return projectError(err)
@@ -264,6 +267,18 @@ func resumeReadCommand(args []string) bool {
 }
 
 func resolveProject(override string) (*project.Project, *commandError) {
+	p, diagnostic := resolveProjectMarker(override)
+	if diagnostic != nil {
+		return nil, diagnostic
+	}
+	if err := p.PrepareCatalog(); err != nil {
+		p.Close()
+		return nil, projectError(err)
+	}
+	return p, nil
+}
+
+func resolveProjectMarker(override string) (*project.Project, *commandError) {
 	p, err := project.Resolve(override)
 	switch {
 	case errors.Is(err, project.ErrMissing):
@@ -1085,6 +1100,10 @@ func scopedArgs(override string, args ...string) []string {
 func projectError(err error) *commandError {
 	message := err.Error()
 	switch {
+	case errors.Is(err, project.ErrCatalogTooNew):
+		return &commandError{Code: "CATALOG_TOO_NEW", Message: message, Hint: "Update Cue to a version that supports this catalog."}
+	case project.IsCatalogBusy(err):
+		return &commandError{Code: "CATALOG_BUSY", Message: "Another operation is holding the project catalog.", Hint: "Retry the command once the catalog is available."}
 	case errors.Is(err, project.ErrSaveName):
 		return &commandError{Code: "INVALID_SAVE_NAME", Message: message, Hint: "Pass a bare name to cue run --save NAME FILE."}
 	case errors.Is(err, project.ErrSaveExists):

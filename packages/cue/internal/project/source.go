@@ -15,8 +15,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	_ "modernc.org/sqlite"
 )
 
 const (
@@ -150,7 +148,7 @@ func (c *catalogTx) sources() ([]SourceSummary, error) {
 }
 
 func (p *Project) openCatalog(ctx context.Context, access catalogMode) (*sql.DB, error) {
-	exists := false
+	var exists, hasWAL bool
 	for _, name := range []string{catalogName, catalogName + "-journal", catalogName + "-wal", catalogName + "-shm"} {
 		info, err := p.metadata.Lstat(name)
 		switch {
@@ -162,19 +160,28 @@ func (p *Project) openCatalog(ctx context.Context, access catalogMode) (*sql.DB,
 			return nil, fmt.Errorf("project catalog file %q must be a regular file", name)
 		}
 		exists = exists || name == catalogName
+		hasWAL = hasWAL || name == catalogName+"-wal"
 	}
 	if !exists && access != catalogCreate {
 		return nil, nil
 	}
+	if access == catalogProbe && hasWAL {
+		// Even a read-only SQLite connection can update the WAL read
+		// marks if it shares a mapping with another connection.
+		return nil, errCatalogProbeWAL
+	}
 	mode := "rw"
-	if access == catalogCreate {
+	switch access {
+	case catalogCreate:
 		mode = "rwc"
+	case catalogProbe:
+		mode = "ro"
 	}
 	path := filepath.ToSlash(filepath.Join(p.metadata.Name(), catalogName))
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
-	busyTimeout := int64(5000)
+	busyTimeout := catalogBusyWait.Milliseconds()
 	if deadline, ok := ctx.Deadline(); ok {
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
@@ -183,8 +190,23 @@ func (p *Project) openCatalog(ctx context.Context, access catalogMode) (*sql.DB,
 		busyTimeout = min(busyTimeout, (remaining + time.Millisecond - 1).Milliseconds())
 	}
 	query := fmt.Sprintf("mode=%s&_pragma=busy_timeout(%d)&_pragma=foreign_keys(1)", mode, busyTimeout)
-	if access != catalogRead {
+	switch access {
+	case catalogWrite, catalogCreate:
 		query += "&_txlock=immediate"
+	case catalogProbe:
+		query += "&readonly_shm=1"
+		file, err := p.metadata.Open(catalogName)
+		if err != nil {
+			return nil, err
+		}
+		// SQLite stores the WAL read and write format at header bytes 18
+		// and 19. A checkpointed WAL catalog has no sidecars to open.
+		var format [2]byte
+		_, err = file.ReadAt(format[:], 18)
+		file.Close()
+		if err == nil && format == [2]byte{2, 2} {
+			query += "&immutable=1"
+		}
 	}
 	dsn := url.URL{Scheme: "file", Path: path, RawQuery: query}
 	return sql.Open("sqlite", dsn.String())

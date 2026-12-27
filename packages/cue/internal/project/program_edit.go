@@ -385,10 +385,13 @@ func (v *Inspection) savedProgramEdit() (ProgramPlan, error) {
 	}
 	var body []byte
 	if exists {
-		if err := v.tx.QueryRow(`SELECT body FROM program_edit_history ORDER BY position DESC LIMIT 1`).Scan(&body); err != nil {
+		err := v.tx.QueryRow(`SELECT body FROM program_edit_history ORDER BY position DESC LIMIT 1`).Scan(&body)
+		if err == nil {
+			return parseProgramEdit(body)
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
 			return ProgramPlan{}, err
 		}
-		return parseProgramEdit(body)
 	}
 	// A catalog created before history kept only the currently saved plan.
 	if v.tx == nil {

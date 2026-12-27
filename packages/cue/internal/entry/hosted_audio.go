@@ -137,6 +137,9 @@ func (r playbackReceipt) checkAuditionScope(handle, override string) *commandErr
 	if err == nil {
 		defer p.Close()
 		if p.RootPath() == string(r.Source) && p.ID() == r.Project {
+			if err := p.PrepareCatalog(); err != nil {
+				return projectError(err)
+			}
 			return nil
 		}
 	}
@@ -150,6 +153,9 @@ func retainedAuditionReceipt(ref, override string) (playbackReceipt, *commandErr
 		return playbackReceipt{}, nil
 	}
 	defer p.Close()
+	if err := p.PrepareCatalog(); err != nil {
+		return playbackReceipt{}, projectError(err)
+	}
 	id, audition, err := p.RetainedAudition(ref)
 	if errors.Is(err, project.ErrAuditionMissing) {
 		return playbackReceipt{}, nil

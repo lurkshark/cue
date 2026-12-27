@@ -13,7 +13,7 @@ import (
 
 const (
 	VoicePrefix = "voice:"
-	voiceSchema = `CREATE TABLE voices (
+	voiceSchema = `CREATE TABLE IF NOT EXISTS voices (
 		position INTEGER PRIMARY KEY,
 		id TEXT NOT NULL,
 		revision TEXT NOT NULL REFERENCES content_revisions(revision),

@@ -9,7 +9,7 @@ import (
 )
 
 const voiceListeningSchema = `
-CREATE TABLE voice_listening_samples (
+CREATE TABLE IF NOT EXISTS voice_listening_samples (
 	position INTEGER PRIMARY KEY,
 	voice_id TEXT NOT NULL,
 	revision TEXT NOT NULL REFERENCES content_revisions(revision),
@@ -20,7 +20,7 @@ CREATE TABLE voice_listening_samples (
 ) STRICT;`
 
 const voiceGenerationSchema = `
-CREATE TABLE voice_generation_events (
+CREATE TABLE IF NOT EXISTS voice_generation_events (
 	position INTEGER PRIMARY KEY,
 	voice_id TEXT NOT NULL,
 	revision TEXT NOT NULL REFERENCES content_revisions(revision),
@@ -32,7 +32,7 @@ CREATE TABLE voice_generation_events (
 	source_take TEXT NOT NULL DEFAULT '',
 	source_job TEXT NOT NULL DEFAULT ''
 ) STRICT;
-CREATE INDEX voice_generation_latest ON voice_generation_events (voice_id, position DESC);`
+CREATE INDEX IF NOT EXISTS voice_generation_latest ON voice_generation_events (voice_id, position DESC);`
 
 var ErrVoiceSampleStore = errors.New("cannot access retained voice sample")
 

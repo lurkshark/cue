@@ -259,15 +259,15 @@ func listen(args []string, override string, handles audioHandles) (any, *command
 }
 
 func (r listenRequest) resolvePlaybackProject(override string) (*project.Project, *commandError) {
-	p, diagnostic := resolveProject(override)
 	if r.evidenceProject == "" {
-		return p, diagnostic
+		return resolveProject(override)
 	}
+	p, _ := resolveProjectMarker(override)
 	if override == "" && (p == nil || p.ID() != r.evidenceProject) {
 		if p != nil {
 			p.Close()
 		}
-		p, _ = resolveProject(r.evidenceRoot)
+		p, _ = resolveProjectMarker(r.evidenceRoot)
 	}
 	if p == nil || p.ID() != r.evidenceProject {
 		if p != nil {
@@ -278,6 +278,10 @@ func (r listenRequest) resolvePlaybackProject(override string) (*project.Project
 			Message: "The project recorded with this audio citation is unavailable at the selected location.",
 			Hint:    "Open that project in its current directory or pass its current root with --project.",
 		}
+	}
+	if err := p.PrepareCatalog(); err != nil {
+		p.Close()
+		return nil, projectError(err)
 	}
 	return p, nil
 }

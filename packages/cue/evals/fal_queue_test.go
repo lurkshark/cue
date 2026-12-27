@@ -390,18 +390,7 @@ func (f *falQueueFixture) post(t *testing.T, body string) falExchange {
 	return falExchange{method: http.MethodPost, url: falQueueBase + "/text-to-audio", auth: "Key " + falQueueKey,
 		response: billingResponse(http.StatusOK, body), check: func(req *http.Request) {
 			t.Helper()
-			if req.Body == nil {
-				t.Fatal("fal submission omitted the compiled wire body")
-			}
-			defer req.Body.Close()
-			data, err := io.ReadAll(req.Body)
-			requireOK(t, err)
-			var got, want map[string]any
-			requireOK(t, json.Unmarshal(data, &got))
-			requireOK(t, json.Unmarshal(f.wire.Body, &want))
-			if !reflect.DeepEqual(got, want) {
-				t.Errorf("fal submission body must equal the wire export for %s", f.wire.Job)
-			}
+			f.assertPostBody(t, req)
 			// Check visibility through independent invocations before the provider acknowledges the request.
 			assertSettlementBudget(t, f.host, f.current, 0, f.order.grant.ReserveMicros, 1, 0)
 			jobs := readSubmitJobs(t, f.call(t, "", zeroFalTraffic(t), "jobs"), f.current)
@@ -411,6 +400,22 @@ func (f *falQueueFixture) post(t *testing.T, body string) falExchange {
 			}
 			f.assertOrder(t, jobs[0], "")
 		}}
+}
+
+func (f *falQueueFixture) assertPostBody(t *testing.T, req *http.Request) {
+	t.Helper()
+	if req.Body == nil {
+		t.Fatal("fal submission omitted the compiled wire body")
+	}
+	defer req.Body.Close()
+	data, err := io.ReadAll(req.Body)
+	requireOK(t, err)
+	var got, want map[string]any
+	requireOK(t, json.Unmarshal(data, &got))
+	requireOK(t, json.Unmarshal(f.wire.Body, &want))
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("fal submission body must equal the wire export for %s", f.wire.Job)
+	}
 }
 
 type falExchange struct {

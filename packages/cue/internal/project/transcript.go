@@ -17,14 +17,14 @@ const (
 	TimingEstimated  = "estimated"
 	TimingExplicit   = "explicit"
 	transcriptSchema = `
-CREATE TABLE transcript_alignments (
+CREATE TABLE IF NOT EXISTS transcript_alignments (
 	position INTEGER PRIMARY KEY,
 	id TEXT NOT NULL UNIQUE,
 	take_id TEXT NOT NULL REFERENCES recording_takes(id),
 	scene_revision TEXT NOT NULL REFERENCES content_revisions(revision),
 	body TEXT NOT NULL
 ) STRICT;
-CREATE INDEX transcript_alignments_latest ON transcript_alignments (take_id, scene_revision, position DESC);`
+CREATE INDEX IF NOT EXISTS transcript_alignments_latest ON transcript_alignments (take_id, scene_revision, position DESC);`
 )
 
 var (

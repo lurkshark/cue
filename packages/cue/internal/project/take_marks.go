@@ -11,7 +11,7 @@ import (
 var ErrInvalidMark = errors.New("invalid source mark")
 
 const takeMarkSchema = `
-CREATE TABLE take_marks (
+CREATE TABLE IF NOT EXISTS take_marks (
 	take_id TEXT NOT NULL REFERENCES recording_takes(id),
 	name TEXT NOT NULL,
 	digest TEXT NOT NULL,

@@ -141,7 +141,8 @@ func Test_CUE_194_DamagedDeliveryRequiresRecoveryDespiteAvailableFunds(t *testin
 	assertPlaybackFailure(t, host.playback.reopen(t, host.root, host.at, "listen", delivered.Take), "STALE_AUDIO_SOURCE")
 	for _, order := range orders {
 		assertFailedReservation(t, host, current, order, func(result commandResult) {
-			assertInterviewRejection(t, result)
+			assertPlaybackFailure(t, result, "RECORDING_RECOVERY_REQUIRED")
+			assertSceneErrorSubject(t, result, delivered.Ref)
 			assertSubmitRecovery(t, result, "(?i)recover|restor|repair")
 		})
 	}

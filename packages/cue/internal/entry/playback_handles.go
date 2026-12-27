@@ -345,6 +345,14 @@ func (r playbackReceipt) resolveReviewSource(handle string) (*project.Project, p
 	if err != nil {
 		return nil, project.ReviewSource{}, r.staleSource(handle)
 	}
+	if p.ID() != r.Project {
+		p.Close()
+		return nil, project.ReviewSource{}, r.staleSource(handle)
+	}
+	if err := p.PrepareCatalog(); err != nil {
+		p.Close()
+		return nil, project.ReviewSource{}, projectError(err)
+	}
 	id, source, err := p.ShowPlaybackSource(r.TakeRef)
 	if err != nil || id.Project != r.Project || source.Digest != r.Digest || source.SampleRate != r.SourceSampleRate {
 		p.Close()

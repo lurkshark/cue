@@ -2,8 +2,25 @@ agent:
     default: codex-gpt-6-2-sol-high
     commands:
         codex-gpt-6-2-sol-high:
-            - codex
-            - exec
+            # The source and eval appendices exceed both ARG_MAX and Codex's
+            # input limit. Keep the assignment and playbook inline. The audit
+            # directory is isolated, so the launcher must be self-contained.
+            - sh
+            - -c
+            - &codex_prompt |
+              awk -v file="$0" '
+                  /^# Evals$/ {
+                      print "Fireweed requires each finding on one line in this format:"
+                      print "- ID: \"exact spec clause\" — missing assertion"
+                      print "On a passing re-audit, include all changed IDs in Checked IDs, including prior passes."
+                  }
+                  /^# (Other relevant files|Evals)$/ {
+                      print "The remaining reference files are in " file ". Read only what your playbook allows."
+                      exit
+                  }
+                  { print }
+              ' "$0" | codex exec "$@" -
+            - '{prompt_file}'
             - --ephemeral
             - --ignore-user-config
             - -m
@@ -12,19 +29,20 @@ agent:
             - model_reasoning_effort="high"
             - -s
             - workspace-write
-            - '{prompt}'
         codex-gpt-6-3-astra-high:
-            - codex
-            - exec
+            - sh
+            - -c
+            - *codex_prompt
+            - '{prompt_file}'
             - --ephemeral
             - --ignore-user-config
+            - --skip-git-repo-check
             - -m
             - gpt-6.3-astra
             - -c
             - model_reasoning_effort="high"
             - -s
             - workspace-write
-            - '{prompt}'
         opencode-deepseek-v4-1-flash-high:
             - ./scripts/opencode
             - --standalone

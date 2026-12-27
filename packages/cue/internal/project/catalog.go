@@ -5,7 +5,13 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
+	"time"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
+
+const catalogBusyWait = 5 * time.Second
 
 type catalogMode int
 
@@ -13,7 +19,21 @@ const (
 	catalogRead catalogMode = iota
 	catalogWrite
 	catalogCreate
+	catalogProbe
 )
+
+func IsCatalogBusy(err error) bool {
+	if errors.Is(err, errCatalogChanged) {
+		return true
+	}
+	var sqliteErr *sqlite.Error
+	if !errors.As(err, &sqliteErr) {
+		return false
+	}
+	// The low byte is the primary result code, including for extended errors.
+	code := sqliteErr.Code() & 0xff
+	return code == sqlite3.SQLITE_BUSY || code == sqlite3.SQLITE_LOCKED
+}
 
 const productionSchema = `
 CREATE TABLE IF NOT EXISTS content_revisions (
@@ -69,6 +89,7 @@ type catalogTx struct {
 	hasSpendDelivery      bool
 	hasFalQueue           bool
 	hasProviderRecordings bool
+	hasUnusableCosts      bool
 
 	hasReferenceProvenance bool
 }
@@ -78,6 +99,34 @@ func (p *Project) beginCatalog(mode catalogMode) (*catalogTx, error) {
 }
 
 func (p *Project) beginCatalogContext(ctx context.Context, mode catalogMode) (*catalogTx, error) {
+	for {
+		c, err := p.beginCatalogTx(ctx, mode)
+		if c == nil || err != nil {
+			return nil, err
+		}
+		version, err := readCatalogVersion(c.QueryRow(`PRAGMA user_version`))
+		if err == nil && version < catalogVersion {
+			if mode == catalogRead {
+				c.close()
+				if err := p.upgradeCatalog(ctx); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			err = c.installCatalogSchema()
+		}
+		if err == nil {
+			err = c.loadSchema()
+		}
+		if err != nil {
+			c.close()
+			return nil, err
+		}
+		return c, nil
+	}
+}
+
+func (p *Project) beginCatalogTx(ctx context.Context, mode catalogMode) (*catalogTx, error) {
 	db, err := p.openCatalog(ctx, mode)
 	if db == nil || err != nil {
 		return nil, err
@@ -87,8 +136,11 @@ func (p *Project) beginCatalogContext(ctx context.Context, mode catalogMode) (*c
 		db.Close()
 		return nil, err
 	}
-	c := &catalogTx{Tx: tx, db: db, ctx: ctx, projectID: p.initial.Project}
-	err = c.QueryRow(`SELECT
+	return &catalogTx{Tx: tx, db: db, ctx: ctx, projectID: p.initial.Project}, nil
+}
+
+func (c *catalogTx) loadSchema() error {
+	return c.QueryRow(`SELECT
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sources'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'voices'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'content_revisions'),
@@ -126,13 +178,9 @@ func (p *Project) beginCatalogContext(ctx context.Context, mode catalogMode) (*c
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_submissions'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_delivery_receipts'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_fal_queue'),
-		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'provider_recording_takes')`).
-		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasRecordingReceipts, &c.hasPerformanceNames, &c.hasEditNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReferenceProvenance, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents, &c.hasRegenerations, &c.hasRegenerationGrants, &c.hasRunReceipts, &c.hasStrategyChanges, &c.hasStrategies, &c.hasPerformanceEdits, &c.hasProposals, &c.hasProposalReceipts, &c.hasSounds, &c.hasPlacementMixes, &c.hasTakeMarks, &c.hasRecipes, &c.hasRecordingQuotes, &c.hasPronunciationNotes, &c.hasSpendLedger, &c.hasSpendSubmissions, &c.hasSpendDelivery, &c.hasFalQueue, &c.hasProviderRecordings)
-	if err != nil {
-		c.close()
-		return nil, err
-	}
-	return c, nil
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'provider_recording_takes'),
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_unusable_costs')`).
+		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.legacyScenes, &c.hasSceneBook, &c.hasRecordings, &c.hasRecordingReceipts, &c.hasPerformanceNames, &c.hasEditNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReferenceProvenance, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents, &c.hasRegenerations, &c.hasRegenerationGrants, &c.hasRunReceipts, &c.hasStrategyChanges, &c.hasStrategies, &c.hasPerformanceEdits, &c.hasProposals, &c.hasProposalReceipts, &c.hasSounds, &c.hasPlacementMixes, &c.hasTakeMarks, &c.hasRecipes, &c.hasRecordingQuotes, &c.hasPronunciationNotes, &c.hasSpendLedger, &c.hasSpendSubmissions, &c.hasSpendDelivery, &c.hasFalQueue, &c.hasProviderRecordings, &c.hasUnusableCosts)
 }
 
 func (c *catalogTx) Query(query string, args ...any) (*sql.Rows, error) {
