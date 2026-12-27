@@ -1,0 +1,31 @@
+---
+module: cue
+set:
+    depends_on:
+        - audio
+---
+
+## Motivation
+
+A director can render a 45-second program to a loudness target from the CLI, yet the matching hosted master fails with a scratch limit error. The CLI also retains several full-length buffers despite having the program on disk. A script should be able to audition the same delivery it asks Cue to render.
+
+## Interface
+
+Keep the existing loudness profiles, CLI flags, reports, default limits and error codes. Use the audio module's streaming limiter for bounded processing. The CLI has a seekable spool, and the hosted master returns a working audio value.
+
+## Added
+
+### new:longer-masters
+Under default host limits, project.program.master with a reachable loudness target MUST produce the same digest and frame count as render program on a 45-second stereo program, including when peaks need reduction. The corresponding program check MUST match the render. Target processing MUST respect lowered scratch limits and fail with LIMIT_EXCEEDED without committing a partial result when the required working audio cannot fit.
+
+## Modified
+
+## Removed
+
+## Decisions
+
+## Notes
+
+Use synthetic 48 kHz audio. Compare the hosted and CLI outputs through public operations. Keep the regression practical on CI. The time and memory limits stay in force.
+
+Use bounded processing for both paths, including repeated passes, with no extra full-program float buffers. Keep the original input available until the chosen pass succeeds. Account for live scratch and release it when done. Check for cancellation between blocks. Preserve the same gain, peak ceiling, reduction accounting, cache behavior and cold reproduction rules. Keep the command's temporary storage private and clean up on failure.
