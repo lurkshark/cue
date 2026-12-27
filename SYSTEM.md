@@ -1,6 +1,6 @@
 # Cue · production contract
 
-Build one portable, agent-operated audio production executable in Go. A director can start with a story, adapt it, cast voices, order authorized recordings, listen, fix, assemble and deliver a drama. A second session can finish the work using embedded guidance alone. The interface follows cue-design.md. There is no compatibility requirement with the earlier RadioGen prototype's files, flags or database. A project created by any commit on main stays openable by later ones.
+Build one portable, agent-operated audio production executable in Go. A director can start with a story, adapt it, cast voices, order authorized recordings, listen, fix, assemble and deliver a drama. A second session can finish the work using embedded guidance alone. The interface follows cue-design.md. There is no compatibility requirement with the earlier RadioGen prototype's files, flags or database. Cue is not in use yet. Catalogs upgrade as the specs require, but recordings and renders in earlier projects need not keep working.
 
 ## Worker contract
 
