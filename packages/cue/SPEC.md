@@ -756,6 +756,9 @@ For hosted strings and bytes, concatenating an empty value or repeating once in 
 ### CUE-249
 When rounding to tenths would place a compliant chapter true peak above the requested ceiling, program checks and render manifests MUST report enough precision to show the measured peak is within the ceiling. A chapter spanning the entire master MUST report the same true peak as the master.
 
+### CUE-250
+For compact and stereo listen playback, concatenating the decoded audio from successive next_args pages MUST give the same samples and frame count as converting the requested interval once, including splits at the byte budget or duration cap and nonintegral sample-rate ratios. Each page MUST still respect its byte budget.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
