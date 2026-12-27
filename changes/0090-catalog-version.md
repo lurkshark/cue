@@ -1,6 +1,7 @@
 ---
+audit_rounds: 1
 module: cue
-phase: audit
+phase: evals
 run: 20261227T014424-8fed89ec205e4fb83ec43c39
 ---
 
@@ -44,7 +45,11 @@ Fail-first verification used `CGO_ENABLED=0 go test ./packages/cue/evals -run '^
 The existing evals for CUE-004, CUE-029, CUE-148, CUE-188, CUE-191, and CUE-215 passed. `go vet ./packages/cue/evals` passed with CGO disabled.
 
 The implementation phase can use `packages/cue/internal/project/source.go` and `save_catalog.go` for CUE-222, `packages/cue/internal/project/catalog.go` and `source.go` for CUE-223, and `packages/cue/internal/project/project.go` and `packages/cue/internal/entry/run.go` for CUE-224. All are in the implementation-writable zone.
+## Audit
+
+- CUE-223: "The first command to open an older or unversioned catalog MUST upgrade it to the current version in one transaction, with every project record and the content revision unchanged." — No assertion checks that the schema changes and version update commit in a single transaction. Separate commits would also pass the successful upgrade and blocked first commit checks.
 ## Provenance
 
 - evals 2026-12-27T01:51:37.481922Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1443 failing=21 passing=1422
+- audit 2026-12-27T01:52:22.636463Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
