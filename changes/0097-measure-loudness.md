@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: audio
-phase: audit
+phase: impl
 run: 20261227T051720-ceda8b1797277e04032c86d0
 ---
 
@@ -62,7 +62,8 @@ For the AUD-011 audit, the eval now checks an 18 kHz tone with its peak between 
 - evals 2026-12-27T05:23:52.730748Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=90 failing=36 passing=54
 - audit 2026-12-27T05:24:28.971041Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 - evals 2026-12-27T05:27:02.413749Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=91 failing=37 passing=54
+- audit 2026-12-27T05:27:34.538399Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
 ## Audit
 
-- AUD-011: "True peak MUST estimate the level between samples with at least four times oversampling." — The evals assert peak accuracy but never assert that the oversampling factor is at least four.
+No findings; checked AUD-008, AUD-009, AUD-010, AUD-011, AUD-012, AUD-013
