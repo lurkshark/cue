@@ -13,10 +13,14 @@ agent:
             - -s
             - workspace-write
         codex-gpt-6-3-astra-high:
-            - ./scripts/fireweed-codex
+            # Fireweed's isolated audit directory has no repository scripts.
+            - sh
+            - -c
+            - 'exec codex exec "$@" - < "$0"'
             - '{prompt_file}'
             - --ephemeral
             - --ignore-user-config
+            - --skip-git-repo-check
             - -m
             - gpt-6.3-astra
             - -c
