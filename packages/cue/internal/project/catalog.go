@@ -11,7 +11,8 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-const catalogBusyWait = 5 * time.Second
+// Allow a script to finish within its default deadline before refusing a writer.
+const catalogBusyWait = 20 * time.Second
 
 type catalogMode int
 

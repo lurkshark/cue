@@ -74,3 +74,56 @@ report(left == right)
 	document.Cues[1].Text = workingLine
 	assertBookDocument(t, retry.projectIdentity, "scene:01", document)
 }
+
+func Test_CUE_268_DefaultScriptDeadline(t *testing.T) {
+	root, current, document := workingProject(t)
+	call, now := newHostedBoundary(t, nil)
+	limits, _ := call(t, now, "", "api", "limits")
+	if ms := readHostedLimits(t, limits)["time_ms"]; ms != 15_000 {
+		t.Errorf("default time_ms = %d, want 15000", ms)
+	}
+
+	// Block the apply so the script reaches its deadline regardless of CPU speed.
+	release := holdCatalogWriteLock(t, openDeliveryCatalog(t, root))
+	args := append([]string{"--project", root}, workingApplyArgs("blocked-apply", workingReason, "-")...)
+	start := time.Now()
+	result, _ := call(t, now, workingLineEdit, args...)
+	elapsed := time.Since(start)
+	release()
+	if elapsed < 15*time.Second || elapsed > 18*time.Second {
+		t.Errorf("blocked script returned after %s, want 15s plus up to 3s for command overhead", elapsed)
+	}
+	assertHostedLimit(t, result)
+	assertBookDocument(t, current, "scene:01", document)
+}
+
+func Test_CUE_269_BudgetWaitsPastScriptDeadline(t *testing.T) {
+	root := t.TempDir()
+	current := initProject(t, root)
+	host := newQuoteHost(t, root)
+	db := openDeliveryCatalog(t, root)
+	var mode string
+	requireOK(t, db.QueryRow("PRAGMA journal_mode = DELETE").Scan(&mode))
+	if mode != "delete" {
+		t.Fatalf("expected rollback-journal mode, got %q", mode)
+	}
+	reader, err := db.Begin()
+	requireOK(t, err)
+	defer reader.Rollback()
+	var count int
+	requireOK(t, reader.QueryRow("SELECT count(*) FROM sqlite_schema").Scan(&count))
+
+	// Keep the writer from committing until just past the 15-second script limit.
+	released := make(chan error, 1)
+	timer := time.AfterFunc(16*time.Second, func() { released <- reader.Rollback() })
+	defer timer.Stop()
+	start := time.Now()
+	result := host.call(t, "", "budget", "--set", "123")
+	if elapsed := time.Since(start); elapsed <= 15*time.Second {
+		t.Fatalf("budget returned after %s while the catalog was locked: %s", elapsed, result.body)
+	}
+	requireOK(t, <-released)
+	want := spendBudget{limit: 123, available: 123}
+	assertSpendBudget(t, result, current, want)
+	assertSpendBudget(t, host.playback.reopen(t, root, host.at, "budget"), current, want)
+}
