@@ -2,12 +2,12 @@ package project
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
+
+	"github.com/lurkshark/cue/packages/store"
 )
 
 const storageMembersSchema = `
@@ -28,7 +28,7 @@ type savedStorage struct {
 
 func (s *savedStorage) addPublished(ctx context.Context, child *Project, names []string) error {
 	for _, name := range names {
-		digest, size, err := readStorageDigest(child.metadata, name, ctx.Err)
+		digest, size, err := store.Measure(child.metadata, name, ctx.Err)
 		if err != nil {
 			return err
 		}
@@ -48,17 +48,17 @@ func (s *savedStorage) retain(ctx context.Context, parent, child *Project) error
 	if err := family.metadata.Mkdir(storageDirectory, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 		return err
 	}
-	store, err := openStorageDirectory(family.metadata, storageDirectory)
+	shared, err := store.OpenDirectory(family.metadata, storageDirectory)
 	if err != nil {
 		return err
 	}
-	defer store.Close()
+	defer shared.Close()
 	retained := make(map[string]int64)
 	for _, audio := range s.Local {
 		if size, ok := retained[audio.digest]; ok && size == audio.bytes {
 			continue
 		}
-		if err := retainStorageObject(ctx, store, child, audio); err != nil {
+		if err := retainStorageObject(ctx, shared, child, audio); err != nil {
 			return sceneProblem(ErrStorageObject, storageObjectPath(audio.digest), err.Error())
 		}
 		retained[audio.digest] = audio.bytes
@@ -69,9 +69,9 @@ func (s *savedStorage) retain(ctx context.Context, parent, child *Project) error
 	return parent.recordStorageMembers(ctx, s.Parent)
 }
 
-func retainStorageObject(ctx context.Context, store *os.Root, child *Project, audio storedAudio) error {
+func retainStorageObject(ctx context.Context, shared *os.Root, child *Project, audio storedAudio) error {
 	verify := func() error {
-		digest, size, err := readStorageDigest(store, audio.digest, ctx.Err)
+		digest, size, err := store.Measure(shared, audio.digest, ctx.Err)
 		if err == nil && (digest != audio.digest || size != audio.bytes) {
 			err = errors.New("recovery bytes differ from the recorded digest or size")
 		}
@@ -81,65 +81,20 @@ func retainStorageObject(ctx context.Context, store *os.Root, child *Project, au
 		return err
 	}
 
-	input, err := child.openStoredMedia(audio.name)
+	size, err := store.Copy(ctx, child.metadata, audio.name, shared, audio.digest, audio.digest)
+	if errors.Is(err, fs.ErrNotExist) {
+		// Another save may have published the object since the first check.
+		if verifyErr := verify(); !errors.Is(verifyErr, fs.ErrNotExist) {
+			return verifyErr
+		}
+	}
 	if err != nil {
 		return err
 	}
-	defer input.Close()
-	stage := "stage-" + rand.Text()
-	size, err := stageStorageMedia(ctx, store, stage, input, audio.digest)
-	if err != nil {
-		return err
-	}
-	defer store.Remove(stage)
 	if size != audio.bytes {
 		return errors.New("recovery bytes differ from the recorded size")
 	}
-	// Only the first save publishes the object. A concurrent save must
-	// verify the winner before recording membership.
-	if err := store.Link(stage, audio.digest); errors.Is(err, fs.ErrExist) {
-		return verify()
-	} else if err != nil {
-		return err
-	}
-	return syncMediaDirectory(store)
-}
-
-// A clone gives each path its own inode while supported filesystems can share
-// the audio blocks. The streamed fallback preserves the same verification.
-func stageStorageMedia(ctx context.Context, root *os.Root, name string, source *os.File, digest string) (int64, error) {
-	if err := ctx.Err(); err != nil {
-		return 0, err
-	}
-	var size int64
-	check := func(input *os.File, out io.Writer) error {
-		actual, n, err := storageDigest(input, out, ctx.Err)
-		size = n
-		if err == nil && actual != digest {
-			err = errors.New("retained bytes differ from the recorded digest")
-		}
-		return err
-	}
-	cloned, err := cloneStorageMedia(root, name, source)
-	if err != nil {
-		return 0, err
-	}
-	if !cloned {
-		err := stageMediaFile(root, name, func(out *os.File) error { return check(source, out) })
-		return size, err
-	}
-	file, err := openStoredFile(root, name)
-	if err != nil {
-		return 0, errors.Join(err, root.Remove(name))
-	}
-	err = check(file, nil)
-	if err == nil {
-		err = file.Sync()
-	}
-	if err := errors.Join(err, file.Close()); err != nil {
-		return 0, errors.Join(err, root.Remove(name))
-	}
-	return size, nil
+	return nil
 }
 
 func (p *Project) recordStorageMembers(ctx context.Context, audio []storedAudio) error {
@@ -172,12 +127,4 @@ func (p *Project) recordStorageMembers(ctx context.Context, audio []storedAudio)
 		}
 	}
 	return tx.Commit()
-}
-
-func copyStorageBytes(input *os.File, out io.Writer, audio storedAudio, check func() error) error {
-	digest, size, err := storageDigest(input, out, check)
-	if err == nil && (digest != audio.digest || size != audio.bytes) {
-		return errors.New("audio bytes differ from the recorded digest or size")
-	}
-	return err
 }

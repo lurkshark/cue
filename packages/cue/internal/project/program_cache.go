@@ -2,7 +2,6 @@ package project
 
 import (
 	"cmp"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -15,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
+	"github.com/lurkshark/cue/packages/store"
 )
 
 const programCacheDir = "program-dry-cache"
@@ -119,31 +119,17 @@ func (p *Project) openFamilyDryCache(create bool) (*os.Root, ProgramCacheOwnersh
 }
 
 func (p *Project) openProgramCache(create bool) (*os.Root, error) {
-	dir, err := p.metadata.Lstat(programCacheDir)
+	root, err := store.OpenDirectory(p.metadata, programCacheDir)
 	if create && errors.Is(err, fs.ErrNotExist) {
 		if err := p.metadata.Mkdir(programCacheDir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return nil, err
 		}
-		dir, err = p.metadata.Lstat(programCacheDir)
+		root, err = store.OpenDirectory(p.metadata, programCacheDir)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	if !dir.IsDir() {
-		return nil, fmt.Errorf("%s must be a directory without links", programCacheDir)
-	}
-	root, err := p.metadata.OpenRoot(programCacheDir)
-	if err != nil {
-		return nil, err
-	}
-	if opened, err := root.Stat("."); err != nil || !os.SameFile(dir, opened) {
-		root.Close()
-		return nil, fmt.Errorf("%s changed while opening it", programCacheDir)
-	}
-	return root, nil
+	return root, err
 }
 
 type dryCacheRecord struct {
@@ -211,8 +197,8 @@ func openCacheFile(root *os.Root, name string) (*os.File, error) {
 	var err error
 	for range 4 {
 		var file *os.File
-		file, err = openStoredFile(root, name)
-		if !errors.Is(err, errStoredFileChanged) {
+		file, err = store.OpenFile(root, name)
+		if !errors.Is(err, store.ErrFileChanged) {
 			return file, err
 		}
 	}
@@ -265,28 +251,12 @@ func storeCachePCM(root *os.Root, record dryCacheRecord, audio media.Audio) {
 	}
 	// Only the record makes an entry visible. Dry keys identify immutable
 	// inputs. Chapter records can change, so each names its own PCM version.
-	if err := replaceCacheFile(root, record.pcmName(), func(f *os.File) error { return audio.WritePCM(f) }); err == nil {
-		_ = replaceCacheFile(root, record.Key+".json", func(f *os.File) error {
+	if err := store.Replace(root, record.pcmName(), func(f *os.File) error { return audio.WritePCM(f) }); err == nil {
+		_ = store.Replace(root, record.Key+".json", func(f *os.File) error {
 			_, err := f.Write(body)
 			return err
 		})
 	}
-}
-
-func replaceCacheFile(root *os.Root, name string, write func(*os.File) error) error {
-	if err := checkCacheFile(root, name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	stage := "stage-" + rand.Text()
-	file, err := root.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	defer root.Remove(stage)
-	if err := errors.Join(write(file), file.Close()); err != nil {
-		return err
-	}
-	return root.Rename(stage, name)
 }
 
 // A zero pcmFrames requests the verified digest alone. Integrated chapters
@@ -602,7 +572,7 @@ func (p *Project) ProgramCacheReport(verify, clear bool) (ProgramCacheReport, er
 
 func inspectDryCacheEntry(root *os.Root, key string, verify bool) (ProgramCacheEntry, bool) {
 	record, err := readDryCacheRecord(root, key)
-	if errors.Is(err, errStoredFileChanged) {
+	if errors.Is(err, store.ErrFileChanged) {
 		return ProgramCacheEntry{}, false
 	}
 	entry := ProgramCacheEntry{Path: filepath.Join(metadataDir, programCacheDir, key+".pcm")}
@@ -619,7 +589,7 @@ func inspectDryCacheEntry(root *os.Root, key string, verify bool) (ProgramCacheE
 	}
 	file, err := record.openPCM(root)
 	switch {
-	case errors.Is(err, errStoredFileChanged):
+	case errors.Is(err, store.ErrFileChanged):
 		return ProgramCacheEntry{}, false
 	case errors.Is(err, fs.ErrNotExist):
 		entry.Integrity = "missing"

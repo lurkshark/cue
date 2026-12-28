@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"github.com/lurkshark/cue/packages/store"
 )
 
 var errSaveParentUnavailable = errors.New("saved project's parent is unavailable")
@@ -77,7 +79,7 @@ func (p *Project) walkStorageFamily(seen map[string]bool, visit func(*Project) e
 	if err := p.checkSaveRoot(root); err != nil {
 		return err
 	}
-	dir, err := openStorageDirectory(root, savedCopiesDir)
+	dir, err := store.OpenDirectory(root, savedCopiesDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -124,12 +126,12 @@ func (p *Project) openStorageChild(parent *os.Root, name string) (*Project, erro
 	if err != nil {
 		return nil, err
 	}
-	dir, err := openStorageDirectory(parent, name)
+	dir, err := store.OpenDirectory(parent, name)
 	if err != nil {
 		return nil, err
 	}
 	defer dir.Close()
-	metadata, err := openStorageDirectory(dir, metadataDir)
+	metadata, err := store.OpenDirectory(dir, metadataDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -151,23 +153,4 @@ func (p *Project) openStorageChild(parent *os.Root, name string) (*Project, erro
 		err = nil
 	}
 	return nil, err
-}
-
-func openStorageDirectory(parent *os.Root, name string) (*os.Root, error) {
-	info, err := parent.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("%q must be a real directory", name)
-	}
-	dir, err := parent.OpenRoot(name)
-	if err != nil {
-		return nil, err
-	}
-	if opened, err := dir.Stat("."); err != nil || !os.SameFile(info, opened) {
-		dir.Close()
-		return nil, fmt.Errorf("directory %q changed while opening it", name)
-	}
-	return dir, nil
 }

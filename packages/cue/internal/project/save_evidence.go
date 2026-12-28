@@ -9,6 +9,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/lurkshark/cue/packages/store"
 )
 
 type savedMediaCopy struct {
@@ -106,12 +108,7 @@ func (c *savedMediaCopy) copyFile(ref, source, destination, digest string) error
 		}
 		return nil
 	}
-	file, err := c.parent.openStoredMedia(source)
-	if err != nil {
-		return fail(err)
-	}
-	defer file.Close()
-	size, err := stageStorageMedia(c.tx.ctx, c.child.metadata, destination, file, digest)
+	size, err := store.Copy(c.tx.ctx, c.parent.metadata, source, c.child.metadata, destination, digest)
 	if err != nil {
 		return fail(err)
 	}

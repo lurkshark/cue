@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lurkshark/cue/packages/providers"
+	"github.com/lurkshark/cue/packages/store"
 )
 
 const (
@@ -460,7 +461,7 @@ func readStrategyFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer dir.Close()
-	file, err := openStoredFile(dir, name)
+	file, err := store.OpenFile(dir, name)
 	if err != nil {
 		return nil, err
 	}

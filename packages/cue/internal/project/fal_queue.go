@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/lurkshark/cue/packages/providers"
+	"github.com/lurkshark/cue/packages/store"
 )
 
 var ErrFalJobNotPollable = errors.New("this job has no pollable fal request")
@@ -33,7 +34,7 @@ func (v *Inspection) recoverFalEnqueue(attempt SpendAttempt) (Identity, SpendAtt
 		return Identity{}, SpendAttempt{}, invalid
 	}
 	name := keptDeliveryDir(attempt.Ref)
-	root, err := openStorageDirectory(v.project.metadata, name)
+	root, err := store.OpenDirectory(v.project.metadata, name)
 	if err != nil {
 		return Identity{}, SpendAttempt{}, invalid
 	}

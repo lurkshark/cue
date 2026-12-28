@@ -2,6 +2,7 @@
 depends_on:
     - audio
     - providers
+    - store
 id_prefix: CUE
 name: cue
 ---
