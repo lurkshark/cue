@@ -809,6 +809,9 @@ Under consultative policy, commands and scripts MUST save these without a produc
 ### CUE-266
 `set_document` MUST accept and refuse the same documents as `cue import scene`, with the same error code and the offending cue or field named. It also accepts voices added earlier in the run. A refused document or a retired scene fails the run and saves nothing.
 
+### CUE-267
+With the default limits, a script MUST be able to finish a loop of 50,000 passes in which each pass looks up a dictionary value, compares it with the loop counter and adds two whole numbers.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1142,8 +1145,6 @@ Under consultative policy, commands and scripts MUST save these without a produc
 - hosted-inspection: Hosted objects serialize as their bare ID, type, and content revision. Cue summaries also include the owning scene ID, and unset cue times return `None`.
 
 - hosted-inspection: Each report captures its value at the call. Generic Starlark failures use `SCRIPT_FAILED`, and parse and name resolution errors identify their phase as the operation.
-
-- hosted-inspection: Hosted source is capped at 1 MiB. The interpreter uses a one-million-step budget and requests cancellation after five seconds.
 
 - host-boundaries: `cue api limits` reports effective integer ceilings in `limits` as `program_bytes`, `argument_bytes`, `steps`, `result_bytes`, and `time_ms`. The host can lower individual ceilings with a JSON object in `CUE_HOST_LIMITS` via the supplied environment lookup. Program bytes count the explicit source, argument bytes count separate hosted command operands such as a script path, and result bytes cover the whole successful JSON receipt.
 
@@ -1766,3 +1767,5 @@ Under consultative policy, commands and scripts MUST save these without a produc
 - recorded-scene-choice: Check the current cast and selected recordings in the write transaction. Notes leave the last verdict in force. A retake choice applies to the bound pair, including a named restoration when the original has a different script.
 
 - script-scene-document: The script document includes empty lists for cues and turns so a script can append to either in a new draft. As in the stored JSON, an empty list and an omitted list describe the same scene.
+
+- script-step-room: Hosted source is capped at 1 MiB. The interpreter uses a four-million-step budget and requests cancellation after five seconds.

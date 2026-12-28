@@ -96,11 +96,14 @@ func Test_PRV_003_FalReferenceLimits(t *testing.T) {
 		name     string
 		rejected []providers.Reference
 		subject  string
+		position int
 	}{
-		{"too many", append(append([]providers.Reference(nil), refs[:5]...), refs[0], refs[1]), ""},
-		{"too short", append(refs[:2:2], providers.Reference{Name: "short-take", WAV: []byte{1}, Duration: 2*time.Second - time.Millisecond}), "short-take"},
-		{"too long", append(refs[:3:3], providers.Reference{Name: "long-take", WAV: []byte{2}, Duration: 30*time.Second + time.Millisecond}), "long-take"},
-		{"too many bytes", refs, "voice-6"},
+		{"too many", append(append([]providers.Reference(nil), refs[:5]...), refs[0], refs[1]), "", 0},
+		{"too short", append(refs[:2:2], providers.Reference{Name: "short-take", WAV: []byte{1}, Duration: 2*time.Second - time.Millisecond}), "short-take", 3},
+		{"too long", append(refs[:3:3], providers.Reference{Name: "long-take", WAV: []byte{2}, Duration: 30*time.Second + time.Millisecond}), "long-take", 4},
+		{"too many bytes", refs, "voice-6", 6},
+		{"first of two violations", []providers.Reference{{Name: "first"}, refs[5]}, "first", 1},
+		{"unnamed", []providers.Reference{refs[0], {}}, "", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			request := falSpeechRequest()
@@ -109,15 +112,33 @@ func Test_PRV_003_FalReferenceLimits(t *testing.T) {
 			if len(body) != 0 || failure == nil || failure.Code == "" {
 				t.Fatalf("invalid references yielded %d body bytes, failure %+v", len(body), failure)
 			}
+			assertReferencePosition(t, failure, tc.position)
 			message := strings.ToLower(failure.Message)
-			if tc.subject == "" {
+			if tc.position == 0 {
 				if !strings.Contains(message, "reference") || !containsAny(message, "six", "6", "too many") {
 					t.Errorf("failure does not describe the reference count limit: %q", failure.Message)
 				}
-			} else if !strings.Contains(failure.Message, tc.subject) {
+			} else if tc.subject == "" {
+				if failure.Message != "the reference WAV must be 2–30 seconds for fal Seed" {
+					t.Errorf("expected the problem alone, got %q", failure.Message)
+				}
+			} else if !strings.HasPrefix(failure.Message, fmt.Sprintf("Reference %q: ", tc.subject)) {
 				t.Errorf("failure does not identify reference %q: %q", tc.subject, failure.Message)
 			}
 		})
+	}
+}
+
+// Failure aliases a type in the implementation. Inspect the public field
+// without requiring it to exist for the fail-first build.
+func assertReferencePosition(t *testing.T, failure *providers.Failure, want int) {
+	t.Helper()
+	field := reflect.ValueOf(*failure).FieldByName("ReferencePosition")
+	if !field.IsValid() || !field.CanInterface() {
+		t.Fatal("Failure must expose ReferencePosition")
+	}
+	if got, ok := field.Interface().(int); !ok || got != want {
+		t.Errorf("ReferencePosition = %v (%s), want int %d", field.Interface(), field.Type(), want)
 	}
 }
 

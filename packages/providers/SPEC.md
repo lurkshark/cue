@@ -17,7 +17,7 @@ An OpenRouter body MUST hold `model`, `input`, `response_format` set to `mp3`, a
 A fal Seed body MUST hold `prompt`, `output_format` set to `mp3` and, when there are references, `audio_urls` with the WAVs in order. In both providers' bodies, a WAV is a base64 `data:audio/wav` URI.
 
 ### PRV-003
-A fal request with more than six references, a reference outside 2 to 30 seconds, or a WAV over 15,000,000 bytes MUST return no body and an error. The error says which reference broke a limit, or that there were too many.
+A fal request with more than six references, a reference outside 2 to 30 seconds, or a WAV over 15,000,000 bytes MUST return no body and an error. The error carries the position of the first reference that broke a limit, starting at 1, or no position if there were too many. If the caller named that reference, the message includes the name.
 
 ### PRV-004
 OpenRouter accepts Seed from `bytedance` and Drama from `fish-audio`. fal accepts Seed from `bytedance`. Any other combination of provider, model and supplier MUST return an error and no body.
@@ -50,7 +50,7 @@ The client MUST download audio only from an HTTPS URL on `fal.media` or a subdom
 A charge lookup MUST read `https://openrouter.ai/api/v1/generation` for one generation ID and return its `total_cost` in whole millionths of a dollar, rounded up. The cost is a JSON number or a string in JSON number syntax. Zero is a valid charge. A negative cost, or one that overflows a signed 64-bit integer, isn't.
 
 ### PRV-014
-A failed charge lookup MUST say whether a later attempt could succeed: HTTP 404, 429, 500, 502, 503, 504, or a matching record whose cost is still absent or null. Separately, it MUST say whether the provider answered without a usable cost: HTTP 404, no record, or a matching record with an unusable cost. A record for another generation, repeated fields and malformed JSON are neither.
+A failed charge lookup MUST say whether a later attempt could succeed: HTTP 404, 429, 500, 502, 503, 504, or a matching record whose cost is still absent or null. Separately, it MUST say whether the provider answered without a usable cost: HTTP 404, no record, or a matching record with an unusable cost. HTTP 404 counts only if its whole body arrives within the usual limits. A record for another generation, repeated fields and malformed JSON are neither.
 
 ### PRV-015
 A price lookup MUST return the current USD rate of each supported model at that provider, with its billing unit and the exact decimal the provider sent. OpenRouter Seed uses `pricing.completion` per second, and Drama uses `pricing.prompt` per character. fal Seed is per second or minute, as fal reports it.
@@ -61,5 +61,3 @@ A price lookup MUST return no rates, with distinct codes for missing or rejected
 ## Decisions
 
 - provider-exchanges: fal's queue API is at `https://queue.fal.run/`.
-
-- provider-exchanges: If a fal reference has no name, a limit error identifies it by its position, starting at 1.

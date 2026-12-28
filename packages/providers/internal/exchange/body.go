@@ -88,11 +88,11 @@ func openRouterSeedBody(request SpeechRequest) openRouterSpeechBody {
 }
 
 func encodeFalSeedBody(request SpeechRequest) (falSeedBody, *Failure) {
-	failure := func(message string) (falSeedBody, *Failure) {
-		return falSeedBody{}, &Failure{Code: "INVALID_WIRE_REFERENCES", Message: message}
+	failure := func(message string, position int) (falSeedBody, *Failure) {
+		return falSeedBody{}, &Failure{Code: "INVALID_WIRE_REFERENCES", Message: message, ReferencePosition: position}
 	}
 	if len(request.References) > falMaxReferences {
-		return failure("fal Seed accepts up to six generation references")
+		return failure("fal Seed accepts up to six generation references", 0)
 	}
 	for i, ref := range request.References {
 		var problem string
@@ -103,10 +103,10 @@ func encodeFalSeedBody(request SpeechRequest) (falSeedBody, *Failure) {
 			problem = "the reference WAV exceeds 15,000,000 bytes for fal Seed"
 		}
 		if problem != "" {
-			if ref.Name == "" {
-				return failure(fmt.Sprintf("Reference %d: %s", i+1, problem))
+			if ref.Name != "" {
+				problem = fmt.Sprintf("Reference %q: %s", ref.Name, problem)
 			}
-			return failure(fmt.Sprintf("Reference %q: %s", ref.Name, problem))
+			return failure(problem, i+1)
 		}
 	}
 	body := falSeedBody{Prompt: request.Prompt, OutputFormat: wireAudioFormat}

@@ -462,3 +462,28 @@ func Test_CUE_074_DecodedFrameBudget(t *testing.T) {
 	assertNoHostedReports(t, result)
 	assertTree(t, f.root, before)
 }
+
+func Test_CUE_267_DefaultStepBudgetAllowsFiftyThousandPasses(t *testing.T) {
+	root, current, _ := sceneBookProject(t, "integrated-scene@1")
+	call, now := newHostedBoundary(t, nil)
+	limits, _ := call(t, now, "", "api", "limits")
+	if steps := readHostedLimits(t, limits)["steps"]; steps != 4_000_000 {
+		t.Errorf("default step limit = %d, want 4000000", steps)
+	}
+
+	const script = `def count():
+    d = {"k": 49999}
+    for i in range(50000):
+        last = d["k"] == i
+        n = i + 1
+    return n if last else 0
+report(count())
+`
+	result, _ := call(t, now, script, "--project", root, "run", "-")
+	assertLedgerSuccess(t, result, current)
+	var receipt struct{ Reports []int }
+	requireOK(t, json.Unmarshal(result.body, &receipt))
+	if !slices.Equal(receipt.Reports, []int{50_000}) {
+		t.Errorf("expected the last iteration to report 50000, got %s", result.body)
+	}
+}

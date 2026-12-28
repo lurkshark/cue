@@ -8,7 +8,7 @@ import (
 )
 
 func Replace(root *os.Root, name string, write func(*os.File) error) error {
-	if err := checkReplaceable(root, name); err != nil {
+	if err := checkReplaceable(root, name, true); err != nil {
 		return err
 	}
 	stage := stageName(name)
@@ -19,7 +19,7 @@ func Replace(root *os.Root, name string, write func(*os.File) error) error {
 	if err := errors.Join(write(file), file.Close()); err != nil {
 		return errors.Join(err, root.Remove(stage))
 	}
-	if err := checkReplaceable(root, name); err != nil {
+	if err := checkReplaceable(root, name, true); err != nil {
 		return errors.Join(err, root.Remove(stage))
 	}
 	if err := root.Rename(stage, name); err != nil {
@@ -28,9 +28,13 @@ func Replace(root *os.Root, name string, write func(*os.File) error) error {
 	return nil
 }
 
-func checkReplaceable(root *os.Root, name string) error {
+func CheckReplaceable(root *os.Root, name string) error {
+	return checkReplaceable(root, name, false)
+}
+
+func checkReplaceable(root *os.Root, name string, allowMissing bool) error {
 	info, err := regularFileInfo(root, name)
-	if errors.Is(err, fs.ErrNotExist) {
+	if allowMissing && errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
