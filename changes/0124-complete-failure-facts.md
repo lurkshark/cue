@@ -3,6 +3,8 @@ bases:
     PRV-003: 87c4fc2a
     PRV-014: 012f1068
 module: providers
+phase: audit
+run: 20261228T085017-885a89d4dbf87f8a15eb00bc
 ---
 
 ## Motivation
@@ -41,3 +43,9 @@ A failed charge lookup MUST say whether a later attempt could succeed: HTTP 404,
 A 404 body that is cut off, late or over 1 MiB gets the same code and message as an HTTP 200 body with that problem: `OPENROUTER_BILLING_UNAVAILABLE`, `OPENROUTER_BILLING_TIMEOUT` or `OPENROUTER_INVALID_COST`. A complete one keeps `The OpenRouter billing endpoint returned HTTP 404.` The body doesn't have to be JSON.
 
 A scratch version changed about 30 lines in `billing.go`, `body.go` and `client.go`. The provider evals passed, and so did `cue`'s billing and fal evals with `cue` unchanged.
+
+The focused evals failed before implementation. PRV-003 lacked Failure.ReferencePosition, and PRV-014 treated short and unreadable bodies as complete and returned the generic 404 diagnostic for late or oversized bodies. The field and classification belong in internal/exchange/{client,body,billing}.go.
+## Provenance
+
+- evals 2026-12-28T08:51:02.919110628Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=241 failing=15 passing=226
+

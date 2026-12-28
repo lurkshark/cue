@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/lurkshark/cue/packages/providers"
@@ -98,6 +100,42 @@ func Test_PRV_014_ChargeRetryAndNoCostAreIndependent(t *testing.T) {
 				t.Errorf("retryable = %t, no usable cost = %t; want %t, %t",
 					failure.Retryable, failure.NoUsableCost, tc.retryable, tc.noCost)
 			}
+		})
+	}
+}
+
+func Test_PRV_014_OnlyCompleteNotFoundRepliesCount(t *testing.T) {
+	const unavailable = "OPENROUTER_BILLING_UNAVAILABLE"
+	const invalid = "OPENROUTER_INVALID_COST"
+	for _, tc := range []struct {
+		name     string
+		body     io.Reader
+		length   int64
+		code     string
+		complete bool
+	}{
+		{"empty", strings.NewReader(""), 0, unavailable, true},
+		{"non JSON at limit", strings.NewReader(strings.Repeat("x", 1<<20)), -1, unavailable, true},
+		{"truncated", strings.NewReader("part"), 7, unavailable, false},
+		{"read error", readFunc(func([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }), -1, unavailable, false},
+		{"late", readFunc(func([]byte) (int, error) { return 0, context.DeadlineExceeded }), -1, "OPENROUTER_BILLING_TIMEOUT", false},
+		{"oversized", strings.NewReader(strings.Repeat("x", 1<<20+1)), -1, invalid, false},
+		{"missing body", nil, 0, invalid, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := &http.Response{StatusCode: http.StatusNotFound, ContentLength: tc.length}
+			if tc.body != nil {
+				resp.Body = io.NopCloser(tc.body)
+			}
+			_, failure := chargeClient(t, generation, resp).LookupCharge(context.Background(), generation)
+			requireCode(t, failure, tc.code)
+			if failure.HTTPStatus != http.StatusNotFound || failure.Retryable != tc.complete || failure.NoUsableCost != tc.complete {
+				t.Errorf("status %d, retryable %t, no usable cost %t for complete=%t", failure.HTTPStatus, failure.Retryable, failure.NoUsableCost, tc.complete)
+			}
+			if tc.complete && failure.Message != "The OpenRouter billing endpoint returned HTTP 404." {
+				t.Errorf("unexpected 404 message: %q", failure.Message)
+			}
+			assertReferencePosition(t, failure, 0)
 		})
 	}
 }

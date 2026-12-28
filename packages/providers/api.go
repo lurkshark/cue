@@ -25,6 +25,8 @@ type Reference = exchange.Reference
 // Failure reports the provider diagnostic and any available exchange facts.
 // A zero HTTPStatus means no response status was available. An empty GenerationID means
 // no valid generation ID was available. Hint may describe a provider's price catalog.
+// ReferencePosition is the one-based position of the first fal reference that
+// broke a limit, or zero when no individual reference is at fault.
 type Failure = exchange.Failure
 
 // Rate is a supported model's exact USD price per billing unit.
