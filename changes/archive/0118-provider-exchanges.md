@@ -1,6 +1,6 @@
 ---
 module: providers
-phase: impl
+phase: applied
 run: 20261228T004026-f33e9fb2d22f5a593fd5e14c
 ---
 
@@ -76,6 +76,8 @@ A price lookup MUST return no rates, with distinct codes for missing or rejected
 
 fal's queue API is at `https://queue.fal.run/`.
 
+If a fal reference has no name, a limit error identifies it by its position, starting at 1.
+
 ## Notes
 
 This moves code that works today. Copy it from `packages/cue/internal`: `entry/openrouter_submit.go`, `entry/fal_queue.go`, `entry/provider_prices.go`, `fetchOpenRouterCost` and its helpers in `entry/spend_settlement.go`, `readProviderMP3` in `entry/provider_submission.go`, and the body encoders in `project/wire_job.go`. Leave the originals in place. The next change deletes them.
@@ -91,6 +93,9 @@ The evals can use a fake `http.RoundTripper` and read the deadline from the requ
 The public facade exposes one client per provider, uses `time.Duration` for reference lengths and `json.Number` for exact rates, and returns a typed failure with exchange facts. Request building, request ID validation, speech, queue operations, charges and prices all have replaceable stubs in `packages/providers/internal/exchange/stub.go`.
 
 Fail-first verification ran `CGO_ENABLED=0 go test -count=1 -json ./packages/providers/...` with a writable Go cache under `/tmp`. All 16 top-level evals, one per ID from PRV-001 through PRV-016, compiled and failed assertions against the provider stubs. Fixtures used only synthetic data and injected transports. `fireweed verify provider-exchanges` passed the eval phase checks with advisory case-count and eval-to-disposable-size warnings.
+
+Implementation verification passed all 231 cases across the 16 provider evals with CGO disabled and dependency downloads disabled. `fireweed verify provider-exchanges` passed the impl checks with advisory case-count warnings. The repository-wide `go test -count=1 ./...` and provider `go vet ./packages/providers/...` also passed.
+
 ## Audit
 
 No findings; checked PRV-001, PRV-002, PRV-003, PRV-004, PRV-005, PRV-006, PRV-007, PRV-008, PRV-009, PRV-010, PRV-011, PRV-012, PRV-013, PRV-014, PRV-015, PRV-016
@@ -98,4 +103,5 @@ No findings; checked PRV-001, PRV-002, PRV-003, PRV-004, PRV-005, PRV-006, PRV-0
 
 - evals 2026-12-28T00:51:37.685090263Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=231 failing=215 passing=16
 - audit 2026-12-28T00:52:04.17465785Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-28T01:04:32.380130264Z agent=sh fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=231 failing=0 passing=231
 
