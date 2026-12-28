@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/store"
@@ -626,8 +627,17 @@ func clearProgramCache(root *os.Root, files []fs.DirEntry) error {
 		if !isCacheFile(name) && !staged {
 			return fmt.Errorf("refusing to clear unexpected cache path %q", name)
 		}
-		if err := checkCacheFile(root, name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
+		if err := store.CheckReplaceable(root, name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			// Preserve filesystem failures and Cue's cache-specific refusal messages.
+			var pathErr *fs.PathError
+			var errno syscall.Errno
+			if errors.As(err, &pathErr) || errors.As(err, &errno) || errors.Is(err, store.ErrFileChanged) {
+				return err
+			}
+			if !file.Type().IsRegular() {
+				return fmt.Errorf("refusing to modify nonregular cache path %q", name)
+			}
+			return fmt.Errorf("refusing to modify hard-linked cache path %q", name)
 		}
 	}
 	for _, file := range files {
@@ -635,24 +645,6 @@ func clearProgramCache(root *os.Root, files []fs.DirEntry) error {
 		if err := root.Remove(file.Name()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-	}
-	return nil
-}
-
-func checkCacheFile(root *os.Root, name string) error {
-	info, err := root.Lstat(name)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("refusing to modify nonregular cache path %q", name)
-	}
-	linked, err := cacheFileHasHardLinks(root, name, info)
-	if err != nil {
-		return err
-	}
-	if linked {
-		return fmt.Errorf("refusing to modify hard-linked cache path %q", name)
 	}
 	return nil
 }

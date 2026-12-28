@@ -1,10 +1,7 @@
 package entry
 
 import (
-	"bytes"
 	"context"
-	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -94,18 +91,10 @@ func reconcileOpenRouterCost(ctx context.Context, p *project.Project, transport 
 }
 
 func fetchOpenRouterCost(ctx context.Context, transport http.RoundTripper, key, ref, generationID string) (int64, *billingLookupError) {
-	var missingRecord *billingEvidenceTransport
-	if transport != nil {
-		missingRecord = &billingEvidenceTransport{RoundTripper: transport}
-		transport = missingRecord
-	}
 	client := providers.NewClient("openrouter", key, transport)
 	micros, failure := client.LookupCharge(ctx, generationID)
 	if failure == nil {
 		return micros, nil
-	}
-	if missingRecord != nil && missingRecord.failure != nil {
-		failure = missingRecord.failure
 	}
 
 	retry := "retry cue sync-cost " + ref + "."
@@ -126,47 +115,5 @@ func fetchOpenRouterCost(ctx context.Context, transport http.RoundTripper, key, 
 		commandError: &commandError{Code: failure.Code, Message: failure.Message, Subject: ref, Hint: hint},
 		retryable:    retryable,
 		noUsableCost: noUsableCost,
-	}
-}
-
-// A 404 can authorize manual settlement only after the complete response has arrived.
-// LookupCharge classifies 404 from the status alone, so retain the read outcome here.
-type billingEvidenceTransport struct {
-	http.RoundTripper
-	failure *providers.Failure
-}
-
-func (t *billingEvidenceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := t.RoundTripper.RoundTrip(req)
-	if err != nil {
-		if resp != nil && resp.Body != nil {
-			resp.Body.Close()
-		}
-		return nil, err
-	}
-	if resp != nil && resp.StatusCode == http.StatusNotFound {
-		t.failure = checkMissingBillingRecord(req.Context(), resp)
-	}
-	return resp, nil
-}
-
-func checkMissingBillingRecord(ctx context.Context, resp *http.Response) *providers.Failure {
-	const evidenceLimit = 1 << 20
-	if resp.Body == nil {
-		return &providers.Failure{Code: "OPENROUTER_INVALID_COST", Message: "OpenRouter returned an empty billing response."}
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, evidenceLimit+1))
-	resp.Body.Close()
-	resp.Body = io.NopCloser(bytes.NewReader(body))
-	size := len(body)
-	switch {
-	case ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded):
-		return &providers.Failure{Code: "OPENROUTER_BILLING_TIMEOUT", Message: "Reading the OpenRouter billing response timed out."}
-	case size > evidenceLimit:
-		return &providers.Failure{Code: "OPENROUTER_INVALID_COST", Message: "The OpenRouter billing response exceeds 1 MiB."}
-	case err != nil || resp.ContentLength > 0 && int64(size) != resp.ContentLength:
-		return &providers.Failure{Code: "OPENROUTER_BILLING_UNAVAILABLE", Message: "Cue could not read the complete OpenRouter billing response."}
-	default:
-		return nil
 	}
 }

@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: applied
+run: 20261228T090539-e686806aa0fa477845376fba
 ---
 
 ## Motivation
@@ -30,3 +32,11 @@ Needs the changes that complete provider failures and add directory publishing. 
 Keep the case in `fetchOpenRouterCost` that makes a timeout neither retryable nor open to manual settlement.
 
 A scratch version with all these changes passed every `cue` eval case, and it built for macOS and Windows.
+
+Focused billing, fal, recovery and cache evals passed. A CLI comparison before and after the refactor confirmed identical cache refusal codes, messages and hints for symlinks, hard links and directories. In each case the earlier valid entry and the retained file stayed intact. Clearing succeeded once the unsafe entry was removed.
+
+Go vet and CGO-disabled builds for Linux, macOS and Windows passed.
+## Provenance
+
+- impl 2026-12-28T09:10:59.791983159Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1620 failing=0 passing=1620
+

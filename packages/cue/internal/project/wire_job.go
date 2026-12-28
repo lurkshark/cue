@@ -3,8 +3,6 @@ package project
 import (
 	"encoding/json"
 	"errors"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
@@ -48,7 +46,6 @@ func encodeWireJob(request CompiledRequest) (wireJob, error) {
 	}
 	for _, ref := range request.References {
 		speech.References = append(speech.References, providers.Reference{
-			Name:     ref.Voice,
 			WAV:      ref.Data,
 			Duration: time.Duration(ref.frames) * time.Second / media.StereoRate,
 		})
@@ -59,19 +56,14 @@ func encodeWireJob(request CompiledRequest) (wireJob, error) {
 		case "INVALID_STRATEGY":
 			return wireJob{}, invalidRoute()
 		case "INVALID_WIRE_REFERENCES":
-			return wireJob{}, wireReferenceProblem(request, failure.Message)
+			subject := request.Job
+			if pos := failure.ReferencePosition; pos > 0 && pos <= len(request.References) {
+				subject = request.References[pos-1].Voice
+			}
+			return wireJob{}, sceneProblem(ErrWireReferences, subject, failure.Message)
 		default:
 			return wireJob{}, failure
 		}
 	}
 	return wireJob{RequestSummary: request.RequestSummary, Via: request.Via, Endpoint: endpoint, Body: body}, nil
-}
-
-func wireReferenceProblem(request CompiledRequest, message string) error {
-	for _, ref := range request.References {
-		if detail, ok := strings.CutPrefix(message, "Reference "+strconv.Quote(ref.Voice)+": "); ok {
-			return sceneProblem(ErrWireReferences, ref.Voice, detail)
-		}
-	}
-	return sceneProblem(ErrWireReferences, request.Job, message)
 }

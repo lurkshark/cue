@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"runtime"
 	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
@@ -101,13 +100,7 @@ func (p *Project) keepProviderResponse(sub ProviderSubmission, data []byte, dige
 			return err
 		}
 	}
-	if err := syncMediaDirectory(root); err != nil {
-		return err
-	}
-	if err := p.metadata.Rename(stage, name); err != nil {
-		return err
-	}
-	return syncMediaDirectory(p.metadata)
+	return store.PublishDirectory(p.metadata, stage, name)
 }
 
 func readKeptResponse(root *os.Root, projectID string, attempt SpendAttempt) (keptDelivery, []byte, error) {
@@ -218,15 +211,4 @@ func (v *Inspection) recordKeptDelivery(attempt *SpendAttempt) (bool, string, er
 		original = ""
 	}
 	return true, original, nil
-}
-
-func syncMediaDirectory(root *os.Root) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	dir, err := root.Open(".")
-	if err != nil {
-		return err
-	}
-	return errors.Join(dir.Sync(), dir.Close())
 }
