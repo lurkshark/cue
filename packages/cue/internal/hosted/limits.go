@@ -32,7 +32,7 @@ func EffectiveLimits(config string) Limits {
 		ArgumentBytes: 64 << 10,
 		Steps:         4_000_000,
 		ResultBytes:   1 << 20,
-		TimeMS:        5_000,
+		TimeMS:        15_000,
 		MemoryBytes:   512 << 20,
 		DecodedFrames: 16_000_000,
 		ScratchBytes:  128 << 20,

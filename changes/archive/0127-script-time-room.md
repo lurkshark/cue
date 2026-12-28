@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261228T221619-c69a8c705cbe84c9602b41bc
 ---
 
@@ -47,6 +47,11 @@ Three existing evals wait for `CATALOG_BUSY`, two for CUE-215 and one for CUE-22
 A scratch version changed only the two values and passed every `cue` eval case. `cue budget --set` succeeded with the catalog held for 7 and 16 seconds, and with a 15-second script running. With the catalog held for 25 seconds it returned `CATALOG_BUSY` after 20.
 
 Before implementation, CUE-268 reported 5,000 ms and the blocked script returned LIMIT_EXCEEDED after 5.03 seconds. CUE-269 returned CATALOG_BUSY after 5.06 seconds. The eval holds the read transaction for 16 seconds so it also catches a catalog wait that ends at the new script deadline. It checks the saved budget after reopening the project.
+
+The built CLI reported 15,000 ms by default, accepted an 8,000 ms host limit and capped a 30,000 ms request at 15,000. Budget writes succeeded after 7- and 16-second locks. A continuously held lock produced CATALOG_BUSY after about 20 seconds and left the previous budget intact.
+
+CUE-228 and CUE-251 hit the new script deadline during a concurrent macOS cross-build. After the build finished, verification passed all 1,622 Cue cases without edits.
+
 ## Audit
 
 No findings; checked CUE-268, CUE-269
@@ -54,4 +59,5 @@ No findings; checked CUE-268, CUE-269
 
 - evals 2026-12-28T22:26:17.732262977Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1622 failing=6 passing=1616
 - audit 2026-12-28T22:26:31.455488735Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-28T22:43:18.262467841Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1622 failing=0 passing=1622
 

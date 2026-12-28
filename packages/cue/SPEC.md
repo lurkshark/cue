@@ -812,6 +812,12 @@ Under consultative policy, commands and scripts MUST save these without a produc
 ### CUE-267
 With the default limits, a script MUST be able to finish a loop of 50,000 passes in which each pass looks up a dictionary value, compares it with the loop counter and adds two whole numbers.
 
+### CUE-268
+By default, a script MUST have 15 seconds to finish, and `cue api limits` MUST report that as `time_ms`.
+
+### CUE-269
+A command that finds the project catalog in use MUST keep trying for longer than the default script time limit before it returns `CATALOG_BUSY`. If the catalog becomes free in that time, the command succeeds.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1768,4 +1774,6 @@ With the default limits, a script MUST be able to finish a loop of 50,000 passes
 
 - script-scene-document: The script document includes empty lists for cues and turns so a script can append to either in a new draft. As in the stored JSON, an empty list and an omitted list describe the same scene.
 
-- script-step-room: Hosted source is capped at 1 MiB. The interpreter uses a four-million-step budget and requests cancellation after five seconds.
+- script-time-room: Hosted source is capped at 1 MiB. The interpreter uses a four-million-step budget and requests cancellation after 15 seconds.
+
+- script-time-room: A command waits up to 20 seconds for a catalog that another process is using.
