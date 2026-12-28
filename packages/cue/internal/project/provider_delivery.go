@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
+	"github.com/lurkshark/cue/packages/providers"
 )
 
 const spendDeliverySchema = `
@@ -74,7 +75,7 @@ func (p *Project) saveFalDelivery(sub ProviderSubmission, stage, digest string) 
 		return Identity{}, SpendAttempt{}, err
 	}
 	changed := sceneProblem(ErrSubmissionRecovery, sub.Ref, "the job is no longer awaiting this delivery")
-	if attempt.Provider != fal || sub.RequestID != attempt.RequestID || !ValidFalRequestID(attempt.RequestID) {
+	if attempt.Provider != fal || sub.RequestID != attempt.RequestID || !providers.ValidFalRequestID(attempt.RequestID) {
 		return Identity{}, SpendAttempt{}, changed
 	}
 	view := Inspection{Identity: identity, project: p, tx: tx}
@@ -175,7 +176,7 @@ func (v *Inspection) finalizeProviderDelivery(attempt SpendAttempt) (Identity, S
 	}
 	tx := v.tx
 	if !tx.hasSpendDelivery || attempt.Status == "failed" || attempt.Provider != openRouter &&
-		(attempt.Provider != fal || !ValidFalRequestID(attempt.RequestID) || attempt.GenerationID != nil) {
+		(attempt.Provider != fal || !providers.ValidFalRequestID(attempt.RequestID) || attempt.GenerationID != nil) {
 		return missing("the attempt has no complete local delivery receipt")
 	}
 	var provider, digest, sceneRevision, inputs string

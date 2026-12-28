@@ -3,7 +3,6 @@ package project
 import (
 	"crypto/rand"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -140,10 +139,6 @@ func (p *Project) PrepareSubmission(quoteID, grantID string, now func() time.Tim
 	if err != nil {
 		return ProviderSubmission{}, err
 	}
-	body, err := json.Marshal(wire.Body)
-	if err != nil {
-		return ProviderSubmission{}, err
-	}
 	scene, err := tx.scene(quote.sceneID)
 	if err != nil {
 		return ProviderSubmission{}, err
@@ -187,7 +182,7 @@ func (p *Project) PrepareSubmission(quoteID, grantID string, now func() time.Tim
 		return ProviderSubmission{}, err
 	}
 	return ProviderSubmission{
-		Identity: identity, SpendAttempt: attempt, Body: body, Endpoint: wire.Endpoint, quote: quote,
+		Identity: identity, SpendAttempt: attempt, Body: wire.Body, Endpoint: wire.Endpoint, quote: quote,
 		sceneRevision: scene.revision,
 	}, nil
 }
