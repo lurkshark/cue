@@ -116,9 +116,7 @@ func reconcilePendingCosts(p *project.Project, pending []string, wait time.Durat
 			if job.ChargeMicros != nil || generationID == "" {
 				continue
 			}
-			lookupCtx, cancel := context.WithTimeout(ctx, billingDeadline)
-			_, _, recorded, failure := reconcileOpenRouterCost(lookupCtx, p, transport, key, ref, generationID)
-			cancel()
+			_, _, recorded, failure := reconcileOpenRouterCost(ctx, p, transport, key, ref, generationID)
 			if failure != nil {
 				outcomes[ref] = billingOutcome{failure: failure.commandError}
 				if failure.retryable {

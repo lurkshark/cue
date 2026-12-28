@@ -1,9 +1,7 @@
 package entry
 
 import (
-	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -13,10 +11,8 @@ import (
 )
 
 const (
-	speechDeadline = 2 * time.Minute
-	maxSpeechAudio = 64 << 20
-	submitUsage    = "cue [--project DIR] submit QUOTE --grant ID"
-	recoverUsage   = "cue [--project DIR] recover JOB"
+	submitUsage  = "cue [--project DIR] submit QUOTE --grant ID"
+	recoverUsage = "cue [--project DIR] recover JOB"
 )
 
 var errProviderPreflight = errors.New("provider transport preflight failed")
@@ -127,21 +123,10 @@ func providerJobDetail(root string, identity project.Identity, attempt project.S
 	return providerJobResult(identity, attempt, next)
 }
 
-func readProviderMP3(ctx context.Context, resp *http.Response, provider string, failure func(string, string) *commandError) ([]byte, *commandError) {
-	if resp.Body == nil || resp.Header.Get("Content-Range") != "" {
-		return nil, failure("INVALID_AUDIO", provider+" did not return an MP3 response.")
+func optionalValue[T comparable](value T) *T {
+	var zero T
+	if value == zero {
+		return nil
 	}
-	if resp.ContentLength > maxSpeechAudio {
-		return nil, failure("AUDIO_TOO_LARGE", "The "+provider+" response exceeds 64 MiB.")
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxSpeechAudio+1))
-	switch {
-	case ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded):
-		return nil, failure("TIMEOUT", "Reading the "+provider+" response timed out.")
-	case len(data) > maxSpeechAudio:
-		return nil, failure("AUDIO_TOO_LARGE", "The "+provider+" response exceeds 64 MiB.")
-	case err != nil || resp.ContentLength > 0 && int64(len(data)) != resp.ContentLength:
-		return nil, failure("INTERRUPTED", "Cue could not read the complete "+provider+" response.")
-	}
-	return data, nil
+	return &value
 }

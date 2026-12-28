@@ -3,13 +3,12 @@ package project
 import (
 	"errors"
 	"net/http"
-	"regexp"
+
+	"github.com/lurkshark/cue/packages/providers"
+	"github.com/lurkshark/cue/packages/store"
 )
 
-var (
-	ErrFalJobNotPollable = errors.New("this job has no pollable fal request")
-	falRequestID         = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)
-)
+var ErrFalJobNotPollable = errors.New("this job has no pollable fal request")
 
 // The queue stores fal-specific state alongside existing spend attempts.
 const spendFalQueueSchema = `
@@ -19,19 +18,15 @@ CREATE TABLE IF NOT EXISTS spend_fal_queue (
 	scene_revision TEXT NOT NULL
 ) STRICT;`
 
-func ValidFalRequestID(id string) bool {
-	return falRequestID.MatchString(id)
-}
-
 func (p *Project) KeepFalAcknowledgment(sub ProviderSubmission) error {
-	if sub.Provider != fal || !ValidFalRequestID(sub.RequestID) {
+	if sub.Provider != fal || !providers.ValidFalRequestID(sub.RequestID) {
 		return ErrFalJobNotPollable
 	}
 	return p.keepProviderResponse(sub, nil, "", nil)
 }
 
 func (v *Inspection) recoverFalEnqueue(attempt SpendAttempt) (Identity, SpendAttempt, error) {
-	if attempt.Status == "queued" && ValidFalRequestID(attempt.RequestID) {
+	if attempt.Status == "queued" && providers.ValidFalRequestID(attempt.RequestID) {
 		return v.Identity, attempt, nil
 	}
 	invalid := sceneProblem(ErrSubmissionRecovery, attempt.Ref, "restore the original fal queue acknowledgment for this job")
@@ -39,13 +34,13 @@ func (v *Inspection) recoverFalEnqueue(attempt SpendAttempt) (Identity, SpendAtt
 		return Identity{}, SpendAttempt{}, invalid
 	}
 	name := keptDeliveryDir(attempt.Ref)
-	root, err := openStorageDirectory(v.project.metadata, name)
+	root, err := store.OpenDirectory(v.project.metadata, name)
 	if err != nil {
 		return Identity{}, SpendAttempt{}, invalid
 	}
 	kept, _, err := readKeptResponse(root, v.Project, attempt)
 	root.Close()
-	if err != nil || !ValidFalRequestID(kept.RequestID) || kept.Digest != "" || kept.GenerationID != nil {
+	if err != nil || !providers.ValidFalRequestID(kept.RequestID) || kept.Digest != "" || kept.GenerationID != nil {
 		return Identity{}, SpendAttempt{}, invalid
 	}
 	tx := v.tx
@@ -93,7 +88,7 @@ func (p *Project) PrepareFalPoll(ref string) (ProviderSubmission, error) {
 	if err != nil {
 		return ProviderSubmission{}, err
 	}
-	if attempt.Provider != fal || !ValidFalRequestID(attempt.RequestID) ||
+	if attempt.Provider != fal || !providers.ValidFalRequestID(attempt.RequestID) ||
 		(attempt.Status != "queued" && attempt.Status != "ready" && attempt.Status != "failed") {
 		return ProviderSubmission{}, sceneProblem(ErrFalJobNotPollable, ref, "inspect the retained attempt with cue show "+ref)
 	}

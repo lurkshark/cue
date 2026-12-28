@@ -10,6 +10,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/lurkshark/cue/packages/store"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
@@ -88,7 +89,7 @@ func (p *Project) probeCatalogSnapshot(ctx context.Context) (int, error) {
 	files := []string{catalogName, catalogName + "-journal", catalogName + "-wal"}
 	stats := make([]fs.FileInfo, len(files))
 	for i, name := range files {
-		file, err := openStoredFile(p.metadata, name)
+		file, err := store.OpenFile(p.metadata, name)
 		if i > 0 && errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

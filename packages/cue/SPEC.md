@@ -1,6 +1,8 @@
 ---
 depends_on:
     - audio
+    - providers
+    - store
 id_prefix: CUE
 name: cue
 ---
@@ -1649,19 +1651,13 @@ Under consultative policy, commands and scripts MUST save these without a produc
 
 - wire-inputs: `cue compile QUOTE --wire --out NEW.json` uses the existing quote ID to export one frozen casting audition or pronunciation test job.
 
-- wire-inputs: fal `audio_urls` embeds each permitted WAV as an `audio/wav` base64 data URI. The 15 MB limit measures 15,000,000 raw WAV bytes, including the container.
-
 - wire-inputs: Quote expiry governs submission eligibility. A local wire export can inspect frozen inputs after expiry and requires the pinned pronunciation WAV to match the voice's current generation permission.
 
 - provider-prices: The lookup works without a project and uses the models supported by Cue's current strategy routes. The OpenRouter catalog request is anonymous even when `OPENROUTER_API_KEY` is set.
 
 - provider-prices: The receipt identifies the `provider` and lists remote `rates` with `model` for OpenRouter or `endpoint_id` for fal, plus `currency`, `unit`, and `unit_price` in currency units. The separate `offline` object gives the historical `rate_preset`, `seed_micros_per_second`, and `drama_micros_per_utf8_byte`.
 
-- provider-prices: OpenRouter's USD rates use Seed `pricing.completion` per output `second` and Drama `pricing.prompt` per input `character`. Accept fal Seed USD rates per `second` or `minute` and report the provider's billing unit.
-
 - provider-prices: Pricing errors identify the provider in `error.subject`. Missing fal credentials point to `FAL_KEY`, and missing catalog entries identify the model or endpoint to check. A lookup reads at most 1 MiB of response data plus one byte to detect overflow, with a five-second deadline through the body read.
-
-- provider-prices: Multiple catalog entries for the same configured model or endpoint return an ambiguity diagnostic.
 
 - spend-policy: The budget receipt uses top-level `confirmed_micros`, `overrun_micros`, `pending`, and `unreserved_unknowns` alongside the existing limit, held, and available field decisions. Pending counts unsettled attempts, unreserved unknowns counts those without a hold, and overrun sums the excess of settled charges over their respective holds.
 
@@ -1701,8 +1697,6 @@ Under consultative policy, commands and scripts MUST save these without a produc
 
 - pending-billing: A pending batch returns job rows in `settled`, `skipped`, and `outstanding`. `settled` lists newly confirmed charges, `skipped` includes previously settled jobs and jobs without an eligible remote ID, and `outstanding` lists every still-unsettled job, including those skipped for manual settlement. An individual lookup failure or a batch deadline still returns the partial receipt.
 
-- pending-billing: Valid OpenRouter records whose cost is absent or null can be delayed metadata. A mismatched generation ID or malformed non-null amount is an invalid record and does not qualify for a timed retry.
-
 - pending-billing: `project.budget()` returns the budget fields as a dictionary and `project.jobs()` returns the ledger rows in recorded order. `cue next` exposes the corresponding `budget` and `jobs` under `billing` when there is billing activity, alongside the production handoff.
 
 - pending-billing: Unsettled job rows in hosted and resume summaries expose scoped `next_args`. Use `sync-cost JOB` for a remote lookup and `charge JOB <micros> --reason <verification reason>` when manual settlement is required.
@@ -1711,13 +1705,7 @@ Under consultative policy, commands and scripts MUST save these without a produc
 
 - pending-billing: Batch receipts list jobs in ledger order and include the latest lookup diagnostic for each outstanding job whose lookup failed.
 
-- fal-queue: Poll uses the retained request ID as a single path segment at `/bytedance/seed-audio-1.5/requests/ID` on the queue origin. The status response identifies that request with `request_id`.
-
 - fal-queue: Poll returns the retained job with local status `queued` during both `IN_QUEUE` and `IN_PROGRESS`.
-
-- fal-queue: Apply the existing 64 MiB speech response limit to fal media downloads, including responses without a declared length.
-
-- fal-queue: Accept fal request IDs of 1–256 ASCII letters, digits, underscores, or hyphens. If the result includes a request ID or status, it must agree with the completed request.
 
 - replacement-loop: `next` exposes the active regeneration under `regeneration`. Issue detail uses the same object to link the bare `issue` ID, the `issue_version` of the regeneration choice, `prior_take`, and, as they become available, `request_digest`, `grant`, and `replacement_take`. `incremental_cost_micros` is the confirmed charge for the retake alone, including an explicit zero after a zero settlement.
 

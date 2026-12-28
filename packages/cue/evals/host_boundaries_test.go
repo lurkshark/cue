@@ -444,3 +444,21 @@ func assertHostedObjectSummary(t *testing.T, raw json.RawMessage) string {
 	}
 	return item["id"]
 }
+
+func Test_CUE_074_DecodedFrameBudget(t *testing.T) {
+	const frames = 481
+	f := newImmutableClipFixture(t, 48000, 2, listenStereoSamples(frames))
+	const script = "report(\"" + discardedReport + "\")\nreport(" + clipTakeAudio + ")"
+	run := func(limit int) commandResult {
+		call, now := newHostedBoundary(t, map[string]int{"decoded_frames": limit})
+		result, _ := call(t, now, script, "--project", f.root, "run", "-")
+		return result
+	}
+	assertLedgerSuccess(t, run(frames), f.current)
+	before := snapshotTree(t, f.root)
+	result := run(frames - 1)
+	assertHostedLimit(t, result)
+	assertWorkflowGuidance(t, result.body, "decoded_frames")
+	assertNoHostedReports(t, result)
+	assertTree(t, f.root, before)
+}

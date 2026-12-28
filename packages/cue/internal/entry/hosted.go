@@ -59,7 +59,16 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
-	defer p.Close()
+	var view *project.Inspection
+	var executionErr error
+	defer func() {
+		hosted.CloseWhenIdle(executionErr, func() {
+			if view != nil {
+				view.Close()
+			}
+			p.Close()
+		})
+	}()
 
 	if request.save != "" {
 		if err := p.CheckSaveName(request.save); err != nil {
@@ -85,19 +94,19 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 	defer cancel()
 	deadline, _ := ctx.Deadline()
 
-	view, err := p.Inspect(ctx)
+	view, err = p.Inspect(ctx)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || hosted.CheckDeadline(deadline) != nil {
 			return nil, scriptError(hosted.TimeLimit)
 		}
 		return nil, projectError(err)
 	}
-	defer view.Close()
 
 	editorial := hosted.EditorialContext{Root: p.RootPath(), Override: override, Now: pages.now}
 	if mode == "eval" {
 		value, err := hosted.Eval(view, input, caller, limits, deadline, editorial)
 		if err != nil {
+			executionErr = err
 			return nil, scriptError(err)
 		}
 		result, diagnostic := pages.receipt(p.RootPath(), view.Identity, mode, []hosted.Report{value}, nil, nil, nil, nil, limits, deadline, hosted.ProgramUsage{})
@@ -180,6 +189,7 @@ func inspectScript(override string, args []string, in io.Reader, pages reportPag
 		Bypass: pages.getenv("CUE_NO_CACHE") == "1", RendererVersion: pages.getenv("CUE_RENDERER_VERSION"),
 	})
 	if err != nil {
+		executionErr = err
 		return nil, scriptError(err)
 	}
 	defer output.Close()

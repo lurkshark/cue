@@ -68,7 +68,7 @@ func CompileScript(filename string, source []byte, readModule func(string, int) 
 		isPredeclared := func(name string) bool {
 			switch name {
 			case "project", "audio", "review", "production", "args", "print", reportSymbol.Name, listenSymbol.Name,
-				memoryBinary, memoryCall, memoryExpand, memoryExpandArgs, memorySlice:
+				memoryBinary, memoryCall, memoryExpand, memoryExpandArgs, memorySlice, deadlineCheckpoint:
 				return true
 			}
 			return false
@@ -77,7 +77,7 @@ func CompileScript(filename string, source []byte, readModule func(string, int) 
 		if err != nil {
 			return nil, locate("run", err)
 		}
-		instrumentMemory(file)
+		instrumentScript(file)
 		program, err := starlark.FileProgram(file, isPredeclared)
 		if err != nil {
 			return nil, locate("run", err)
@@ -164,6 +164,9 @@ func recipeArgs(values map[string]any) *starlark.Dict {
 }
 
 func (e *execution) checkModuleEffect() error {
+	if err := e.checkTime(); err != nil {
+		return err
+	}
 	if e.moduleDepth > 0 {
 		return errors.New("project library initialization cannot use host operations or emit output")
 	}
@@ -181,6 +184,9 @@ func (e *execution) loadLibraries(script *Script, globals starlark.StringDict) f
 		return starlark.Universe["print"].(*starlark.Builtin).CallInternal(thread, args, kwargs)
 	})
 	return func(thread *starlark.Thread, module string) (starlark.StringDict, error) {
+		if err := trackOperation(thread, "load"); err != nil {
+			return nil, err
+		}
 		if globals, ok := cache[module]; ok {
 			return globals, nil
 		}

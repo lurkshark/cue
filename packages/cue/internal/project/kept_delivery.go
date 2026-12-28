@@ -9,9 +9,11 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
+	"github.com/lurkshark/cue/packages/store"
 )
 
 const keptDeliveryReceipt = "response.json"
@@ -77,19 +79,19 @@ func (p *Project) keepProviderResponse(sub ProviderSubmission, data []byte, dige
 		return err
 	}
 	defer p.metadata.RemoveAll(stage)
-	root, err := openStorageDirectory(p.metadata, stage)
+	root, err := store.OpenDirectory(p.metadata, stage)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	if err := stageMediaFile(root, keptDeliveryReceipt, func(file *os.File) error {
+	if err := store.Stage(root, keptDeliveryReceipt, func(file *os.File) error {
 		_, err := file.Write(receipt)
 		return err
 	}); err != nil {
 		return err
 	}
 	if data != nil {
-		if err := stageMediaFile(root, keptDeliveryAudioName(receipt), func(file *os.File) error {
+		if err := store.Stage(root, keptDeliveryAudioName(receipt), func(file *os.File) error {
 			if err := file.Chmod(0o600); err != nil {
 				return err
 			}
@@ -110,7 +112,7 @@ func (p *Project) keepProviderResponse(sub ProviderSubmission, data []byte, dige
 
 func readKeptResponse(root *os.Root, projectID string, attempt SpendAttempt) (keptDelivery, []byte, error) {
 	invalid := sceneProblem(ErrSubmissionRecovery, attempt.Ref, "the kept response must match the original project, job and request")
-	receipt, err := openStoredFile(root, keptDeliveryReceipt)
+	receipt, err := store.OpenFile(root, keptDeliveryReceipt)
 	if err != nil {
 		return keptDelivery{}, nil, invalid
 	}
@@ -150,7 +152,7 @@ func (v *Inspection) recordKeptDelivery(attempt *SpendAttempt) (bool, string, er
 		return false, "", nil
 	}
 	invalid := sceneProblem(ErrSubmissionRecovery, attempt.Ref, "the kept response needs its original bytes, job and generation ID")
-	root, err := openStorageDirectory(p.metadata, name)
+	root, err := store.OpenDirectory(p.metadata, name)
 	if err != nil {
 		return false, "", invalid
 	}
@@ -175,7 +177,7 @@ func (v *Inspection) recordKeptDelivery(attempt *SpendAttempt) (bool, string, er
 	if err != nil || kept.SceneRevision == "" || scene.revision != kept.SceneRevision {
 		return false, "", invalid
 	}
-	audio, err := openStoredFile(root, keptDeliveryAudioName(body))
+	audio, err := store.OpenFile(root, keptDeliveryAudioName(body))
 	if err != nil {
 		return false, "", invalid
 	}
@@ -216,4 +218,15 @@ func (v *Inspection) recordKeptDelivery(attempt *SpendAttempt) (bool, string, er
 		original = ""
 	}
 	return true, original, nil
+}
+
+func syncMediaDirectory(root *os.Root) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	dir, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
 }

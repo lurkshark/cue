@@ -8,6 +8,9 @@ import (
 	"io"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/lurkshark/cue/packages/providers"
+	"github.com/lurkshark/cue/packages/store"
 )
 
 const (
@@ -53,9 +56,9 @@ const (
 
 	openRouter   = "openrouter"
 	fal          = "fal"
-	seedModel    = "bytedance-seed/seed-audio-1-5"
-	falModel     = "bytedance/seed-audio-1.5/text-to-audio"
-	dramaModel   = "fish-audio/drama-3"
+	seedModel    = providers.OpenRouterSeedModel
+	falModel     = providers.FalSeedModel
+	dramaModel   = providers.OpenRouterDramaModel
 	seedCompany  = "bytedance"
 	dramaCompany = "fish-audio"
 
@@ -68,11 +71,6 @@ var builtinStrategies = []Strategy{
 	layeredPreset(layeredSceneID, openRouter, seedModel),
 	integratedPreset("integrated-fal@1", fal, falModel),
 	layeredPreset("layered-fal@1", fal, falModel),
-}
-
-// SpeechPricingModels returns the model IDs used by the supported speech routes.
-func SpeechPricingModels() (openRouterSeed, openRouterDrama, falSeed string) {
-	return seedModel, dramaModel, falModel
 }
 
 func integratedPreset(id, via, model string) Strategy {
@@ -463,7 +461,7 @@ func readStrategyFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer dir.Close()
-	file, err := openStoredFile(dir, name)
+	file, err := store.OpenFile(dir, name)
 	if err != nil {
 		return nil, err
 	}

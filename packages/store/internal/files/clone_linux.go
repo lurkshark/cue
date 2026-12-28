@@ -1,4 +1,4 @@
-package project
+package files
 
 import (
 	"errors"
@@ -7,7 +7,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func cloneStorageMedia(root *os.Root, name string, source *os.File) (bool, error) {
+func cloneFile(root *os.Root, name string, source *os.File) (bool, error) {
 	dest, err := root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o444)
 	if err != nil {
 		return false, err

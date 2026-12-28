@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
+	"github.com/lurkshark/cue/packages/store"
 )
 
 const storageDirectory = "storage"
@@ -57,19 +58,19 @@ func (p *Project) Storage(verify bool) (StorageReport, error) {
 	if family != p {
 		defer family.Close()
 	}
-	store, storeErr := openStorageDirectory(family.metadata, storageDirectory)
-	if store != nil {
-		defer store.Close()
+	shared, sharedErr := store.OpenDirectory(family.metadata, storageDirectory)
+	if shared != nil {
+		defer shared.Close()
 	}
-	report, err := p.storageInventory(family, store != nil, verify)
+	report, err := p.storageInventory(family, shared != nil, verify)
 	if err != nil || !verify {
 		return report, err
 	}
 	for i := range report.Objects {
 		object := &report.Objects[i]
-		if store != nil {
-			object.Integrity, _ = checkStorageFile(store, storedAudio{object.Digest, object.Digest, object.Bytes})
-		} else if errors.Is(storeErr, fs.ErrNotExist) {
+		if shared != nil {
+			object.Integrity, _ = checkStorageFile(shared, storedAudio{object.Digest, object.Digest, object.Bytes})
+		} else if errors.Is(sharedErr, fs.ErrNotExist) {
 			object.Integrity = "missing"
 		} else {
 			object.Integrity = "corrupt"
@@ -86,11 +87,11 @@ func (p *Project) ExportStorage(path, out string) (Identity, error) {
 	if family != p {
 		defer family.Close()
 	}
-	store, err := openStorageDirectory(family.metadata, storageDirectory)
+	shared, err := store.OpenDirectory(family.metadata, storageDirectory)
 	if err != nil {
 		return Identity{}, sceneProblem(ErrStorageUnavailable, path, err.Error())
 	}
-	defer store.Close()
+	defer shared.Close()
 	report, err := p.storageInventory(family, true, false)
 	if err != nil {
 		return Identity{}, err
@@ -100,15 +101,22 @@ func (p *Project) ExportStorage(path, out string) (Identity, error) {
 		return Identity{}, sceneProblem(ErrStorageNotListed, path, "use the exact path listed by cue storage")
 	}
 	object := report.Objects[i]
-	file, err := openStoredFile(store, object.Digest)
+	file, err := store.OpenFile(shared, object.Digest)
 	if err != nil {
 		return Identity{}, sceneProblem(ErrStorageObject, path, err.Error())
 	}
 	defer file.Close()
 	err = WriteAudioExport(out, func(dest io.Writer) error {
-		err := copyStorageBytes(file, dest, storedAudio{object.Digest, object.Digest, object.Bytes}, nil)
+		digest, err := media.Digest(io.TeeReader(file, dest))
 		if err != nil {
 			return sceneProblem(ErrStorageObject, path, err.Error())
+		}
+		size, err := file.Seek(0, io.SeekCurrent)
+		if err != nil {
+			return sceneProblem(ErrStorageObject, path, err.Error())
+		}
+		if digest != object.Digest || size != object.Bytes {
+			return sceneProblem(ErrStorageObject, path, "audio bytes differ from the recorded digest or size")
 		}
 		return nil
 	})
@@ -205,34 +213,8 @@ func (p *Project) readStorageMembers() (Identity, []storedAudio, error) {
 	return id, audio, rows.Err()
 }
 
-func storageDigest(file *os.File, target io.Writer, check func() error) (string, int64, error) {
-	var input io.Reader = file
-	if target != nil {
-		input = io.TeeReader(file, target)
-	}
-	digestMedia := media.Digest
-	if check != nil {
-		digestMedia = func(input io.Reader) (string, error) { return media.DigestChecked(input, check) }
-	}
-	digest, err := digestMedia(input)
-	if err != nil {
-		return "", 0, err
-	}
-	size, err := file.Seek(0, io.SeekCurrent)
-	return digest, size, err
-}
-
-func readStorageDigest(root *os.Root, name string, check func() error) (string, int64, error) {
-	file, err := openStoredFile(root, name)
-	if err != nil {
-		return "", 0, err
-	}
-	defer file.Close()
-	return storageDigest(file, nil, check)
-}
-
 func checkStorageFile(root *os.Root, audio storedAudio) (integrity, actual string) {
-	digest, size, err := readStorageDigest(root, audio.name, nil)
+	digest, size, err := store.Measure(root, audio.name, nil)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return "missing", ""

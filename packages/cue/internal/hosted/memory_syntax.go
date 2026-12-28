@@ -15,7 +15,7 @@ const (
 	memorySlice      = "$cue_slice"
 )
 
-func instrumentMemory(root syntax.Node) {
+func instrumentScript(root syntax.Node) {
 	// Rewrite after visiting the original children, so the generated calls
 	// themselves do not get instrumented.
 	var parents []syntax.Node
@@ -31,6 +31,20 @@ func instrumentMemory(root syntax.Node) {
 			case syntax.STAR, syntax.PLUS, syntax.PERCENT:
 				node.Y = memoryOperandCall(node.Op, node.OpPos, node.Y)
 				node.Op = syntax.STAR
+			case syntax.AND, syntax.OR:
+			default:
+				node.Y = memoryCheckCall(deadlineCheckpoint, node.OpPos, node.Y)
+			}
+		case *syntax.DictEntry:
+			// The VM hashes the key after both expressions have run.
+			node.Value = memoryCheckCall(deadlineCheckpoint, node.Colon, node.Value)
+		case *syntax.IndexExpr:
+			node.Y = memoryCheckCall(deadlineCheckpoint, node.Lbrack, node.Y)
+		case *syntax.DotExpr:
+			node.X = memoryCheckCall(deadlineCheckpoint, node.Name.NamePos, node.X)
+		case *syntax.UnaryExpr:
+			if node.Op != syntax.STAR && node.Op != syntax.STARSTAR {
+				node.X = memoryCheckCall(deadlineCheckpoint, node.OpPos, node.X)
 			}
 		case *syntax.AssignStmt:
 			switch node.Op {
@@ -68,14 +82,23 @@ func memoryOperandCall(op syntax.Token, pos syntax.Position, operand syntax.Expr
 }
 
 func (m *memoryBudget) install(globals starlark.StringDict) {
-	globals[memoryBinary] = starlark.NewBuiltin("binary", func(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, _ []starlark.Tuple) (starlark.Value, error) {
+	globals[deadlineCheckpoint] = starlark.NewBuiltin("checkpoint", func(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, _ []starlark.Tuple) (starlark.Value, error) {
+		return args[0], trackOperation(thread, "")
+	})
+	globals[memoryBinary] = starlark.NewBuiltin("binary", func(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, _ []starlark.Tuple) (starlark.Value, error) {
+		if err := trackOperation(thread, ""); err != nil {
+			return nil, err
+		}
 		op, _ := starlark.AsInt32(args[1])
 		return checkedOperand{Value: args[0], op: syntax.Token(op), memory: m}, nil
 	})
 	globals[memoryCall] = starlark.NewBuiltin("call", func(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, _ []starlark.Tuple) (starlark.Value, error) {
 		return m.guardBuiltin(args[0]), nil
 	})
-	globals[memoryExpand] = starlark.NewBuiltin("expand", func(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, _ []starlark.Tuple) (starlark.Value, error) {
+	globals[memoryExpand] = starlark.NewBuiltin("expand", func(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, _ []starlark.Tuple) (starlark.Value, error) {
+		if err := trackOperation(thread, ""); err != nil {
+			return nil, err
+		}
 		value := args[0]
 		switch value.(type) {
 		case starlark.String, starlark.Bytes:
@@ -84,7 +107,10 @@ func (m *memoryBudget) install(globals starlark.StringDict) {
 		}
 		return value, m.checkExpansion(value)
 	})
-	globals[memoryExpandArgs] = starlark.NewBuiltin("expand", func(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, _ []starlark.Tuple) (starlark.Value, error) {
+	globals[memoryExpandArgs] = starlark.NewBuiltin("expand", func(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, _ []starlark.Tuple) (starlark.Value, error) {
+		if err := trackOperation(thread, ""); err != nil {
+			return nil, err
+		}
 		return args[0], m.checkExpansion(args[0])
 	})
 	globals[memorySlice] = starlark.NewBuiltin("slice", m.guardSlice)

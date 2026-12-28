@@ -4,10 +4,12 @@ import (
 	"io/fs"
 	"os"
 	"syscall"
+
+	"github.com/lurkshark/cue/packages/store"
 )
 
 func cacheFileHasHardLinks(root *os.Root, name string, _ fs.FileInfo) (bool, error) {
-	file, err := openStoredFile(root, name)
+	file, err := store.OpenFile(root, name)
 	if err != nil {
 		return false, err
 	}

@@ -65,9 +65,16 @@ func (e *execution) programScratch() (func(int64) error, func()) {
 }
 
 func (e *execution) debitProgramSpool(delta int64) error {
+	e.candidateMu.Lock()
+	defer e.candidateMu.Unlock()
 	// Bound aggregate temporary PCM for all live candidates to one RIFF extent.
 	if delta > media.MaxStereoWAVFrames*media.StereoFrameBytes-e.audio.spool {
 		return LimitError("program_spool_bytes")
+	}
+	if delta > 0 {
+		if err := e.checkTime(); err != nil {
+			return err
+		}
 	}
 	e.audio.spool += delta
 	return nil
@@ -81,6 +88,9 @@ func (e *execution) debitDecodedFrames(frames int64) error {
 	if frames > int64(e.audio.budget.DecodedFrames) {
 		return LimitError("decoded_frames")
 	}
+	if err := e.checkTime(); err != nil {
+		return err
+	}
 	e.audio.budget.DecodedFrames -= int(frames)
 	return nil
 }
@@ -89,8 +99,11 @@ func (e *execution) debitCapture(bytes int64) error {
 	if bytes > int64(e.remaining) {
 		return LimitError("snapshot bytes")
 	}
+	if err := e.checkTime(); err != nil {
+		return err
+	}
 	e.remaining -= int(bytes)
-	return e.checkTime()
+	return nil
 }
 
 func takeAudio(o *object) (starlark.Value, error) {

@@ -1,9 +1,11 @@
 ---
 module: cue
+phase: applied
+run: 20261228T010446-fd83d8a4f02597b233282f5e
 set:
-  depends_on:
-    - audio
-    - providers
+    depends_on:
+        - audio
+        - providers
 ---
 
 ## Motivation
@@ -52,3 +54,13 @@ A scratch version replaced about 820 lines with 120, and all 1,613 `cue` eval ca
 - `cue poll` records a result failure only when the module says the job had completed. `RecordFalResultFailure` then closes the job for HTTP 400 or 422 and keeps it queued for anything else. A failed download must leave the job queued.
 - `sync-cost --pending --wait` passes its batch deadline to each lookup, so the module's five seconds can't extend it.
 - The model IDs in `project/strategy.go` come from the module, so a strategy and a request can't disagree.
+
+The billing adapter still requires a complete, bounded HTTP 404 body before it enables manual settlement. An offline regression confirmed that a truncated 404 clears eligibility from a previous lookup and leaves the hold in place. Another regression confirmed that HTTP 206 retains Cue's submission diagnostic and the observed status.
+
+Cue now inherits the shared parser's treatment of provider responses. For example, repeated fields in unused JSON metadata can cause a response to be rejected. Catalog prices retain the provider's decimal representation, including values outside the old floating-point range.
+
+Full Fireweed verification, the providers evals, `go vet ./...`, and the CGO-disabled executable build passed offline. Fireweed reported case-count warnings for existing evals.
+## Provenance
+
+- impl 2026-12-28T01:18:07.743701611Z agent=sh fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1619 failing=0 passing=1619
+

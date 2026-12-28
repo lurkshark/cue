@@ -22,6 +22,15 @@ type candidateState struct {
 	nominationLine int
 }
 
+func (e *execution) closeProgramCandidates() {
+	e.candidateMu.Lock()
+	candidates := e.programCandidates
+	e.candidateMu.Unlock()
+	for _, candidate := range candidates {
+		candidate.Close()
+	}
+}
+
 func projectCandidate(o *object) (starlark.Value, error) {
 	return bind(o, "candidate", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 		var label string
@@ -45,7 +54,16 @@ func projectCandidate(o *object) (starlark.Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		e.programCandidates = append(e.programCandidates, candidate)
+		e.candidateMu.Lock()
+		err = e.checkTime()
+		if err == nil {
+			e.programCandidates = append(e.programCandidates, candidate)
+		}
+		e.candidateMu.Unlock()
+		if err != nil {
+			candidate.Close()
+			return nil, err
+		}
 		return newCandidate(o, candidate), nil
 	})
 }
