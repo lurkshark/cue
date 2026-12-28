@@ -38,6 +38,13 @@ func Publish(root *os.Root, stagedName, name, digest string) (created bool, err 
 	return files.Publish(root, stagedName, name, digest)
 }
 
+// PublishDirectory renames a staged directory and its contents in one step.
+// The caller must sync the files first and serialize writers to the final name.
+// An occupied name returns an error matching fs.ErrExist.
+func PublishDirectory(root *os.Root, stagedName, name string) error {
+	return files.PublishDirectory(root, stagedName, name)
+}
+
 // Measure returns the digest and size in bytes. A nonnil check can stop the read.
 func Measure(root *os.Root, name string, check func() error) (digest string, size int64, err error) {
 	return files.Measure(root, name, check)
@@ -52,6 +59,12 @@ func Verify(root *os.Root, name, digest string) error {
 // Canceling ctx stops the copy.
 func Copy(ctx context.Context, source *os.Root, sourceName string, dest *os.Root, destName, digest string) (int64, error) {
 	return files.Copy(ctx, source, sourceName, dest, destName, digest)
+}
+
+// CheckReplaceable checks an existing name against Replace's file rules
+// without modifying it. A missing name returns an error matching fs.ErrNotExist.
+func CheckReplaceable(root *os.Root, name string) error {
+	return files.CheckReplaceable(root, name)
 }
 
 // Replace atomically installs private contents from write under name.

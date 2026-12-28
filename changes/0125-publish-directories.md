@@ -1,5 +1,7 @@
 ---
 module: store
+phase: audit
+run: 20261228T085751-871445a06f1af3573e271b86
 ---
 
 ## Motivation
@@ -15,10 +17,10 @@ Two new operations. One publishes a staged directory under its final name. The o
 
 ## Added
 
-### new:publish-directory
+### STO-008
 Publishing a staged directory MUST give it its final name in one step, with all its files. If anything already has that name, even an empty directory, publishing MUST fail with an error that matches `fs.ErrExist` and leave both unchanged. A staged name that is a link or a file is refused.
 
-### new:check-replaceable
+### STO-009
 Checking a name MUST refuse exactly what replacing refuses: a link, a directory, or a file with another hard link. It changes nothing. A missing name returns an error that matches `fs.ErrNotExist`, so a caller can treat it separately.
 
 ## Modified
@@ -36,3 +38,9 @@ A rename can silently replace an empty directory, so look for the name first. Tw
 The existing private `checkReplaceable` treats a missing name as replaceable. Keep that for `Replace`.
 
 A scratch version added about 45 lines. The store evals passed, and a probe covered each case above on Linux.
+
+The initial STO-008 and STO-009 evals compiled against stubs in internal/files/directory.go. They failed on publication, fs.ErrExist for occupied names, fs.ErrNotExist for a missing name and acceptance of a regular file. The implementation can reuse the directory and replacement helpers in internal/files.
+## Provenance
+
+- evals 2026-12-28T08:58:34.923891901Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=39 failing=7 passing=32
+
