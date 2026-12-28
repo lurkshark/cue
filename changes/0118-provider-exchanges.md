@@ -1,5 +1,7 @@
 ---
 module: providers
+phase: audit
+run: 20261228T004026-f33e9fb2d22f5a593fd5e14c
 ---
 
 ## Motivation
@@ -18,52 +20,52 @@ A failure carries a stable code and a message that names no project or command. 
 
 ## Added
 
-### new:openrouter-body
+### PRV-001
 An OpenRouter body MUST hold `model`, `input`, `response_format` set to `mp3`, and `provider.only` listing the chosen supplier alone. For Seed, `input` is the prompt, and `input_references` holds the reference WAVs in order as `input_audio` items. For Drama, `input` is the ordered turns, each with `voice` and `text`.
 
-### new:fal-body
+### PRV-002
 A fal Seed body MUST hold `prompt`, `output_format` set to `mp3` and, when there are references, `audio_urls` with the WAVs in order. In both providers' bodies, a WAV is a base64 `data:audio/wav` URI.
 
-### new:fal-reference-limits
+### PRV-003
 A fal request with more than six references, a reference outside 2 to 30 seconds, or a WAV over 15,000,000 bytes MUST return no body and an error. The error says which reference broke a limit, or that there were too many.
 
-### new:supported-routes
+### PRV-004
 OpenRouter accepts Seed from `bytedance` and Drama from `fish-audio`. fal accepts Seed from `bytedance`. Any other combination of provider, model and supplier MUST return an error and no body.
 
-### new:single-exchange
+### PRV-005
 The client MUST send each request once through the supplied transport, without retrying or following a redirect. A deadline covers the call through its last body byte: two minutes for speech and fal calls, five seconds for charges and prices. A caller's earlier deadline or cancellation still applies.
 
-### new:key-handling
+### PRV-006
 The key MUST go only to its own provider's API hosts, as `Bearer` for OpenRouter and `Key` for fal. OpenRouter price requests and fal media downloads carry no key. No failure may contain it. A speech, fal or charge call with a missing or malformed key returns an authentication failure without sending a request.
 
-### new:openrouter-speech
+### PRV-007
 A speech order MUST post the given body to `https://openrouter.ai/api/v1/audio/speech` and return the response bytes unchanged, with the `X-Generation-Id` header value when there is one. A blank ID, conflicting IDs or an ID that contains the key is a failure.
 
-### new:speech-failures
+### PRV-008
 A failed speech order MUST return no audio and a distinct code for rejected authentication, another error status, timeout, no connection, redirect, invalid generation ID, partial content, an incomplete body and a body over 64 MiB. It carries the HTTP status and valid generation ID if a response arrived, and marks a 4xx or 5xx as rejected. The caller needs both to reconcile a possible charge.
 
-### new:fal-enqueue
+### PRV-009
 Enqueueing MUST post the body over HTTPS to the request's path on fal's queue API and return the `request_id`. A valid ID has 1 to 256 ASCII letters, digits, underscores or hyphens and doesn't contain the key. A failure carries the HTTP status if a response arrived, and marks a 4xx or 5xx as rejected.
 
-### new:fal-poll
+### PRV-010
 A poll MUST read `bytedance/seed-audio-1.5/requests/ID/status` on the same API and return "still waiting" for `IN_QUEUE` or `IN_PROGRESS`. Only `COMPLETED` leads to the result request at the same path without `/status`. An unknown state, or a status or result that names a different request, is a failure.
 
-### new:fal-result
+### PRV-011
 If a completed job's result request gets a response without a usable audio URL, the failure MUST say the job had completed and carry the HTTP status. Failures while checking status or downloading audio don't say so, because the caller can poll again. fal JSON over 1 MiB or with a repeated field is a failure.
 
-### new:fal-media
+### PRV-012
 The client MUST download audio only from an HTTPS URL on `fal.media` or a subdomain, with no credentials or port. It returns the complete response bytes. Partial content, an incomplete body, or a body over 64 MiB is a failure, even when the response declares no length.
 
-### new:openrouter-charge
+### PRV-013
 A charge lookup MUST read `https://openrouter.ai/api/v1/generation` for one generation ID and return its `total_cost` in whole millionths of a dollar, rounded up. The cost is a JSON number or a string in JSON number syntax. Zero is a valid charge. A negative cost, or one that overflows a signed 64-bit integer, isn't.
 
-### new:charge-failures
+### PRV-014
 A failed charge lookup MUST say whether a later attempt could succeed: HTTP 404, 429, 500, 502, 503, 504, or a matching record whose cost is still absent or null. Separately, it MUST say whether the provider answered without a usable cost: HTTP 404, no record, or a matching record with an unusable cost. A record for another generation, repeated fields and malformed JSON are neither.
 
-### new:current-prices
+### PRV-015
 A price lookup MUST return the current USD rate of each supported model at that provider, with its billing unit and the exact decimal the provider sent. OpenRouter Seed uses `pricing.completion` per second, and Drama uses `pricing.prompt` per character. fal Seed is per second or minute, as fal reports it.
 
-### new:price-failures
+### PRV-016
 A price lookup MUST return no rates, with distinct codes for missing or rejected fal authentication, timeout, redirect, an unavailable service, a response over 1 MiB, a model the catalog doesn't list, and an invalid catalog. A model listed more than once, a negative price, another currency or another unit makes the catalog invalid.
 
 ## Modified
@@ -85,3 +87,11 @@ The module doesn't check that audio is a playable MP3. `cue` does that when it s
 A scratch version moved this code into one internal package of about 870 lines behind a small `api.go`. With `cue` calling it, all 1,613 `cue` eval cases passed. In that version, one failure type held the code, message, HTTP status, generation ID and four flags: rejected, retryable, no usable cost and job completed.
 
 The evals can use a fake `http.RoundTripper` and read the deadline from the request's context, so none has to wait for a real timeout.
+
+The public facade exposes one client per provider, uses `time.Duration` for reference lengths and `json.Number` for exact rates, and returns a typed failure with exchange facts. Request building, request ID validation, speech, queue operations, charges and prices all have replaceable stubs in `packages/providers/internal/exchange/stub.go`.
+
+Fail-first verification ran `CGO_ENABLED=0 go test -count=1 -json ./packages/providers/...` with a writable Go cache under `/tmp`. All 16 top-level evals, one per ID from PRV-001 through PRV-016, compiled and failed assertions against the provider stubs. Fixtures used only synthetic data and injected transports. `fireweed verify provider-exchanges` passed the eval phase checks with advisory case-count and eval-to-disposable-size warnings.
+## Provenance
+
+- evals 2026-12-28T00:51:37.685090263Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=231 failing=215 passing=16
+
