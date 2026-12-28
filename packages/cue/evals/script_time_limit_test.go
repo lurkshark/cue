@@ -9,24 +9,24 @@ import (
 
 func Test_CUE_074_TimeLimitInterruptsSingleOperations(t *testing.T) {
 	root, base, document := workingProject(t)
-	const timeLimitMS = 300
+	const timeLimitMS = 1000
 	// Include time for project inspection, cancellation, and scheduling in CI.
-	const responseDeadline = time.Second
+	const responseDeadline = 2500 * time.Millisecond
 	const earlierReport = `report("` + discardedReport + `")` + "\n"
 	const staged = workingLineEdit + earlierReport
 	const slowBuiltin = staged + `def find_peak():
-    return max(range(100000000))
+    return max(range(300000000))
 report(find_peak())
 `
 	// The repeated lists share storage within each operand, but equality
 	// compares each pair of elements across the two independent operands.
-	const slowOperator = earlierReport + `left = [[[0] * 200] * 1000] * 1000
-right = [[[0] * 200] * 1000] * 1000
+	const slowOperator = earlierReport + `left = [[[0] * 200] * 2000] * 1000
+right = [[[0] * 200] * 2000] * 1000
 report(left == right)
 `
 	// Hashing follows both branches of each tuple, even when they share a value.
 	key := "0"
-	for range 28 {
+	for range 29 {
 		key = "(lambda t: (t, t))(" + key + ")"
 	}
 	slowExpression := "(\n    {" + key + ": 1}\n)"
@@ -69,7 +69,7 @@ report(left == right)
 
 	assertBookDocument(t, base, "scene:01", document)
 	assertLedgerSuccess(t, runRecordingCommand(t, "--project", root, "status"), base)
-	retry, _ := call(t, now, staged, append([]string{"--project", root}, applyArgs...)...)
+	retry := hostedCommand(t, staged, append([]string{"--project", root}, applyArgs...)...)
 	readWorkingCommit(t, retry, base, workingReason, true)
 	document.Cues[1].Text = workingLine
 	assertBookDocument(t, retry.projectIdentity, "scene:01", document)

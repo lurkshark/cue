@@ -1,7 +1,9 @@
 ---
-module: cue
 eval_fix:
-  - CUE-074
+    - CUE-074
+module: cue
+phase: audit
+run: 20261228T082010-84d068ed80c8d2dd0fd4d2ca
 ---
 
 ## Motivation
@@ -29,3 +31,11 @@ These corrections passed 8 of 8 runs on two cores and 3 of 3 on four:
 - Make each operation about twice as long, so that it still outlasts the longest accepted response. The scratch version used `max(range(300000000))`, lists of 2,000 rows, and a tuple 29 levels deep.
 
 The corrected eval must still fail on code that waits for the operation. On the code from before the time limit was fixed, its three cases returned after 6.6, 6.8 and 4.6 seconds and failed.
+
+The updated eval passed six fresh test processes pinned to one CPU and six pinned to two CPUs. Against `3baaf9e`, all three cases failed the 2.5-second response bound on both runs. On the repeat, the built-in, list equality, and dictionary key cases returned after 7.67, 7.15, and 4.94 seconds, respectively.
+
+The full Cue module passed the Fireweed eval hook on four CPUs with CGO disabled. Both reports recorded 1,619 tests and subtests with no failures or skips.
+## Provenance
+
+- evals 2026-12-28T08:37:32.405978041Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1619 failing=0 passing=1619
+
