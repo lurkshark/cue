@@ -30,7 +30,7 @@ func EffectiveLimits(config string) Limits {
 	limits := Limits{
 		ProgramBytes:  1 << 20,
 		ArgumentBytes: 64 << 10,
-		Steps:         1_000_000,
+		Steps:         4_000_000,
 		ResultBytes:   1 << 20,
 		TimeMS:        5_000,
 		MemoryBytes:   512 << 20,
