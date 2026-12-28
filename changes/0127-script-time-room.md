@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261228T221619-c69a8c705cbe84c9602b41bc
 ---
 
 ## Motivation
@@ -14,10 +16,10 @@ Raising the limit alone would move the failure to other commands. While a script
 
 ## Added
 
-### new:script-time-room
+### CUE-268
 By default, a script MUST have 15 seconds to finish, and `cue api limits` MUST report that as `time_ms`.
 
-### new:wait-out-scripts
+### CUE-269
 A command that finds the project catalog in use MUST keep trying for longer than the default script time limit before it returns `CATALOG_BUSY`. If the catalog becomes free in that time, the command succeeds.
 
 ## Modified
@@ -38,8 +40,14 @@ A command waits up to 20 seconds for a catalog that another process is using.
 
 The two values are `TimeMS` in `packages/cue/internal/hosted/limits.go` and `catalogBusyWait` in `packages/cue/internal/project/catalog.go`. A script's own wait still ends at its deadline.
 
-For new:wait-out-scripts, hold a read transaction on the catalog from the eval, as `Test_CUE_223_BlockedUpgradeRollsBackAndCanRetry` does, and release it after 7 seconds. `cue budget --set` should then succeed. Today it returns `CATALOG_BUSY` after 5 seconds. One case is enough, because each one spends its time waiting.
+For CUE-269, hold a read transaction on the catalog from the eval, as `Test_CUE_223_BlockedUpgradeRollsBackAndCanRetry` does, and release it after 7 seconds. `cue budget --set` should then succeed. Today it returns `CATALOG_BUSY` after 5 seconds. One case is enough, because each one spends its time waiting.
 
 Three existing evals wait for `CATALOG_BUSY`, two for CUE-215 and one for CUE-223. They take about 15 seconds longer for each refused command. Leave them as they are.
 
 A scratch version changed only the two values and passed every `cue` eval case. `cue budget --set` succeeded with the catalog held for 7 and 16 seconds, and with a 15-second script running. With the catalog held for 25 seconds it returned `CATALOG_BUSY` after 20.
+
+Before implementation, CUE-268 reported 5,000 ms and the blocked script returned LIMIT_EXCEEDED after 5.03 seconds. CUE-269 returned CATALOG_BUSY after 5.06 seconds. The eval holds the read transaction for 16 seconds so it also catches a catalog wait that ends at the new script deadline. It checks the saved budget after reopening the project.
+## Provenance
+
+- evals 2026-12-28T22:26:17.732262977Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1622 failing=6 passing=1616
+
