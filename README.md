@@ -2,6 +2,19 @@
 
 Cue is a command-line tool that lets an agent produce radio drama: multi-speaker dialogue, sound effects, ambience and music. The agent imports a story, casts voices, orders authorized recordings, listens, fixes, mixes and delivers. The [design](cue-design.md) describes the experience and [SYSTEM.md](SYSTEM.md) is the product contract.
 
+## Install with Homebrew
+
+Install Cue on macOS or Linux (Intel or ARM64) with the full formula name.
+
+```sh
+brew install lurkshark/tap/cue
+cue help
+```
+
+Homebrew's `brew install cue` installs the CUE configuration language. Both packages provide a `cue` executable and share a Homebrew installation path. If you already use that tool, extract the matching [Cue release archive](https://github.com/lurkshark/cue/releases) into a separate directory and run it by path.
+
+See [Releasing Cue](docs/RELEASING.md) for local packaging, GitHub Actions setup and tap updates.
+
 ## Build and try it
 
 Cue needs Go 1.26. It has no Python or FFmpeg dependency.

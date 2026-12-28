@@ -7,3 +7,4 @@
 .local/
 *.sqlite*
 .DS_Store
+/dist/

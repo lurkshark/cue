@@ -82,6 +82,10 @@ module_defaults:
 modules:
     - packages/*
 protected:
+    - .github/**
+    - .gitignore
+    - .goreleaser.yaml
+    - docs/RELEASING.md
     - cue-design.md
     - main.go
     - go.mod
