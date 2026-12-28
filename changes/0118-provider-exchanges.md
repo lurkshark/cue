@@ -1,6 +1,6 @@
 ---
 module: providers
-phase: audit
+phase: impl
 run: 20261228T004026-f33e9fb2d22f5a593fd5e14c
 ---
 
@@ -91,7 +91,11 @@ The evals can use a fake `http.RoundTripper` and read the deadline from the requ
 The public facade exposes one client per provider, uses `time.Duration` for reference lengths and `json.Number` for exact rates, and returns a typed failure with exchange facts. Request building, request ID validation, speech, queue operations, charges and prices all have replaceable stubs in `packages/providers/internal/exchange/stub.go`.
 
 Fail-first verification ran `CGO_ENABLED=0 go test -count=1 -json ./packages/providers/...` with a writable Go cache under `/tmp`. All 16 top-level evals, one per ID from PRV-001 through PRV-016, compiled and failed assertions against the provider stubs. Fixtures used only synthetic data and injected transports. `fireweed verify provider-exchanges` passed the eval phase checks with advisory case-count and eval-to-disposable-size warnings.
+## Audit
+
+No findings; checked PRV-001, PRV-002, PRV-003, PRV-004, PRV-005, PRV-006, PRV-007, PRV-008, PRV-009, PRV-010, PRV-011, PRV-012, PRV-013, PRV-014, PRV-015, PRV-016
 ## Provenance
 
 - evals 2026-12-28T00:51:37.685090263Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=231 failing=215 passing=16
+- audit 2026-12-28T00:52:04.17465785Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
