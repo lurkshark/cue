@@ -10,10 +10,7 @@ import (
 var ErrFileChanged = errors.New("file changed while opening")
 
 func OpenDirectory(root *os.Root, name string) (*os.Root, error) {
-	// A trailing separator can make Lstat follow a directory symlink.
-	for len(name) > 1 && os.IsPathSeparator(name[len(name)-1]) {
-		name = name[:len(name)-1]
-	}
+	name = trimTrailingSeparators(name)
 	info, err := root.Lstat(name)
 	if err != nil {
 		return nil, err
@@ -34,6 +31,14 @@ func OpenDirectory(root *os.Root, name string) (*os.Root, error) {
 		return nil, err
 	}
 	return dir, nil
+}
+
+func trimTrailingSeparators(name string) string {
+	// A trailing separator can make Lstat follow a symlink.
+	for len(name) > 1 && os.IsPathSeparator(name[len(name)-1]) {
+		name = name[:len(name)-1]
+	}
+	return name
 }
 
 func OpenFile(root *os.Root, name string) (*os.File, error) {

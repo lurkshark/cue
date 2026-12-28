@@ -1,6 +1,6 @@
 ---
 module: store
-phase: impl
+phase: applied
 run: 20261228T085751-871445a06f1af3573e271b86
 ---
 
@@ -40,10 +40,14 @@ The existing private `checkReplaceable` treats a missing name as replaceable. Ke
 A scratch version added about 45 lines. The store evals passed, and a probe covered each case above on Linux.
 
 The initial STO-008 and STO-009 evals compiled against stubs in internal/files/directory.go. They failed on publication, fs.ErrExist for occupied names, fs.ErrNotExist for a missing name and acceptance of a regular file. The implementation can reuse the directory and replacement helpers in internal/files.
+
+Implementation passed full `fireweed verify` and an uncached `store` eval run with CGO disabled. Fireweed reported case-count warnings in the dependent `cue` module.
+
 ## Provenance
 
 - evals 2026-12-28T08:58:34.923891901Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=39 failing=7 passing=32
 - audit 2026-12-28T08:58:59.796131821Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-28T09:05:27.53518275Z agent=sh fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1662 failing=0 passing=1662
 
 ## Audit
 
