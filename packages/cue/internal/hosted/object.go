@@ -63,6 +63,9 @@ func (o *object) MarshalJSON() ([]byte, error) {
 		}
 	}
 	if o.family == "Placement" {
+		if err := o.host.checkTime(); err != nil {
+			return nil, err
+		}
 		p, err := o.view().PlacementPosition(o.scope, o.id)
 		if err != nil {
 			return nil, err
@@ -95,6 +98,16 @@ func (o *object) Attr(name string) (starlark.Value, error) {
 			value, err := m.get(o)
 			if err != nil {
 				return nil, &Error{Operation: o.family + "." + name, Err: err}
+			}
+			if method, ok := value.(*starlark.Builtin); ok {
+				// A native Starlark function can call a previously bound method
+				// directly, including as the key for sorted, min, or max.
+				value = starlark.NewBuiltin(method.Name(), func(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+					if err := o.host.checkTime(); err != nil {
+						return nil, err
+					}
+					return method.CallInternal(thread, args, kwargs)
+				})
 			}
 			return value, nil
 		}

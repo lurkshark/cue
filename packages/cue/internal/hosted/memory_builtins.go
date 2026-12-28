@@ -14,6 +14,9 @@ func (m *memoryBudget) guardBuiltin(value starlark.Value) starlark.Value {
 		return value
 	}
 	guarded := starlark.NewBuiltin(builtin.Name(), func(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		if err := trackOperation(thread, builtin.Name()); err != nil {
+			return nil, err
+		}
 		if err := m.reserve(0); err != nil {
 			return nil, err
 		}
@@ -34,14 +37,14 @@ func (m *memoryBudget) guardBuiltin(value starlark.Value) starlark.Value {
 }
 
 // Sorting and extrema call their keys from Go, outside the script's normal
-// call instructions. Subject a built-in used as a key to the same preflight.
+// call instructions.
 func (m *memoryBudget) guardKey(name string, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Tuple, []starlark.Tuple) {
 	switch name {
 	case "sorted":
 		if len(args) > 1 {
-			if key, ok := args[1].(*starlark.Builtin); ok {
+			if key := m.guardKeyCallback(args[1]); key != nil {
 				args = slices.Clone(args)
-				args[1] = m.guardBuiltin(key)
+				args[1] = key
 			}
 		}
 	case "min", "max":
@@ -50,13 +53,33 @@ func (m *memoryBudget) guardKey(name string, args starlark.Tuple, kwargs []starl
 	}
 	for i, kv := range kwargs {
 		if kv[0] == starlark.String("key") {
-			if key, ok := kv[1].(*starlark.Builtin); ok {
+			if key := m.guardKeyCallback(kv[1]); key != nil {
 				kwargs = slices.Clone(kwargs)
-				kwargs[i] = starlark.Tuple{kv[0], m.guardBuiltin(key)}
+				kwargs[i] = starlark.Tuple{kv[0], key}
 			}
 		}
 	}
 	return args, kwargs
+}
+
+func (m *memoryBudget) guardKeyCallback(value starlark.Value) *starlark.Builtin {
+	key, ok := m.guardBuiltin(value).(starlark.Callable)
+	if !ok {
+		return nil
+	}
+	return starlark.NewBuiltin(key.Name(), func(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		watch := thread.Local(deadlineCheckpoint).(*scriptWatch)
+		if CheckDeadline(watch.deadline) != nil {
+			return nil, watch.failure()
+		}
+		caller := watch.currentPosition()
+		result, err := starlark.Call(thread, key, args, kwargs)
+		if err == nil && CheckDeadline(watch.deadline) == nil {
+			// Comparisons after the key returns belong to the outer built-in.
+			watch.setPosition(caller)
+		}
+		return result, err
+	})
 }
 
 func (m *memoryBudget) checkBuiltin(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) error {

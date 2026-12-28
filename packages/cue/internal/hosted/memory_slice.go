@@ -24,6 +24,10 @@ type checkedSlice struct {
 }
 
 func (s checkedSlice) Slice(start, end, step int) starlark.Value {
+	if err := trackOperation(s.thread, ""); err != nil {
+		s.thread.Cancel(err.Error())
+		return starlark.None
+	}
 	switch s.Sliceable.(type) {
 	case starlark.Tuple, starlark.String, starlark.Bytes:
 		if step == 1 {

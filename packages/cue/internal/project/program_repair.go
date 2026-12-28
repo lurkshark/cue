@@ -11,6 +11,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"sync"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 )
@@ -128,19 +129,22 @@ func (w *WorkingCopy) recordProgramRepair(after programRepairClock, inputs []pro
 }
 
 type programPreview struct {
-	pcm    *os.File
-	frames int64
-	digest string
-	bytes  int64
-	spool  func(int64) error
+	closeOnce sync.Once
+	pcm       *os.File
+	frames    int64
+	digest    string
+	bytes     int64
+	spool     func(int64) error
 }
 
 func (p *programPreview) close() {
-	p.pcm.Close()
-	os.Remove(p.pcm.Name())
-	if p.spool != nil {
-		_ = p.spool(-p.bytes)
-	}
+	p.closeOnce.Do(func() {
+		p.pcm.Close()
+		os.Remove(p.pcm.Name())
+		if p.spool != nil {
+			_ = p.spool(-p.bytes)
+		}
+	})
 }
 
 func (p *programPreview) writeWAV(w io.Writer, check func() error) error {
