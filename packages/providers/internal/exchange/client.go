@@ -38,15 +38,16 @@ type Reference struct {
 }
 
 type Failure struct {
-	Code         string
-	Message      string
-	Hint         string
-	HTTPStatus   int
-	GenerationID string
-	Rejected     bool
-	Retryable    bool
-	NoUsableCost bool
-	JobCompleted bool
+	Code              string
+	Message           string
+	Hint              string
+	HTTPStatus        int
+	GenerationID      string
+	Rejected          bool
+	Retryable         bool
+	NoUsableCost      bool
+	JobCompleted      bool
+	ReferencePosition int
 }
 
 func (f *Failure) Error() string { return f.Message }

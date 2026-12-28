@@ -39,7 +39,6 @@ func (c *Client) LookupCharge(ctx context.Context, generationID string) (int64, 
 	failure := func(code, message string) (int64, *Failure) {
 		diagnostic := responseFailure(resp, code, message)
 		diagnostic.Retryable = retryableBillingStatus(diagnostic.HTTPStatus)
-		diagnostic.NoUsableCost = diagnostic.HTTPStatus == http.StatusNotFound
 		return 0, diagnostic
 	}
 	switch {
@@ -49,7 +48,7 @@ func (c *Client) LookupCharge(ctx context.Context, generationID string) (int64, 
 		return failure("OPENROUTER_BILLING_UNAVAILABLE", "Cue could not reach the OpenRouter billing endpoint.")
 	case authRejected(resp.StatusCode):
 		return failure("OPENROUTER_AUTH_REJECTED", "OpenRouter rejected billing authentication.")
-	case resp.StatusCode != http.StatusOK:
+	case resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNotFound:
 		return failure("OPENROUTER_BILLING_UNAVAILABLE", fmt.Sprintf("The OpenRouter billing endpoint returned HTTP %d.", resp.StatusCode))
 	case resp.Body == nil:
 		return failure("OPENROUTER_INVALID_COST", "OpenRouter returned an empty billing response.")
@@ -62,6 +61,12 @@ func (c *Client) LookupCharge(ctx context.Context, generationID string) (int64, 
 		return failure("OPENROUTER_INVALID_COST", "The OpenRouter billing response exceeds 1 MiB.")
 	case err != nil:
 		return failure("OPENROUTER_BILLING_UNAVAILABLE", "Cue could not read the complete OpenRouter billing response.")
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		diagnostic := responseFailure(resp, "OPENROUTER_BILLING_UNAVAILABLE", "The OpenRouter billing endpoint returned HTTP 404.")
+		diagnostic.Retryable = true
+		diagnostic.NoUsableCost = true
+		return 0, diagnostic
 	}
 	micros, diagnostic := parseCharge(body, generationID)
 	if diagnostic != nil {
@@ -110,7 +115,7 @@ func parseCharge(body []byte, generationID string) (int64, *Failure) {
 
 func retryableBillingStatus(status int) bool {
 	switch status {
-	case http.StatusNotFound, http.StatusTooManyRequests, http.StatusInternalServerError,
+	case http.StatusTooManyRequests, http.StatusInternalServerError,
 		http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return true
 	default:
