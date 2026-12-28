@@ -1,6 +1,6 @@
 ---
 module: store
-phase: impl
+phase: applied
 run: 20261228T011822-fff774a3b6658143368ff564
 ---
 
@@ -68,6 +68,11 @@ A scratch version was about 400 lines including `api.go`. With `cue` calling it,
 The Linux evals compiled and ran with CGO and module downloads disabled. The fail-first run rejected valid opens (STO-001), staging (STO-002), both competing publishers (STO-003), valid measurements (STO-004), a valid copy (STO-005), a copy onto matching bytes (STO-006), and a valid replacement (STO-007). The runtime failures came from the temporary store stub. The eval binary also cross-compiled for macOS arm64 and Windows amd64.
 
 `fireweed verify immutable-files` passed in the evals phase with the B03 warning for the ratio of eval code to the temporary stub. All seven behaviors can be implemented by replacing `packages/store/internal/files/stub.go` and adding files in that disposable package. The public facade in `packages/store/api.go` delegates all operations there.
+
+`fireweed verify immutable-files` passed in the implementation phase with all 30 Linux eval cases passing. Verification used a writable temporary Go cache with CGO and module downloads disabled. The concurrent publication eval passed 40 consecutive runs. A Linux probe also checked nested publication, refusal of a directory symlink with a trailing slash, propagation of a caller's EOF, cleanup on mid-copy cancellation, refusal of a hard link installed during a replacement callback, and rollback when the published directory could not be opened for sync.
+
+The store eval binaries cross-compiled for macOS arm64 and Windows amd64. They were run on Linux only. On Windows, replacement files inherit the directory's ACL, as in Cue's cache implementation.
+
 ## Audit
 
 No findings; checked STO-001, STO-002, STO-003, STO-004, STO-005, STO-006, STO-007
@@ -75,4 +80,5 @@ No findings; checked STO-001, STO-002, STO-003, STO-004, STO-005, STO-006, STO-0
 
 - evals 2026-12-28T01:23:41.712129913Z agent=sh fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=30 failing=19 passing=11
 - audit 2026-12-28T01:23:55.827223398Z agent=sh fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-28T01:29:36.082959725Z agent=sh fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=30 failing=0 passing=30
 
