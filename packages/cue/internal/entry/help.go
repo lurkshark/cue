@@ -113,7 +113,7 @@ var helpEntries = []helpEntry{
 	{
 		"import strategy", []string{importStrategyUsage},
 		"Register an immutable project-local strategy from UTF-8 JSON. Supply version 1, layout integrated or layered, literal guidance, and a performance route. Optional cost_basis, reference_requirements, and limitations describe the choice for intake. An integrated strategy uses seed-scene for performance. A layered strategy uses drama for performance and can add seed-sound routes in sfx and ambience. Each route gives adapter, via, model, supplier, and template. Use each required {{field}} once. Seed scene requires cast, sounds, and notes. Drama requires direction, delivery, and reading. Seed sound requires seconds and description. Inspect a bundled definition with cue show strategy:ID for a supported model and route, then use a new NAME@N for each revision.",
-		[]string{"cue show strategy:layered-scene@1", "cue import strategy studio.json --id studio@1"},
+		[]string{"cue show strategy:layered-scene@2", "cue import strategy studio.json --id studio@1"},
 	},
 	{
 		"import source", []string{importSourceUsage},
@@ -416,7 +416,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 		},
 		"Run without arguments to find unresolved placement anchors. Preview a line rewrite, voice direction, production bible, or strategy change with the corresponding subcommand. See affected scenes, recording dependencies, decisions that lose coverage, retained approvals, and listening work. A strategy preview reports missing voice bindings and distinguishes changed job routes from guidance changes. An imported take without a provider receipt has unassessed request identity.",
 		[]string{"cue impact", `cue impact line 01 first "The light is still on."`, `cue impact voice narrator "Leave room for a breath."`,
-			`cue impact bible "$(cat revised-bible.md)"`, "cue impact strategy layered-scene@1"},
+			`cue impact bible "$(cat revised-bible.md)"`, "cue impact strategy layered-scene@2"},
 	},
 	{
 		"terms", []string{

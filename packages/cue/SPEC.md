@@ -492,7 +492,7 @@ Connected copies MUST reuse verified identical dry masters across processes, rep
 A missing or invalid share MUST fall back to safe local computation and report scope. A child clear MUST preserve the owner's cache. A detached copy and a full bypass MUST produce identical audio and retain access to local inputs.
 
 ### CUE-161
-Cue MUST ship versioned integrated-scene@1 and layered-scene@1 via OpenRouter and integrated-fal@1 and layered-fal@1 with Seed jobs routed through fal. List layout, cost basis, reference requirements, limitations and agent guidance during intake. Let custom definitions work without rebuilding the binary. Pin the chosen definition to the project.
+Cue MUST ship versioned integrated-scene@2 and layered-scene@2 via OpenRouter and integrated-fal@1 and layered-fal@1 with Seed jobs routed through fal. It also ships integrated-scene@1 and layered-scene@1 for projects that use them, listed after the others. List layout, cost basis, reference requirements, limitations and agent guidance during intake. Let custom definitions work without rebuilding the binary. Pin the chosen definition to the project.
 
 ### CUE-162
 Cue MUST validate route adapter, via, model, supplier and required placeholders. Integrated Seed uses cast, sounds and notes fields. Layered Drama uses direction, delivery and reading. Seed sound uses seconds and description. Reject missing, duplicated, unsupported fields, mixed layouts, unsafe paths and mutation of an existing version. Treat guidance as data.
@@ -817,6 +817,18 @@ By default, a script MUST have 15 seconds to finish, and `cue api limits` MUST r
 
 ### CUE-269
 A command that finds the project catalog in use MUST keep trying for longer than the default script time limit before it returns `CATALOG_BUSY`. If the catalog becomes free in that time, the command succeeds.
+
+### CUE-270
+Seed requests from `integrated-scene@2` and `layered-scene@2` MUST ask OpenRouter for the supplier `seed`. So do casting auditions and line tests when the project's strategy has no Seed route to use. Apart from the supplier, version 2 sends what version 1 sends.
+
+### CUE-271
+An imported strategy MUST be able to name `seed` or `bytedance` as the supplier for Seed on OpenRouter. On fal, `seed` is still invalid.
+
+### CUE-272
+Moving a project from version 1 to version 2 MUST mark only recordings from a Seed route as changed. Layered dialogue stays unchanged, and every selected take stays selected. A project that stays on version 1 keeps its request digests, matching recordings and approvals.
+
+### CUE-273
+The `limitations` text of `integrated-scene@1` and `layered-scene@1` MUST say that OpenRouter no longer accepts their Seed supplier and name the version to use instead. An estimate row for a Seed job that asks OpenRouter for `bytedance` MUST give the same warning in `guidance`, including for a custom strategy. The job can still be quoted.
 
 ## Decisions
 
@@ -1777,3 +1789,7 @@ A command that finds the project catalog in use MUST keep trying for longer than
 - script-time-room: Hosted source is capped at 1 MiB. The interpreter uses a four-million-step budget and requests cancellation after 15 seconds.
 
 - script-time-room: A command waits up to 20 seconds for a catalog that another process is using.
+
+- current-seed-supplier: current-seed-supplier: Version 1 keeps `bytedance`. The supplier is part of each request digest, so changing it in place would mark finished recordings as changed.
+
+- current-seed-supplier: current-seed-supplier: Cue warns about a version 1 Seed quote and does not block it. Cue cannot check offline whether OpenRouter would accept the order.

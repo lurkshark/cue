@@ -78,6 +78,7 @@ func (v *Inspection) EstimateRecordings(id string, now time.Time, unknownRate bo
 	}
 	estimate := RecordingEstimate{Scene: scene.Ref, RatePreset: historicalRatePreset}
 	if blocker != nil {
+		performance.Guidance = strategy.Performance.supplierWarning()
 		performance.Action, performance.Reason = "blocked", blocker.Error()
 		price, priceErr := v.forecastPerformance(scene.Scene, strategy.Performance, readings)
 		performance.setPrice(price, priceErr)
@@ -91,7 +92,7 @@ func (v *Inspection) EstimateRecordings(id string, now time.Time, unknownRate bo
 			}
 			row := RecordingQuoteSummary{
 				Job: cue.ID, Model: route.Model, Provider: route.Via, References: []ReferenceSummary{},
-				Action: "blocked", Reason: blocker.Error(),
+				Action: "blocked", Reason: blocker.Error(), Guidance: route.supplierWarning(),
 			}
 			price, priceErr := forecastSeedDuration(cue.ID, cue.DurationMS)
 			row.setPrice(price, priceErr)
@@ -167,7 +168,7 @@ func (v *Inspection) PrepareRecordingQuote(id string, request CompiledRequest, o
 		if request.audition != nil {
 			row.Guidance = strings.TrimSpace(row.Guidance + " Commit the intended line and direction, then prepare a new audition quote.")
 		} else {
-			row.Guidance = "Commit the intended request inputs, then refresh with cue estimate " + ScenePrefix + id + "."
+			row.Guidance = strings.TrimSpace(row.Guidance + " Commit the intended request inputs, then refresh with cue estimate " + ScenePrefix + id + ".")
 		}
 		return RecordingQuote{summary: row}, nil
 	}
@@ -193,7 +194,7 @@ func (v *Inspection) PrepareRecordingQuote(id string, request CompiledRequest, o
 func summarizeQuote(request CompiledRequest) RecordingQuoteSummary {
 	row := RecordingQuoteSummary{
 		Job: request.Job, Model: request.Model, Provider: request.Via, References: request.referenceSummaries(),
-		RequestDigest: request.RequestDigest, Action: "record", Guidance: request.guidance,
+		RequestDigest: request.RequestDigest, Action: "record", Guidance: strings.TrimSpace(request.guidance + " " + request.route.supplierWarning()),
 	}
 	var price scriptForecastJob
 	var err error
