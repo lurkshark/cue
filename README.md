@@ -29,6 +29,21 @@ bin/cue --project my-play next
 
 Every command prints one JSON object. `next` reports the most useful next step, and `next_args` gives the arguments for a follow-up command. `cue help TOPIC` and `cue COMMAND --help` work without a project.
 
+## Automating a production
+
+Cue has a built-in scripting language, Starlark, that reads like Python. Try it before you write a program around the commands. One script can query every scene, take and approval, compare edits and audition the results together.
+
+```sh
+bin/cue api
+bin/cue api examples
+bin/cue --project my-play eval '[s.id for s in project.scenes]'
+echo 'report(project.scenes, fields=["id", "title"])' | bin/cue --project my-play run -
+```
+
+`eval` only reads. `run` shows a preview by default, and `--apply` with a key and a reason commits the edits. A script cannot place an order, grant spending or permission, or approve work. `cue help run` lists the options, and `cue run @builtin/review-joins --arg scene=01` is a ready-made script that plays the joins in an edited scene.
+
+To point an agent at this, add a line such as the following to its instructions: "Before writing a script around Cue, read `cue api` and `cue api examples`, and use `cue eval` or `cue run` when they cover the task."
+
 ## Spending
 
 Only `cue submit` places a paid order. It needs `OPENROUTER_API_KEY` or `FAL_KEY`, a project budget, a quote and a grant. `cue prices`, `cue poll` and `cue sync-cost` also contact a provider, without ordering anything.

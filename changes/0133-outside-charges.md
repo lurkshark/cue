@@ -1,0 +1,52 @@
+---
+module: cue
+---
+
+## Motivation
+
+In a recent production, 28 requests that cost money were made to OpenRouter outside Cue and the recordings were then imported. The producer had set a limit, but the budget showed nothing spent and almost all of it still available. The next order Cue approved would have been checked against that wrong number.
+
+## Interface
+
+- `charge --external PROVIDER GENERATION_ID MICROS --reason TEXT` records what an order placed outside Cue cost. `PROVIDER` is `openrouter` or `fal`. For fal, the generation ID is its request ID.
+- `external_micros` in every budget result.
+- `external_charges` in `jobs` and in the billing part of `check program --audit`.
+
+## Added
+
+### new:record-outside-charge
+`charge --external` MUST add the reported amount to the project's confirmed spending. It returns the recorded charge and the resulting budget, and needs no recording, quote, grant or existing budget. It contacts no provider and leaves the content revision unchanged. Zero is a valid amount.
+
+### new:outside-charge-once
+Each provider and generation ID MUST count once, across restarts and concurrent commands. Reporting it again with the same amount succeeds, adds nothing and returns the charge with its first reason. A different amount fails with `CHARGE_CONFLICT`, and the first charge stays.
+
+### new:outside-charge-not-job
+When the generation ID belongs to one of the project's own jobs, `charge --external` MUST fail with `CHARGE_BELONGS_TO_JOB`, name the job and record nothing. This applies whether or not that job is settled. The hint leads to that job and its normal settlement.
+
+### new:outside-charge-budget
+`confirmed_micros` MUST include outside charges, and `external_micros` gives their part of it. `budget`, `next`, `status`, `project.budget()`, the delivery audit, new grants and `submit` all use this total. With a limit of 4,000,000, outside charges of 2,668,600 and one hold of 39,375, 1,292,025 is available. Outside charges have no hold and don't add to `overrun_micros`. When they pass the limit, nothing is available.
+
+### new:outside-charge-list
+`jobs` and the delivery audit MUST list each outside charge in `external_charges` with its `provider`, `generation_id`, `charge_micros` and `reason`, in the order recorded. They are not jobs, so `jobs` entries, pending counts and `sync-cost --pending` don't include them.
+
+### new:outside-charge-no-authority
+Recording an outside charge MUST NOT create a grant, a receipt or permission for any order. Importing a take or a receipt still records no charge.
+
+## Modified
+
+## Removed
+
+## Decisions
+
+- outside-charges: The amount is what the caller reports after checking with the provider. Cue does not look it up.
+- outside-charges: A saved copy doesn't inherit outside charges, just as it doesn't inherit other spending.
+
+## Notes
+
+Part of issue #23. Its reservation workflow for planned outside orders is left out, because it would make buying outside Cue a supported route. A list format for many charges is also left out. The 28 charges take 28 commands, and any of them can be repeated safely.
+
+If Cue lost the response to its own order, the job has no generation ID and Cue cannot match it. Help for `charge` should say to settle that job with `charge JOB` instead.
+
+`spendBudget` in `project/spend_budget.go` is the only place that adds up spending, so grants, `submit` and the summaries follow from it. `productionBilling` in `entry/resume.go` hides billing when there is no limit and no job, so it must also check for outside charges. The new table needs a catalog version increase, after the one in the `provider-reasons` change. The list of tables to copy in `save_catalog.go` already leaves spending out.
+
+A prototype gave the numbers above and passed the existing evals.
