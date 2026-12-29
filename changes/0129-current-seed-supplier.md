@@ -2,6 +2,8 @@
 bases:
     CUE-161: 0fc45142
 module: cue
+phase: audit
+run: 20261229T233410-22394dd313e5ef00c461aa15
 ---
 
 ## Motivation
@@ -16,16 +18,16 @@ A producer who picks a built-in OpenRouter strategy today cannot record a Seed s
 
 ## Added
 
-### new:current-seed-supplier
+### CUE-270
 Seed requests from `integrated-scene@2` and `layered-scene@2` MUST ask OpenRouter for the supplier `seed`. So do casting auditions and line tests when the project's strategy has no Seed route to use. Apart from the supplier, version 2 sends what version 1 sends.
 
-### new:custom-seed-supplier
+### CUE-271
 An imported strategy MUST be able to name `seed` or `bytedance` as the supplier for Seed on OpenRouter. On fal, `seed` is still invalid.
 
-### new:switch-seed-version
+### CUE-272
 Moving a project from version 1 to version 2 MUST mark only recordings from a Seed route as changed. Layered dialogue stays unchanged, and every selected take stays selected. A project that stays on version 1 keeps its request digests, matching recordings and approvals.
 
-### new:earlier-seed-warning
+### CUE-273
 The `limitations` text of `integrated-scene@1` and `layered-scene@1` MUST say that OpenRouter no longer accepts their Seed supplier and name the version to use instead. An estimate row for a Seed job that asks OpenRouter for `bytedance` MUST give the same warning in `guidance`, including for a custom strategy. The job can still be quoted.
 
 ## Modified
@@ -51,3 +53,7 @@ The built-in list, the custom route check and `seedCompany` are in `project/stra
 A prototype gave these results. On a layered project, `cue impact strategy layered-scene@2` left the dialogue recording unchanged and marked the two Seed sounds as changed. On an integrated project it marked the performance as changed.
 
 `cue-design.md` shows `project.set_strategy("integrated-scene@1")`. It is a protected file, so update it in a separate commit.
+## Provenance
+
+- evals 2026-12-29T23:40:32.012942152Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1633 failing=14 passing=1619
+

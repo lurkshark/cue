@@ -54,6 +54,8 @@ func Test_CUE_161_StrategiesShowPresetsAndIntakeTradeoffs(t *testing.T) {
 		for _, preset := range []struct {
 			id, layout, seedVia string
 		}{
+			{"integrated-scene@2", "integrated", "openrouter"},
+			{"layered-scene@2", "layered", "openrouter"},
 			{"integrated-scene@1", "integrated", "openrouter"},
 			{"layered-scene@1", "layered", "openrouter"},
 			{"integrated-fal@1", "integrated", "fal"},
@@ -462,7 +464,17 @@ func assertStrategyOptions(t *testing.T, result commandResult) {
 	}
 	var view struct{ Strategies []strategyView }
 	requireOK(t, json.Unmarshal(result.body, &view))
+	legacy := false
+	for _, s := range view.Strategies {
+		if s.Ref == "strategy:integrated-scene@1" || s.Ref == "strategy:layered-scene@1" {
+			legacy = true
+		} else if legacy {
+			t.Errorf("current strategy %s follows legacy options", s.Ref)
+		}
+	}
 	for ref, layout := range map[string]string{
+		"strategy:integrated-scene@2": "integrated",
+		"strategy:layered-scene@2":    "layered",
 		"strategy:integrated-scene@1": "integrated",
 		"strategy:layered-scene@1":    "layered",
 		"strategy:integrated-fal@1":   "integrated",
