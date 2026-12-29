@@ -5,7 +5,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
+	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/lurkshark/cue/packages/providers"
 )
@@ -132,4 +135,57 @@ func streamingResponse(size int64) *http.Response {
 		return len(p), nil
 	}), size))
 	return resp
+}
+
+type rejectedSpeech struct {
+	providers.Failure
+	Reason string
+}
+
+func rejection(t *testing.T, resp *http.Response) rejectedSpeech {
+	t.Helper()
+	resp.Header.Set("X-Generation-Id", "gen-43")
+	_, _, f := speechClient(t, "{}", resp, nil).OrderSpeech(context.Background(), []byte("{}"))
+	if f == nil || !f.Rejected || f.HTTPStatus != resp.StatusCode || f.GenerationID != "gen-43" || f.Code == "" || f.Message == "" {
+		t.Fatalf("lost rejection facts: %#v", f)
+	}
+	// The facade aliases an internal type, which is frozen until implementation.
+	reason := reflect.ValueOf(f).Elem().FieldByName("Reason")
+	if !reason.IsValid() || reason.Kind() != reflect.String {
+		t.Fatal("missing Failure.Reason string")
+	}
+	return rejectedSpeech{Failure: providers.Failure{Code: f.Code, Message: f.Message, HTTPStatus: f.HTTPStatus, GenerationID: f.GenerationID, Rejected: f.Rejected}, Reason: reason.String()}
+}
+
+func Test_PRV_019_Reason(t *testing.T) {
+	for _, status := range []int{400, 401, 503} {
+		base := rejection(t, response(status, ""))
+		got := rejection(t, response(status, `{"error":{"message":"Too many voices","metadata":"else"}}`))
+		base.Reason = "Too many voices"
+		if got != base {
+			t.Errorf("got %#v want %#v", got, base)
+		}
+	}
+	got := rejection(t, response(404, `{"error":{"message":"Bad\nroute\t\u0000`+strings.Repeat("é", 350)+`"}}`)).Reason
+	if !strings.HasPrefix(got, "Bad") || !strings.Contains(got, "route") || !strings.Contains(got, "é") || len([]rune(got)) > 300 || strings.IndexFunc(got, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		t.Errorf("invalid reason %q", got)
+	}
+}
+
+func Test_PRV_020_OnlyCompleteSafeReasons(t *testing.T) {
+	const valid = `{"error":{"message":"No such supplier"}}`
+	base := rejection(t, response(404, valid))
+	if base.Reason != "No such supplier" {
+		t.Errorf("complete response lost: %#v", base)
+	}
+	base.Reason = ""
+	interrupted := response(404, valid)
+	interrupted.ContentLength = int64(len(valid) + 1)
+	missing := response(404, "")
+	missing.Body = nil
+	for _, resp := range []*http.Response{missing, interrupted, response(404, valid+"?"), response(404, valid+strings.Repeat(" ", 1<<20)), response(404, `{"message":"wrong"}`), response(404, `{"error":{"message":42}}`), response(404, `{"error":{"message":" \n "}}`), response(404, `{"error":{"message":"`+strings.Repeat("x", 310)+orKey+`"}}`), response(404, `{"error":{"message":"`+orKey+`"}}`)} {
+		if got := rejection(t, resp); got != base {
+			t.Errorf("unsafe diagnostic %#v, want %#v", got, base)
+		}
+	}
 }

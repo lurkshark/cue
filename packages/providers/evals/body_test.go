@@ -149,7 +149,7 @@ func Test_PRV_004_SupportedRoutes(t *testing.T) {
 	for _, provider := range []string{"openrouter", "fal", "other", ""} {
 		t.Run(fmt.Sprintf("provider %q", provider), func(t *testing.T) {
 			for _, model := range []string{openRouterSeed, openRouterDrama, falSeed, "unknown-model", ""} {
-				for _, supplier := range []string{"bytedance", "fish-audio", "another-supplier", ""} {
+				for _, supplier := range []string{"bytedance", "seed", "fish-audio", "another-supplier", ""} {
 					request := providers.SpeechRequest{Provider: provider, Model: model, Supplier: supplier}
 					if model == openRouterDrama {
 						request.Turns = []providers.Turn{{Voice: "pilot", Text: "Prepare to dock."}}
@@ -157,7 +157,7 @@ func Test_PRV_004_SupportedRoutes(t *testing.T) {
 						request.Prompt = "Prepare to dock."
 					}
 					body, _, failure := providers.BuildSpeechRequest(request)
-					allowed := provider == "openrouter" && model == openRouterSeed && supplier == "bytedance" ||
+					allowed := provider == "openrouter" && model == openRouterSeed && (supplier == "bytedance" || supplier == "seed") ||
 						provider == "openrouter" && model == openRouterDrama && supplier == "fish-audio" ||
 						provider == "fal" && model == falSeed && supplier == "bytedance"
 					if allowed && (len(body) == 0 || failure != nil) {
@@ -216,4 +216,34 @@ func containsAny(s string, alternatives ...string) bool {
 		}
 	}
 	return false
+}
+
+func Test_PRV_017_SeedVoiceLimit(t *testing.T) {
+	refs := append(exampleReferences(), exampleReferences()...)
+	req := providers.SpeechRequest{Provider: "openrouter", Model: openRouterSeed, Supplier: "bytedance", References: refs[:3]}
+	if got := buildBody(t, req, "")["input_references"].([]any); len(got) != 3 {
+		t.Fatalf("references: %v", got)
+	}
+	req.References = refs
+	body, _, failure := providers.BuildSpeechRequest(req)
+	fal := falSpeechRequest()
+	fal.References = append(refs, refs[:3]...)
+	_, _, tooMany := providers.BuildSpeechRequest(fal)
+	if len(body) != 0 || failure == nil || tooMany == nil || failure.Code != tooMany.Code || failure.ReferencePosition != 0 {
+		t.Errorf("got %d bytes, failure %#v, fal %#v", len(body), failure, tooMany)
+	}
+}
+
+func Test_PRV_018_ReferenceCapacity(t *testing.T) {
+	for _, tc := range []struct {
+		provider, model string
+		want            int
+	}{
+		{"openrouter", openRouterSeed, 3}, {"fal", falSeed, 6}, {"openrouter", openRouterDrama, 0},
+		{"other", falSeed, 0}, {"fal", openRouterSeed, 0}, {"openrouter", falSeed, 0}, {"openrouter", "missing", 0},
+	} {
+		if got := providers.MaxReferences(tc.provider, tc.model); got != tc.want {
+			t.Errorf("%s/%s: got %d want %d", tc.provider, tc.model, got, tc.want)
+		}
+	}
 }

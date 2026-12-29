@@ -2,6 +2,8 @@
 bases:
     PRV-004: 30939ae2
 module: providers
+phase: audit
+run: 20261229T232514-69609589c0798fc8bfd463ab
 ---
 
 ## Motivation
@@ -16,16 +18,16 @@ In a 23-scene production, a Seed audition ordered from OpenRouter came back as H
 
 ## Added
 
-### new:openrouter-reference-limit
+### PRV-017
 An OpenRouter Seed request with more than three references MUST return no body and an error with no reference position. Its code is the one a fal request with too many references returns. Three references are accepted.
 
-### new:maximum-references
+### PRV-018
 A caller MUST be able to look up the most references a provider and model accept without building a request. The answer is three for Seed on OpenRouter, six for Seed on fal and zero for anything else.
 
-### new:rejection-reason
+### PRV-019
 When OpenRouter rejects a speech order with a 4xx or 5xx and a JSON body, the failure MUST carry the text of `error.message` as its reason. The reason is one line of printable text with at most 300 characters. The code, message, HTTP status, generation ID and rejected mark stay as they are without it.
 
-### new:no-safe-reason
+### PRV-020
 If the error body is missing, malformed, interrupted, over 1 MiB or has no text in `error.message`, the failure MUST have an empty reason and otherwise stay the same. A message that contains the API key also gives an empty reason, even if the key is past the 300-character limit.
 
 ## Modified
@@ -52,3 +54,7 @@ Checked on OpenRouter's public pages, without a key:
 - The error guide gives the shape `{"error": {"code", "message", "metadata"}}`.
 
 The supplier and limit checks are in `BuildSpeechRequest` in `internal/exchange/body.go`. `OrderSpeech` in `internal/exchange/openrouter.go` returns before it reads an error body. `readBoundedBody` already applies the deadline and a size limit. A slow error body must not turn a rejection into a timeout.
+## Provenance
+
+- evals 2026-12-29T23:26:30.608102212Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=245 failing=6 passing=239
+
