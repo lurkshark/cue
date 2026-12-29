@@ -2,7 +2,7 @@
 bases:
     PRV-004: 30939ae2
 module: providers
-phase: audit
+phase: impl
 run: 20261229T232514-69609589c0798fc8bfd463ab
 ---
 
@@ -57,4 +57,8 @@ The supplier and limit checks are in `BuildSpeechRequest` in `internal/exchange/
 ## Provenance
 
 - evals 2026-12-29T23:26:30.608102212Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=245 failing=6 passing=239
+- audit 2026-12-29T23:27:10.253505411Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked PRV-004, PRV-017, PRV-018, PRV-019, PRV-020
