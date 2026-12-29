@@ -20,7 +20,7 @@ A fal Seed body MUST hold `prompt`, `output_format` set to `mp3` and, when there
 A fal request with more than six references, a reference outside 2 to 30 seconds, or a WAV over 15,000,000 bytes MUST return no body and an error. The error carries the position of the first reference that broke a limit, starting at 1, or no position if there were too many. If the caller named that reference, the message includes the name.
 
 ### PRV-004
-OpenRouter accepts Seed from `bytedance` and Drama from `fish-audio`. fal accepts Seed from `bytedance`. Any other combination of provider, model and supplier MUST return an error and no body.
+OpenRouter accepts Seed from `seed` or `bytedance` and Drama from `fish-audio`. fal accepts Seed from `bytedance`. Any other combination of provider, model and supplier MUST return an error and no body.
 
 ### PRV-005
 The client MUST send each request once through the supplied transport, without retrying or following a redirect. A deadline covers the call through its last body byte: two minutes for speech and fal calls, five seconds for charges and prices. A caller's earlier deadline or cancellation still applies.
@@ -58,6 +58,24 @@ A price lookup MUST return the current USD rate of each supported model at that 
 ### PRV-016
 A price lookup MUST return no rates, with distinct codes for missing or rejected fal authentication, timeout, redirect, an unavailable service, a response over 1 MiB, a model the catalog doesn't list, and an invalid catalog. A model listed more than once, a negative price, another currency or another unit makes the catalog invalid.
 
+### PRV-017
+An OpenRouter Seed request with more than three references MUST return no body and an error with no reference position. Its code is the one a fal request with too many references returns. Three references are accepted.
+
+### PRV-018
+A caller MUST be able to look up the most references a provider and model accept without building a request. The answer is three for Seed on OpenRouter, six for Seed on fal and zero for anything else.
+
+### PRV-019
+When OpenRouter rejects a speech order with a 4xx or 5xx and a JSON body, the failure MUST carry the text of `error.message` as its reason. The reason is one line of printable text with at most 300 characters. The code, message, HTTP status, generation ID and rejected mark stay as they are without it.
+
+### PRV-020
+If the error body is missing, malformed, interrupted, over 1 MiB or has no text in `error.message`, the failure MUST have an empty reason and otherwise stay the same. A message that contains the API key also gives an empty reason, even if the key is past the 300-character limit.
+
 ## Decisions
 
 - provider-exchanges: fal's queue API is at `https://queue.fal.run/`.
+
+- openrouter-seed-facts: openrouter-seed-facts: OpenRouter Seed keeps accepting `bytedance` so that requests saved with it still produce the same body. OpenRouter itself no longer routes it.
+
+- openrouter-seed-facts: openrouter-seed-facts: The reason comes only from `error.message`. fal failures carry no reason until its error format has been checked.
+
+- openrouter-seed-facts: openrouter-seed-facts: A reason can quote a few words of the prompt. The project already stores the full prompt, and the quoted words can show which line was refused. OpenRouter says it removes audio data from these messages.

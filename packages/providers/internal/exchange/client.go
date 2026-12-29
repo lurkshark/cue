@@ -38,6 +38,7 @@ type Reference struct {
 }
 
 type Failure struct {
+	Reason            string
 	Code              string
 	Message           string
 	Hint              string

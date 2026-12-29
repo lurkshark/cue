@@ -9,7 +9,6 @@ import (
 
 const (
 	wireAudioFormat     = "mp3"
-	falMaxReferences    = 6
 	falMaxReferenceSize = 15_000_000
 )
 
@@ -47,7 +46,10 @@ func BuildSpeechRequest(request SpeechRequest) ([]byte, string, *Failure) {
 	var path string
 	var body any
 	switch {
-	case request.Provider == openRouter && request.Model == OpenRouterSeedModel && request.Supplier == "bytedance":
+	case request.Provider == openRouter && request.Model == OpenRouterSeedModel && (request.Supplier == "bytedance" || request.Supplier == "seed"):
+		if maxRefs := MaxReferences(request.Provider, request.Model); len(request.References) > maxRefs {
+			return nil, "", &Failure{Code: "INVALID_WIRE_REFERENCES", Message: fmt.Sprintf("OpenRouter Seed accepts up to %d generation references", maxRefs)}
+		}
 		body = openRouterSeedBody(request)
 	case request.Provider == openRouter && request.Model == OpenRouterDramaModel && request.Supplier == "fish-audio":
 		turns := make([]openRouterTurn, len(request.Turns))
@@ -91,7 +93,7 @@ func encodeFalSeedBody(request SpeechRequest) (falSeedBody, *Failure) {
 	failure := func(message string, position int) (falSeedBody, *Failure) {
 		return falSeedBody{}, &Failure{Code: "INVALID_WIRE_REFERENCES", Message: message, ReferencePosition: position}
 	}
-	if len(request.References) > falMaxReferences {
+	if len(request.References) > MaxReferences(request.Provider, request.Model) {
 		return failure("fal Seed accepts up to six generation references", 0)
 	}
 	for i, ref := range request.References {

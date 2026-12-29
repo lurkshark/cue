@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode"
 )
 
 const openRouterSpeech = "https://openrouter.ai/api/v1/audio/speech"
@@ -35,6 +36,9 @@ func (c *Client) OrderSpeech(ctx context.Context, body []byte) ([]byte, string, 
 	}
 	failure := func(code, message string) ([]byte, string, *Failure) {
 		diagnostic := responseFailure(resp, "OPENROUTER_"+code, message)
+		if diagnostic.Rejected && err == nil && resp.Body != nil {
+			diagnostic.Reason = c.rejectionReason(ctx, resp)
+		}
 		diagnostic.GenerationID = id
 		return nil, "", diagnostic
 	}
@@ -70,4 +74,35 @@ func generationID(header http.Header, key string) (id string, invalid bool) {
 		id = value
 	}
 	return id, false
+}
+
+// Failure to read an optional explanation never changes the rejection facts.
+func (c *Client) rejectionReason(ctx context.Context, resp *http.Response) string {
+	data, err := readBoundedBody(ctx, resp, jsonBodyLimit)
+	if err != nil {
+		return ""
+	}
+	fields, ok := decodeJSONObject(data, "")
+	if !ok {
+		return ""
+	}
+	details, ok := decodeJSONObject(fields["error"], "")
+	if !ok {
+		return ""
+	}
+	message := jsonString(details["message"])
+	if strings.Contains(message, c.key) {
+		return ""
+	}
+	clean := strings.TrimSpace(strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return ' '
+		}
+		return r
+	}, message))
+	if strings.Contains(clean, c.key) {
+		return ""
+	}
+	text := []rune(clean)
+	return string(text[:min(300, len(text))])
 }
