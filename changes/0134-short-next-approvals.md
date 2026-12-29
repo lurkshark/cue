@@ -1,0 +1,44 @@
+---
+module: cue
+---
+
+## Motivation
+
+In a 23-scene production, the director ran `cue next` often and cut the output with `head -c`, which can break the JSON and drop the warning or the next step. In a test project of that size, `next` returned 13.5 KB, and 93% of it was the list of approvals. It had an entry for every script, take and scene, although `next` recommends only one step.
+
+## Interface
+
+- `approvals` in `next` holds at most 10 entries.
+- `approval_summary` in `next`, with `total`, `omitted`, `states` and, when entries are left out, `show_args`.
+
+`status`, `status SCENE`, `context`, the delivery audit and hosted queries keep their full lists.
+
+## Added
+
+### new:next-approval-limit
+When there are more than 10 approvals, `next` MUST return 10 of them in `approvals`. With 10 or fewer, it returns all of them in the same order as `status`. Each entry has the same fields as in `status`.
+
+### new:next-approval-summary
+When there are approvals, `approval_summary` MUST give their `total`, how many were `omitted`, and the number in each state under `states`. The counts cover the full list. When any are omitted, `show_args` is a command that returns the full list for the same project.
+
+### new:next-approval-order
+When `next` leaves approvals out, it MUST choose in this order: the one its own `next_args` leads to, requested revisions, approvals that have gone stale, pending ones that can be decided now, pending ones that are blocked, then approved ones. Within each group they keep the order from `status`.
+
+### new:next-approval-same-advice
+Leaving approvals out MUST NOT change anything else in `next`, including `next_args`, `actor`, `reason`, `open_categories`, billing, open issues and the playable delivery.
+
+## Modified
+
+## Removed
+
+## Decisions
+
+- short-next-approvals: This changes the default output of `next` instead of adding a compact option, because an agent that doesn't know about the option would keep cutting the output.
+
+## Notes
+
+Part of issue #40, which asks for a compact mode for `status`, `next`, `jobs` and program checks and for the default output to stay compatible. Projects with 10 or fewer approvals see only the new summary. Larger ones get fewer entries in `next`, and `status` still has everything.
+
+`resumeProduction` in `entry/resume.go` copies the list from `state.Approvals`. `approvalAction` must keep reading the full list.
+
+In a prototype, `next` for the 23-scene project fell from 13,512 to 2,431 bytes. The existing evals passed.

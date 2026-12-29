@@ -1,0 +1,70 @@
+---
+module: cue
+---
+
+## Motivation
+
+A director finished a 23-scene drama outside Cue. The timing edits, fades, score placement and gain changes were all made with other tools. Cue can do each of these, but its help covers them one at a time. No example goes from cutting a scene to a finished stereo master.
+
+## Interface
+
+- `cue help assemble` is a guide with the commands in order.
+- `cue api examples.assembly` returns the script the guide uses.
+
+## Added
+
+### new:assembly-script
+`examples.assembly` MUST contain one script that cuts scene `01` and joins the cut with a fade, lowers the level of scene `02`, places the sound `bell` twice in the program with one strike running across the change from scene `01` to `02`, and masters the program to a loudness target and true peak limit. It auditions the cut before and after, and the bell across the chapter change. It says what synthetic recordings it needs.
+
+### new:assembly-guide
+`cue help assemble` MUST list, in order, the commands to preview the script, apply it, check the program with the same loudness and true peak settings, render it, export the WAV and check the saved master with a cold audit. In a project with the documented recordings, each command works when the exported reference and file path are filled in. No step needs a provider, a key, a grant or an approval.
+
+### new:assembly-same-result
+The master that the preview reports, the checked program, the render and the exported WAV MUST have the same digest. Applying the script again under a new key changes nothing. The original takes and their selection stay as they were.
+
+### new:assembly-separate-decisions
+The guide MUST say that publishing and the producer's acceptance are separate steps that it doesn't perform. It also explains that lowering speech or music separately needs a layered scene, because an integrated recording is a single mix.
+
+### new:assembly-links
+`cue help workflows`, `cue help program` and `cue api Program` MUST each name `cue help assemble` or `cue api examples.assembly`. `cue api all` lists the example once.
+
+## Modified
+
+## Removed
+
+## Decisions
+
+- assembly-walkthrough: The guide places the bell by its time in the program, worked out from the length of scene `01`. This needs no digest pins. The script starts from the original takes, so it can be repeated.
+
+## Notes
+
+Part of issue #32. Left out are an example of lowering music under speech and a demonstration of a stale input. CUE-122 covers ducking, and the evals for program edits already cover stale pins.
+
+The script belongs with the other embedded examples in `internal/hosted/examples`. A working version from the prototype:
+
+```python
+first = project.scene("01")
+second = project.scene("02")
+program = project.program
+
+def assemble():
+    base = first.take("performance").audio
+    first.set_edit(audio.join([base.clip(0, 1000), base.remove(0, 1200)], crossfade_ms=10))
+    second.set_edit(second.take("performance").audio.gain(-2))
+    change_ms = first.edit.duration_ms
+    edit = program.edit()
+    edit["placements"] = [
+        {"id": "opening-bell", "sound_id": "bell", "at_ms": 0, "gain_db": -6},
+        {"id": "bridge-bell", "sound_id": "bell", "at_ms": change_ms - 100, "gain_db": -6},
+    ]
+    program.set_edit(edit)
+    listen(base.clip(500, 1700), label="Before the cut")
+    listen(first.edit.audio.clip(500, 1500), label="After the cut")
+    master = program.master({"loudness_lufs": -16, "true_peak_dbtp": -1})
+    listen(master.clip(change_ms - 500, change_ms + 700), label="Bell across the chapter change")
+    report({"scene_01_ms": change_ms, "master": master})
+
+assemble()
+```
+
+An existing eval requires every example under `cue api` to be an `eval` or `run` command, so the check, render and export commands go in the help guide. The guide should tell the reader to save the script to a file first. The existing evals passed with this script and a guide topic in place.
