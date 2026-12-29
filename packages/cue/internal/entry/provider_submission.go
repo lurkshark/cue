@@ -82,7 +82,7 @@ func providerKey(getenv func(string) string, env string) string {
 
 func submissionFailure(p *project.Project, override string, diagnostic *commandError, httpStatus *int, generationID *string, rejected bool) (any, *commandError) {
 	ref := diagnostic.Subject
-	if err := p.FailSubmission(ref, diagnostic.Code, httpStatus, generationID, rejected); err != nil {
+	if err := p.FailSubmission(ref, diagnostic.Code, diagnostic.FailureReason, httpStatus, generationID, rejected); err != nil {
 		diagnostic.Message += " Cue could not update the reserved attempt."
 	}
 	return struct {

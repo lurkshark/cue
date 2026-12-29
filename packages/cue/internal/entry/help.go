@@ -358,7 +358,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"jobs", []string{"cue [--project DIR] jobs"},
-		"List provider attempts in this project in recorded order. Use cue show JOB to inspect the attempt, original hold, and provider request or generation ID. Settled jobs show the confirmed charge and any overrun in whole USD micros. A ready attempt links its verified recording in take. Inspect failure_code and http_status for recorded errors.",
+		"List provider attempts in this project in recorded order. Use cue show JOB to inspect the attempt, original hold, and provider request or generation ID. Settled jobs show the confirmed charge and any overrun in whole USD micros. A ready attempt links its verified recording in take. Inspect failure_code and http_status for recorded errors. When present, failure_reason is the provider’s explanation. Follow Cue’s hint for next steps.",
 		[]string{"cue jobs", "cue show job:j_28"},
 	},
 	{

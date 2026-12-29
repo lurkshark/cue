@@ -830,6 +830,15 @@ Moving a project from version 1 to version 2 MUST mark only recordings from a Se
 ### CUE-273
 The `limitations` text of `integrated-scene@1` and `layered-scene@1` MUST say that OpenRouter no longer accepts their Seed supplier and name the version to use instead. An estimate row for a Seed job that asks OpenRouter for `bytedance` MUST give the same warning in `guidance`, including for a custom strategy. The job can still be quoted.
 
+### CUE-274
+When OpenRouter rejects an order and gives a reason, `submit` MUST return it as `error.failure_reason`. It stays apart from Cue's own message and hint, which keep the same meaning. The error code, hold and job status don't depend on it.
+
+### CUE-275
+The job MUST keep that reason across restarts and after its charge is settled. `show JOB`, `jobs` and `project.jobs()` report it as `failure_reason`, next to `failure_code` and `http_status`.
+
+### CUE-276
+When there is no reason, Cue MUST leave `failure_reason` out. This includes failed jobs from before this change, which stay readable with their other details.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1793,3 +1802,5 @@ The `limitations` text of `integrated-scene@1` and `layered-scene@1` MUST say th
 - current-seed-supplier: current-seed-supplier: Version 1 keeps `bytedance`. The supplier is part of each request digest, so changing it in place would mark finished recordings as changed.
 
 - current-seed-supplier: current-seed-supplier: Cue warns about a version 1 Seed quote and does not block it. Cue cannot check offline whether OpenRouter would accept the order.
+
+- provider-reasons: provider-reasons: `failure_reason` is the provider's text, not advice from Cue. Help for `jobs` says so.

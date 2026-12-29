@@ -18,12 +18,13 @@ import (
 )
 
 type commandError struct {
-	Code      string `json:"code"`
-	Message   string `json:"message"`
-	Hint      string `json:"hint"`
-	Subject   string `json:"subject,omitempty"`
-	Line      int    `json:"line,omitempty"`
-	Operation string `json:"operation,omitempty"`
+	FailureReason string `json:"failure_reason,omitempty"`
+	Code          string `json:"code"`
+	Message       string `json:"message"`
+	Hint          string `json:"hint"`
+	Subject       string `json:"subject,omitempty"`
+	Line          int    `json:"line,omitempty"`
+	Operation     string `json:"operation,omitempty"`
 
 	includeSubject bool
 }
