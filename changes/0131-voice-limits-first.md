@@ -1,0 +1,52 @@
+---
+module: cue
+---
+
+## Motivation
+
+A producer can write and cast a scene with four voices, get a quote for it and approve the spending before learning that OpenRouter takes only three. Cue then sends the order, and OpenRouter refuses it. With fal the limit is six, and Cue finds out only at the last step. In a recent production, three scenes got as far as OpenRouter and then had to be rewritten for three voices. The limit depends on the script alone, so Cue can report it while the scene is still easy to split.
+
+## Interface
+
+- `estimate SCENE` and `estimate --script` report a scene with too many speaking voices as blocked.
+- A hosted `production.quote` for such a scene has action `blocked`, a reason and no quote.
+- `INVALID_WIRE_REFERENCES` messages and hints name the provider in use.
+
+## Added
+
+### new:voice-limit-estimate
+When an integrated scene has more speaking voices than its provider accepts, `estimate SCENE` and `production.quote` MUST report the job as `blocked`, issue no quote and leave the job out of the new totals. The reason names the provider, its limit, the number of speaking voices and each voice. `estimate SCENE` does this before any reference is attached.
+
+### new:voice-limit-forecast
+`estimate --script` MUST list every such scene in `blocked_scenes` with the same facts, count its job as unknown and withhold the total. Drafts are included.
+
+### new:voice-limit-count
+The count MUST include each speaking voice once, however many lines it has. The limit is three for Seed on OpenRouter and six for Seed on fal. Layered dialogue has no such limit. Cue never drops, merges or reorders voices to fit.
+
+### new:voice-limit-existing-work
+The limit MUST NOT hide work that already exists. A job with a matching recording is still reused, and one with an unsettled order is still `pending`. `plan`, `prompts` and `compile` without `--wire` still work for the scene.
+
+### new:voice-limit-submit
+Submitting a quote issued before this check MUST fail with `INVALID_WIRE_REFERENCES`, without a request or a hold. `compile --wire` returns the same error. Its message and hint give the limit of the provider in use and suggest splitting the scene or choosing another strategy.
+
+### new:voice-limit-visible
+The `reference_requirements` text of every built-in integrated strategy MUST state how many speaking voices one scene can have.
+
+## Modified
+
+## Removed
+
+## Decisions
+
+- voice-limits-first: The estimate checks the number of voices only. The length and size of a fal reference are still checked by `compile --wire` and `submit`, which refuse them without a request or a hold.
+- voice-limits-first: The limits come from `providers`, so `cue` has no copy of them.
+
+## Notes
+
+Issue #24, and the useful part of #31. Needs `MaxReferences` from the `providers` change.
+
+`EstimateRecordings` and `PrepareRecordingQuote` are in `project/recording_quotes.go`, and `forecastScene` is in `project/script_forecast.go`. Make the check after reuse and pending orders are known. A check in `CompileScene` would break inspection and reuse for scenes recorded elsewhere. When a reference is also missing, give the voice limit as the reason, because attaching the reference would not help.
+
+`ErrWireReferences` in `project/wire_job.go` and its hint in `entry/run.go` mention only fal.
+
+A prototype that also checked reference length in the estimate broke the CUE-202 eval that quotes a reference one frame too short. That is why the estimate checks only the count.

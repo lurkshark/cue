@@ -1,0 +1,41 @@
+---
+module: cue
+---
+
+## Motivation
+
+After OpenRouter rejected an order, `cue next` kept sending the agent to `sync-cost`. OpenRouter had no billing record, so each lookup failed and `next` gave the same advice again. The way out was `charge`, which Cue already allowed but never offered as the next step. The failed order itself pointed to `recover`, which cannot work because no recording arrived.
+
+## Interface
+
+Changes to `next_args` and guidance only. `charge`, `sync-cost`, `recover` and the job fields in `jobs` stay the same.
+
+## Added
+
+### new:offer-charge-after-lookup
+After a completed lookup finds no usable cost, `next_args` for that job MUST lead to `charge JOB <micros> --reason <verification reason>`. This applies to the failed `sync-cost`, `show JOB`, `next`, `status` and hosted billing summaries. The placeholders stay unfilled, and Cue never suggests an amount or treats the missing record as zero.
+
+### new:lookup-still-available
+The guidance from `next` for such a job MUST also say that `sync-cost JOB` can check again. `sync-cost --pending` still includes the job, and a later lookup that finds the cost settles it. The hold stays until one of the two settles it.
+
+### new:lookup-first
+Before any completed lookup, or when the latest one failed on authentication or connection, `next_args` for a job with a generation ID MUST still lead to `sync-cost JOB`.
+
+### new:rejected-order-next
+When a provider rejects an order with an HTTP error, `next_args` from `submit` MUST lead to billing for that job, not to `recover`. The hint says that there is no recording to recover and that the hold stays until the charge is settled. An order with an uncertain outcome still leads to `recover`.
+
+## Modified
+
+## Removed
+
+## Decisions
+
+- settle-after-lookup: Billing guidance and `charge` use the same retained lookup result, so Cue offers `charge` exactly when it would accept one.
+
+## Notes
+
+Issue #26. It does not settle a rejected order at zero by itself, because Cue has no proof that a rejected order was free.
+
+`BillingNextArgs` in `internal/cliargs/billing.go` chooses `sync-cost` whenever a generation ID exists. Every billing summary uses it. The lookup result is in `spend_unusable_costs`, and `RecordOpenRouterLookupFailure` already clears it after an authentication or connection failure. Keep the new fact out of the job's JSON, because the CUE-198 and CUE-218 evals expect `jobs` to be the same before and after a failed lookup.
+
+`billingAction` in `entry/resume.go` writes the task text for `next`. `submissionFailure` in `entry/provider_submission.go` always returns `recover`.
