@@ -30,6 +30,13 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: go install github.com/lurkshark/fireweed@v0.3.1
+      - run: go install github.com/lurkshark/fireweed@v0.3.2
+      - name: Check local and cloud worker modes
+        shell: bash
+        run: |
+          env -u FIREWEED_WORKER_MODE fireweed worker-mode --json |
+            jq -e '.data.mode == "command" and .data.audit == "command"'
+          FIREWEED_WORKER_MODE=delegate fireweed worker-mode --json |
+            jq -e '.data.mode == "delegate" and .data.audit == "trusted"'
       - run: go vet ./...
       - run: fireweed ci "${BASE_SHA}..HEAD"

@@ -55,7 +55,7 @@ The agent running Cue can set the budget and issue the grant itself, and Cue can
 Use a full clone, because Fireweed checks the commits since the branch left `main`.
 
 ```sh
-go install github.com/lurkshark/fireweed@v0.3.1
+go install github.com/lurkshark/fireweed@v0.3.2
 export CGO_ENABLED=0
 unset OPENROUTER_API_KEY FAL_KEY
 go vet ./...
@@ -64,6 +64,14 @@ fireweed ci
 
 All tests run offline with synthetic audio and simulated providers. CI runs the same checks.
 
+## Codex Cloud
+
+Use `lurkshark/cue` on `main` with full history at `/workspace/cue`. Set the **Install script** to `sh /workspace/cue/scripts/setup-cloud.sh` and the runtime variable `FIREWEED_WORKER_MODE` to `delegate`. The installer prepares Go, Fireweed, the dependency cache and the Cue binary on Linux amd64.
+
+Use the following **Start skill** for each task.
+
+> Work in `/workspace/cue` and read `AGENTS.md`. Cue is a CLI with no background service. Export `PATH="$HOME/.local/bin:$PATH"` and `CGO_ENABLED=0`, and unset `OPENROUTER_API_KEY` and `FAL_KEY`. Check `fireweed version` and `fireweed worker-mode` before claiming work. Expect delegated workers and trusted audits. Run `go build -mod=readonly -o bin/cue .` and `bin/cue probe testdata/radio/relay.mp3` to verify stereo audio at 48 kHz. Keep checks offline.
+
 ## Change behavior
 
 Cue is built with [Fireweed](https://github.com/lurkshark/fireweed). The requirements are in [packages/cue/SPEC.md](packages/cue/SPEC.md), and each change to them is a file in [changes](changes/). Finished changes move to `changes/archive`.
@@ -71,7 +79,11 @@ Cue is built with [Fireweed](https://github.com/lurkshark/fireweed). The require
 1. Read the output of `fireweed playbook author-change`, then create a file with `fireweed new-change cue SLUG`.
 2. Run `fireweed stamp SLUG` if the change modifies or removes a requirement, then run `fireweed check`.
 3. Review the change file and merge it to `main`. Merging approves it.
-4. On a branch from the updated `main`, run `fireweed next`. It takes one approved change through evals, audit and implementation, using the agents in [fireweed.yaml](fireweed.yaml), and commits each phase. Run one controller at a time.
-5. If it stops, check `fireweed status` and `fireweed context SLUG`, fix the cause and run it again. Don't weaken an eval, skip a change or silence an audit finding to get past it.
+4. On a branch from the updated `main`, run `fireweed worker-mode` and follow the workflow below. Run one controller at a time. Fireweed commits each phase.
+5. If work stops, check `fireweed status` and `fireweed context SLUG`, fix the cause and resume. Don't weaken an eval, skip a change or silence an audit finding to get past it.
+
+Locally, leave `FIREWEED_WORKER_MODE` unset. Run `fireweed next` to take one approved change through evals, audit and implementation with the commands in [fireweed.yaml](fireweed.yaml).
+
+In Codex Cloud, set `FIREWEED_WORKER_MODE=delegate` in the environment. Follow `fireweed help delegate` to dispatch each phase to a fresh subagent. The trusted auditor must follow the audit playbook's reading restrictions because the host does not enforce them through tool isolation.
 
 Setup files such as this one, `SYSTEM.md`, `fireweed.yaml` and the hooks are protected from workers. Commit changes to them directly.
