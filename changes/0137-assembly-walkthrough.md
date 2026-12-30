@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261230T010451-b392154c273646aa3da6c2a3
 ---
 
 ## Motivation
@@ -13,19 +15,19 @@ A director finished a 23-scene drama outside Cue. The timing edits, fades, score
 
 ## Added
 
-### new:assembly-script
+### CUE-302
 `examples.assembly` MUST contain one script that cuts scene `01` and joins the cut with a fade, lowers the level of scene `02`, places the sound `bell` twice in the program with one strike running across the change from scene `01` to `02`, and masters the program to a loudness target and true peak limit. It auditions the cut before and after, and the bell across the chapter change. It says what synthetic recordings it needs.
 
-### new:assembly-guide
+### CUE-303
 `cue help assemble` MUST list, in order, the commands to preview the script, apply it, check the program with the same loudness and true peak settings, render it, export the WAV and check the saved master with a cold audit. In a project with the documented recordings, each command works when the exported reference and file path are filled in. No step needs a provider, a key, a grant or an approval.
 
-### new:assembly-same-result
+### CUE-304
 The master that the preview reports, the checked program, the render and the exported WAV MUST have the same digest. Applying the script again under a new key changes nothing. The original takes and their selection stay as they were.
 
-### new:assembly-separate-decisions
+### CUE-305
 The guide MUST say that publishing and the producer's acceptance are separate steps that it doesn't perform. It also explains that lowering speech or music separately needs a layered scene, because an integrated recording is a single mix.
 
-### new:assembly-links
+### CUE-306
 `cue help workflows`, `cue help program` and `cue api Program` MUST each name `cue help assemble` or `cue api examples.assembly`. `cue api all` lists the example once.
 
 ## Modified
@@ -68,3 +70,7 @@ assemble()
 ```
 
 An existing eval requires every example under `cue api` to be an `eval` or `run` command, so the check, render and export commands go in the help guide. The guide should tell the reader to save the script to a file first. The existing evals passed with this script and a guide topic in place.
+## Provenance
+
+- evals 2026-12-30T01:10:54.105763137Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1669 failing=5 passing=1664
+
