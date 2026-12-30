@@ -935,6 +935,12 @@ When a casting audition or line test asks OpenRouter for the Seed supplier `byte
 ### CUE-308
 Every warning about the `bytedance` supplier MUST name the version 2 strategy with the same layout as the project's strategy. That is `layered-scene@2` for a layered project and `integrated-scene@2` for an integrated one, including for a custom strategy. It never names the other layout. A quote that asks for `seed` or uses fal has no such warning.
 
+### CUE-309
+When a job gets a generation ID or fal request ID that was already reported as an outside charge from the same provider, that order MUST count only as the job. The outside charge leaves `confirmed_micros`, `external_micros` and `external_charges`. This applies however the job got the ID, including from the provider's response or `recover`, and in every place that shows the budget or the list. Other outside charges stay as they are.
+
+### CUE-310
+A reported outside amount MUST NOT settle the job or change its hold. The job is settled in the usual way, through `sync-cost` or `charge JOB`. Its own charge is then the only one counted, even if the amount differs from the one reported.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1916,3 +1922,5 @@ Every warning about the `bytedance` supplier MUST name the version 2 strategy wi
 - export-take: export-take: Cue does not convert the recording or change the file extension. `format` says whether the file is `wav` or `mp3`.
 
 - assembly-walkthrough: assembly-walkthrough: The guide places the bell by its time in the program, worked out from the length of scene `01`. This needs no digest pins. The script starts from the original takes, so it can be repeated.
+
+- job-owns-charge: The job's own record wins because it has the hold, the request and a cost that Cue can look up. The outside amount is only what the caller reported.

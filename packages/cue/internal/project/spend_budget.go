@@ -113,7 +113,9 @@ func (tx *catalogTx) spendBudget() (SpendBudget, error) {
 	if err != nil {
 		return SpendBudget{}, err
 	}
-	if err := tx.QueryRow(`SELECT COALESCE(SUM(charge_micros),0), COUNT(*)>0 FROM spend_external_charges WHERE project_id=?`, tx.projectID).Scan(&budget.ExternalMicros, &budget.HasExternalCharges); err != nil {
+	err = tx.QueryRow(`SELECT COALESCE(SUM(charge_micros), 0), COUNT(*) > 0`+unmatchedExternalCharges, tx.projectID).
+		Scan(&budget.ExternalMicros, &budget.HasExternalCharges)
+	if err != nil {
 		return SpendBudget{}, err
 	}
 	budget.ConfirmedMicros += budget.ExternalMicros

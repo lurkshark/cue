@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261230T040523-87a52256247e393ab05245aa
 ---
 
@@ -41,10 +41,13 @@ Before the fix, one order of 500 micros counted as 1,000 after settlement. With 
 - CUE-309 retained 543 micros instead of 43 in the budget, billing views, script and audit after an OpenRouter response matched a 500-micro report. CUE-310 counted 925 instead of 425 after recovery and lookup, and 1,000 instead of 500 after manual fal settlement. The budget and outside-order queries are in the implementation-writable project package.
 - A real catalog lock reproduced the recovery case. Clearing only the ID after refusing a receipt did not reproduce the same state, so the permanent eval uses a temporary trigger to refuse the response update. It exercises the same recovery without the lock timeout.
 - Restarted the eval phase to correct a fixture assumption. The fal test now records the report during the simulated POST, checks the confirmed amount and hold before the request ID arrives, then checks that only the hold remains after acknowledgment. All three cases failed on the original implementation after the match.
+- The focused outside-charge and settlement tests passed with the shared query filter. Recovery kept the hold until lookup and counted 425 micros at settlement. The queued fal job counted 500 after manual settlement. No stored report or schema changed.
+
 ## Provenance
 
 - evals 2026-12-30T04:12:29.502365459Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1678 failing=3 passing=1675
 - audit 2026-12-30T04:12:37.295788849Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
+- impl 2026-12-30T04:21:25.761251268Z agent=manual fireweed=0.3.1 playbook=5f856d6bcab308b9ff1a8a7c03b9d2547744112aba81dd30dea8f61ec8062b03 tests=1678 failing=0 passing=1678
 
 ## Audit
 
