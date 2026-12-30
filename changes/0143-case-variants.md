@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: audit
+phase: impl
 run: 20261230T230247-e7a1c836c3b53ed5d677928e
 ---
 
@@ -57,10 +57,11 @@ After the audit correction, the same focused command exited 1 again with all fou
 The implementation-writable paths are `packages/cue/internal/project/glossary.go` and `packages/cue/internal/project/glossary_match.go` for collecting the active lines and exact readings, and `packages/cue/internal/entry/terms.go` for the command responses and preview guidance. The find response's existing pronunciation-note fields are defined in `packages/cue/internal/project/pronunciation_notes.go`, which is also implementation-writable.
 ## Audit
 
-- CUE-323: "Cue doesn't suggest a reading for a listed spelling." — The eval checks that `US` has no saved reading, but no assertion would fail if the preview guidance suggested `uhss` for `US`.
+No findings; checked CUE-321, CUE-322, CUE-323, CUE-324
 ## Provenance
 
 - evals 2026-12-30T23:10:33.383545921Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1722 failing=8 passing=1714
 - audit 2026-12-30T23:10:58.209823453Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2026-12-30T23:14:47.268130904Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1722 failing=8 passing=1714
+- audit 2026-12-30T23:15:05.886030124Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
