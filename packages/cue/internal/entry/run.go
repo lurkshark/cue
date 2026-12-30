@@ -588,6 +588,19 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		verify, clear := len(args) == 2 && args[1] == "--verify", len(args) == 2 && args[1] == "--clear"
 		result, err = p.ProgramCacheReport(verify, clear)
 	case "export":
+		if strings.HasPrefix(args[1], project.TakePrefix) {
+			identity, take, err := p.ExportTake(args[1], args[2])
+			if err != nil {
+				return nil, projectCommandError(err)
+			}
+			return struct {
+				projectResult
+				Ref    string `json:"ref"`
+				Path   string `json:"path"`
+				Format string `json:"format"`
+				Digest string `json:"digest"`
+			}{projectResult{identity, next}, take.Ref, args[2], take.Format, take.Digest}, nil
+		}
 		export := p.ExportDocument
 		if strings.HasPrefix(args[1], project.MixArtifactPrefix) {
 			export = p.ExportSceneMix

@@ -434,9 +434,9 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 		[]string{"cue storage --verify", `cue storage --export "$OBJECT_PATH" --out recovered.wav`},
 	},
 	{
-		"export", []string{"cue [--project DIR] export {brief|voice:ID|scene:ID|render:ID|sound:ID} PATH"},
-		"Write a working copy of a committed brief, voice card, scene, saved render, or sound to a fresh file in an existing directory. Use the returned project revision as --base when importing document edits. Use the ref from cue render or cue master to export a digest-verified WAV. Use cue publish separately to register a program delivery.",
-		[]string{"cue export brief bible.md", "cue export scene:01 opening.json", "cue export sound:bell bell.wav", `cue export "$REF" opening.wav`},
+		"export", []string{"cue [--project DIR] export {brief|voice:ID|scene:ID|render:ID|sound:ID|take:ID} PATH"},
+		"Write a working copy of a committed brief, voice card, scene, saved render, sound, or take to a fresh file in an existing directory. Exporting a take preserves the original WAV or MP3 bytes and leaves the path extension unchanged. Use the returned project revision as --base when importing document edits. Use the ref from cue render or cue master to export a digest-verified WAV. Use cue publish separately to register a program delivery.",
+		[]string{"cue export brief bible.md", "cue export scene:01 opening.json", "cue export sound:bell bell.wav", "cue export take:01:performance original.mp3", `cue export "$REF" opening.wav`},
 	},
 	{
 		"publish", []string{"cue [--project DIR] publish REF"},

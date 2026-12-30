@@ -899,6 +899,15 @@ When `next` leaves approvals out, it MUST choose in this order: the one its own 
 ### CUE-296
 Leaving approvals out MUST NOT change anything else in `next`, including `next_args`, `actor`, `reason`, `open_categories`, billing, open issues and the playable delivery.
 
+### CUE-297
+`export take:ID PATH` MUST write the exact original bytes of that take to a new file, in the format it was recorded in. Any retained take works, including one that isn't selected or whose scene is retired. The result gives the `ref`, `path`, `format` and `digest`. The digest is the one that `show take:ID` reports.
+
+### CUE-298
+Exporting a take MUST NOT contact a provider or change the project. It works in a moved project that no longer has the file the take was imported from.
+
+### CUE-299
+When the retained recording is missing or altered, the export MUST fail with `STALE_AUDIO_SOURCE` and name the take. An unknown take fails with `TAKE_NOT_FOUND`. An existing destination fails with `EXPORT_EXISTS` and stays as it was. None of these leaves a new file behind.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1876,3 +1885,5 @@ Leaving approvals out MUST NOT change anything else in `next`, including `next_a
 - outside-charges: outside-charges: A saved copy doesn't inherit outside charges, just as it doesn't inherit other spending.
 
 - short-next-approvals: short-next-approvals: This changes the default output of `next` instead of adding a compact option, because an agent that doesn't know about the option would keep cutting the output.
+
+- export-take: export-take: Cue does not convert the recording or change the file extension. `format` says whether the file is `wav` or `mp3`.

@@ -309,18 +309,5 @@ func (p *Project) ExportSound(ref, path string) (Identity, error) {
 		return Identity{}, err
 	}
 	defer file.Close()
-	err = WriteAudioExport(path, func(out io.Writer) error {
-		hash := sha256.New()
-		if _, err := io.Copy(io.MultiWriter(out, hash), file); err != nil {
-			return err
-		}
-		if fmt.Sprintf("%x", hash.Sum(nil)) != s.Digest {
-			return sceneProblem(ErrReviewSource, s.Ref, "retained WAV differs from its digest")
-		}
-		return nil
-	})
-	if err != nil && !errors.Is(err, ErrReviewSource) {
-		err = exportDestinationError(path, err)
-	}
-	return id, err
+	return id, exportVerifiedAudio(path, s.Ref, s.Digest, file)
 }
