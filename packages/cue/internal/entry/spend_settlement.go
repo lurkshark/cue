@@ -62,11 +62,15 @@ func syncCostCommand(override string, args []string, getenv func(string) string,
 			NextArgs []string      `json:"next_args"`
 		}{diagnostic, cliargs.BillingNextArgs(override, attempt)}, diagnostic
 	}
-	identity, attempt, _, failure := reconcileOpenRouterCost(context.Background(), p, transport, openRouterKey(getenv), ref, generationID)
+	identity, settled, _, failure := reconcileOpenRouterCost(context.Background(), p, transport, openRouterKey(getenv), ref, generationID)
 	if failure != nil {
-		return nil, failure.commandError
+		attempt.NoUsableCost = failure.noUsableCost
+		return struct {
+			Error    *commandError `json:"error"`
+			NextArgs []string      `json:"next_args"`
+		}{failure.commandError, cliargs.BillingNextArgs(override, attempt)}, failure.commandError
 	}
-	return providerJobResult(identity, attempt, next), nil
+	return providerJobResult(identity, settled, next), nil
 }
 
 type billingLookupError struct {

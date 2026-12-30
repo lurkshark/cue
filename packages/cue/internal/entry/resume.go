@@ -157,6 +157,10 @@ func billingAction(root string, state project.Production) resumeAction {
 				break
 			}
 		}
+		if job.NoUsableCost {
+			step.NextArgs = args
+			step.Task = "Verify the charge independently. You can also run cue sync-cost " + job.Ref + " to check again."
+		}
 		if step.NextArgs[2] == "charge" {
 			step.Task += " Replace <micros> with the verified charge and <verification reason> with the supporting evidence."
 		}

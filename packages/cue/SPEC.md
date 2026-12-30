@@ -857,6 +857,18 @@ Submitting a quote issued before this check MUST fail with `INVALID_WIRE_REFEREN
 ### CUE-282
 The `reference_requirements` text of every built-in integrated strategy MUST state how many speaking voices one scene can have.
 
+### CUE-283
+After a completed lookup finds no usable cost, `next_args` for that job MUST lead to `charge JOB <micros> --reason <verification reason>`. This applies to the failed `sync-cost`, `show JOB`, `next`, `status` and hosted billing summaries. The placeholders stay unfilled, and Cue never suggests an amount or treats the missing record as zero.
+
+### CUE-284
+The guidance from `next` for such a job MUST also say that `sync-cost JOB` can check again. `sync-cost --pending` still includes the job, and a later lookup that finds the cost settles it. The hold stays until one of the two settles it.
+
+### CUE-285
+Before any completed lookup, or when the latest one failed on authentication or connection, `next_args` for a job with a generation ID MUST still lead to `sync-cost JOB`.
+
+### CUE-286
+When a provider rejects an order with an HTTP error, `next_args` from `submit` MUST lead to billing for that job, not to `recover`. The hint says that there is no recording to recover and that the hold stays until the charge is settled. An order with an uncertain outcome still leads to `recover`.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1826,3 +1838,5 @@ The `reference_requirements` text of every built-in integrated strategy MUST sta
 - voice-limits-first: voice-limits-first: The estimate checks the number of voices only. The length and size of a fal reference are still checked by `compile --wire` and `submit`, which refuse them without a request or a hold.
 
 - voice-limits-first: voice-limits-first: The limits come from `providers`, so `cue` has no copy of them.
+
+- settle-after-lookup: settle-after-lookup: Billing guidance and `charge` use the same retained lookup result, so Cue offers `charge` exactly when it would accept one.

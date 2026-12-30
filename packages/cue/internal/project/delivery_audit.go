@@ -335,7 +335,7 @@ func (a *DeliveryAudit) bills(v *Inspection) error {
 		a.Billing.Jobs = append(a.Billing.Jobs, auditJob{job, state})
 		if job.ChargeMicros == nil && job.HoldMicros != nil && *job.HoldMicros > 0 {
 			hint := "Verify the provider cost and use cue charge with the confirmed micros and supporting evidence."
-			if job.BillingGenerationID() != "" {
+			if job.BillingGenerationID() != "" && !job.NoUsableCost {
 				hint = "Use cue sync-cost to reconcile the hold against the provider receipt."
 			}
 			a.finding("OUTSTANDING_HOLD", job.Ref, hint)

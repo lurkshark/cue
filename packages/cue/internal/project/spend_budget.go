@@ -117,6 +117,7 @@ func (tx *catalogTx) spendBudget() (SpendBudget, error) {
 }
 
 type SpendAttempt struct {
+	NoUsableCost  bool   `json:"-"`
 	Ref           string `json:"ref"`
 	Quote         string `json:"quote"`
 	Grant         string `json:"grant"`
@@ -138,7 +139,7 @@ type SpendAttempt struct {
 func (tx *catalogTx) spendAttemptQuery() string {
 	const fields = `SELECT a.ref, a.quote_id, a.grant_id, a.hold_micros, a.charge_micros, `
 	if !tx.hasSpendSubmissions {
-		return fields + `'reserved', '', '', '', NULL, '', NULL, '', '', NULL, '' FROM spend_attempts a`
+		return fields + `'reserved', '', '', '', NULL, '', NULL, '', '', NULL, '', 0 FROM spend_attempts a`
 	}
 	const submission = `COALESCE(s.job, ''), COALESCE(s.request_digest, ''),
 		COALESCE(s.provider, ''), s.estimate_micros, COALESCE(s.take, ''), s.generation_id, `
@@ -150,10 +151,14 @@ func (tx *catalogTx) spendAttemptQuery() string {
 		requestID = `COALESCE(q.request_id, '')`
 	}
 	if !tx.hasSpendDelivery {
-		return fields + `COALESCE(s.status, 'reserved'), ` + submission + `'', '', NULL, ''` + attempts
+		return fields + `COALESCE(s.status, 'reserved'), ` + submission + `'', '', NULL, '', 0` + attempts
+	}
+	unusable := "0"
+	if tx.hasUnusableCosts {
+		unusable = `EXISTS (SELECT 1 FROM spend_unusable_costs u WHERE u.ref=a.ref AND u.generation_id=s.generation_id)`
 	}
 	return fields + `CASE ` + queueStatus + `WHEN s.status = 'reserved' AND f.ref IS NOT NULL THEN 'uncertain'
-		ELSE COALESCE(s.status, 'reserved') END, ` + submission + `COALESCE(f.failure_code, ''), COALESCE(f.failure_reason, ''), f.http_status, ` + requestID +
+		ELSE COALESCE(s.status, 'reserved') END, ` + submission + `COALESCE(f.failure_code, ''), COALESCE(f.failure_reason, ''), f.http_status, ` + requestID + ", " + unusable +
 		attempts + ` LEFT JOIN spend_submission_failures f ON f.ref = s.ref`
 }
 
@@ -237,7 +242,7 @@ func scanSpendAttempt(row interface{ Scan(...any) error }) (SpendAttempt, error)
 	var attempt SpendAttempt
 	err := row.Scan(&attempt.Ref, &attempt.Quote, &attempt.Grant, &attempt.HoldMicros, &attempt.ChargeMicros,
 		&attempt.Status, &attempt.Job, &attempt.RequestDigest, &attempt.Provider, &attempt.EstimateMicros, &attempt.Take, &attempt.GenerationID,
-		&attempt.FailureCode, &attempt.FailureReason, &attempt.HTTPStatus, &attempt.RequestID)
+		&attempt.FailureCode, &attempt.FailureReason, &attempt.HTTPStatus, &attempt.RequestID, &attempt.NoUsableCost)
 	if err == nil && attempt.ChargeMicros != nil {
 		overrun := *attempt.ChargeMicros
 		if attempt.HoldMicros != nil {
