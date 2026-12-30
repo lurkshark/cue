@@ -144,3 +144,71 @@ func Test_CUE_273_LegacyGuidance(t *testing.T) {
 		})
 	}
 }
+
+func checkSeedAdvice(t *testing.T, source, guidance, layout string) {
+	t.Helper()
+	if layout == "" {
+		if strings.Contains(guidance, "bytedance") || strings.Contains(guidance, "-scene@2") {
+			t.Errorf("%s warned for a current supplier: %q", source, guidance)
+		}
+		return
+	}
+	other := "layered"
+	if layout == "layered" {
+		other = "integrated"
+	}
+	for _, want := range []string{"OpenRouter", "no longer accept", "bytedance", "new orders", layout + "-scene@2"} {
+		if !strings.Contains(guidance, want) {
+			t.Errorf("%s missing %q in supplier guidance: %q", source, want, guidance)
+		}
+	}
+	if strings.Contains(guidance, other+"-scene@2") {
+		t.Errorf("%s suggests changing layout: %q", source, guidance)
+	}
+}
+
+func checkSampleAdvice(t *testing.T, f *wireSceneFixture, layout string) {
+	t.Helper()
+	cast := &castingFixture{quoteHost: f.host, current: f.current}
+	for source, sample := range map[string]castingQuote{
+		"cast":             cast.quote(t, "opening", castingDirection),
+		"production.quote": cast.hostQuote(t, "None", "opening", castingDirection),
+		"test-line":        cast.inspectQuote(t, f.call(t, "test-line", "01", "opening"), false),
+	} {
+		checkSeedAdvice(t, source, sample.Guidance, layout)
+		shown := readQuoteInspection(t, f.current, f.call(t, "show", sample.Quote))
+		checkSeedAdvice(t, "show "+source, shown.Guidance, layout)
+	}
+}
+
+func Test_CUE_307_SampleSeedWarning(t *testing.T) {
+	for _, layout := range []string{"layered", "integrated"} {
+		t.Run(layout, func(t *testing.T) {
+			checkSampleAdvice(t, seedVersionScene(t, layout), layout)
+		})
+	}
+}
+
+func Test_CUE_308_SeedAdviceFollowsLayout(t *testing.T) {
+	for _, custom := range []strategyDefinition{layeredStrategyFixture(), integratedStrategyFixture()} {
+		t.Run(custom.Layout, func(t *testing.T) {
+			layout := custom.Layout
+			f := seedVersionScene(t, layout)
+			checkSeedAdvice(t, "strategy", showStrategy(t, layout+"-scene@1").Limitations, layout)
+			f.current = importStrategy(t, f.current, "custom@1", custom)
+			for _, id := range []string{"custom@1", layout + "-scene@2", layout + "-fal@1"} {
+				f.current = applyStrategy(t, f.current, id)
+				want := ""
+				if id == "custom@1" {
+					want = layout
+				}
+				checkSampleAdvice(t, f, want)
+				for _, job := range readSceneQuote(t, f.current, f.call(t, "estimate", "01")).Jobs {
+					if job.Model == strategySeedModel || job.Model == strategyFalModel {
+						checkSeedAdvice(t, id+" estimate "+job.Job, job.Guidance, want)
+					}
+				}
+			}
+		})
+	}
+}

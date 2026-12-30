@@ -63,10 +63,6 @@ func (v *Inspection) compileLineTest(sceneID, cueID, term string, options Compil
 	if err != nil {
 		return CompiledRequest{}, LineTestSummary{}, err
 	}
-	route, err := v.auditionRoute(seedLineTest)
-	if err != nil {
-		return CompiledRequest{}, LineTestSummary{}, err
-	}
 	canonical := line.Canonical
 	if line.Excerpt != "" {
 		canonical = line.Excerpt
@@ -78,7 +74,8 @@ func (v *Inspection) compileLineTest(sceneID, cueID, term string, options Compil
 		durationMS: int64(len(transcriptWords(line.Spoken, 0)))*500 + 1000,
 		guidance:   "Compare existing pronunciation evidence first. This optional test is priced separately from the scene.",
 	}
-	return request.withIdentity(lineTestJob, route), line, nil
+	request, err = v.compileSample(request, lineTestJob, seedLineTest)
+	return request, line, err
 }
 
 func lineTestText(cue Cue, term string, readings readingMatcher) (LineTestSummary, error) {

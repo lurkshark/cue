@@ -18,6 +18,18 @@ CREATE TABLE IF NOT EXISTS spend_external_charges (
  UNIQUE(project_id, provider, generation_id)
 ) STRICT;`
 
+// An order can become identifiable after it was reported, including on
+// recovery. Keep the report but count and list it only until a job owns it.
+const unmatchedExternalCharges = `
+	FROM spend_external_charges e
+	WHERE e.project_id = ? AND NOT EXISTS (
+		SELECT 1 FROM spend_attempts a
+		JOIN spend_submissions s ON s.ref = a.ref
+		LEFT JOIN spend_fal_queue q ON q.ref = s.ref
+		WHERE a.project_id = e.project_id AND s.provider = e.provider
+			AND (s.generation_id = e.generation_id OR q.request_id = e.generation_id)
+	)`
+
 var (
 	ErrExternalOrder      = errors.New("supply openrouter or fal and a nonempty generation or request ID")
 	ErrChargeBelongsToJob = errors.New("provider order belongs to a Cue job")
@@ -98,7 +110,7 @@ func (tx *catalogTx) externalCharges() ([]ExternalCharge, error) {
 	if tx == nil {
 		return charges, nil
 	}
-	rows, err := tx.Query(`SELECT provider,generation_id,charge_micros,reason FROM spend_external_charges WHERE project_id=? ORDER BY position`, tx.projectID)
+	rows, err := tx.Query(`SELECT provider, generation_id, charge_micros, reason`+unmatchedExternalCharges+` ORDER BY position`, tx.projectID)
 	if err != nil {
 		return nil, err
 	}
