@@ -15,7 +15,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-const catalogVersion = 4
+const catalogVersion = 5
 
 var (
 	ErrCatalogTooNew   = errors.New("project catalog is too new")
@@ -180,6 +180,16 @@ func (c *catalogTx) installCatalogSchema() error {
 	}
 	if !hasReason {
 		if _, err := c.Exec(`ALTER TABLE spend_submission_failures ADD COLUMN failure_reason TEXT`); err != nil {
+			return err
+		}
+	}
+	var hasWithdrawalReason bool
+	if err := c.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('review_observations') WHERE name = 'withdrawn_reason')`).
+		Scan(&hasWithdrawalReason); err != nil {
+		return err
+	}
+	if !hasWithdrawalReason {
+		if _, err := c.Exec(`ALTER TABLE review_observations ADD COLUMN withdrawn_reason TEXT`); err != nil {
 			return err
 		}
 	}

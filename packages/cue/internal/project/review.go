@@ -1,11 +1,13 @@
 package project
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"math"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -19,11 +21,13 @@ const (
 )
 
 var (
-	ErrReviewPage   = errors.New("review page is outside the recording")
-	ErrHeardRange   = errors.New("heard range is empty or outside the recording")
-	ErrHeardNote    = errors.New("a heard report requires a nonblank UTF-8 note")
-	ErrReviewSource = errors.New("review audio does not match the retained original")
-	ErrReviewCache  = errors.New("cannot save prepared review audio")
+	ErrReviewPage          = errors.New("review page is outside the recording")
+	ErrHeardRange          = errors.New("heard range is empty or outside the recording")
+	ErrHeardNote           = errors.New("a heard report requires a nonblank UTF-8 note")
+	ErrReviewSource        = errors.New("review audio does not match the retained original")
+	ErrReviewCache         = errors.New("cannot save prepared review audio")
+	ErrObservationNotFound = errors.New("heard report not found for this reference")
+	ErrWithdrawalReason    = errors.New("withdrawing a heard report requires a nonblank UTF-8 reason")
 )
 
 type ReviewSpan struct {
@@ -304,19 +308,28 @@ CREATE TABLE IF NOT EXISTS review_observations (
 	start_frame INTEGER NOT NULL CHECK (start_frame >= 0),
 	end_frame INTEGER NOT NULL CHECK (end_frame > start_frame),
 	actor TEXT NOT NULL,
-	note TEXT NOT NULL
+	note TEXT NOT NULL,
+	withdrawn_reason TEXT
 ) STRICT;
 CREATE INDEX IF NOT EXISTS review_observations_coverage ON review_observations (ref, stage, digest, start_frame, end_frame);`
 
 type ReviewObservation struct {
-	Ref     string `json:"ref"`
-	Digest  string `json:"digest"`
-	Stage   string `json:"stage"`
-	StartMS int64  `json:"start_ms"`
-	EndMS   int64  `json:"end_ms"`
-	Actor   string `json:"actor"`
-	Note    string `json:"note"`
-	Scene   string `json:"-"`
+	ID              string `json:"id"`
+	Ref             string `json:"ref"`
+	Digest          string `json:"digest"`
+	Stage           string `json:"stage"`
+	StartMS         int64  `json:"start_ms"`
+	EndMS           int64  `json:"end_ms"`
+	Actor           string `json:"actor"`
+	Note            string `json:"note"`
+	WithdrawnReason string `json:"withdrawn_reason,omitempty"`
+	Scene           string `json:"-"`
+}
+
+const reviewObservationPrefix = "observation:"
+
+func reviewObservationID(position int64) string {
+	return reviewObservationPrefix + strconv.FormatInt(position, 10)
 }
 
 func (p *Project) ReportHeard(ref, digest, note string, startMS, endMS int64) (Identity, ReviewObservation, error) {
@@ -363,11 +376,63 @@ func (p *Project) ReportHeard(ref, digest, note string, startMS, endMS int64) (I
 		Ref: source.Ref, Digest: digest, Stage: source.Stage, StartMS: startMS, EndMS: endMS,
 		Actor: "agent", Note: note, Scene: source.Scene,
 	}
-	if _, err := tx.Exec(`INSERT INTO review_observations
+	result, err := tx.Exec(`INSERT INTO review_observations
 		(ref, digest, stage, start_ms, end_ms, start_frame, end_frame, actor, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		observation.Ref, observation.Digest, observation.Stage, startMS, endMS, start, end, observation.Actor, observation.Note); err != nil {
+		observation.Ref, observation.Digest, observation.Stage, startMS, endMS, start, end, observation.Actor, observation.Note)
+	if err != nil {
 		return Identity{}, ReviewObservation{}, err
 	}
+	position, err := result.LastInsertId()
+	if err != nil {
+		return Identity{}, ReviewObservation{}, err
+	}
+	observation.ID = reviewObservationID(position)
+	return identity, observation, tx.Commit()
+}
+
+func (p *Project) WithdrawHeard(ref, id, reason string) (Identity, ReviewObservation, error) {
+	if strings.TrimSpace(reason) == "" || !utf8.ValidString(reason) {
+		return Identity{}, ReviewObservation{}, ErrWithdrawalReason
+	}
+	value, ok := strings.CutPrefix(id, reviewObservationPrefix)
+	position, err := strconv.ParseInt(value, 10, 64)
+	if !ok || err != nil || reviewObservationID(position) != id {
+		return Identity{}, ReviewObservation{}, ErrObservationNotFound
+	}
+	tx, err := p.beginCatalog(catalogWrite)
+	if err != nil {
+		return Identity{}, ReviewObservation{}, err
+	}
+	if tx == nil {
+		return Identity{}, ReviewObservation{}, ErrObservationNotFound
+	}
+	defer tx.close()
+	if !tx.hasReviewObservations {
+		return Identity{}, ReviewObservation{}, ErrObservationNotFound
+	}
+	// A withdrawal corrects the report itself and needs no access to the audio.
+	observation := ReviewObservation{ID: id, Ref: ref}
+	err = tx.QueryRow(`SELECT digest, stage, start_ms, end_ms, actor, note, COALESCE(withdrawn_reason, '')
+		FROM review_observations WHERE position = ? AND ref = ?`, position, ref).
+		Scan(&observation.Digest, &observation.Stage, &observation.StartMS, &observation.EndMS,
+			&observation.Actor, &observation.Note, &observation.WithdrawnReason)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Identity{}, ReviewObservation{}, ErrObservationNotFound
+	}
+	if err != nil {
+		return Identity{}, ReviewObservation{}, err
+	}
+	identity, err := tx.identity(p.initial)
+	if err != nil {
+		return Identity{}, ReviewObservation{}, err
+	}
+	if observation.WithdrawnReason != "" {
+		return identity, observation, nil
+	}
+	if _, err := tx.Exec(`UPDATE review_observations SET withdrawn_reason = ? WHERE position = ?`, reason, position); err != nil {
+		return Identity{}, ReviewObservation{}, err
+	}
+	observation.WithdrawnReason = reason
 	return identity, observation, tx.Commit()
 }
 
@@ -376,17 +441,19 @@ func (c *catalogTx) reviewHistory(source ReviewSource) ([]ReviewObservation, err
 	if !c.hasReviewObservations {
 		return history, nil
 	}
-	rows, err := c.Query(`SELECT start_ms, end_ms, actor, note FROM review_observations
+	rows, err := c.Query(`SELECT position, start_ms, end_ms, actor, note, COALESCE(withdrawn_reason, '') FROM review_observations
 		WHERE ref = ? AND stage = ? AND digest = ? ORDER BY position`, source.Ref, source.Stage, source.Digest)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
+		var position int64
 		observation := ReviewObservation{Ref: source.Ref, Digest: source.Digest, Stage: source.Stage}
-		if err := rows.Scan(&observation.StartMS, &observation.EndMS, &observation.Actor, &observation.Note); err != nil {
+		if err := rows.Scan(&position, &observation.StartMS, &observation.EndMS, &observation.Actor, &observation.Note, &observation.WithdrawnReason); err != nil {
 			return nil, err
 		}
+		observation.ID = reviewObservationID(position)
 		history = append(history, observation)
 	}
 	return history, rows.Err()
@@ -403,6 +470,7 @@ type ReviewCoverage struct {
 	SourceSampleRate int64       `json:"source_sample_rate,omitempty"`
 	SampleRate       int64       `json:"sample_rate,omitempty"`
 	Unavailable      bool        `json:"unavailable,omitempty"`
+	HasReports       bool        `json:"-"`
 	Uncovered        *ReviewSpan `json:"-"`
 }
 
@@ -478,7 +546,7 @@ func (c *catalogTx) measureReview(source ReviewSource, intervals *reviewInterval
 	}
 	var coveredEnd int64
 	if c.hasReviewObservations {
-		rows, err := c.Query(`SELECT start_frame, end_frame FROM review_observations
+		rows, err := c.Query(`SELECT start_frame, end_frame, withdrawn_reason IS NOT NULL FROM review_observations
 			WHERE ref = ? AND stage = ? AND digest = ? ORDER BY start_frame, end_frame`, source.Ref, source.Stage, source.Digest)
 		if err != nil {
 			return ReviewCoverage{}, err
@@ -486,8 +554,13 @@ func (c *catalogTx) measureReview(source ReviewSource, intervals *reviewInterval
 		defer rows.Close()
 		for rows.Next() {
 			var start, end int64
-			if err := rows.Scan(&start, &end); err != nil {
+			var withdrawn bool
+			if err := rows.Scan(&start, &end, &withdrawn); err != nil {
 				return ReviewCoverage{}, err
+			}
+			coverage.HasReports = true
+			if withdrawn {
+				continue
 			}
 			recordGap(coveredEnd, start)
 			if intervals != nil {

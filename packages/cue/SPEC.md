@@ -953,6 +953,24 @@ Each of these commands MUST use the project as it was when the command started r
 ### CUE-314
 When one of these commands succeeds or returns an error, it MUST leave no temporary copy of project data behind. Any copy it makes while running is readable only by the user.
 
+### CUE-315
+`review REF --withdraw OBSERVATION --reason TEXT` MUST stop that report from counting as listening. Coverage in `status`, `next`, `check`, the delivery audit and scripts is then what the remaining reports for the same audio give. If two reports overlap, the part covered by the other one still counts. `next` can lead to the interval again.
+
+### CUE-316
+`history REF` MUST keep a withdrawn report in its place with its original interval, actor and note, and add `withdrawn_reason`. Reports that count have no such field. This holds across restarts and in saved copies.
+
+### CUE-317
+Every heard report MUST have an `id` that is unique in the project and doesn't change, including reports made before this change.
+
+### CUE-318
+An unknown report, or one that belongs to another `REF`, MUST fail with `OBSERVATION_NOT_FOUND`. A blank reason fails with `WITHDRAWAL_REASON_REQUIRED`. Withdrawing a report again succeeds, changes nothing and returns the first reason. No failure changes coverage or history.
+
+### CUE-319
+Withdrawing a report MUST NOT change the content revision, a decision, an approval, an issue or any other report. The same interval can be reported again after it is heard.
+
+### CUE-320
+Help for `review` and the guidance on review pages MUST say to report only the intervals that were played and heard, that a passed check or an exported file is not evidence of listening, and how to withdraw a wrong report.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1940,3 +1958,7 @@ When one of these commands succeeds or returns an error, it MUST leave no tempor
 - render-without-blocking: render-without-blocking: Longer waits are not the fix. The time needed grows with the length of the program, and any fixed limit can be passed.
 
 - render-without-blocking: render-without-blocking: Saving a finished render still needs the catalog for a moment, like any other write.
+
+- withdraw-heard: withdraw-heard: Withdrawing works even if the audio is missing or altered, because it removes a claim and doesn't make one.
+
+- withdraw-heard: withdraw-heard: Cue still accepts a report for a whole take. It can't tell what the caller heard, and a short take is often heard in one go.

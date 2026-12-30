@@ -1064,7 +1064,7 @@ func nextRecordingReview(override string, scenes []project.SceneStatus, result *
 				result.setReviewClock(recording)
 				return
 			}
-			started = started || recording.CoveredFrames > 0
+			started = started || recording.HasReports
 			if firstGap.Uncovered == nil && recording.Uncovered != nil {
 				firstGap, firstScene = recording, scene.Ref
 			}
