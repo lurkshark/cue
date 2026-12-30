@@ -2,6 +2,8 @@ package evals_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"reflect"
 	"strconv"
 	"strings"
@@ -173,4 +175,98 @@ func Test_CUE_292_OutsideDoesNotBindVoice(t *testing.T) {
 	if row.Action != "blocked" || row.Quote != "" || !strings.Contains(row.Reason, "pilot") {
 		t.Errorf("missing permission bypassed: %+v", row)
 	}
+}
+
+func Test_CUE_309_ProviderResponseReconcilesEveryBudget(t *testing.T) {
+	f := newAuditProduction(t, "integrated-scene@2")
+	f.addScene(t, "01", "Tide", "Harbor", "The tide is turning at the harbor.", false)
+	f.approve(t, f.takeIn(t, "01", "reading", wireReferenceWAV(2*reelRate, 2800)))
+	f.publish(t, "0")
+	h := &quoteHost{root: f.root, playback: f.playbackFixture, at: f.now}
+	fundSpendProject(t, h, f.current)
+	match := outsideCharge{"openrouter", reservationGeneration, 500, "Reported before delivery"}
+	keep := []outsideCharge{{"fal", match.ID, 31, "Different provider"}, {"openrouter", "another", 12, "Different order"}}
+	for _, c := range []outsideCharge{keep[0], match, keep[1]} {
+		f.read(t, c.args()...)
+	}
+	externalBudget(t, f.read(t, "budget").body, 543)
+	cast := (&castingFixture{quoteHost: h, current: f.current}).quote(t, "opening", castingDirection)
+	wire := &wireSceneFixture{root: f.root, current: f.current, host: h}
+	body := wire.export(t, cast.Quote, "audition")[0]
+	f.current, _ = submitCompiledOpenRouterJob(t, wire, cast.recordingQuoteJob, body, openRouterRelay(t), match.ID)
+
+	budget := f.read(t, "budget")
+	hold := *cast.ReserveMicros
+	assertSpendBudget(t, budget, f.current, spendBudget{limit: spendFunds, confirmed: 43, held: hold, available: spendFunds - 43 - hold, pending: 1})
+	externalBudget(t, budget.body, 43)
+	checkBudget := func(raw []byte) {
+		t.Helper()
+		assertBillingBudgetFields(t, raw, budget.body)
+		externalBudget(t, raw, 43)
+	}
+	for _, cmd := range []string{"next", "status"} {
+		billing := editorialField[json.RawMessage](t, f.read(t, cmd).body, "billing")
+		checkBudget(editorialField[json.RawMessage](t, billing, "budget"))
+	}
+	checkBudget(authoringReports(t, h.call(t, "report(project.budget())", "run", "-"), 1)[0])
+	audit := editorialField[json.RawMessage](t, f.audit(t, false).body, "billing")
+	checkBudget(editorialField[json.RawMessage](t, audit, "budget"))
+	for _, raw := range [][]byte{f.read(t, "jobs").body, audit} {
+		if got := editorialField[[]outsideCharge](t, raw, "external_charges"); !reflect.DeepEqual(got, keep) {
+			t.Errorf("outside charges = %+v, want %+v", got, keep)
+		}
+	}
+}
+
+func Test_CUE_310_RecoveryKeepsHoldUntilLookup(t *testing.T) {
+	f := newKeptDelivery(t, reservationGeneration)
+	// Refuse the response update without waiting for the catalog lock timeout.
+	// Only the kept response will have the generation ID until recovery.
+	result := f.submit(t, func() {
+		_, err := f.db.Exec(`CREATE TRIGGER eval_refuse_generation BEFORE UPDATE ON spend_submissions
+			BEGIN SELECT RAISE(ABORT, 'catalog unavailable'); END`)
+		requireOK(t, err)
+	})
+	_, err := f.db.Exec(`DROP TRIGGER eval_refuse_generation`)
+	requireOK(t, err)
+	f.assertDeliveryFailure(t, result)
+	c := outsideCharge{"openrouter", f.generationID, 500, "Dashboard before recovery"}
+	assertLedgerSuccess(t, f.reopen(t, c.args()...), f.current)
+	externalBudget(t, f.reopen(t, "budget").body, c.Amount)
+	current, ready := f.assertRecovers(t)
+	before := settlementJobs(t, f.host, current, 1)[ready.Ref]
+	assertUnsettledCharge(t, before, f.order.grant.ReserveMicros)
+	externalBudget(t, f.reopen(t, "budget").body, 0)
+	assertLedgerSuccess(t, syncFixtureCharge(t, f.host, ready.Ref, lookupCostJSON("0.000425")), current)
+	assertSettledCharge(t, settlementJobs(t, f.host, current, 1)[ready.Ref], before, 425, 0)
+	assertSettlementBudget(t, f.host, current, 425, 0, 0, 0)
+	if rows := editorialField[[]outsideCharge](t, f.reopen(t, "jobs").body, "external_charges"); len(rows) != 0 {
+		t.Errorf("recovered order still listed outside: %+v", rows)
+	}
+}
+
+func Test_CUE_310_FalRequestKeepsHoldUntilManualCharge(t *testing.T) {
+	f := newFalQueueFixture(t, "integrated-fal@1")
+	c := outsideCharge{"fal", falQueueID, 500, "Dashboard before queue response"}
+	post := f.post(t, fmt.Sprintf(`{"request_id":%q}`, falQueueID))
+	checkReservation := post.check
+	post.check = func(req *http.Request) {
+		checkReservation(req)
+		// The invoice arrives while Cue is still waiting for the request ID.
+		assertLedgerSuccess(t, f.host.call(t, "", c.args()...), f.current)
+		externalBudget(t, f.host.call(t, "", "budget").body, c.Amount)
+		assertSettlementBudget(t, f.host, f.current, c.Amount, f.order.grant.ReserveMicros, 1, 0)
+	}
+	job := f.assertQueued(t, f.exchange(t, f.order.args(), post), "")
+	before := settlementJobs(t, f.host, f.current, 1)[job.Ref]
+	assertSameReservation(t, before.submitJobView, job)
+	assertUnsettledCharge(t, before, f.order.grant.ReserveMicros)
+	assertSettlementBudget(t, f.host, f.current, 0, f.order.grant.ReserveMicros, 1, 0)
+	externalBudget(t, f.host.call(t, "", "budget").body, 0)
+	if rows := editorialField[[]outsideCharge](t, f.host.call(t, "", "jobs").body, "external_charges"); len(rows) != 0 {
+		t.Errorf("queued request still listed outside: %+v", rows)
+	}
+	assertLedgerSuccess(t, f.host.call(t, "", "charge", job.Ref, "500", "--reason", "Final invoice"), f.current)
+	assertSettledCharge(t, settlementJobs(t, f.host, f.current, 1)[job.Ref], before, 500, 0)
+	assertSettlementBudget(t, f.host, f.current, 500, 0, 0, 0)
 }
