@@ -929,6 +929,12 @@ The guide MUST say that publishing and the producer's acceptance are separate st
 ### CUE-306
 `cue help workflows`, `cue help program` and `cue api Program` MUST each name `cue help assemble` or `cue api examples.assembly`. `cue api all` lists the example once.
 
+### CUE-307
+When a casting audition or line test asks OpenRouter for the Seed supplier `bytedance`, its quote MUST say in `guidance` that OpenRouter no longer accepts that supplier and name the strategy to use for new orders. This applies to `cast`, `test-line`, `production.quote` and `show QUOTE`. The sample can still be quoted.
+
+### CUE-308
+Every warning about the `bytedance` supplier MUST name the version 2 strategy with the same layout as the project's strategy. That is `layered-scene@2` for a layered project and `integrated-scene@2` for an integrated one, including for a custom strategy. It never names the other layout. A quote that asks for `seed` or uses fal has no such warning.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.

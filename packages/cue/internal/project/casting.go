@@ -72,10 +72,6 @@ func (v *Inspection) CompileAudition(sceneID string, source AuditionSource) (Com
 		return fail("choose a line that reads as 1–25 spoken words after pronunciation. For a reference, choose a varied 6–20 word line")
 	}
 
-	route, err := v.auditionRoute(seedAudition)
-	if err != nil {
-		return CompiledRequest{}, err
-	}
 	source.Canonical = scene.Cues[i].Text
 	prompt := fmt.Sprintf("Create one dry reading in a new original voice. Use no music, effects, or ambience. Speak only the dialogue below, once.\nVoice direction: %s\nDialogue: %s", direction, line)
 	guidance := "Generated duration can vary. A generation reference must be 2–30 seconds. Prefer a varied 6–20 word line."
@@ -88,13 +84,13 @@ func (v *Inspection) CompileAudition(sceneID string, source AuditionSource) (Com
 		Prompt: prompt, References: []CompiledReference{}, audition: &source,
 		durationMS: int64(words)*500 + 1000, guidance: guidance,
 	}
-	return request.withIdentity(auditionJob, route), nil
+	return v.compileSample(request, auditionJob, seedAudition)
 }
 
-func (v *Inspection) auditionRoute(adapter string) (strategyRoute, error) {
+func (v *Inspection) compileSample(request CompiledRequest, job, adapter string) (CompiledRequest, error) {
 	strategy, err := v.compileStrategy()
 	if err != nil && !errors.Is(err, ErrBriefMissing) {
-		return strategyRoute{}, err
+		return CompiledRequest{}, err
 	}
 	route := strategy.Performance
 	if route.Adapter != seedScene {
@@ -108,6 +104,8 @@ func (v *Inspection) auditionRoute(adapter string) (strategyRoute, error) {
 			}
 		}
 	}
+	// Only the original strategy route identifies the production layout.
+	request.guidance = strings.TrimSpace(request.guidance + " " + route.supplierWarning())
 	route.Adapter, route.Template = adapter, ""
-	return route, nil
+	return request.withIdentity(job, route), nil
 }

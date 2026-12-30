@@ -80,9 +80,14 @@ func (r strategyRoute) supplierWarning() string {
 	if r.Via != openRouter || r.Model != seedModel || r.Supplier != byteDance {
 		return ""
 	}
-	replacement := "integrated-scene@2"
-	if r.Adapter == seedSound {
+	var replacement string
+	switch r.Adapter {
+	case seedScene:
+		replacement = "integrated-scene@2"
+	case seedSound:
 		replacement = "layered-scene@2"
+	default:
+		return ""
 	}
 	return "OpenRouter no longer accepts the bytedance supplier for Seed. Use " + replacement + " for new orders."
 }
