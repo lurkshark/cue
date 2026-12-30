@@ -12,15 +12,26 @@ import (
 )
 
 const (
-	syncCostUsage    = "cue [--project DIR] sync-cost JOB"
-	syncPendingUsage = "cue [--project DIR] sync-cost --pending [--wait SECONDS]"
-	chargeUsage      = "cue [--project DIR] charge JOB MICROS --reason TEXT"
+	syncCostUsage       = "cue [--project DIR] sync-cost JOB"
+	syncPendingUsage    = "cue [--project DIR] sync-cost --pending [--wait SECONDS]"
+	externalChargeUsage = "cue [--project DIR] charge --external PROVIDER GENERATION_ID MICROS --reason TEXT"
+	chargeUsage         = "cue [--project DIR] charge JOB MICROS --reason TEXT"
 )
 
 func chargeCommand(p *project.Project, override string, args []string) (any, *commandError) {
-	micros, err := strconv.ParseUint(args[1], 10, 63)
+	micros, err := strconv.ParseUint(args[len(args)-3], 10, 63)
 	if err != nil {
 		return nil, projectCommandError(project.ErrSpendAmount)
+	}
+	if args[0] == "--external" {
+		identity, report, err := p.RecordExternalCharge(project.ExternalCharge{Provider: args[1], GenerationID: args[2], ChargeMicros: int64(micros), Reason: args[5]})
+		if err != nil {
+			return nil, projectCommandError(err)
+		}
+		return struct {
+			projectResult
+			project.ChargeReport
+		}{projectResult{identity, scopedArgs(override, "jobs")}, report}, nil
 	}
 	identity, attempt, err := p.ChargeSpendAttempt(args[0], int64(micros), args[3])
 	if err != nil {

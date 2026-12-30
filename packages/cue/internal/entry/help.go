@@ -358,7 +358,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"jobs", []string{"cue [--project DIR] jobs"},
-		"List provider attempts in this project in recorded order. Use cue show JOB to inspect the attempt, original hold, and provider request or generation ID. Settled jobs show the confirmed charge and any overrun in whole USD micros. A ready attempt links its verified recording in take. Inspect failure_code and http_status for recorded errors. When present, failure_reason is the provider’s explanation. Follow Cue’s hint for next steps.",
+		"List provider attempts in recorded order. The separate external_charges list shows reported costs for orders placed outside Cue. Use cue show JOB to inspect the attempt, original hold, and provider request or generation ID. Settled jobs show the confirmed charge and any overrun in whole USD micros. A ready attempt links its verified recording in take. Inspect failure_code and http_status for recorded errors. When present, failure_reason is the provider’s explanation. Follow Cue’s hint for next steps.",
 		[]string{"cue jobs", "cue show job:j_28"},
 	},
 	{
@@ -367,8 +367,8 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 		[]string{"cue sync-cost job:j_28", "cue sync-cost --pending", "cue sync-cost --pending --wait 4"},
 	},
 	{
-		"charge", []string{chargeUsage},
-		"Settle a fal job or a job without an OpenRouter generation ID using the verified provider charge in whole USD micros. For a job with an OpenRouter generation ID, run cue sync-cost first. If the completed lookup finds no usable cost, you can enter an independently verified charge. Use zero for a confirmed zero charge. Give a reason that identifies how you verified the amount. An identical retry reuses the recorded charge.",
+		"charge", []string{chargeUsage, externalChargeUsage},
+		"Settle a fal job or a job without an OpenRouter generation ID using the verified provider charge in whole USD micros. For a job with an OpenRouter generation ID, run cue sync-cost first. If the completed lookup finds no usable cost, you can enter an independently verified charge. Use zero for a confirmed zero charge. Give a reason that identifies how you verified the amount. An identical retry reuses the recorded charge. For an order placed outside Cue, use --external with openrouter and its generation ID or fal and its request ID. This records a reported cost offline. If Cue lost the response to its own order, settle it with cue charge JOB instead.",
 		[]string{`cue charge job:j_28 27500 --reason "Verified against the provider invoice"`},
 	},
 	{

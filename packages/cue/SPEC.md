@@ -869,6 +869,24 @@ Before any completed lookup, or when the latest one failed on authentication or 
 ### CUE-286
 When a provider rejects an order with an HTTP error, `next_args` from `submit` MUST lead to billing for that job, not to `recover`. The hint says that there is no recording to recover and that the hold stays until the charge is settled. An order with an uncertain outcome still leads to `recover`.
 
+### CUE-287
+`charge --external` MUST add the reported amount to the project's confirmed spending. It returns the recorded charge and the resulting budget, and needs no recording, quote, grant or existing budget. It contacts no provider and leaves the content revision unchanged. Zero is a valid amount.
+
+### CUE-288
+Each provider and generation ID MUST count once, across restarts and concurrent commands. Reporting it again with the same amount succeeds, adds nothing and returns the charge with its first reason. A different amount fails with `CHARGE_CONFLICT`, and the first charge stays.
+
+### CUE-289
+When the generation ID belongs to one of the project's own jobs, `charge --external` MUST fail with `CHARGE_BELONGS_TO_JOB`, name the job and record nothing. This applies whether or not that job is settled. The hint leads to that job and its normal settlement.
+
+### CUE-290
+`confirmed_micros` MUST include outside charges, and `external_micros` gives their part of it. `budget`, `next`, `status`, `project.budget()`, the delivery audit, new grants and `submit` all use this total. With a limit of 4,000,000, outside charges of 2,668,600 and one hold of 39,375, 1,292,025 is available. Outside charges have no hold and don't add to `overrun_micros`. When they pass the limit, nothing is available.
+
+### CUE-291
+`jobs` and the delivery audit MUST list each outside charge in `external_charges` with its `provider`, `generation_id`, `charge_micros` and `reason`, in the order recorded. They are not jobs, so `jobs` entries, pending counts and `sync-cost --pending` don't include them.
+
+### CUE-292
+Recording an outside charge MUST NOT create a grant, a receipt or permission for any order. Importing a take or a receipt still records no charge.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1840,3 +1858,7 @@ When a provider rejects an order with an HTTP error, `next_args` from `submit` M
 - voice-limits-first: voice-limits-first: The limits come from `providers`, so `cue` has no copy of them.
 
 - settle-after-lookup: settle-after-lookup: Billing guidance and `charge` use the same retained lookup result, so Cue offers `charge` exactly when it would accept one.
+
+- outside-charges: outside-charges: The amount is what the caller reports after checking with the provider. Cue does not look it up.
+
+- outside-charges: outside-charges: A saved copy doesn't inherit outside charges, just as it doesn't inherit other spending.

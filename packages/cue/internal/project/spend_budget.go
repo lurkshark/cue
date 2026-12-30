@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS spend_attempts (
 ) STRICT;`
 
 type SpendBudget struct {
+	ExternalMicros     int64 `json:"external_micros"`
+	HasExternalCharges bool  `json:"-"`
 	LimitMicros        int64 `json:"limit_micros"`
 	ConfirmedMicros    int64 `json:"confirmed_micros"`
 	HeldMicros         int64 `json:"held_micros"`
@@ -111,6 +113,10 @@ func (tx *catalogTx) spendBudget() (SpendBudget, error) {
 	if err != nil {
 		return SpendBudget{}, err
 	}
+	if err := tx.QueryRow(`SELECT COALESCE(SUM(charge_micros),0), COUNT(*)>0 FROM spend_external_charges WHERE project_id=?`, tx.projectID).Scan(&budget.ExternalMicros, &budget.HasExternalCharges); err != nil {
+		return SpendBudget{}, err
+	}
+	budget.ConfirmedMicros += budget.ExternalMicros
 	// Floor after each deduction so the sum of charges and holds cannot overflow.
 	budget.AvailableMicros = max(0, max(0, budget.LimitMicros-budget.ConfirmedMicros)-budget.HeldMicros)
 	return budget, nil
@@ -162,20 +168,27 @@ func (tx *catalogTx) spendAttemptQuery() string {
 		attempts + ` LEFT JOIN spend_submission_failures f ON f.ref = s.ref`
 }
 
-func (p *Project) SpendAttempts() (Identity, []SpendAttempt, error) {
+func (p *Project) SpendLedger(includeExternal bool) (Identity, []SpendAttempt, []ExternalCharge, error) {
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
-		return Identity{}, nil, err
+		return Identity{}, nil, nil, err
 	}
 	if tx != nil {
 		defer tx.close()
 	}
 	identity, err := tx.identity(p.initial)
 	if err != nil {
-		return Identity{}, nil, err
+		return Identity{}, nil, nil, err
 	}
 	attempts, err := tx.spendAttempts()
-	return identity, attempts, err
+	if err != nil {
+		return Identity{}, nil, nil, err
+	}
+	if !includeExternal {
+		return identity, attempts, nil, nil
+	}
+	external, err := tx.externalCharges()
+	return identity, attempts, external, err
 }
 
 func (tx *catalogTx) spendAttempts() ([]SpendAttempt, error) {

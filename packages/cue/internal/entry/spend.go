@@ -104,7 +104,7 @@ func parseGrantTerms(args []string) (project.GrantTerms, *commandError) {
 }
 
 func spendJobsCommand(p *project.Project) (any, *commandError) {
-	identity, jobs, err := p.SpendAttempts()
+	identity, jobs, external, err := p.SpendLedger(true)
 	if err != nil {
 		return nil, projectCommandError(err)
 	}
@@ -114,6 +114,7 @@ func spendJobsCommand(p *project.Project) (any, *commandError) {
 	}
 	return struct {
 		projectResult
-		Jobs []project.SpendAttempt `json:"jobs"`
-	}{projectResult{identity, next}, jobs}, nil
+		Jobs            []project.SpendAttempt   `json:"jobs"`
+		ExternalCharges []project.ExternalCharge `json:"external_charges"`
+	}{projectResult{identity, next}, jobs, external}, nil
 }

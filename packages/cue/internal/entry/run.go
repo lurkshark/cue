@@ -211,7 +211,7 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 			return nil, &commandError{Code: "USAGE", Message: "Recover requires one provider job reference.", Hint: recoverUsage}
 		}
 		if args[0] == "charge" {
-			return nil, &commandError{Code: "USAGE", Message: "Charge requires a provider job, an amount, and a verification reason.", Hint: chargeUsage}
+			return nil, &commandError{Code: "USAGE", Message: "Charge requires a job or outside order, an amount, and a verification reason.", Hint: chargeUsage + " or " + externalChargeUsage}
 		}
 		return nil, usageError()
 	}
@@ -321,7 +321,7 @@ func validProjectArgs(args []string) bool {
 	case "recover":
 		return len(args) == 2 && strings.HasPrefix(args[1], project.JobPrefix)
 	case "charge":
-		return len(args) == 5 && strings.HasPrefix(args[1], project.JobPrefix) && args[3] == "--reason"
+		return len(args) == 5 && strings.HasPrefix(args[1], project.JobPrefix) && args[3] == "--reason" || len(args) == 7 && args[1] == "--external" && args[5] == "--reason"
 	case "budget":
 		return len(args) == 1 || len(args) == 3 && args[1] == "--set"
 	case "cache":
@@ -1286,6 +1286,13 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "QUOTE_NOT_FOUND", Message: message, Hint: "Use a quote issued in this project or run cue estimate SCENE, cue cast, or cue test-line."}
 	case errors.Is(err, project.ErrSpendAmount):
 		return &commandError{Code: "INVALID_SPEND_AMOUNT", Message: message, Hint: "Use a whole number from 0 through 9223372036854775807."}
+	case errors.Is(err, project.ErrExternalOrder):
+		return &commandError{Code: "INVALID_EXTERNAL_ORDER", Message: message, Hint: externalChargeUsage}
+	case errors.Is(err, project.ErrExternalConflict):
+		return &commandError{Code: "CHARGE_CONFLICT", Message: message, Hint: "Inspect external_charges in cue jobs and verify the provider invoice."}
+	case errors.Is(err, project.ErrChargeBelongsToJob):
+		problem, _ := errors.AsType[*project.SceneProblem](err)
+		return &commandError{Code: "CHARGE_BELONGS_TO_JOB", Message: message, Hint: "Inspect cue show " + problem.Subject + " and follow its sync-cost or charge guidance."}
 	case errors.Is(err, project.ErrChargeReason):
 		return &commandError{Code: "CHARGE_REASON_REQUIRED", Message: message, Hint: "Pass --reason TEXT describing how you verified the actual provider charge."}
 	case errors.Is(err, project.ErrChargeConflict):

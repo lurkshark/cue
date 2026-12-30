@@ -125,7 +125,7 @@ func bindResumeRead(root string, id project.Identity, args []string) []string {
 }
 
 func productionBilling(root string, budget project.SpendBudget, jobs []project.SpendAttempt) *billingHandoff {
-	if budget.LimitMicros == 0 && len(jobs) == 0 {
+	if budget.LimitMicros == 0 && len(jobs) == 0 && !budget.HasExternalCharges {
 		return nil
 	}
 	return &billingHandoff{budget, cliargs.BillingJobs(root, jobs)}

@@ -69,8 +69,9 @@ type auditIssue struct {
 }
 
 type auditBilling struct {
-	Budget SpendBudget `json:"budget"`
-	Jobs   []auditJob  `json:"jobs"`
+	ExternalCharges []ExternalCharge `json:"external_charges"`
+	Budget          SpendBudget      `json:"budget"`
+	Jobs            []auditJob       `json:"jobs"`
 }
 
 type auditJob struct {
@@ -323,7 +324,11 @@ func (a *DeliveryAudit) bills(v *Inspection) error {
 	if err != nil {
 		return err
 	}
-	a.Billing = auditBilling{budget, make([]auditJob, 0, len(jobs))}
+	external, err := v.tx.externalCharges()
+	if err != nil {
+		return err
+	}
+	a.Billing = auditBilling{ExternalCharges: external, Budget: budget, Jobs: make([]auditJob, 0, len(jobs))}
 	for _, job := range jobs {
 		state := "pending"
 		switch {

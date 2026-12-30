@@ -15,7 +15,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-const catalogVersion = 3
+const catalogVersion = 4
 
 var (
 	ErrCatalogTooNew   = errors.New("project catalog is too new")
@@ -167,7 +167,7 @@ func (c *catalogTx) installCatalogSchema() error {
 		editSchema, proposalSchema, proposalReceiptsSchema, soundSchema, placementMixSchema, takeMarkSchema,
 		recipeSchema, recordingQuoteSchema, pronunciationNoteSchema, retainedAuditionSchema,
 		mixArtifactSchema, programRenderSchema, programEditHistorySchema, programRepairSchema, deliverySchema, storageMembersSchema,
-		spendLedgerSchema, spendSubmissionSchema, spendDeliverySchema, spendFalQueueSchema,
+		spendLedgerSchema, externalChargeSchema, spendSubmissionSchema, spendDeliverySchema, spendFalQueueSchema,
 		providerRecordingSchema, manualChargeSchema, unusableCostSchema, recordedDeliverySchema,
 	} {
 		if _, err := c.ExecContext(c.ctx, schema); err != nil {
