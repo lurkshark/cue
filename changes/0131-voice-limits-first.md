@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261229T235552-8e31c27a21a2cc5938931627
 ---
 
 ## Motivation
@@ -14,22 +16,22 @@ A producer can write and cast a scene with four voices, get a quote for it and a
 
 ## Added
 
-### new:voice-limit-estimate
+### CUE-277
 When an integrated scene has more speaking voices than its provider accepts, `estimate SCENE` and `production.quote` MUST report the job as `blocked`, issue no quote and leave the job out of the new totals. The reason names the provider, its limit, the number of speaking voices and each voice. `estimate SCENE` does this before any reference is attached.
 
-### new:voice-limit-forecast
+### CUE-278
 `estimate --script` MUST list every such scene in `blocked_scenes` with the same facts, count its job as unknown and withhold the total. Drafts are included.
 
-### new:voice-limit-count
+### CUE-279
 The count MUST include each speaking voice once, however many lines it has. The limit is three for Seed on OpenRouter and six for Seed on fal. Layered dialogue has no such limit. Cue never drops, merges or reorders voices to fit.
 
-### new:voice-limit-existing-work
+### CUE-280
 The limit MUST NOT hide work that already exists. A job with a matching recording is still reused, and one with an unsettled order is still `pending`. `plan`, `prompts` and `compile` without `--wire` still work for the scene.
 
-### new:voice-limit-submit
+### CUE-281
 Submitting a quote issued before this check MUST fail with `INVALID_WIRE_REFERENCES`, without a request or a hold. `compile --wire` returns the same error. Its message and hint give the limit of the provider in use and suggest splitting the scene or choosing another strategy.
 
-### new:voice-limit-visible
+### CUE-282
 The `reference_requirements` text of every built-in integrated strategy MUST state how many speaking voices one scene can have.
 
 ## Modified
@@ -50,3 +52,7 @@ Issue #24, and the useful part of #31. Needs `MaxReferences` from the `providers
 `ErrWireReferences` in `project/wire_job.go` and its hint in `entry/run.go` mention only fal.
 
 A prototype that also checked reference length in the estimate broke the CUE-202 eval that quotes a reference one frame too short. That is why the estimate checks only the count.
+## Provenance
+
+- evals 2026-12-30T00:01:09.502958122Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1642 failing=6 passing=1636
+
