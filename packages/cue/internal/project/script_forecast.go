@@ -97,17 +97,27 @@ func (v *Inspection) ScriptForecast() (ScriptForecast, error) {
 	return report, nil
 }
 
-func (v *Inspection) forecastScene(report *ScriptForecast, scene Scene, strategy Strategy, readings readingMatcher) error {
-	row := scriptForecastScene{Scene: scene.Ref, Draft: scene.Draft, Jobs: []scriptForecastJob{}}
-	performance, err := v.forecastPerformance(scene, strategy.Performance, readings)
-	if err := report.addForecastJob(&row, performanceJob, performance, err); err != nil {
-		return err
-	}
+func (scene Scene) speakingVoices() []string {
 	var voices []string
 	for _, cue := range scene.Cues {
 		if cue.Kind == "dialogue" && cue.Voice != "" && !slices.Contains(voices, cue.Voice) {
 			voices = append(voices, cue.Voice)
 		}
+	}
+	return voices
+}
+
+func (v *Inspection) forecastScene(report *ScriptForecast, scene Scene, strategy Strategy, readings readingMatcher) error {
+	row := scriptForecastScene{Scene: scene.Ref, Draft: scene.Draft, Jobs: []scriptForecastJob{}}
+	performance, err := v.forecastPerformance(scene, strategy.Performance, readings)
+	voices := scene.speakingVoices()
+	if reason := strategy.Performance.voiceBlocker(voices); reason != "" {
+		err = sceneProblem(ErrSeedDirection, scene.Ref, reason)
+	}
+	if err := report.addForecastJob(&row, performanceJob, performance, err); err != nil {
+		return err
+	}
+	for _, cue := range scene.Cues {
 		if strategy.soundRoute(cue.Kind).Adapter != seedSound {
 			continue
 		}

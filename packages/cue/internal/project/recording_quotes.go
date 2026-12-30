@@ -80,6 +80,9 @@ func (v *Inspection) EstimateRecordings(id string, now time.Time, unknownRate bo
 	if blocker != nil {
 		performance.Guidance = strategy.Performance.supplierWarning()
 		performance.Action, performance.Reason = "blocked", blocker.Error()
+		if reason := strategy.Performance.voiceBlocker(scene.Scene.speakingVoices()); reason != "" {
+			performance.Reason = reason
+		}
 		price, priceErr := v.forecastPerformance(scene.Scene, strategy.Performance, readings)
 		performance.setPrice(price, priceErr)
 		estimate.Jobs = append(estimate.Jobs, performance)
@@ -120,14 +123,8 @@ func (v *Inspection) EstimateRecordings(id string, now time.Time, unknownRate bo
 					return RecordingEstimate{}, nil, err
 				}
 			}
-			if row.Action != "reuse" {
-				attempt, err := v.blockingRequestAttempt(request.Via, request.RequestDigest)
-				if err != nil {
-					return RecordingEstimate{}, nil, err
-				}
-				if attempt.Ref != "" && attempt.Status != "ready" && attempt.Take == "" {
-					row.Action, row.Attempt = "pending", attempt.Ref
-				}
+			if err := v.checkOrderAvailability(request, &row); err != nil {
+				return RecordingEstimate{}, nil, err
 			}
 			if row.Action == "record" {
 				if unknownRate {
@@ -164,6 +161,7 @@ func (v *Inspection) PrepareRecordingQuote(id string, request CompiledRequest, o
 		return RecordingQuote{}, err
 	}
 	if !matches {
+		row.checkVoiceLimit(request.route)
 		row.Applicability = "preview_only"
 		if request.audition != nil {
 			row.Guidance = strings.TrimSpace(row.Guidance + " Commit the intended line and direction, then prepare a new audition quote.")
@@ -185,7 +183,10 @@ func (v *Inspection) PrepareRecordingQuote(id string, request CompiledRequest, o
 	if err := v.checkQuoteReuse(id, request, selections[id], make(map[string]string), &row, options); err != nil {
 		return RecordingQuote{}, err
 	}
-	if row.Action == "reuse" {
+	if err := v.checkOrderAvailability(request, &row); err != nil {
+		return RecordingQuote{}, err
+	}
+	if row.Action != "record" {
 		return RecordingQuote{summary: row}, nil
 	}
 	return v.freezeRecordingQuote(id, request, row, now)
@@ -214,6 +215,36 @@ func (row *RecordingQuoteSummary) setPrice(price scriptForecastJob, err error) {
 	row.Basis, row.DurationMS, row.UTF8Bytes = price.Basis, price.DurationMS, price.UTF8Bytes
 	if err == nil {
 		row.EstimateMicros, row.ReserveMicros = &price.EstimateMicros, &price.ReserveMicros
+	}
+}
+
+// A limit on new orders must not hide an existing take or an outstanding request.
+func (v *Inspection) checkOrderAvailability(request CompiledRequest, row *RecordingQuoteSummary) error {
+	if row.Action == "reuse" {
+		return nil
+	}
+	attempt, err := v.blockingRequestAttempt(request.Via, request.RequestDigest)
+	if err != nil {
+		return err
+	}
+	if attempt.Ref != "" && attempt.Status != "ready" && attempt.Take == "" {
+		row.Action, row.Attempt = "pending", attempt.Ref
+	} else {
+		row.checkVoiceLimit(request.route)
+	}
+	return nil
+}
+
+func (row *RecordingQuoteSummary) checkVoiceLimit(route strategyRoute) {
+	if route.Adapter != seedScene {
+		return
+	}
+	voices := make([]string, len(row.References))
+	for i, ref := range row.References {
+		voices[i] = ref.Voice
+	}
+	if reason := route.voiceBlocker(voices); reason != "" {
+		row.Action, row.Reason = "blocked", reason
 	}
 }
 

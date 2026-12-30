@@ -839,6 +839,24 @@ The job MUST keep that reason across restarts and after its charge is settled. `
 ### CUE-276
 When there is no reason, Cue MUST leave `failure_reason` out. This includes failed jobs from before this change, which stay readable with their other details.
 
+### CUE-277
+When an integrated scene has more speaking voices than its provider accepts, `estimate SCENE` and `production.quote` MUST report the job as `blocked`, issue no quote and leave the job out of the new totals. The reason names the provider, its limit, the number of speaking voices and each voice. `estimate SCENE` does this before any reference is attached.
+
+### CUE-278
+`estimate --script` MUST list every such scene in `blocked_scenes` with the same facts, count its job as unknown and withhold the total. Drafts are included.
+
+### CUE-279
+The count MUST include each speaking voice once, however many lines it has. The limit is three for Seed on OpenRouter and six for Seed on fal. Layered dialogue has no such limit. Cue never drops, merges or reorders voices to fit.
+
+### CUE-280
+The limit MUST NOT hide work that already exists. A job with a matching recording is still reused, and one with an unsettled order is still `pending`. `plan`, `prompts` and `compile` without `--wire` still work for the scene.
+
+### CUE-281
+Submitting a quote issued before this check MUST fail with `INVALID_WIRE_REFERENCES`, without a request or a hold. `compile --wire` returns the same error. Its message and hint give the limit of the provider in use and suggest splitting the scene or choosing another strategy.
+
+### CUE-282
+The `reference_requirements` text of every built-in integrated strategy MUST state how many speaking voices one scene can have.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1804,3 +1822,7 @@ When there is no reason, Cue MUST leave `failure_reason` out. This includes fail
 - current-seed-supplier: current-seed-supplier: Cue warns about a version 1 Seed quote and does not block it. Cue cannot check offline whether OpenRouter would accept the order.
 
 - provider-reasons: provider-reasons: `failure_reason` is the provider's text, not advice from Cue. Help for `jobs` says so.
+
+- voice-limits-first: voice-limits-first: The estimate checks the number of voices only. The length and size of a fal reference are still checked by `compile --wire` and `submit`, which refuse them without a request or a hold.
+
+- voice-limits-first: voice-limits-first: The limits come from `providers`, so `cue` has no copy of them.

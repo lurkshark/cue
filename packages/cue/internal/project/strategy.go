@@ -90,7 +90,7 @@ func (r strategyRoute) supplierWarning() string {
 func integratedPreset(id, via, model, supplier string) Strategy {
 	references := "Use a permitted WAV generation reference for each speaking voice in cast order."
 	if via == fal {
-		references += " Supply up to six clips, each 2–30 seconds and at most 15 MB."
+		references += " Supply clips of 2–30 seconds and at most 15 MB."
 	}
 	s := Strategy{
 		StrategySummary: StrategySummary{
@@ -106,6 +106,7 @@ func integratedPreset(id, via, model, supplier string) Strategy {
 			Template: "Cast and references:\n{{cast}}\nTimed sound cues:\n{{sounds}}\nScene direction:\n{{notes}}",
 		},
 	}
+	s.ReferenceRequirements += " " + s.Performance.voiceLimit()
 	s.Limitations = strings.TrimSpace(s.Limitations + " " + s.Performance.supplierWarning())
 	return s
 }
