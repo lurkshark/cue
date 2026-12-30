@@ -914,6 +914,21 @@ Root help MUST include `automation` before its list of commands. It tells someon
 ### CUE-301
 Its `examples` MUST include a complete read-only query over all scenes, the commands that list script operations and ready-made examples, and one run of a built-in recipe. The query works as written in any project. The reference commands work outside a project.
 
+### CUE-302
+`examples.assembly` MUST contain one script that cuts scene `01` and joins the cut with a fade, lowers the level of scene `02`, places the sound `bell` twice in the program with one strike running across the change from scene `01` to `02`, and masters the program to a loudness target and true peak limit. It auditions the cut before and after, and the bell across the chapter change. It says what synthetic recordings it needs.
+
+### CUE-303
+`cue help assemble` MUST list, in order, the commands to preview the script, apply it, check the program with the same loudness and true peak settings, render it, export the WAV and check the saved master with a cold audit. In a project with the documented recordings, each command works when the exported reference and file path are filled in. No step needs a provider, a key, a grant or an approval.
+
+### CUE-304
+The master that the preview reports, the checked program, the render and the exported WAV MUST have the same digest. Applying the script again under a new key changes nothing. The original takes and their selection stay as they were.
+
+### CUE-305
+The guide MUST say that publishing and the producer's acceptance are separate steps that it doesn't perform. It also explains that lowering speech or music separately needs a layered scene, because an integrated recording is a single mix.
+
+### CUE-306
+`cue help workflows`, `cue help program` and `cue api Program` MUST each name `cue help assemble` or `cue api examples.assembly`. `cue api all` lists the example once.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1893,3 +1908,5 @@ Its `examples` MUST include a complete read-only query over all scenes, the comm
 - short-next-approvals: short-next-approvals: This changes the default output of `next` instead of adding a compact option, because an agent that doesn't know about the option would keep cutting the output.
 
 - export-take: export-take: Cue does not convert the recording or change the file extension. `format` says whether the file is `wav` or `mp3`.
+
+- assembly-walkthrough: assembly-walkthrough: The guide places the bell by its time in the program, worked out from the length of scene `01`. This needs no digest pins. The script starts from the original takes, so it can be repeated.

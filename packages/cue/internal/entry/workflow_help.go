@@ -12,6 +12,7 @@ For paired timing, use cue review with both raw positions in milliseconds. Pass 
 Before revising direction for a retake, name the current performance with cue takes --keep. Use cue takes 01 --compare before-retake to hear it later.
 When you hear a defect, follow issue_report.issue_args from playback. Reopen the report with cue issues ID, compare remedies, and record the choice with cue decide issue:ID. Pass the returned issue_version with --revision.
 For a correction, use cue api examples.repair for a private audition and cue proposals for saved comparisons. Audition the chosen repair in context and record the outcome with cue verify.
+Follow cue help assemble to edit two scenes, place a bell across the chapter change and verify the finished WAV.
 For layered assembly, use cue suggest to draft a mix, then cue mix-check and cue audition with the saved draft. Check the assembled program before rendering.
 For publication, get the master ref from cue render program. After issue verification and scene approvals, pass that ref to cue publish. Use cue help publish for the command shape.
 For billing recovery, inspect cue jobs and cue budget. Use the retained job ref with cue recover for interrupted local delivery. Reconcile an unsettled OpenRouter job with cue sync-cost, or use cue charge after verifying the provider's actual charge when manual settlement is required.
@@ -32,5 +33,24 @@ A separate approval records who accepted the result and ties that decision to th
 		"cue program --check",
 		"cue jobs",
 		"cue budget",
+	},
+}
+
+var assemblyHelp = helpEntry{
+	Topic: "assemble",
+	Usage: []string{"cue help assemble"},
+	Description: `Use a fresh integrated practice project with ready scenes 01 and 02 in that order and no chapter gap. Select a synthetic performance WAV at least three seconds long in each scene. Save a 320 ms synthetic strike with cue sound bell bell.wav. Use steady, audible recordings with some headroom.
+
+Run cue api examples.assembly and save the decoded stdin string from its example as assembly.star. Preview the script and listen to the three windows. The first two compare a 200 ms cut with the original. A 10 ms crossfade joins the cut. The third lets you hear the second bell carry into scene 02, which plays 2 dB quieter. An integrated recording is a single mix. To lower speech or music separately, use a layered scene.
+
+Applying replaces the two scene edits and program placements. Check and render at -16 LUFS with a -1 dBTP ceiling. Replace <render-ref> with the ref from render and <output.wav> with a fresh path. Compare the preview's master digest with the check, render and exported file. The cold audit rebuilds the saved master independently. This walkthrough does not publish the program or record the producer's acceptance. Those are separate decisions.`,
+	Examples: []string{
+		"cue api examples.assembly",
+		"cue run assembly.star",
+		`cue run --apply --key assemble-01 --reason "Join the cut and carry the bell into scene 02" assembly.star`,
+		"cue check program --loudness -16 --true-peak -1",
+		"cue render program --loudness -16 --true-peak -1",
+		`cue export "<render-ref>" "<output.wav>"`,
+		"cue check program --audit --cold",
 	},
 }

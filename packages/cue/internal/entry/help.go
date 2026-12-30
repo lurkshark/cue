@@ -32,6 +32,7 @@ var helpEntries = []helpEntry{
 		[]string{`{"mcpServers":{"cue":{"command":"cue","args":["mcp"]}}}`, `{"args":["listen","take:01","--stereo"]}`},
 	},
 	workflowHelp,
+	assemblyHelp,
 	{
 		"help", []string{"cue help [TOPIC]", "cue COMMAND --help", "cue --help"},
 		"Read workflow help from any directory. Use a command name or an import topic.",
@@ -220,7 +221,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"program", []string{"cue [--project DIR] program [--check] [PLAN]"},
-		"Assemble verified active scene mixes using the saved program edit. Use cue api Program to learn how to reorder chapters, pin timed overrides, overlap transitions, and place program sounds. Use --check to return the WAV digest, peak, loudness, duration, and half-open chapter frame ranges without saving a render. Use cue check program to specify a master gain, sample peak ceiling, or loudness target. An optional caller-relative or absolute JSON plan sets gap_ms between chapters and gap_before_ms overrides keyed by bare scene ID. Gaps use nonnegative whole milliseconds. A gap-only plan defaults to zero, and only a chapter override inserts silence before the first chapter. Render to keep exportable 48 kHz stereo WAVs for the program and each chapter. Checks and renders report dry cache activity and reused and recomputed frame ranges. Set CUE_NO_CACHE=1 to bypass the render cache. Use cue show program to recall the latest render, its saved input revision, and whether its assembly inputs have changed.",
+		"Assemble verified active scene mixes using the saved program edit. See cue help assemble for a walkthrough from a scene cut to an exported master. Use cue api Program to learn how to reorder chapters, pin timed overrides, overlap transitions, and place program sounds. Use --check to return the WAV digest, peak, loudness, duration, and half-open chapter frame ranges without saving a render. Use cue check program to specify a master gain, sample peak ceiling, or loudness target. An optional caller-relative or absolute JSON plan sets gap_ms between chapters and gap_before_ms overrides keyed by bare scene ID. Gaps use nonnegative whole milliseconds. A gap-only plan defaults to zero, and only a chapter override inserts silence before the first chapter. Render to keep exportable 48 kHz stereo WAVs for the program and each chapter. Checks and renders report dry cache activity and reused and recomputed frame ranges. Set CUE_NO_CACHE=1 to bypass the render cache. Use cue show program to recall the latest render, its saved input revision, and whether its assembly inputs have changed.",
 		[]string{"cue program --check", "cue program transitions.json", `Plan JSON {"gap_ms": 160, "gap_before_ms": {"01": 50, "02": 0}}`},
 	},
 	{
