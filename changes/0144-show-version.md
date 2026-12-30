@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261230T231942-3619a96cfaa1e14276e08913
 ---
 
@@ -61,7 +61,11 @@ The focused fail-first run used `env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLE
 - CUE-328 failed because root help omitted `version` and command and topic help reported an unknown topic.
 
 Implementation can add version reporting in `packages/cue/internal/entry/version.go`, dispatch and validate arguments in `packages/cue/internal/entry/run.go`, and register topic guidance in `packages/cue/internal/entry/help.go`. These files are in the disposable implementation zone.
+## Audit
+
+No findings; checked CUE-325, CUE-326, CUE-327, CUE-328
 ## Provenance
 
 - evals 2026-12-30T23:27:11.549975553Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1733 failing=11 passing=1722
+- audit 2026-12-30T23:27:34.987188402Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
