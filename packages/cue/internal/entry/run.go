@@ -926,6 +926,7 @@ func productionDelivery(root string, state project.Production) deliveryHandoff {
 }
 
 type intakeResult struct {
+	ApprovalSummary *approvalSummary `json:"approval_summary,omitempty"`
 	project.Identity
 	project.EditorialPolicy
 	productionStep

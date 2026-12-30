@@ -77,7 +77,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"next", []string{"cue [--project DIR] next"},
-		"Resume one action at a time. Cue leads with outstanding charges and interrupted orders, then producer authority, comparisons or verification, production work, and approvals. A playable master stays available in delivery.listen_args, with changed chapters identified when the delivery is stale. Run next_args as arguments to cue after replacing any indicated placeholders. A read action includes its project and expected revision. Keep those arguments together and rerun cue next if the revision conflicts. Use cue status for the full roster and billing ledger, cue context SCENE for missing inputs and decisions, and cue review REF to resume listening on the indicated clock. Follow learn for help with the current action.",
+		"Resume one action at a time. Cue leads with outstanding charges and interrupted orders, then producer authority, comparisons or verification, production work, and approvals. A playable master stays available in delivery.listen_args, with changed chapters identified when the delivery is stale. Run next_args as arguments to cue after replacing any indicated placeholders. A read action includes its project and expected revision. Keep those arguments together and rerun cue next if the revision conflicts. Next shows up to ten approvals. Follow approval_summary.show_args for omitted entries. Use cue status for the full roster and billing ledger, cue context SCENE for missing inputs and decisions, and cue review REF to resume listening on the indicated clock. Follow learn for help with the current action.",
 		[]string{"cue next", "cue --project ./production next"},
 	},
 	{

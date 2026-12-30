@@ -887,6 +887,18 @@ When the generation ID belongs to one of the project's own jobs, `charge --exter
 ### CUE-292
 Recording an outside charge MUST NOT create a grant, a receipt or permission for any order. Importing a take or a receipt still records no charge.
 
+### CUE-293
+When there are more than 10 approvals, `next` MUST return 10 of them in `approvals`. With 10 or fewer, it returns all of them in the same order as `status`. Each entry has the same fields as in `status`.
+
+### CUE-294
+When there are approvals, `approval_summary` MUST give their `total`, how many were `omitted`, and the number in each state under `states`. The counts cover the full list. When any are omitted, `show_args` is a command that returns the full list for the same project.
+
+### CUE-295
+When `next` leaves approvals out, it MUST choose in this order: the one its own `next_args` leads to, requested revisions, approvals that have gone stale, pending ones that can be decided now, pending ones that are blocked, then approved ones. Within each group they keep the order from `status`.
+
+### CUE-296
+Leaving approvals out MUST NOT change anything else in `next`, including `next_args`, `actor`, `reason`, `open_categories`, billing, open issues and the playable delivery.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1862,3 +1874,5 @@ Recording an outside charge MUST NOT create a grant, a receipt or permission for
 - outside-charges: outside-charges: The amount is what the caller reports after checking with the provider. Cue does not look it up.
 
 - outside-charges: outside-charges: A saved copy doesn't inherit outside charges, just as it doesn't inherit other spending.
+
+- short-next-approvals: short-next-approvals: This changes the default output of `next` instead of adding a compact option, because an agent that doesn't know about the option would keep cutting the output.

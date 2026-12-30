@@ -19,7 +19,6 @@ func resumeProduction(override, root string, state project.Production) intakeRes
 	result := nextIntake(override, state)
 	result.deliveryHandoff = productionDelivery(root, state)
 	result.Billing = productionBilling(root, state.Budget, state.SpendAttempts)
-	result.Approvals = state.Approvals
 	result.OpenIssues = openIssueSummaries(state.OpenIssues)
 	result.IssueOutcomes = state.IssueOutcomes
 	result.PendingChoices = state.PendingChoices
@@ -78,6 +77,7 @@ func resumeProduction(override, root string, state project.Production) intakeRes
 		}
 		break
 	}
+	result.summarizeApprovals(root, state.Approvals)
 	return result
 }
 
@@ -340,4 +340,52 @@ func sceneContextHelp(scene project.SceneContext) []string {
 		}
 	}
 	return learn
+}
+
+type approvalSummary struct {
+	Total    int            `json:"total"`
+	Omitted  int            `json:"omitted"`
+	States   map[string]int `json:"states"`
+	ShowArgs []string       `json:"show_args,omitempty"`
+}
+
+// Choose the action from the complete roster before shortening the handoff.
+func (r *intakeResult) summarizeApprovals(root string, all []project.ApprovalStatus) {
+	const limit = 10
+	if len(all) == 0 {
+		return
+	}
+	summary := &approvalSummary{Total: len(all), Omitted: max(0, len(all)-limit), States: make(map[string]int)}
+	r.ApprovalSummary = summary
+	for _, a := range all {
+		summary.States[a.State]++
+	}
+	if summary.Omitted == 0 {
+		r.Approvals = all
+		return
+	}
+	summary.ShowArgs = bindResumeRead(root, r.Identity, []string{"status"})
+	// Retain status order within each priority. No group needs more than ten entries.
+	var groups [6][]project.ApprovalStatus
+	for _, a := range all {
+		var rank int
+		switch {
+		case slices.Contains(r.NextArgs, a.Target):
+			rank = 0
+		case a.State == project.ApprovalRevisionRequested:
+			rank = 1
+		case a.State == project.ApprovalStale:
+			rank = 2
+		case a.State == project.ApprovalPending && len(a.Blockers) == 0:
+			rank = 3
+		case a.State == project.ApprovalPending:
+			rank = 4
+		default:
+			rank = 5
+		}
+		if len(groups[rank]) < limit {
+			groups[rank] = append(groups[rank], a)
+		}
+	}
+	r.Approvals = slices.Concat(groups[:]...)[:limit]
 }
