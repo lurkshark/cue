@@ -941,6 +941,18 @@ When a job gets a generation ID or fal request ID that was already reported as a
 ### CUE-310
 A reported outside amount MUST NOT settle the job or change its hold. The job is settled in the usual way, through `sync-cost` or `charge JOB`. Its own charge is then the only one counted, even if the amount differs from the one reported.
 
+### CUE-311
+While one of these commands decodes, mixes, masters or measures audio, other commands MUST be able to read and change the project without waiting for that audio work. They return the same results as when nothing else is running.
+
+### CUE-312
+A recording that a provider delivers during that work MUST be saved with the job as usual. The submission succeeds with one request and one hold, and needs no `recover`.
+
+### CUE-313
+Each of these commands MUST use the project as it was when the command started reading. Its `revision`, inputs, audio and findings all describe that revision, even if another command commits a change before it finishes. A render that finishes after such a change is saved, and is reported as stale by the same rules as any older render.
+
+### CUE-314
+When one of these commands succeeds or returns an error, it MUST leave no temporary copy of project data behind. Any copy it makes while running is readable only by the user.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1924,3 +1936,7 @@ A reported outside amount MUST NOT settle the job or change its hold. The job is
 - assembly-walkthrough: assembly-walkthrough: The guide places the bell by its time in the program, worked out from the length of scene `01`. This needs no digest pins. The script starts from the original takes, so it can be repeated.
 
 - job-owns-charge: The job's own record wins because it has the hold, the request and a cost that Cue can look up. The outside amount is only what the caller reported.
+
+- render-without-blocking: render-without-blocking: Longer waits are not the fix. The time needed grows with the length of the program, and any fixed limit can be passed.
+
+- render-without-blocking: render-without-blocking: Saving a finished render still needs the catalog for a moment, like any other write.

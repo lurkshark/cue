@@ -6,7 +6,7 @@ import (
 )
 
 // The receipt names the saved artifacts. SelectedTakes and Approvals describe
-// the live project at the same read transaction as the optional cold render.
+// the project at the same starting snapshot as the optional cold render.
 type DeliveryAudit struct {
 	Master     auditMaster     `json:"master"`
 	Chapters   []auditChapter  `json:"chapters"`
@@ -85,11 +85,12 @@ func (a *DeliveryAudit) finding(code, target, hint string) {
 
 func (p *Project) AuditDelivery(cold bool) (Identity, DeliveryAudit, error) {
 	a := DeliveryAudit{Findings: []AuditFinding{}, OpenIssues: []auditIssue{}, Repairs: []auditIssue{}}
-	v, err := p.Inspect(context.Background())
+	snapshot, err := p.inspectProgram(context.Background())
 	if err != nil {
 		return Identity{}, a, err
 	}
-	defer v.Close()
+	defer snapshot.Close()
+	v := snapshot.Inspection
 	saved, err := v.tx.latestProgramRender()
 	if err != nil {
 		return v.Identity, a, err
