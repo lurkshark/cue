@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -178,6 +179,13 @@ func Test_CUE_323_CaseVariantsLeaveExactMatchesEditsAndRequestsAlone(t *testing.
 		assertCaseVariants(t, preview, want)
 		assertCaseVariantFieldUnchanged(t, "changes", edit.baselinePreview, preview)
 		assertCaseVariantFieldUnchanged(t, "impact", edit.baselinePreview, preview)
+		var baseline, actual struct{ Guidance string }
+		requireOK(t, json.Unmarshal(edit.baselinePreview.body, &baseline))
+		requireOK(t, json.Unmarshal(preview.body, &actual))
+		// Compare guidance separately from the exact edit, which can include the supplied reading.
+		if strings.Count(strings.ToLower(actual.Guidance), reading) > strings.Count(strings.ToLower(baseline.Guidance), reading) {
+			t.Errorf("%s guidance introduced the reading %q when %s appeared: %q", edit.args[1], reading, want.term, actual.Guidance)
+		}
 		assertTree(t, f.root, tree)
 		if got := readGlossaryPreview(t, preview).Changes; !slices.Equal(got, []glossaryChange{edit.change}) {
 			t.Errorf("%s changes = %+v, want only %+v", edit.args[1], got, edit.change)
