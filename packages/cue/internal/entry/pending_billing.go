@@ -40,7 +40,7 @@ func syncPendingCommand(override string, args []string, getenv func(string) stri
 		return nil, diagnostic
 	}
 	defer p.Close()
-	identity, jobs, err := p.SpendAttempts()
+	identity, jobs, _, err := p.SpendLedger(false)
 	if err != nil {
 		return nil, projectCommandError(err)
 	}
@@ -54,7 +54,7 @@ func syncPendingCommand(override string, args []string, getenv func(string) stri
 	if len(pending) != 0 {
 		outcomes = reconcilePendingCosts(p, pending, wait, transport, openRouterKey(getenv))
 		// Reopen the ledger after the exchanges to report every remaining hold.
-		identity, jobs, err = p.SpendAttempts()
+		identity, jobs, _, err = p.SpendLedger(false)
 		if err != nil {
 			return nil, projectCommandError(err)
 		}

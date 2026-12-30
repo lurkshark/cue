@@ -23,6 +23,7 @@ type Turn = exchange.Turn
 type Reference = exchange.Reference
 
 // Failure reports the provider diagnostic and any available exchange facts.
+// Reason contains safe provider text for a rejected speech order when available.
 // A zero HTTPStatus means no response status was available. An empty GenerationID means
 // no valid generation ID was available. Hint may describe a provider's price catalog.
 // ReferencePosition is the one-based position of the first fal reference that
@@ -75,4 +76,10 @@ func BuildSpeechRequest(request SpeechRequest) (body []byte, path string, failur
 // ValidFalRequestID checks the syntax of a fal request ID.
 func ValidFalRequestID(id string) bool {
 	return exchange.ValidFalRequestID(id)
+}
+
+// MaxReferences returns the number of voice references accepted by a route,
+// or zero if the route does not accept references or is unsupported.
+func MaxReferences(provider, model string) int {
+	return exchange.MaxReferences(provider, model)
 }

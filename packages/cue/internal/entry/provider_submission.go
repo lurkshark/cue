@@ -82,13 +82,22 @@ func providerKey(getenv func(string) string, env string) string {
 
 func submissionFailure(p *project.Project, override string, diagnostic *commandError, httpStatus *int, generationID *string, rejected bool) (any, *commandError) {
 	ref := diagnostic.Subject
-	if err := p.FailSubmission(ref, diagnostic.Code, httpStatus, generationID, rejected); err != nil {
+	if err := p.FailSubmission(ref, diagnostic.Code, diagnostic.FailureReason, httpStatus, generationID, rejected); err != nil {
 		diagnostic.Message += " Cue could not update the reserved attempt."
+	}
+	next := scopedArgs(override, "recover", ref)
+	if rejected {
+		diagnostic.Hint = "There is no recording to recover. The hold stays until the charge is settled. Verify the cost with the provider."
+		job := project.SpendAttempt{Ref: ref, GenerationID: generationID}
+		if generationID != nil {
+			job.Provider = "openrouter"
+		}
+		next = cliargs.BillingNextArgs(override, job)
 	}
 	return struct {
 		Error    *commandError `json:"error"`
 		NextArgs []string      `json:"next_args"`
-	}{diagnostic, scopedArgs(override, "recover", ref)}, diagnostic
+	}{diagnostic, next}, diagnostic
 }
 
 func providerSubmissionResult(override string, identity project.Identity, attempt project.SpendAttempt) any {
@@ -111,6 +120,8 @@ func providerJobResult(identity project.Identity, attempt project.SpendAttempt, 
 
 func providerJobDetail(root string, identity project.Identity, attempt project.SpendAttempt, next []string) any {
 	switch {
+	case attempt.ChargeMicros == nil && attempt.BillingGenerationID() != "" && (attempt.Status == "ready" || attempt.NoUsableCost):
+		next = cliargs.BillingNextArgs(root, attempt)
 	case attempt.Take != "":
 		next = scopedArgs(root, "listen", attempt.Take)
 	case attempt.Status == "queued":

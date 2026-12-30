@@ -2,6 +2,7 @@ package project
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -85,7 +86,7 @@ func writeExport(path string, body []byte) error {
 	return nil
 }
 
-// WriteAudioExport publishes a complete WAV at a fresh path.
+// WriteAudioExport publishes a complete audio file at a fresh path.
 func WriteAudioExport(path string, write func(io.Writer) error) error {
 	return writeStagedExport(path, 0o644, write)
 }
@@ -236,4 +237,35 @@ func WriteReelDirectory(path string, write func(io.Writer) error) (string, error
 		return "", errors.Join(writeErr, parent.Remove(name))
 	}
 	return destination, nil
+}
+
+func (p *Project) ExportTake(ref, path string) (Identity, Take, error) {
+	identity, take, err := p.ShowTake(ref)
+	if err != nil {
+		return Identity{}, Take{}, err
+	}
+	file, err := p.OpenTakeOriginal(take)
+	if err != nil {
+		return Identity{}, Take{}, sceneProblem(ErrReviewSource, take.Ref, "the retained original is unavailable")
+	}
+	defer file.Close()
+	return identity, take, exportVerifiedAudio(path, take.Ref, take.Digest, file)
+}
+
+// Verify the bytes written to the staging file before publishing its name.
+func exportVerifiedAudio(path, ref, digest string, file io.Reader) error {
+	err := WriteAudioExport(path, func(out io.Writer) error {
+		hash := sha256.New()
+		if _, err := io.Copy(io.MultiWriter(out, hash), file); err != nil {
+			return err
+		}
+		if fmt.Sprintf("%x", hash.Sum(nil)) != digest {
+			return sceneProblem(ErrReviewSource, ref, "retained audio differs from its digest")
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, ErrReviewSource) {
+		err = exportDestinationError(path, err)
+	}
+	return err
 }

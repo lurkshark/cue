@@ -32,6 +32,7 @@ var helpEntries = []helpEntry{
 		[]string{`{"mcpServers":{"cue":{"command":"cue","args":["mcp"]}}}`, `{"args":["listen","take:01","--stereo"]}`},
 	},
 	workflowHelp,
+	assemblyHelp,
 	{
 		"help", []string{"cue help [TOPIC]", "cue COMMAND --help", "cue --help"},
 		"Read workflow help from any directory. Use a command name or an import topic.",
@@ -77,7 +78,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"next", []string{"cue [--project DIR] next"},
-		"Resume one action at a time. Cue leads with outstanding charges and interrupted orders, then producer authority, comparisons or verification, production work, and approvals. A playable master stays available in delivery.listen_args, with changed chapters identified when the delivery is stale. Run next_args as arguments to cue after replacing any indicated placeholders. A read action includes its project and expected revision. Keep those arguments together and rerun cue next if the revision conflicts. Use cue status for the full roster and billing ledger, cue context SCENE for missing inputs and decisions, and cue review REF to resume listening on the indicated clock. Follow learn for help with the current action.",
+		"Resume one action at a time. Cue leads with outstanding charges and interrupted orders, then producer authority, comparisons or verification, production work, and approvals. A playable master stays available in delivery.listen_args, with changed chapters identified when the delivery is stale. Run next_args as arguments to cue after replacing any indicated placeholders. A read action includes its project and expected revision. Keep those arguments together and rerun cue next if the revision conflicts. Next shows up to ten approvals. Follow approval_summary.show_args for omitted entries. Use cue status for the full roster and billing ledger, cue context SCENE for missing inputs and decisions, and cue review REF to resume listening on the indicated clock. Follow learn for help with the current action.",
 		[]string{"cue next", "cue --project ./production next"},
 	},
 	{
@@ -113,7 +114,7 @@ var helpEntries = []helpEntry{
 	{
 		"import strategy", []string{importStrategyUsage},
 		"Register an immutable project-local strategy from UTF-8 JSON. Supply version 1, layout integrated or layered, literal guidance, and a performance route. Optional cost_basis, reference_requirements, and limitations describe the choice for intake. An integrated strategy uses seed-scene for performance. A layered strategy uses drama for performance and can add seed-sound routes in sfx and ambience. Each route gives adapter, via, model, supplier, and template. Use each required {{field}} once. Seed scene requires cast, sounds, and notes. Drama requires direction, delivery, and reading. Seed sound requires seconds and description. Inspect a bundled definition with cue show strategy:ID for a supported model and route, then use a new NAME@N for each revision.",
-		[]string{"cue show strategy:layered-scene@1", "cue import strategy studio.json --id studio@1"},
+		[]string{"cue show strategy:layered-scene@2", "cue import strategy studio.json --id studio@1"},
 	},
 	{
 		"import source", []string{importSourceUsage},
@@ -220,7 +221,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"program", []string{"cue [--project DIR] program [--check] [PLAN]"},
-		"Assemble verified active scene mixes using the saved program edit. Use cue api Program to learn how to reorder chapters, pin timed overrides, overlap transitions, and place program sounds. Use --check to return the WAV digest, peak, loudness, duration, and half-open chapter frame ranges without saving a render. Use cue check program to specify a master gain, sample peak ceiling, or loudness target. An optional caller-relative or absolute JSON plan sets gap_ms between chapters and gap_before_ms overrides keyed by bare scene ID. Gaps use nonnegative whole milliseconds. A gap-only plan defaults to zero, and only a chapter override inserts silence before the first chapter. Render to keep exportable 48 kHz stereo WAVs for the program and each chapter. Checks and renders report dry cache activity and reused and recomputed frame ranges. Set CUE_NO_CACHE=1 to bypass the render cache. Use cue show program to recall the latest render, its saved input revision, and whether its assembly inputs have changed.",
+		"Assemble verified active scene mixes using the saved program edit. See cue help assemble for a walkthrough from a scene cut to an exported master. Use cue api Program to learn how to reorder chapters, pin timed overrides, overlap transitions, and place program sounds. Use --check to return the WAV digest, peak, loudness, duration, and half-open chapter frame ranges without saving a render. Use cue check program to specify a master gain, sample peak ceiling, or loudness target. An optional caller-relative or absolute JSON plan sets gap_ms between chapters and gap_before_ms overrides keyed by bare scene ID. Gaps use nonnegative whole milliseconds. A gap-only plan defaults to zero, and only a chapter override inserts silence before the first chapter. Render to keep exportable 48 kHz stereo WAVs for the program and each chapter. Checks and renders report dry cache activity and reused and recomputed frame ranges. Set CUE_NO_CACHE=1 to bypass the render cache. Use cue show program to recall the latest render, its saved input revision, and whether its assembly inputs have changed.",
 		[]string{"cue program --check", "cue program transitions.json", `Plan JSON {"gap_ms": 160, "gap_before_ms": {"01": 50, "02": 0}}`},
 	},
 	{
@@ -358,7 +359,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"jobs", []string{"cue [--project DIR] jobs"},
-		"List provider attempts in this project in recorded order. Use cue show JOB to inspect the attempt, original hold, and provider request or generation ID. Settled jobs show the confirmed charge and any overrun in whole USD micros. A ready attempt links its verified recording in take. Inspect failure_code and http_status for recorded errors.",
+		"List provider attempts in recorded order. The separate external_charges list shows reported costs for orders placed outside Cue. Use cue show JOB to inspect the attempt, original hold, and provider request or generation ID. Settled jobs show the confirmed charge and any overrun in whole USD micros. A ready attempt links its verified recording in take. Inspect failure_code and http_status for recorded errors. When present, failure_reason is the provider’s explanation. Follow Cue’s hint for next steps.",
 		[]string{"cue jobs", "cue show job:j_28"},
 	},
 	{
@@ -367,8 +368,8 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 		[]string{"cue sync-cost job:j_28", "cue sync-cost --pending", "cue sync-cost --pending --wait 4"},
 	},
 	{
-		"charge", []string{chargeUsage},
-		"Settle a fal job or a job without an OpenRouter generation ID using the verified provider charge in whole USD micros. For a job with an OpenRouter generation ID, run cue sync-cost first. If the completed lookup finds no usable cost, you can enter an independently verified charge. Use zero for a confirmed zero charge. Give a reason that identifies how you verified the amount. An identical retry reuses the recorded charge.",
+		"charge", []string{chargeUsage, externalChargeUsage},
+		"Settle a fal job or a job without an OpenRouter generation ID using the verified provider charge in whole USD micros. For a job with an OpenRouter generation ID, run cue sync-cost first. If the completed lookup finds no usable cost, you can enter an independently verified charge. Use zero for a confirmed zero charge. Give a reason that identifies how you verified the amount. An identical retry reuses the recorded charge. For an order placed outside Cue, use --external with openrouter and its generation ID or fal and its request ID. This records a reported cost offline. If Cue lost the response to its own order, settle it with cue charge JOB instead.",
 		[]string{`cue charge job:j_28 27500 --reason "Verified against the provider invoice"`},
 	},
 	{
@@ -416,7 +417,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 		},
 		"Run without arguments to find unresolved placement anchors. Preview a line rewrite, voice direction, production bible, or strategy change with the corresponding subcommand. See affected scenes, recording dependencies, decisions that lose coverage, retained approvals, and listening work. A strategy preview reports missing voice bindings and distinguishes changed job routes from guidance changes. An imported take without a provider receipt has unassessed request identity.",
 		[]string{"cue impact", `cue impact line 01 first "The light is still on."`, `cue impact voice narrator "Leave room for a breath."`,
-			`cue impact bible "$(cat revised-bible.md)"`, "cue impact strategy layered-scene@1"},
+			`cue impact bible "$(cat revised-bible.md)"`, "cue impact strategy layered-scene@2"},
 	},
 	{
 		"terms", []string{
@@ -434,9 +435,9 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 		[]string{"cue storage --verify", `cue storage --export "$OBJECT_PATH" --out recovered.wav`},
 	},
 	{
-		"export", []string{"cue [--project DIR] export {brief|voice:ID|scene:ID|render:ID|sound:ID} PATH"},
-		"Write a working copy of a committed brief, voice card, scene, saved render, or sound to a fresh file in an existing directory. Use the returned project revision as --base when importing document edits. Use the ref from cue render or cue master to export a digest-verified WAV. Use cue publish separately to register a program delivery.",
-		[]string{"cue export brief bible.md", "cue export scene:01 opening.json", "cue export sound:bell bell.wav", `cue export "$REF" opening.wav`},
+		"export", []string{"cue [--project DIR] export {brief|voice:ID|scene:ID|render:ID|sound:ID|take:ID} PATH"},
+		"Write a working copy of a committed brief, voice card, scene, saved render, sound, or take to a fresh file in an existing directory. Exporting a take preserves the original WAV or MP3 bytes and leaves the path extension unchanged. Use the returned project revision as --base when importing document edits. Use the ref from cue render or cue master to export a digest-verified WAV. Use cue publish separately to register a program delivery.",
+		[]string{"cue export brief bible.md", "cue export scene:01 opening.json", "cue export sound:bell bell.wav", "cue export take:01:performance original.mp3", `cue export "$REF" opening.wav`},
 	},
 	{
 		"publish", []string{"cue [--project DIR] publish REF"},
@@ -483,6 +484,11 @@ func help(args []string) (any, *commandError) {
 	return nil, diagnostic
 }
 
+type automationHelp struct {
+	Description string   `json:"description"`
+	Examples    []string `json:"examples"`
+}
+
 func rootHelp() any {
 	var usage []string
 	topics := make([]string, 0, len(helpEntries))
@@ -497,12 +503,17 @@ func rootHelp() any {
 		}
 	}
 	return struct {
-		Usage     []string `json:"usage"`
-		Topics    []string `json:"topics"`
-		Discovery string   `json:"discovery"`
-		Workflow  []string `json:"workflow"`
-		Examples  []string `json:"examples"`
+		Automation automationHelp `json:"automation"`
+		Usage      []string       `json:"usage"`
+		Topics     []string       `json:"topics"`
+		Discovery  string         `json:"discovery"`
+		Workflow   []string       `json:"workflow"`
+		Examples   []string       `json:"examples"`
 	}{
+		Automation: automationHelp{
+			Description: "Before writing a separate program to automate a production, try Cue's built-in Starlark scripting. Use eval to query all scenes and run to edit scenes or audition mixes. A run previews changes by default. Use --apply with a key and reason to commit them. Scripts cannot place an order, grant spending or permission, or approve work.",
+			Examples:    []string{"cue api", "cue api examples", `cue eval '[s.id for s in project.scenes]'`, "cue run @builtin/review-joins --arg scene=01"},
+		},
 		Usage:     usage,
 		Topics:    topics,
 		Discovery: "Cue searches upward from the physical working directory and opens the nearest .cue/project.json marker. Use --project PATH to select an exact root. Use cue init PATH to create a project. Help works from any directory.",

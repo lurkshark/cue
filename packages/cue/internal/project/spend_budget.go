@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS spend_attempts (
 ) STRICT;`
 
 type SpendBudget struct {
+	ExternalMicros     int64 `json:"external_micros"`
+	HasExternalCharges bool  `json:"-"`
 	LimitMicros        int64 `json:"limit_micros"`
 	ConfirmedMicros    int64 `json:"confirmed_micros"`
 	HeldMicros         int64 `json:"held_micros"`
@@ -111,12 +113,17 @@ func (tx *catalogTx) spendBudget() (SpendBudget, error) {
 	if err != nil {
 		return SpendBudget{}, err
 	}
+	if err := tx.QueryRow(`SELECT COALESCE(SUM(charge_micros),0), COUNT(*)>0 FROM spend_external_charges WHERE project_id=?`, tx.projectID).Scan(&budget.ExternalMicros, &budget.HasExternalCharges); err != nil {
+		return SpendBudget{}, err
+	}
+	budget.ConfirmedMicros += budget.ExternalMicros
 	// Floor after each deduction so the sum of charges and holds cannot overflow.
 	budget.AvailableMicros = max(0, max(0, budget.LimitMicros-budget.ConfirmedMicros)-budget.HeldMicros)
 	return budget, nil
 }
 
 type SpendAttempt struct {
+	NoUsableCost  bool   `json:"-"`
 	Ref           string `json:"ref"`
 	Quote         string `json:"quote"`
 	Grant         string `json:"grant"`
@@ -130,6 +137,7 @@ type SpendAttempt struct {
 	Take           string  `json:"take,omitempty"`
 	GenerationID   *string `json:"generation_id"`
 	RequestID      string  `json:"request_id,omitempty"`
+	FailureReason  string  `json:"failure_reason,omitempty"`
 	FailureCode    string  `json:"failure_code,omitempty"`
 	HTTPStatus     *int    `json:"http_status,omitempty"`
 }
@@ -137,7 +145,7 @@ type SpendAttempt struct {
 func (tx *catalogTx) spendAttemptQuery() string {
 	const fields = `SELECT a.ref, a.quote_id, a.grant_id, a.hold_micros, a.charge_micros, `
 	if !tx.hasSpendSubmissions {
-		return fields + `'reserved', '', '', '', NULL, '', NULL, '', NULL, '' FROM spend_attempts a`
+		return fields + `'reserved', '', '', '', NULL, '', NULL, '', '', NULL, '', 0 FROM spend_attempts a`
 	}
 	const submission = `COALESCE(s.job, ''), COALESCE(s.request_digest, ''),
 		COALESCE(s.provider, ''), s.estimate_micros, COALESCE(s.take, ''), s.generation_id, `
@@ -149,27 +157,38 @@ func (tx *catalogTx) spendAttemptQuery() string {
 		requestID = `COALESCE(q.request_id, '')`
 	}
 	if !tx.hasSpendDelivery {
-		return fields + `COALESCE(s.status, 'reserved'), ` + submission + `'', NULL, ''` + attempts
+		return fields + `COALESCE(s.status, 'reserved'), ` + submission + `'', '', NULL, '', 0` + attempts
+	}
+	unusable := "0"
+	if tx.hasUnusableCosts {
+		unusable = `EXISTS (SELECT 1 FROM spend_unusable_costs u WHERE u.ref=a.ref AND u.generation_id=s.generation_id)`
 	}
 	return fields + `CASE ` + queueStatus + `WHEN s.status = 'reserved' AND f.ref IS NOT NULL THEN 'uncertain'
-		ELSE COALESCE(s.status, 'reserved') END, ` + submission + `COALESCE(f.failure_code, ''), f.http_status, ` + requestID +
+		ELSE COALESCE(s.status, 'reserved') END, ` + submission + `COALESCE(f.failure_code, ''), COALESCE(f.failure_reason, ''), f.http_status, ` + requestID + ", " + unusable +
 		attempts + ` LEFT JOIN spend_submission_failures f ON f.ref = s.ref`
 }
 
-func (p *Project) SpendAttempts() (Identity, []SpendAttempt, error) {
+func (p *Project) SpendLedger(includeExternal bool) (Identity, []SpendAttempt, []ExternalCharge, error) {
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
-		return Identity{}, nil, err
+		return Identity{}, nil, nil, err
 	}
 	if tx != nil {
 		defer tx.close()
 	}
 	identity, err := tx.identity(p.initial)
 	if err != nil {
-		return Identity{}, nil, err
+		return Identity{}, nil, nil, err
 	}
 	attempts, err := tx.spendAttempts()
-	return identity, attempts, err
+	if err != nil {
+		return Identity{}, nil, nil, err
+	}
+	if !includeExternal {
+		return identity, attempts, nil, nil
+	}
+	external, err := tx.externalCharges()
+	return identity, attempts, external, err
 }
 
 func (tx *catalogTx) spendAttempts() ([]SpendAttempt, error) {
@@ -236,7 +255,7 @@ func scanSpendAttempt(row interface{ Scan(...any) error }) (SpendAttempt, error)
 	var attempt SpendAttempt
 	err := row.Scan(&attempt.Ref, &attempt.Quote, &attempt.Grant, &attempt.HoldMicros, &attempt.ChargeMicros,
 		&attempt.Status, &attempt.Job, &attempt.RequestDigest, &attempt.Provider, &attempt.EstimateMicros, &attempt.Take, &attempt.GenerationID,
-		&attempt.FailureCode, &attempt.HTTPStatus, &attempt.RequestID)
+		&attempt.FailureCode, &attempt.FailureReason, &attempt.HTTPStatus, &attempt.RequestID, &attempt.NoUsableCost)
 	if err == nil && attempt.ChargeMicros != nil {
 		overrun := *attempt.ChargeMicros
 		if attempt.HoldMicros != nil {

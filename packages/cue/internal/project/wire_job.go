@@ -2,14 +2,34 @@ package project
 
 import (
 	"encoding/json"
-	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/providers"
 )
 
-var ErrWireReferences = errors.New("references exceed fal Seed limits")
+type WireReferenceError struct {
+	Subject, Message, Hint string
+}
+
+func (e *WireReferenceError) Error() string { return e.Message }
+
+func (route strategyRoute) voiceLimit() string {
+	provider := route.Via
+	if provider == openRouter {
+		provider = "OpenRouter"
+	}
+	return fmt.Sprintf("%s Seed accepts at most %d speaking voices per scene.", provider, providers.MaxReferences(route.Via, route.Model))
+}
+
+func (route strategyRoute) voiceBlocker(voices []string) string {
+	if route.Adapter != seedScene || len(voices) <= providers.MaxReferences(route.Via, route.Model) {
+		return ""
+	}
+	return fmt.Sprintf("%s This scene has %d speaking voices: %s. Split the scene or choose another strategy.", route.voiceLimit(), len(voices), strings.Join(voices, ", "))
+}
 
 type wireJob struct {
 	RequestSummary
@@ -60,7 +80,13 @@ func encodeWireJob(request CompiledRequest) (wireJob, error) {
 			if pos := failure.ReferencePosition; pos > 0 && pos <= len(request.References) {
 				subject = request.References[pos-1].Voice
 			}
-			return wireJob{}, sceneProblem(ErrWireReferences, subject, failure.Message)
+			hint := request.route.voiceLimit() + " Split the scene or choose another strategy."
+			message := hint
+			if failure.ReferencePosition > 0 {
+				message = failure.Message
+				hint = "Use a permitted WAV of 2–30 seconds and at most 15,000,000 bytes for fal Seed."
+			}
+			return wireJob{}, &WireReferenceError{Subject: subject, Message: message, Hint: hint}
 		default:
 			return wireJob{}, failure
 		}

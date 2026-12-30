@@ -59,7 +59,8 @@ const (
 	seedModel    = providers.OpenRouterSeedModel
 	falModel     = providers.FalSeedModel
 	dramaModel   = providers.OpenRouterDramaModel
-	seedCompany  = "bytedance"
+	seedCompany  = "seed"
+	byteDance    = "bytedance"
 	dramaCompany = "fish-audio"
 
 	integratedSceneID = "integrated-scene@1"
@@ -67,18 +68,31 @@ const (
 )
 
 var builtinStrategies = []Strategy{
-	integratedPreset(integratedSceneID, openRouter, seedModel),
-	layeredPreset(layeredSceneID, openRouter, seedModel),
-	integratedPreset("integrated-fal@1", fal, falModel),
-	layeredPreset("layered-fal@1", fal, falModel),
+	integratedPreset("integrated-scene@2", openRouter, seedModel, seedCompany),
+	layeredPreset("layered-scene@2", openRouter, seedModel, seedCompany),
+	integratedPreset("integrated-fal@1", fal, falModel, byteDance),
+	layeredPreset("layered-fal@1", fal, falModel, byteDance),
+	integratedPreset(integratedSceneID, openRouter, seedModel, byteDance),
+	layeredPreset(layeredSceneID, openRouter, seedModel, byteDance),
 }
 
-func integratedPreset(id, via, model string) Strategy {
+func (r strategyRoute) supplierWarning() string {
+	if r.Via != openRouter || r.Model != seedModel || r.Supplier != byteDance {
+		return ""
+	}
+	replacement := "integrated-scene@2"
+	if r.Adapter == seedSound {
+		replacement = "layered-scene@2"
+	}
+	return "OpenRouter no longer accepts the bytedance supplier for Seed. Use " + replacement + " for new orders."
+}
+
+func integratedPreset(id, via, model, supplier string) Strategy {
 	references := "Use a permitted WAV generation reference for each speaking voice in cast order."
 	if via == fal {
-		references += " Supply up to six clips, each 2–30 seconds and at most 15 MB."
+		references += " Supply clips of 2–30 seconds and at most 15 MB."
 	}
-	return Strategy{
+	s := Strategy{
 		StrategySummary: StrategySummary{
 			Ref: StrategyPrefix + id, Layout: integratedLayout,
 			CostBasis:             "Seed audio generation through " + via + " is based on generated audio duration.",
@@ -88,18 +102,21 @@ func integratedPreset(id, via, model string) Strategy {
 		},
 		Version: 1,
 		Performance: strategyRoute{
-			Adapter: seedScene, Via: via, Model: model, Supplier: seedCompany,
+			Adapter: seedScene, Via: via, Model: model, Supplier: supplier,
 			Template: "Cast and references:\n{{cast}}\nTimed sound cues:\n{{sounds}}\nScene direction:\n{{notes}}",
 		},
 	}
+	s.ReferenceRequirements += " " + s.Performance.voiceLimit()
+	s.Limitations = strings.TrimSpace(s.Limitations + " " + s.Performance.supplierWarning())
+	return s
 }
 
-func layeredPreset(id, via, model string) Strategy {
-	sfx := strategyRoute{Adapter: seedSound, Via: via, Model: model, Supplier: seedCompany,
+func layeredPreset(id, via, model, supplier string) Strategy {
+	sfx := strategyRoute{Adapter: seedSound, Via: via, Model: model, Supplier: supplier,
 		Template: "Create an isolated effect lasting {{seconds}} seconds. {{description}}"}
 	ambience := sfx
 	ambience.Template = "Create a continuous ambience bed for {{seconds}} seconds. {{description}}"
-	return Strategy{
+	s := Strategy{
 		StrategySummary: StrategySummary{
 			Ref: StrategyPrefix + id, Layout: layeredLayout,
 			CostBasis:             "Drama dialogue uses directed UTF-8 bytes. Seed sounds through " + via + " use generated audio duration.",
@@ -112,6 +129,8 @@ func layeredPreset(id, via, model string) Strategy {
 			Template: "{{direction}}\n{{delivery}}\n{{reading}}"},
 		SFX: &sfx, Ambience: &ambience,
 	}
+	s.Limitations = strings.TrimSpace(s.Limitations + " " + sfx.supplierWarning())
+	return s
 }
 
 func (s Strategy) id() string { return strings.TrimPrefix(s.Ref, StrategyPrefix) }
@@ -252,8 +271,8 @@ func readStrategyRoute(body json.RawMessage, adapter string) (*strategyRoute, er
 		}
 		required = []string{"direction", "delivery", "reading"}
 	case seedScene, seedSound:
-		if route.Supplier != seedCompany ||
-			!(route.Via == openRouter && route.Model == seedModel || route.Via == fal && route.Model == falModel) {
+		if !(route.Via == openRouter && route.Model == seedModel && (route.Supplier == seedCompany || route.Supplier == byteDance) ||
+			route.Via == fal && route.Model == falModel && route.Supplier == byteDance) {
 			return nil, errors.New("Seed requires the ByteDance Seed model ID for its OpenRouter or fal route")
 		}
 		required = []string{"cast", "sounds", "notes"}

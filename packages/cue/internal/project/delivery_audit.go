@@ -69,8 +69,9 @@ type auditIssue struct {
 }
 
 type auditBilling struct {
-	Budget SpendBudget `json:"budget"`
-	Jobs   []auditJob  `json:"jobs"`
+	ExternalCharges []ExternalCharge `json:"external_charges"`
+	Budget          SpendBudget      `json:"budget"`
+	Jobs            []auditJob       `json:"jobs"`
 }
 
 type auditJob struct {
@@ -323,7 +324,11 @@ func (a *DeliveryAudit) bills(v *Inspection) error {
 	if err != nil {
 		return err
 	}
-	a.Billing = auditBilling{budget, make([]auditJob, 0, len(jobs))}
+	external, err := v.tx.externalCharges()
+	if err != nil {
+		return err
+	}
+	a.Billing = auditBilling{ExternalCharges: external, Budget: budget, Jobs: make([]auditJob, 0, len(jobs))}
 	for _, job := range jobs {
 		state := "pending"
 		switch {
@@ -335,7 +340,7 @@ func (a *DeliveryAudit) bills(v *Inspection) error {
 		a.Billing.Jobs = append(a.Billing.Jobs, auditJob{job, state})
 		if job.ChargeMicros == nil && job.HoldMicros != nil && *job.HoldMicros > 0 {
 			hint := "Verify the provider cost and use cue charge with the confirmed micros and supporting evidence."
-			if job.BillingGenerationID() != "" {
+			if job.BillingGenerationID() != "" && !job.NoUsableCost {
 				hint = "Use cue sync-cost to reconcile the hold against the provider receipt."
 			}
 			a.finding("OUTSTANDING_HOLD", job.Ref, hint)

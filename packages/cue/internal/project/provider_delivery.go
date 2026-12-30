@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS spend_delivery_receipts (
 CREATE TABLE IF NOT EXISTS spend_submission_failures (
 	ref TEXT PRIMARY KEY REFERENCES spend_submissions(ref),
 	failure_code TEXT NOT NULL,
-	http_status INTEGER
+	http_status INTEGER,
+ failure_reason TEXT
 ) STRICT;`
 
 const providerRecordingSchema = `
@@ -241,7 +242,7 @@ func (v *Inspection) finalizeProviderDelivery(attempt SpendAttempt) (Identity, S
 		if _, err := tx.Exec(`DELETE FROM spend_submission_failures WHERE ref = ?`, ref); err != nil {
 			return Identity{}, SpendAttempt{}, err
 		}
-		attempt.FailureCode, attempt.HTTPStatus = "", nil
+		attempt.FailureCode, attempt.FailureReason, attempt.HTTPStatus = "", "", nil
 	}
 	if err := tx.retainRegenerationDelivery(attempt, take); err != nil {
 		return Identity{}, SpendAttempt{}, err

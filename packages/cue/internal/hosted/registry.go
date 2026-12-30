@@ -56,7 +56,7 @@ var families = []family{
 			"Stage an immutable stereo sound. Use run --apply to save it.",
 			`report(project.add_sound("bell-copy", project.sound("bell").audio))`, "Import a sound with ID bell and use an unused sound ID bell-copy.", projectAddSound),
 		runMember("set_strategy", "set_strategy(strategy: string)", "None", "Stage a versioned strategy from cue strategies and validate the active scripts against it. Preview impact to see changed jobs and missing bindings.",
-			`project.set_strategy("integrated-scene@1")`, "", projectSetStrategy),
+			`project.set_strategy("integrated-scene@2")`, "", projectSetStrategy),
 		runMember("add_voice", "add_voice(id: string, name: string, direction: string, character: string = \"\")", "Voice",
 			"Create a voice card with optional character notes.",
 			`report(project.add_voice("iris", name="Iris", direction="Warm and dry."))`, "Use an unused voice ID.", projectAddVoice),
@@ -301,7 +301,7 @@ report(i.verify("pass", r["ref"], r["start_ms"], r["end_ms"], version=i.issue_ve
 			"Return the active stereo program as immutable audio. With gap keywords, assemble a separate gap-only plan in scene order.",
 			`project.program.render(gap_ms=120)`, "whole milliseconds and 48 kHz working frames", renderProgram), programPrerequisite),
 		withPrerequisite(audioOperation("master", "master(profile: dict)",
-			"Return the mastered program as listenable stereo Audio. Set gain_db and peak_limit_dbfs to adjust gain and enforce a peak ceiling. Both default to zero. To target loudness, use loudness_lufs from -40 to -5 with optional true_peak_dbtp from -9 to 0, defaulting to -1. Targeting applies one program gain and allows up to 6 dB of peak reduction.",
+			"Return the mastered program as listenable stereo Audio. See cue help assemble for a complete example. Set gain_db and peak_limit_dbfs to adjust gain and enforce a peak ceiling. Both default to zero. To target loudness, use loudness_lufs from -40 to -5 with optional true_peak_dbtp from -9 to 0, defaulting to -1. Targeting applies one program gain and allows up to 6 dB of peak reduction.",
 			`project.program.master({"loudness_lufs": -16, "true_peak_dbtp": -1})`, "LUFS, dBTP, dB, dBFS, and 48 kHz working frames", masterProgram), programPrerequisite),
 	}},
 	{"SceneMix", []member{

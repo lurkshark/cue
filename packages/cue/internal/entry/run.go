@@ -18,12 +18,13 @@ import (
 )
 
 type commandError struct {
-	Code      string `json:"code"`
-	Message   string `json:"message"`
-	Hint      string `json:"hint"`
-	Subject   string `json:"subject,omitempty"`
-	Line      int    `json:"line,omitempty"`
-	Operation string `json:"operation,omitempty"`
+	FailureReason string `json:"failure_reason,omitempty"`
+	Code          string `json:"code"`
+	Message       string `json:"message"`
+	Hint          string `json:"hint"`
+	Subject       string `json:"subject,omitempty"`
+	Line          int    `json:"line,omitempty"`
+	Operation     string `json:"operation,omitempty"`
 
 	includeSubject bool
 }
@@ -210,7 +211,7 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 			return nil, &commandError{Code: "USAGE", Message: "Recover requires one provider job reference.", Hint: recoverUsage}
 		}
 		if args[0] == "charge" {
-			return nil, &commandError{Code: "USAGE", Message: "Charge requires a provider job, an amount, and a verification reason.", Hint: chargeUsage}
+			return nil, &commandError{Code: "USAGE", Message: "Charge requires a job or outside order, an amount, and a verification reason.", Hint: chargeUsage + " or " + externalChargeUsage}
 		}
 		return nil, usageError()
 	}
@@ -320,7 +321,7 @@ func validProjectArgs(args []string) bool {
 	case "recover":
 		return len(args) == 2 && strings.HasPrefix(args[1], project.JobPrefix)
 	case "charge":
-		return len(args) == 5 && strings.HasPrefix(args[1], project.JobPrefix) && args[3] == "--reason"
+		return len(args) == 5 && strings.HasPrefix(args[1], project.JobPrefix) && args[3] == "--reason" || len(args) == 7 && args[1] == "--external" && args[5] == "--reason"
 	case "budget":
 		return len(args) == 1 || len(args) == 3 && args[1] == "--set"
 	case "cache":
@@ -587,6 +588,19 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		verify, clear := len(args) == 2 && args[1] == "--verify", len(args) == 2 && args[1] == "--clear"
 		result, err = p.ProgramCacheReport(verify, clear)
 	case "export":
+		if strings.HasPrefix(args[1], project.TakePrefix) {
+			identity, take, err := p.ExportTake(args[1], args[2])
+			if err != nil {
+				return nil, projectCommandError(err)
+			}
+			return struct {
+				projectResult
+				Ref    string `json:"ref"`
+				Path   string `json:"path"`
+				Format string `json:"format"`
+				Digest string `json:"digest"`
+			}{projectResult{identity, next}, take.Ref, args[2], take.Format, take.Digest}, nil
+		}
 		export := p.ExportDocument
 		if strings.HasPrefix(args[1], project.MixArtifactPrefix) {
 			export = p.ExportSceneMix
@@ -925,6 +939,7 @@ func productionDelivery(root string, state project.Production) deliveryHandoff {
 }
 
 type intakeResult struct {
+	ApprovalSummary *approvalSummary `json:"approval_summary,omitempty"`
 	project.Identity
 	project.EditorialPolicy
 	productionStep
@@ -1111,6 +1126,7 @@ func scopedArgs(override string, args ...string) []string {
 }
 
 func projectError(err error) *commandError {
+	var wire *project.WireReferenceError
 	message := err.Error()
 	switch {
 	case errors.Is(err, project.ErrCatalogTooNew):
@@ -1284,6 +1300,13 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "QUOTE_NOT_FOUND", Message: message, Hint: "Use a quote issued in this project or run cue estimate SCENE, cue cast, or cue test-line."}
 	case errors.Is(err, project.ErrSpendAmount):
 		return &commandError{Code: "INVALID_SPEND_AMOUNT", Message: message, Hint: "Use a whole number from 0 through 9223372036854775807."}
+	case errors.Is(err, project.ErrExternalOrder):
+		return &commandError{Code: "INVALID_EXTERNAL_ORDER", Message: message, Hint: externalChargeUsage}
+	case errors.Is(err, project.ErrExternalConflict):
+		return &commandError{Code: "CHARGE_CONFLICT", Message: message, Hint: "Inspect external_charges in cue jobs and verify the provider invoice."}
+	case errors.Is(err, project.ErrChargeBelongsToJob):
+		problem, _ := errors.AsType[*project.SceneProblem](err)
+		return &commandError{Code: "CHARGE_BELONGS_TO_JOB", Message: message, Hint: "Inspect cue show " + problem.Subject + " and follow its sync-cost or charge guidance."}
 	case errors.Is(err, project.ErrChargeReason):
 		return &commandError{Code: "CHARGE_REASON_REQUIRED", Message: message, Hint: "Pass --reason TEXT describing how you verified the actual provider charge."}
 	case errors.Is(err, project.ErrChargeConflict):
@@ -1336,8 +1359,8 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "JOB_NOT_FOUND", Message: message, Hint: "Use a job reference listed by cue jobs in this project."}
 	case errors.Is(err, project.ErrWireQuoteType):
 		return &commandError{Code: "INVALID_WIRE_QUOTE", Message: message, Hint: "Use a quote from cue cast or cue test-line, or compile the scene by its scene ID."}
-	case errors.Is(err, project.ErrWireReferences):
-		return &commandError{Code: "INVALID_WIRE_REFERENCES", Message: message, Hint: "Use at most six permitted WAVs for fal, each 2–30 seconds and at most 15,000,000 bytes."}
+	case errors.As(err, &wire):
+		return &commandError{Code: "INVALID_WIRE_REFERENCES", Message: message, Hint: wire.Hint, Subject: wire.Subject}
 	case errors.Is(err, project.ErrRecordingJob):
 		return &commandError{Code: "INVALID_RECORDING_JOB", Message: message, Hint: "Use performance for the performance or dialogue recording. In a layered scene, use a distinct sound cue ID for each isolated recording."}
 	case errors.Is(err, project.ErrSceneDraft):

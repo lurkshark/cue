@@ -128,17 +128,8 @@ func (p *Project) settleSpendAttempt(ref string, micros int64, generationID, rea
 		}
 		return identity, attempt, false, nil
 	}
-	if id := attempt.BillingGenerationID(); manual && id != "" {
-		var allowed bool
-		if tx.hasUnusableCosts {
-			err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM spend_unusable_costs WHERE ref = ? AND generation_id = ?)`, ref, id).Scan(&allowed)
-			if err != nil {
-				return Identity{}, SpendAttempt{}, false, err
-			}
-		}
-		if !allowed {
-			return Identity{}, SpendAttempt{}, false, sceneProblem(ErrChargeUseLookup, ref, "use cue sync-cost "+ref)
-		}
+	if manual && attempt.BillingGenerationID() != "" && !attempt.NoUsableCost {
+		return Identity{}, SpendAttempt{}, false, sceneProblem(ErrChargeUseLookup, ref, "use cue sync-cost "+ref)
 	}
 	budget, err := tx.spendBudget()
 	if err != nil {

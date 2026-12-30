@@ -283,7 +283,7 @@ func (v *Inspection) checkSubmissionReuse(quote RecordingQuote) error {
 	return nil
 }
 
-func (p *Project) FailSubmission(ref, code string, httpStatus *int, generationID *string, rejected bool) error {
+func (p *Project) FailSubmission(ref, code, reason string, httpStatus *int, generationID *string, rejected bool) error {
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
 		return err
@@ -306,8 +306,8 @@ func (p *Project) FailSubmission(ref, code string, httpStatus *int, generationID
 	if _, err := tx.Exec(`UPDATE spend_submissions SET generation_id = ? WHERE ref = ?`, generationID, ref); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`INSERT INTO spend_submission_failures (ref, failure_code, http_status) VALUES (?, ?, ?)`,
-		ref, code, httpStatus); err != nil {
+	if _, err := tx.Exec(`INSERT INTO spend_submission_failures (ref, failure_code, http_status, failure_reason) VALUES (?, ?, ?, NULLIF(?, ''))`,
+		ref, code, httpStatus, reason); err != nil {
 		return err
 	}
 	return tx.Commit()

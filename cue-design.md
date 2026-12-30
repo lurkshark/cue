@@ -276,7 +276,7 @@ project.brief.update(
     audience="Adults",
     sound="Unscored. Two quick strikes, a pause, then one.",
 )
-project.set_strategy("integrated-scene@1")
+project.set_strategy("integrated-scene@2")
 iris = project.add_voice("iris", name="Iris", direction="Warm, dry Yorkshire delivery.")
 scene = project.add_scene("01", title="Sorting Office", source=project.source("story"))
 scene.set_location("office", exterior=False)

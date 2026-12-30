@@ -15,7 +15,7 @@ func BillingNextArgs(root string, job project.SpendAttempt) []string {
 	if root != "" {
 		args = []string{"--project", root}
 	}
-	if job.BillingGenerationID() != "" {
+	if job.BillingGenerationID() != "" && !job.NoUsableCost {
 		return append(args, "sync-cost", job.Ref)
 	}
 	return append(args, "charge", job.Ref, "<micros>", "--reason", "<verification reason>")

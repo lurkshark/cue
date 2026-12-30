@@ -21,6 +21,7 @@ func submitOpenRouter(p *project.Project, override string, sub project.ProviderS
 			message = fmt.Sprintf("OpenRouter speech returned HTTP %d.", failure.HTTPStatus)
 		}
 		diagnostic := openRouterDeliveryError(sub.Ref, code, message)
+		diagnostic.FailureReason = failure.Reason
 		return submissionFailure(p, override, diagnostic, optionalValue(failure.HTTPStatus), optionalValue(failure.GenerationID), failure.Rejected)
 	}
 

@@ -492,7 +492,7 @@ Connected copies MUST reuse verified identical dry masters across processes, rep
 A missing or invalid share MUST fall back to safe local computation and report scope. A child clear MUST preserve the owner's cache. A detached copy and a full bypass MUST produce identical audio and retain access to local inputs.
 
 ### CUE-161
-Cue MUST ship versioned integrated-scene@1 and layered-scene@1 via OpenRouter and integrated-fal@1 and layered-fal@1 with Seed jobs routed through fal. List layout, cost basis, reference requirements, limitations and agent guidance during intake. Let custom definitions work without rebuilding the binary. Pin the chosen definition to the project.
+Cue MUST ship versioned integrated-scene@2 and layered-scene@2 via OpenRouter and integrated-fal@1 and layered-fal@1 with Seed jobs routed through fal. It also ships integrated-scene@1 and layered-scene@1 for projects that use them, listed after the others. List layout, cost basis, reference requirements, limitations and agent guidance during intake. Let custom definitions work without rebuilding the binary. Pin the chosen definition to the project.
 
 ### CUE-162
 Cue MUST validate route adapter, via, model, supplier and required placeholders. Integrated Seed uses cast, sounds and notes fields. Layered Drama uses direction, delivery and reading. Seed sound uses seconds and description. Reject missing, duplicated, unsupported fields, mixed layouts, unsafe paths and mutation of an existing version. Treat guidance as data.
@@ -817,6 +817,117 @@ By default, a script MUST have 15 seconds to finish, and `cue api limits` MUST r
 
 ### CUE-269
 A command that finds the project catalog in use MUST keep trying for longer than the default script time limit before it returns `CATALOG_BUSY`. If the catalog becomes free in that time, the command succeeds.
+
+### CUE-270
+Seed requests from `integrated-scene@2` and `layered-scene@2` MUST ask OpenRouter for the supplier `seed`. So do casting auditions and line tests when the project's strategy has no Seed route to use. Apart from the supplier, version 2 sends what version 1 sends.
+
+### CUE-271
+An imported strategy MUST be able to name `seed` or `bytedance` as the supplier for Seed on OpenRouter. On fal, `seed` is still invalid.
+
+### CUE-272
+Moving a project from version 1 to version 2 MUST mark only recordings from a Seed route as changed. Layered dialogue stays unchanged, and every selected take stays selected. A project that stays on version 1 keeps its request digests, matching recordings and approvals.
+
+### CUE-273
+The `limitations` text of `integrated-scene@1` and `layered-scene@1` MUST say that OpenRouter no longer accepts their Seed supplier and name the version to use instead. An estimate row for a Seed job that asks OpenRouter for `bytedance` MUST give the same warning in `guidance`, including for a custom strategy. The job can still be quoted.
+
+### CUE-274
+When OpenRouter rejects an order and gives a reason, `submit` MUST return it as `error.failure_reason`. It stays apart from Cue's own message and hint, which keep the same meaning. The error code, hold and job status don't depend on it.
+
+### CUE-275
+The job MUST keep that reason across restarts and after its charge is settled. `show JOB`, `jobs` and `project.jobs()` report it as `failure_reason`, next to `failure_code` and `http_status`.
+
+### CUE-276
+When there is no reason, Cue MUST leave `failure_reason` out. This includes failed jobs from before this change, which stay readable with their other details.
+
+### CUE-277
+When an integrated scene has more speaking voices than its provider accepts, `estimate SCENE` and `production.quote` MUST report the job as `blocked`, issue no quote and leave the job out of the new totals. The reason names the provider, its limit, the number of speaking voices and each voice. `estimate SCENE` does this before any reference is attached.
+
+### CUE-278
+`estimate --script` MUST list every such scene in `blocked_scenes` with the same facts, count its job as unknown and withhold the total. Drafts are included.
+
+### CUE-279
+The count MUST include each speaking voice once, however many lines it has. The limit is three for Seed on OpenRouter and six for Seed on fal. Layered dialogue has no such limit. Cue never drops, merges or reorders voices to fit.
+
+### CUE-280
+The limit MUST NOT hide work that already exists. A job with a matching recording is still reused, and one with an unsettled order is still `pending`. `plan`, `prompts` and `compile` without `--wire` still work for the scene.
+
+### CUE-281
+Submitting a quote issued before this check MUST fail with `INVALID_WIRE_REFERENCES`, without a request or a hold. `compile --wire` returns the same error. Its message and hint give the limit of the provider in use and suggest splitting the scene or choosing another strategy.
+
+### CUE-282
+The `reference_requirements` text of every built-in integrated strategy MUST state how many speaking voices one scene can have.
+
+### CUE-283
+After a completed lookup finds no usable cost, `next_args` for that job MUST lead to `charge JOB <micros> --reason <verification reason>`. This applies to the failed `sync-cost`, `show JOB`, `next`, `status` and hosted billing summaries. The placeholders stay unfilled, and Cue never suggests an amount or treats the missing record as zero.
+
+### CUE-284
+The guidance from `next` for such a job MUST also say that `sync-cost JOB` can check again. `sync-cost --pending` still includes the job, and a later lookup that finds the cost settles it. The hold stays until one of the two settles it.
+
+### CUE-285
+Before any completed lookup, or when the latest one failed on authentication or connection, `next_args` for a job with a generation ID MUST still lead to `sync-cost JOB`.
+
+### CUE-286
+When a provider rejects an order with an HTTP error, `next_args` from `submit` MUST lead to billing for that job, not to `recover`. The hint says that there is no recording to recover and that the hold stays until the charge is settled. An order with an uncertain outcome still leads to `recover`.
+
+### CUE-287
+`charge --external` MUST add the reported amount to the project's confirmed spending. It returns the recorded charge and the resulting budget, and needs no recording, quote, grant or existing budget. It contacts no provider and leaves the content revision unchanged. Zero is a valid amount.
+
+### CUE-288
+Each provider and generation ID MUST count once, across restarts and concurrent commands. Reporting it again with the same amount succeeds, adds nothing and returns the charge with its first reason. A different amount fails with `CHARGE_CONFLICT`, and the first charge stays.
+
+### CUE-289
+When the generation ID belongs to one of the project's own jobs, `charge --external` MUST fail with `CHARGE_BELONGS_TO_JOB`, name the job and record nothing. This applies whether or not that job is settled. The hint leads to that job and its normal settlement.
+
+### CUE-290
+`confirmed_micros` MUST include outside charges, and `external_micros` gives their part of it. `budget`, `next`, `status`, `project.budget()`, the delivery audit, new grants and `submit` all use this total. With a limit of 4,000,000, outside charges of 2,668,600 and one hold of 39,375, 1,292,025 is available. Outside charges have no hold and don't add to `overrun_micros`. When they pass the limit, nothing is available.
+
+### CUE-291
+`jobs` and the delivery audit MUST list each outside charge in `external_charges` with its `provider`, `generation_id`, `charge_micros` and `reason`, in the order recorded. They are not jobs, so `jobs` entries, pending counts and `sync-cost --pending` don't include them.
+
+### CUE-292
+Recording an outside charge MUST NOT create a grant, a receipt or permission for any order. Importing a take or a receipt still records no charge.
+
+### CUE-293
+When there are more than 10 approvals, `next` MUST return 10 of them in `approvals`. With 10 or fewer, it returns all of them in the same order as `status`. Each entry has the same fields as in `status`.
+
+### CUE-294
+When there are approvals, `approval_summary` MUST give their `total`, how many were `omitted`, and the number in each state under `states`. The counts cover the full list. When any are omitted, `show_args` is a command that returns the full list for the same project.
+
+### CUE-295
+When `next` leaves approvals out, it MUST choose in this order: the one its own `next_args` leads to, requested revisions, approvals that have gone stale, pending ones that can be decided now, pending ones that are blocked, then approved ones. Within each group they keep the order from `status`.
+
+### CUE-296
+Leaving approvals out MUST NOT change anything else in `next`, including `next_args`, `actor`, `reason`, `open_categories`, billing, open issues and the playable delivery.
+
+### CUE-297
+`export take:ID PATH` MUST write the exact original bytes of that take to a new file, in the format it was recorded in. Any retained take works, including one that isn't selected or whose scene is retired. The result gives the `ref`, `path`, `format` and `digest`. The digest is the one that `show take:ID` reports.
+
+### CUE-298
+Exporting a take MUST NOT contact a provider or change the project. It works in a moved project that no longer has the file the take was imported from.
+
+### CUE-299
+When the retained recording is missing or altered, the export MUST fail with `STALE_AUDIO_SOURCE` and name the take. An unknown take fails with `TAKE_NOT_FOUND`. An existing destination fails with `EXPORT_EXISTS` and stays as it was. None of these leaves a new file behind.
+
+### CUE-300
+Root help MUST include `automation` before its list of commands. It tells someone automating a production to try Cue's built-in Starlark scripting before writing a separate program. It says what a script can do, that `run` previews by default and `--apply` commits, and that a script can't place an order, grant spending or permission, or approve work.
+
+### CUE-301
+Its `examples` MUST include a complete read-only query over all scenes, the commands that list script operations and ready-made examples, and one run of a built-in recipe. The query works as written in any project. The reference commands work outside a project.
+
+### CUE-302
+`examples.assembly` MUST contain one script that cuts scene `01` and joins the cut with a fade, lowers the level of scene `02`, places the sound `bell` twice in the program with one strike running across the change from scene `01` to `02`, and masters the program to a loudness target and true peak limit. It auditions the cut before and after, and the bell across the chapter change. It says what synthetic recordings it needs.
+
+### CUE-303
+`cue help assemble` MUST list, in order, the commands to preview the script, apply it, check the program with the same loudness and true peak settings, render it, export the WAV and check the saved master with a cold audit. In a project with the documented recordings, each command works when the exported reference and file path are filled in. No step needs a provider, a key, a grant or an approval.
+
+### CUE-304
+The master that the preview reports, the checked program, the render and the exported WAV MUST have the same digest. Applying the script again under a new key changes nothing. The original takes and their selection stay as they were.
+
+### CUE-305
+The guide MUST say that publishing and the producer's acceptance are separate steps that it doesn't perform. It also explains that lowering speech or music separately needs a layered scene, because an integrated recording is a single mix.
+
+### CUE-306
+`cue help workflows`, `cue help program` and `cue api Program` MUST each name `cue help assemble` or `cue api examples.assembly`. `cue api all` lists the example once.
 
 ## Decisions
 
@@ -1777,3 +1888,25 @@ A command that finds the project catalog in use MUST keep trying for longer than
 - script-time-room: Hosted source is capped at 1 MiB. The interpreter uses a four-million-step budget and requests cancellation after 15 seconds.
 
 - script-time-room: A command waits up to 20 seconds for a catalog that another process is using.
+
+- current-seed-supplier: current-seed-supplier: Version 1 keeps `bytedance`. The supplier is part of each request digest, so changing it in place would mark finished recordings as changed.
+
+- current-seed-supplier: current-seed-supplier: Cue warns about a version 1 Seed quote and does not block it. Cue cannot check offline whether OpenRouter would accept the order.
+
+- provider-reasons: provider-reasons: `failure_reason` is the provider's text, not advice from Cue. Help for `jobs` says so.
+
+- voice-limits-first: voice-limits-first: The estimate checks the number of voices only. The length and size of a fal reference are still checked by `compile --wire` and `submit`, which refuse them without a request or a hold.
+
+- voice-limits-first: voice-limits-first: The limits come from `providers`, so `cue` has no copy of them.
+
+- settle-after-lookup: settle-after-lookup: Billing guidance and `charge` use the same retained lookup result, so Cue offers `charge` exactly when it would accept one.
+
+- outside-charges: outside-charges: The amount is what the caller reports after checking with the provider. Cue does not look it up.
+
+- outside-charges: outside-charges: A saved copy doesn't inherit outside charges, just as it doesn't inherit other spending.
+
+- short-next-approvals: short-next-approvals: This changes the default output of `next` instead of adding a compact option, because an agent that doesn't know about the option would keep cutting the output.
+
+- export-take: export-take: Cue does not convert the recording or change the file extension. `format` says whether the file is `wav` or `mp3`.
+
+- assembly-walkthrough: assembly-walkthrough: The guide places the bell by its time in the program, worked out from the length of scene `01`. This needs no digest pins. The script starts from the original takes, so it can be repeated.
