@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261230T033855-e5c24e3ba37dbd44cc102d7a
 ---
 
@@ -36,4 +36,8 @@ A quote saved before this change keeps its old text until it expires.
 ## Provenance
 
 - evals 2026-12-30T03:47:03.455511774Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1675 failing=4 passing=1671
+- audit 2026-12-30T03:47:10.890297782Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-307, CUE-308
