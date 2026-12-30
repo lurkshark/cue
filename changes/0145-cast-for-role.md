@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261230T233150-e71fbc11dfa828801c342d5c
 ---
 
@@ -62,7 +62,11 @@ The public command evals are in `packages/cue/evals/cast_for_role_test.go`. The 
 CUE-329 and CUE-331 exercise compilation, strategy routing and quote inspection in `internal/project/casting.go`, `recording_quotes.go` and `recording_quote_store.go`. CLI arguments, list and quote results can be added in `internal/entry/run.go` and `recording_quotes.go`. CUE-330 and CUE-332 cover order, recovery, imported auditions, chronology and frozen text. The writable paths include `internal/project/provider_submission.go`, `provider_delivery.go`, `kept_delivery.go`, `audition_recording.go` and `spend_budget.go`. The recovery fixture temporarily refuses the receipt write after the public command reserves the job. It does not seed job, quote or audio rows.
 
 CUE-333 checks the scene list and readiness, cue document, scene history, forecast, program and independently reproduced delivery against a published control. CUE-334 exercises independent reference permission through `internal/entry/reference.go` and `internal/project/audition_reference.go`. CUE-335 checks both paid and imported evidence in a reopened copy, including original audio export, public receipt history and settled charges. The copy paths include `internal/project/save_copy.go`, `save_catalog.go` and `save_evidence.go`.
+## Audit
+
+No findings; checked CUE-329, CUE-330, CUE-331, CUE-332, CUE-333, CUE-334, CUE-335
 ## Provenance
 
 - evals 2026-12-30T23:44:12.607094506Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1742 failing=9 passing=1733
+- audit 2026-12-30T23:44:41.522421306Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
