@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261230T221634-8f5fb61bd71a040acf98ece1
 ---
 
 ## Motivation
@@ -12,16 +14,16 @@ No new commands or fields. This covers `program`, `check program`, `render progr
 
 ## Added
 
-### new:work-during-program-audio
+### CUE-311
 While one of these commands decodes, mixes, masters or measures audio, other commands MUST be able to read and change the project without waiting for that audio work. They return the same results as when nothing else is running.
 
-### new:recording-during-program-audio
+### CUE-312
 A recording that a provider delivers during that work MUST be saved with the job as usual. The submission succeeds with one request and one hold, and needs no `recover`.
 
-### new:program-reads-one-revision
+### CUE-313
 Each of these commands MUST use the project as it was when the command started reading. Its `revision`, inputs, audio and findings all describe that revision, even if another command commits a change before it finishes. A render that finishes after such a change is saved, and is reported as stale by the same rules as any older render.
 
-### new:program-leaves-no-copy
+### CUE-314
 When one of these commands succeeds or returns an error, it MUST leave no temporary copy of project data behind. Any copy it makes while running is readable only by the user.
 
 ## Modified
@@ -42,3 +44,18 @@ The catalog uses SQLite's rollback journal, where an open read transaction stops
 A prototype copied the catalog with `VACUUM INTO` to a private temporary directory, closed the original and read from the copy. Media still came from the project. In the 22-scene project a write went from failing after 20.2 seconds to finishing in 0.6, and `status` from 19.7 seconds to 0.1. The existing evals passed. Switching the catalog to WAL is another way, but it adds files next to the catalog and changes what a copied project must include.
 
 For the evals, a cold audit is the clearest case. Before this change, another command's write can't finish until the audit exits. In `check program` only the first part of the work holds the catalog, so a write that finishes before the check exits proves nothing.
+
+The Linux evals use a subprocess running the public facade. They pause it at a system call that reads a retained audio fixture, then run other commands while processing is paused. The deadline guards the blocked-command case. Fixture length and decoder speed determine neither when the gate is reached nor when the eval releases it.
+
+Fail-first command was `env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_(311|312|313|314)_' -v -count=1`.
+
+- CUE-311. The take selection commit stalled while each of the six public program forms was paused. The idle status control returned and the selection completed after release.
+- CUE-312. The offline OpenRouter delivery could not finish saving while the cold audit was paused. After release, the same job and hold retained the exact response bytes with one POST and no recovery.
+- CUE-313. The replacement take could not be selected before the paused command continued in any of the six forms. The evals compare the starting identity, manifests, exact artifact digest, and audit findings against controls. An affected render must reopen as stale after the replacement.
+- CUE-314. The overlapping budget write stalled in both the successful check and the `MASTER_PEAK_LIMIT` render-error case. The baseline already keeps its existing scratch private and removes it after release. Those checks passed and the evals retain them for the concurrent implementation.
+
+Implementation can edit `packages/cue/internal/project/program_artifact.go` for the shared program read path, saved render, and spool lifecycle, and `packages/cue/internal/project/delivery_audit.go` for the audit read path. Snapshot ownership and cleanup can live in a disposable file under `packages/cue/internal/project/`. The existing provider save path is in `packages/cue/internal/project/provider_delivery.go`. The evals use the current command interface and need no stub.
+## Provenance
+
+- evals 2026-12-30T22:28:17.335394103Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1696 failing=18 passing=1678
+
