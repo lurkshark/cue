@@ -39,6 +39,11 @@ var helpEntries = []helpEntry{
 		[]string{"cue help import scene", "cue status --help"},
 	},
 	{
+		"version", []string{"cue version", "cue --version"},
+		"Use command -v cue to find the executable your shell runs. The product field distinguishes lurkshark/cue from the CUE configuration language. The version gives no indication of whether a newer release is available.",
+		[]string{"cue version", "cue --version"},
+	},
+	{
 		"init", []string{"cue init PATH"},
 		"Create a project in a new or empty directory. Cue writes the .cue/project.json marker and returns the command to begin intake.",
 		[]string{"cue init ./production"},

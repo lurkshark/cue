@@ -76,7 +76,7 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 	if len(args) == 0 || len(args) == 1 && isHelp(args[0]) {
 		return help(nil)
 	}
-	if len(args) == 2 && isHelp(args[1]) {
+	if len(args) == 2 && isHelp(args[1]) && args[0] != "--version" {
 		return help(args[:1])
 	}
 	if args[0] == "help" {
@@ -89,6 +89,11 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 		return dispatchResumeRead(override, args, in, handles, transport)
 	}
 	switch args[0] {
+	case "version", "--version":
+		if len(args) != 1 || override != "" {
+			return nil, usageError()
+		}
+		return executableVersion(), nil
 	case "prices":
 		return pricesCommand(args[1:], handles.getenv, transport)
 	case "grant":

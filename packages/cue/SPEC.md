@@ -983,6 +983,18 @@ Listing a spelling MUST NOT change it. Readings still match case, so a reading f
 ### CUE-324
 A listed spelling MUST be a whole word or phrase by the same rules as a reading, including next to punctuation and at the start of a line. Part of a longer word is not listed, and neither is a plural or other form of the word.
 
+### CUE-325
+`cue version` and `cue --version` MUST print one JSON object with `product`, `version`, `build`, `os` and `arch`, and exit with status zero. They include `commit` when the program has one recorded.
+
+### CUE-326
+These values MUST come only from the program itself. `build` is `release` when the program was built from an unmodified stable release tag, and `development` for anything else. When the program has no version recorded, `version` is `unknown`. The current directory, its Git repository and the network have no effect.
+
+### CUE-327
+Both forms MUST work outside a project, in a broken project, and without a key, a network or a writable directory. They change no files. Any extra argument fails with `USAGE`.
+
+### CUE-328
+Root help MUST list `version`. `cue help version` says how to find which `cue` the shell runs, that `product` tells it apart from the CUE language, and that the version doesn't show whether a newer release exists.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1976,3 +1988,7 @@ A listed spelling MUST be a whole word or phrase by the same rules as a reading,
 - withdraw-heard: withdraw-heard: Cue still accepts a report for a whole take. It can't tell what the caller heard, and a short take is often heard in one go.
 
 - case-variants: case-variants: Cue doesn't apply a reading to other spellings by itself, because `US` and `us` are different words.
+
+- show-version: show-version: Cue uses the build information that Go already puts in the program. The release files need no change.
+
+- show-version: version-help: `cue version --help` takes the command-help route and agrees with `cue help version`. Extra arguments to the version-reporting forms fail with `USAGE`.
