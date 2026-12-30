@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261230T010451-b392154c273646aa3da6c2a3
 ---
 
@@ -73,4 +73,8 @@ An existing eval requires every example under `cue api` to be an `eval` or `run`
 ## Provenance
 
 - evals 2026-12-30T01:10:54.105763137Z agent=manual fireweed=0.3.1 playbook=5e05bacdae954379b468564c11429c5532016e26a7afbcd418f9bdb9441e151c tests=1669 failing=5 passing=1664
+- audit 2026-12-30T01:11:34.768499195Z agent=manual fireweed=0.3.1 playbook=af82dfbbb21a41a13c693f48de95ff7540e3b1a20f18c8f6a1a65e0106b7dc96 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-302, CUE-303, CUE-304, CUE-305, CUE-306
