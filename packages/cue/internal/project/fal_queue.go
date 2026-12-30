@@ -48,8 +48,7 @@ func (v *Inspection) recoverFalEnqueue(attempt SpendAttempt) (Identity, SpendAtt
 	if err != nil || quote.summary.Provider != fal || quote.request.RequestSummary != kept.Request || quote.sceneID != kept.Scene {
 		return Identity{}, SpendAttempt{}, invalid
 	}
-	scene, err := tx.sceneAt(kept.Scene, kept.SceneRevision)
-	if err != nil || kept.SceneRevision == "" || scene.revision != kept.SceneRevision {
+	if !quote.matchesDeliveryScene(tx, kept.SceneRevision) {
 		return Identity{}, SpendAttempt{}, invalid
 	}
 	if !tx.hasFalQueue {
@@ -86,6 +85,9 @@ func (p *Project) PrepareFalPoll(ref string) (ProviderSubmission, error) {
 	}
 	attempt, err := tx.spendAttempt(ref)
 	if err != nil {
+		return ProviderSubmission{}, err
+	}
+	if err := attempt.ArchivedJobError(); err != nil {
 		return ProviderSubmission{}, err
 	}
 	if attempt.Provider != fal || !providers.ValidFalRequestID(attempt.RequestID) ||
@@ -144,6 +146,9 @@ func (p *Project) RecordFalResultFailure(sub ProviderSubmission, code string, st
 	}
 	if status == http.StatusBadRequest || status == http.StatusUnprocessableEntity {
 		if _, err := tx.Exec(`UPDATE spend_submissions SET status = 'failed' WHERE ref = ?`, sub.Ref); err != nil {
+			return Identity{}, SpendAttempt{}, err
+		}
+		if err := tx.updateRoleAudition(sub.Ref, "failed", ""); err != nil {
 			return Identity{}, SpendAttempt{}, err
 		}
 		attempt.Status = "failed"

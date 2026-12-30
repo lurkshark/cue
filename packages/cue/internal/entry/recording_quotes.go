@@ -70,6 +70,57 @@ func castCommand(p *project.Project, override, scene, cue, direction string, now
 	return saveSampleQuote(p, ctx, view.Identity, override, quote)
 }
 
+func roleCastCommand(p *project.Project, override string, args []string, now time.Time) (any, *commandError) {
+	ctx := context.Background()
+	view, err := p.Inspect(ctx)
+	if err != nil {
+		return nil, projectCommandError(err)
+	}
+	defer view.Close()
+	voice := strings.TrimPrefix(args[0], project.VoicePrefix)
+	if len(args) == 1 {
+		return listRoleAuditions(view, p.RootPath(), voice)
+	}
+	var direction *string
+	if len(args) == 5 {
+		direction = &args[4]
+	}
+	request, err := view.CompileRoleAudition(voice, args[2], direction)
+	if err != nil {
+		return nil, projectCommandError(err)
+	}
+	quote, err := view.PrepareRecordingQuote("", request, project.CompileOptions{}, now)
+	if err != nil {
+		return nil, projectCommandError(err)
+	}
+	view.Close()
+	return saveSampleQuote(p, ctx, view.Identity, override, quote)
+}
+
+func listRoleAuditions(view *project.Inspection, override, voice string) (any, *commandError) {
+	auditions, err := view.RoleAuditions(voice)
+	if err != nil {
+		return nil, projectCommandError(err)
+	}
+	type row struct {
+		project.RoleAudition
+		NextArgs []string `json:"next_args"`
+	}
+	list := make([]row, 0, len(auditions))
+	for _, audition := range auditions {
+		next := scopedArgs(override, "show", audition.Job)
+		if audition.Take != "" {
+			next = scopedArgs(override, "listen", audition.Take)
+		}
+		list = append(list, row{audition, next})
+	}
+	return struct {
+		projectResult
+		Voice     string `json:"voice"`
+		Auditions []row  `json:"auditions"`
+	}{projectResult{view.Identity, scopedArgs(override, "cast", "--voice", voice, "--line", "<line>")}, voice, list}, nil
+}
+
 func testLineCommand(p *project.Project, override string, args []string, now time.Time) (any, *commandError) {
 	ctx := context.Background()
 	view, err := p.Inspect(ctx)
@@ -108,7 +159,7 @@ func showRecordingQuoteCommand(p *project.Project, override, id string, now time
 	if err != nil {
 		return nil, projectCommandError(err)
 	}
-	scene := project.ScenePrefix + quote.SceneID()
+	scene := quote.SceneRef()
 	summary := quote.Summary()
 	request, requestErr := p.QuoteReceiptRequest(quote)
 	if requestErr != nil {
@@ -118,7 +169,18 @@ func showRecordingQuoteCommand(p *project.Project, override, id string, now time
 		summary.Guidance += " Restore the frozen reference WAV to inspect the full request."
 	}
 	next := scopedArgs(override, "status", scene)
-	if quote.IsLineTest() {
+	if summary.RoleAuditionText != nil {
+		if summary.Applicability == "applicable" {
+			next = scopedArgs(override, "import", "audition", "<audio-path>", "--quote", id, "--receipt", "<receipt-path>")
+			summary.Guidance += " Once audio and its exact receipt are available, substitute their paths in next_args."
+		} else {
+			source := quote.AuditionSource()
+			next = scopedArgs(override, "cast", "--voice", source.Voice, "--line", source.Canonical)
+			if source.Direction != "" {
+				next = append(next, "--direction", source.Direction)
+			}
+		}
+	} else if quote.IsLineTest() {
 		source := quote.AuditionSource()
 		if summary.Applicability == "applicable" {
 			next = scopedArgs(override, "import", "audition", "<audio-path>", "--quote", id, "--receipt", "<receipt-path>")
@@ -156,7 +218,7 @@ func showRecordingQuoteCommand(p *project.Project, override, id string, now time
 	}
 	return struct {
 		projectResult
-		Scene string `json:"scene"`
+		Scene string `json:"scene,omitempty"`
 		project.RecordingQuoteSummary
 		Request *project.CompiledRequest `json:"request,omitempty"`
 	}{projectResult{view.Identity, next}, scene, summary, request}, nil

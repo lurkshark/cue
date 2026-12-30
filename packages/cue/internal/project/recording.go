@@ -15,12 +15,12 @@ import (
 )
 
 const (
-	TakePrefix      = "take:"
-	performanceJob  = "performance"
-	recordingSchema = `
+	TakePrefix          = "take:"
+	performanceJob      = "performance"
+	recordingTakeSchema = `
 CREATE TABLE IF NOT EXISTS recording_takes (
 	id TEXT PRIMARY KEY NOT NULL,
-	scene_id TEXT NOT NULL REFERENCES scene_book(id),
+	scene_id TEXT REFERENCES scene_book(id),
 	job TEXT NOT NULL,
 	revision TEXT NOT NULL UNIQUE REFERENCES content_revisions(revision),
 	source_path BLOB NOT NULL,
@@ -34,8 +34,11 @@ CREATE TABLE IF NOT EXISTS recording_takes (
 	downmixed_peak REAL NOT NULL,
 	start_trim_frames INTEGER,
 	end_trim_frames INTEGER,
-	UNIQUE (scene_id, job, id)
+	UNIQUE (scene_id, job, id),
+	CHECK (scene_id IS NOT NULL OR job GLOB 'job:*')
 ) STRICT;
+`
+	recordingSchema = recordingTakeSchema + `
 CREATE TABLE IF NOT EXISTS raw_recordings (
 	scene_id TEXT NOT NULL,
 	job TEXT NOT NULL,
@@ -56,7 +59,7 @@ var (
 
 type Take struct {
 	Ref         string `json:"ref"`
-	Scene       string `json:"scene"`
+	Scene       string `json:"scene,omitempty"`
 	Job         string `json:"job"`
 	Origin      string `json:"origin"`
 	SourcePath  string `json:"source_path"`
@@ -153,17 +156,21 @@ func (tx *catalogTx) insertTake(identity *Identity, take *Take) error {
 		}
 		tx.hasRecordings = true
 	}
-	if err := tx.recordRevision(identity, nil); err != nil {
+	takeIdentity := *identity
+	if err := tx.recordRevision(&takeIdentity, nil); err != nil {
 		return err
 	}
-	take.revision = identity.Revision
+	take.revision = takeIdentity.Revision
 	_, err := tx.Exec(`INSERT INTO recording_takes
 		(id, scene_id, job, revision, source_path, format, digest, sample_rate, channels, frames, duration_ms, peak, downmixed_peak,
 			start_trim_frames, end_trim_frames)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		strings.TrimPrefix(take.Ref, TakePrefix), strings.TrimPrefix(take.Scene, ScenePrefix), take.Job,
 		take.revision, []byte(take.SourcePath), take.Format, take.Digest, take.SampleRate, take.Channels,
 		take.Frames, take.DurationMS, take.Peak, take.DownmixedPeak, take.StartTrimFrames, take.EndTrimFrames)
+	if err == nil && take.Scene != "" {
+		*identity = takeIdentity
+	}
 	return err
 }
 
@@ -204,7 +211,7 @@ func (c *catalogTx) take(id string) (Take, error) {
 	take := Take{Ref: TakePrefix + id, Origin: "imported"}
 	var scene string
 	var path []byte
-	err := c.QueryRow(`SELECT t.scene_id, t.job, t.source_path, t.format, t.digest, t.sample_rate, t.channels,
+	err := c.QueryRow(`SELECT COALESCE(t.scene_id, ''), t.job, t.source_path, t.format, t.digest, t.sample_rate, t.channels,
 		t.frames, t.duration_ms, t.peak, t.downmixed_peak, t.start_trim_frames, t.end_trim_frames, t.revision
 		FROM recording_takes t WHERE t.id = ?`, id).
 		Scan(&scene, &take.Job, &path, &take.Format, &take.Digest, &take.SampleRate, &take.Channels,
@@ -212,7 +219,10 @@ func (c *catalogTx) take(id string) (Take, error) {
 	if err != nil {
 		return Take{}, err
 	}
-	take.Scene, take.SourcePath = ScenePrefix+scene, string(path)
+	if scene != "" {
+		take.Scene = ScenePrefix + scene
+	}
+	take.SourcePath = string(path)
 	if take.isAudition() {
 		take.Origin = "verified_audition"
 	}

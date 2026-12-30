@@ -335,11 +335,13 @@ func (a *DeliveryAudit) bills(v *Inspection) error {
 		switch {
 		case job.ChargeMicros != nil:
 			state = "settled"
+		case job.Archived:
+			state = "archived"
 		case job.Provider == "openrouter" && job.BillingGenerationID() == "":
 			state = "missing_generation_id"
 		}
 		a.Billing.Jobs = append(a.Billing.Jobs, auditJob{job, state})
-		if job.ChargeMicros == nil && job.HoldMicros != nil && *job.HoldMicros > 0 {
+		if !job.Archived && job.ChargeMicros == nil && job.HoldMicros != nil && *job.HoldMicros > 0 {
 			hint := "Verify the provider cost and use cue charge with the confirmed micros and supporting evidence."
 			if job.BillingGenerationID() != "" && !job.NoUsableCost {
 				hint = "Use cue sync-cost to reconcile the hold against the provider receipt."

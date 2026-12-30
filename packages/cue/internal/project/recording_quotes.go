@@ -15,6 +15,7 @@ const (
 
 type RecordingQuoteSummary struct {
 	*LineTestSummary
+	*RoleAuditionText
 	Job            string             `json:"job"`
 	Model          string             `json:"model"`
 	Provider       string             `json:"provider"`
@@ -196,6 +197,7 @@ func summarizeQuote(request CompiledRequest) RecordingQuoteSummary {
 	row := RecordingQuoteSummary{
 		Job: request.Job, Model: request.Model, Provider: request.Via, References: request.referenceSummaries(),
 		RequestDigest: request.RequestDigest, Action: "record", Guidance: strings.TrimSpace(request.guidance + " " + request.route.supplierWarning()),
+		RoleAuditionText: request.audition.roleText(),
 	}
 	var price scriptForecastJob
 	var err error
@@ -270,7 +272,8 @@ func (v *Inspection) matchesQuoteRequest(id string, frozen CompiledRequest, quot
 func isQuoteInputBlocker(err error) bool {
 	return isCompileBlocker(err) || errors.Is(err, ErrAuditionLine) || errors.Is(err, ErrTestTermMissing) ||
 		errors.Is(err, ErrTestTermAmbiguous) || errors.Is(err, ErrSceneMissing) ||
-		errors.Is(err, ErrSceneDraft) || errors.Is(err, ErrSceneRetired) || errors.Is(err, ErrBriefMissing)
+		errors.Is(err, ErrSceneDraft) || errors.Is(err, ErrSceneRetired) || errors.Is(err, ErrBriefMissing) ||
+		errors.Is(err, ErrVoiceMissing)
 }
 
 func matchesQuotedInputs(request CompiledRequest, quoted RecordingQuoteSummary) bool {
@@ -282,6 +285,13 @@ func (v *Inspection) currentQuoteRequest(id string, frozen CompiledRequest, opti
 		if frozen.route.Adapter == seedLineTest {
 			request, _, err := v.compileLineTest(id, frozen.audition.Cue, frozen.audition.Term, options)
 			return request, err
+		}
+		if source := frozen.audition; source.Role != nil {
+			var direction *string
+			if source.Direction != "" {
+				direction = &source.Direction
+			}
+			return v.CompileRoleAudition(source.Voice, source.Canonical, direction)
 		}
 		return v.CompileAudition(id, *frozen.audition)
 	}

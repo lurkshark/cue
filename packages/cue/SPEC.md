@@ -995,6 +995,27 @@ Both forms MUST work outside a project, in a broken project, and without a key, 
 ### CUE-328
 Root help MUST list `version`. `cue help version` says how to find which `cue` the shell runs, that `product` tells it apart from the CUE language, and that the version doesn't show whether a newer release exists.
 
+### CUE-329
+With a voice card and a strategy, `cast --voice ID --line TEXT` MUST return a quote in a project that has no scenes. The word limit, duration warnings, glossary readings, price, routing and expiry are those of a scene audition. The model receives the same request as for a scene cue with the same words and direction. `line` is the text as given and `spoken_line` is the text after glossary readings.
+
+### CUE-330
+A role audition MUST be ordered, recovered, imported and settled with the commands and authorization that a scene audition uses. A matching pending or delivered audition is reused under the same rules, without another request or hold. The result is a playable take.
+
+### CUE-331
+An explicit `--direction` MUST govern the audition whatever the voice card says, then or later. Without it, a quote goes stale when the card's direction changes, and names the command that quotes it again. A blank direction or line fails with `INVALID_AUDITION_LINE`, and an unknown voice with `VOICE_NOT_FOUND`.
+
+### CUE-332
+`cast --voice ID` MUST list every audition ordered or imported for that role from a `--voice` quote, oldest first, with its job, state, exact line, direction and next action. Pending, failed and playable auditions can be told apart, and playable ones name their take. The list is the same after a restart, and later changes to the voice card, glossary or scenes don't alter the recorded text.
+
+### CUE-333
+Role auditions MUST NOT add or change a scene, cue or scene history, and don't count toward readiness, the script forecast, the program or a delivery. Their holds and charges count in the budget and are listed by `jobs`.
+
+### CUE-334
+A playable role audition MUST work with `cast-reference` and `reference` under the existing rules for scene auditions. Quoting, ordering, listing or listening to one never grants permission to use it for generation.
+
+### CUE-335
+A saved copy of a project MUST keep its role auditions, with their audio, receipts and charges, as it keeps scene auditions.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1992,3 +2013,9 @@ Root help MUST list `version`. `cue help version` says how to find which `cue` t
 - show-version: show-version: Cue uses the build information that Go already puts in the program. The release files need no change.
 
 - show-version: version-help: `cue version --help` takes the command-help route and agrees with `cue help version`. Extra arguments to the version-reporting forms fail with `USAGE`.
+
+- cast-for-role: cast-for-role: An audition for a role belongs to the voice card. It isn't stored as a hidden scene, because scenes feed the forecast, readiness and the program.
+
+- cast-for-role: cast-for-role: There is no new comparison command. Attach the candidates with `reference take:ID --voice ID --purpose listening`, then run `compare ID --level-match`.
+
+- cast-for-role: cast-for-role: The list leaves out quotes that were never ordered. They expire after an hour and hold no audio.

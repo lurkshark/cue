@@ -161,9 +161,9 @@ var helpEntries = []helpEntry{
 		[]string{"cue import receipt opening-receipt.json --take local-01"},
 	},
 	{
-		"cast", []string{"cue [--project DIR] cast SCENE CUE DIRECTION"},
-		"Quote a dry original voice reading one dialogue line with the current glossary. A draft can be uncast. Choose a varied 6–20 word line for a reference and review the duration warning before ordering. Use cue show QUOTE to inspect the exact model inputs. Ordering requires separate spending authorization.",
-		[]string{`cue cast 01 opening "Low and measured, with clear consonants"`},
+		"cast", []string{"cue [--project DIR] cast SCENE CUE DIRECTION", "cue [--project DIR] cast --voice ID --line TEXT [--direction TEXT]", "cue [--project DIR] cast --voice ID"},
+		"Quote a dry original voice reading one line with the current glossary. Use --voice to quote from a voice card or list the role's auditions. A role quote uses the card direction unless you supply --direction. A draft can be uncast. Choose a varied 6–20 word line for a reference and review the duration warning before ordering. Use cue show QUOTE to inspect the exact model inputs. Ordering requires separate spending authorization.",
+		[]string{`cue cast 01 opening "Low and measured, with clear consonants"`, `cue cast --voice narrator --line "The last light went out as the tide turned."`, `cue cast --voice narrator`},
 	},
 	{
 		"test-line", []string{"cue [--project DIR] test-line SCENE CUE [--term TERM]"},

@@ -120,6 +120,10 @@ func providerJobResult(identity project.Identity, attempt project.SpendAttempt, 
 
 func providerJobDetail(root string, identity project.Identity, attempt project.SpendAttempt, next []string) any {
 	switch {
+	case attempt.Archived && attempt.Take != "":
+		next = scopedArgs(root, "listen", attempt.Take)
+	case attempt.Archived:
+		next = scopedArgs(root, "jobs")
 	case attempt.ChargeMicros == nil && attempt.BillingGenerationID() != "" && (attempt.Status == "ready" || attempt.NoUsableCost):
 		next = cliargs.BillingNextArgs(root, attempt)
 	case attempt.Take != "":

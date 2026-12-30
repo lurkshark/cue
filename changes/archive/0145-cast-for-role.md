@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261230T233150-e71fbc11dfa828801c342d5c
 ---
 
@@ -69,4 +69,5 @@ No findings; checked CUE-329, CUE-330, CUE-331, CUE-332, CUE-333, CUE-334, CUE-3
 
 - evals 2026-12-30T23:44:12.607094506Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1742 failing=9 passing=1733
 - audit 2026-12-30T23:44:41.522421306Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2026-12-30T23:56:37.580243458Z agent=manual fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1742 failing=0 passing=1742
 

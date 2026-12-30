@@ -232,9 +232,17 @@ func (request CompiledRequest) validAuditionInputs(adapter string, source *Audit
 		return false
 	}
 	if adapter == seedAudition {
+		if role := source.roleText(); role != nil {
+			if source.Cue != "" || source.Term != "" || role.Voice == "" || role.Line == "" ||
+				role.SpokenLine == "" || role.Direction == "" ||
+				source.Direction != "" && source.Direction != role.Direction ||
+				request.Prompt != auditionPrompt(role.Direction, role.SpokenLine) {
+				return false
+			}
+		}
 		return request.Job == auditionJob && len(request.References) == 0
 	}
-	if request.Job != lineTestJob || len(request.References) != 1 {
+	if request.Job != lineTestJob || len(request.References) != 1 || source.Role != nil {
 		return false
 	}
 	ref := request.References[0]

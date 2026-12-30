@@ -396,6 +396,10 @@ func validProjectArgs(args []string) bool {
 	case "context", "publish":
 		return len(args) == 2
 	case "cast":
+		if len(args) > 1 && args[1] == "--voice" {
+			return len(args) >= 3 && args[2] != "" &&
+				(len(args) == 3 || (len(args) == 5 || len(args) == 7 && args[5] == "--direction") && args[3] == "--line")
+		}
 		return len(args) == 4 && args[1] != "" && args[2] != ""
 	case "test-line":
 		return (len(args) == 3 || len(args) == 5 && args[3] == "--term" && args[4] != "") &&
@@ -457,6 +461,9 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		}
 		return providerJobDetail(p.RootPath(), identity, attempt, next), nil
 	case "cast":
+		if args[1] == "--voice" {
+			return roleCastCommand(p, override, args[2:], handles.now())
+		}
 		return castCommand(p, override, args[1], args[2], args[3], handles.now())
 	case "test-line":
 		return testLineCommand(p, override, args, handles.now())
@@ -1362,6 +1369,8 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "UNRESERVED_PROVIDER_COST", Message: message, Hint: "Use cue budget and cue jobs to inspect the ledger and reconcile unsettled costs before placing a new order."}
 	case errors.Is(err, project.ErrJobMissing):
 		return &commandError{Code: "JOB_NOT_FOUND", Message: message, Hint: "Use a job reference listed by cue jobs in this project."}
+	case errors.Is(err, project.ErrArchivedJob):
+		return &commandError{Code: "ARCHIVED_JOB", Message: message, Hint: "Open the project that ordered this audition to manage its live job."}
 	case errors.Is(err, project.ErrWireQuoteType):
 		return &commandError{Code: "INVALID_WIRE_QUOTE", Message: message, Hint: "Use a quote from cue cast or cue test-line, or compile the scene by its scene ID."}
 	case errors.As(err, &wire):

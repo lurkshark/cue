@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/lurkshark/cue/packages/store"
@@ -15,7 +16,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-const catalogVersion = 5
+const catalogVersion = 6
 
 var (
 	ErrCatalogTooNew   = errors.New("project catalog is too new")
@@ -131,7 +132,7 @@ func (p *Project) probeCatalogSnapshot(ctx context.Context) (int, error) {
 }
 
 func (p *Project) upgradeCatalog(ctx context.Context) error {
-	c, err := p.beginCatalogTx(ctx, catalogWrite)
+	c, err := p.beginCatalogTx(ctx, catalogUpgrade)
 	if c == nil || err != nil {
 		return err
 	}
@@ -166,6 +167,7 @@ func (c *catalogTx) installCatalogSchema() error {
 		issueOutcomeSchema, regenerationSchema, regenerationGrantSchema, runReceiptsSchema,
 		editSchema, proposalSchema, proposalReceiptsSchema, soundSchema, placementMixSchema, takeMarkSchema,
 		recipeSchema, recordingQuoteSchema, pronunciationNoteSchema, retainedAuditionSchema,
+		roleAuditionSchema,
 		mixArtifactSchema, programRenderSchema, programEditHistorySchema, programRepairSchema, deliverySchema, storageMembersSchema,
 		spendLedgerSchema, externalChargeSchema, spendSubmissionSchema, spendDeliverySchema, spendFalQueueSchema,
 		providerRecordingSchema, manualChargeSchema, unusableCostSchema, recordedDeliverySchema,
@@ -215,6 +217,39 @@ func (c *catalogTx) installCatalogSchema() error {
 			}
 		}
 	}
+	if err := c.allowScenelessTakes(); err != nil {
+		return err
+	}
 	_, err := c.ExecContext(c.ctx, fmt.Sprintf("PRAGMA user_version = %d", catalogVersion))
 	return err
+}
+
+func (c *catalogTx) allowScenelessTakes() error {
+	var sceneRequired bool
+	if err := c.QueryRow(`SELECT "notnull" FROM pragma_table_info('recording_takes') WHERE name = 'scene_id'`).
+		Scan(&sceneRequired); err != nil || !sceneRequired {
+		return err
+	}
+	// Rebuild the table under the schema writer with foreign keys disabled.
+	// Keeping the original name preserves incoming references from take evidence.
+	schema := strings.Replace(recordingTakeSchema, "recording_takes", "recording_takes_v6", 1)
+	if _, err := c.Exec(schema + `
+		INSERT INTO recording_takes_v6
+			(rowid, id, scene_id, job, revision, source_path, format, digest, sample_rate,
+			 channels, frames, duration_ms, peak, downmixed_peak, start_trim_frames, end_trim_frames)
+		SELECT rowid, id, scene_id, job, revision, source_path, format, digest, sample_rate,
+			channels, frames, duration_ms, peak, downmixed_peak, start_trim_frames, end_trim_frames
+		FROM recording_takes ORDER BY rowid;
+		DROP TABLE recording_takes;
+		ALTER TABLE recording_takes_v6 RENAME TO recording_takes;`); err != nil {
+		return err
+	}
+	var invalid bool
+	if err := c.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)`).Scan(&invalid); err != nil {
+		return err
+	}
+	if invalid {
+		return errors.New("take catalog migration found invalid foreign keys")
+	}
+	return nil
 }

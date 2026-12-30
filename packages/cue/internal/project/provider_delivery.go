@@ -127,6 +127,9 @@ func (p *Project) recoverProviderDelivery(ref string, commitReceiptFirst bool) (
 	if err != nil {
 		return Identity{}, SpendAttempt{}, err
 	}
+	if err := attempt.ArchivedJobError(); err != nil {
+		return Identity{}, SpendAttempt{}, err
+	}
 	identity, err := tx.identity(p.initial)
 	if err != nil {
 		return Identity{}, SpendAttempt{}, err
@@ -204,11 +207,7 @@ func (v *Inspection) finalizeProviderDelivery(attempt SpendAttempt) (Identity, S
 	}
 	// Reading the quote recomputes its request digest. Its canonical inputs
 	// must also match the independent delivery receipt, including provenance.
-	if sceneRevision == "" {
-		return missing("the receipt needs the original scene revision")
-	}
-	scene, err := tx.sceneAt(quote.sceneID, sceneRevision)
-	if err != nil || scene.revision != sceneRevision {
+	if !quote.matchesDeliveryScene(tx, sceneRevision) {
 		return missing("the receipt's scene revision is unavailable")
 	}
 	facts, err := v.project.verifyProviderAudio(digest)
@@ -216,7 +215,7 @@ func (v *Inspection) finalizeProviderDelivery(attempt SpendAttempt) (Identity, S
 		return missing("the receipt needs the exact retained, decodable, nonsilent MP3")
 	}
 	takeID := strings.TrimPrefix(ref, JobPrefix)
-	take := Take{Ref: TakePrefix + takeID, Scene: ScenePrefix + quote.sceneID,
+	take := Take{Ref: TakePrefix + takeID, Scene: quote.SceneRef(),
 		Job: attempt.Job, Format: facts.Format, ProbeResult: facts}
 	if quote.request.audition != nil {
 		take.Job = ref
@@ -232,6 +231,9 @@ func (v *Inspection) finalizeProviderDelivery(attempt SpendAttempt) (Identity, S
 		return missing("the unfinished job already points to a take")
 	}
 	if err := v.finalizeDeliveryTake(&take, quote, sceneRevision, receipt, ref); err != nil {
+		return Identity{}, SpendAttempt{}, err
+	}
+	if err := tx.updateRoleAudition(ref, "playable", take.Ref); err != nil {
 		return Identity{}, SpendAttempt{}, err
 	}
 	// Finalization publishes the take, any first selection and ready status together.
@@ -308,7 +310,7 @@ func (tx *catalogTx) verifyFinalizedDelivery(attempt SpendAttempt, take Take, sc
 	err := tx.QueryRow(`SELECT EXISTS(
 		SELECT 1 FROM recording_takes t JOIN provider_recording_takes p ON p.take_id = t.id
 		JOIN recording_receipts r ON r.take_id = t.id
-		WHERE t.id = ? AND t.scene_id = ? AND t.job = ? AND t.format = 'mp3' AND t.digest = ?
+		WHERE t.id = ? AND t.scene_id IS NULLIF(?, '') AND t.job = ? AND t.format = 'mp3' AND t.digest = ?
 		AND p.scene_revision = ? AND p.provider = ? AND p.job_ref = ?
 		AND r.request_digest = ? AND r.provider = ? AND r.audio_sha256 = ? AND r.inputs = ?)`,
 		strings.TrimPrefix(take.Ref, TakePrefix), strings.TrimPrefix(take.Scene, ScenePrefix), take.Job, take.Digest,

@@ -61,6 +61,9 @@ func syncCostCommand(override string, args []string, getenv func(string) string,
 	if attempt.ChargeMicros != nil {
 		return providerJobResult(identity, attempt, next), nil
 	}
+	if err := attempt.ArchivedJobError(); err != nil {
+		return nil, projectCommandError(err)
+	}
 	generationID := attempt.BillingGenerationID()
 	if generationID == "" {
 		diagnostic := &commandError{

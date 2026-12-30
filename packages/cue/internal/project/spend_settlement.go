@@ -62,6 +62,9 @@ func (p *Project) RecordOpenRouterLookupFailure(ref, generationID string, noUsab
 	if err != nil {
 		return err
 	}
+	if err := attempt.ArchivedJobError(); err != nil {
+		return err
+	}
 	if attempt.BillingGenerationID() != generationID {
 		return sceneProblem(ErrChargeLookup, ref, "retry the billing lookup with the current job")
 	}
@@ -105,6 +108,11 @@ func (p *Project) settleSpendAttempt(ref string, micros int64, generationID, rea
 	attempt, err := tx.spendAttempt(ref)
 	if err != nil {
 		return Identity{}, SpendAttempt{}, false, err
+	}
+	if attempt.ChargeMicros == nil {
+		if err := attempt.ArchivedJobError(); err != nil {
+			return Identity{}, SpendAttempt{}, false, err
+		}
 	}
 	manual := reason != ""
 	if !manual && (generationID == "" || generationID != attempt.BillingGenerationID()) {
