@@ -79,6 +79,12 @@ For valid inputs the streaming limiter MUST emit the same stereo frames in the s
 ### AUD-023
 The trial meter MUST return the same integrated loudness, including absence, as LoudnessMeter for the same frames. It MUST report excess exactly when a ceiling and a measured true peak are both present and the peak is strictly above that ceiling. Results MUST be independent of block boundaries.
 
+### AUD-024
+For speech-like stereo audio whose level varies, `LoudnessMeter` MUST take no more than eight times as long as `LoudnessTrialMeter` takes for the same frames, with the trial's ceiling set to the audio's true peak.
+
+### AUD-025
+The reported true peak MUST be the highest of all samples and all interpolated points between them, wherever it falls. This includes a peak between two samples that are both lower than an earlier peak, a peak in only one channel, one that crosses a block boundary and one in the last gap. Reading `Result` part way through and then adding more audio gives the same final result as reading it once.
+
 ## Decisions
 
 - band-limited-resampling: Output ranges use half-open frame indices. An empty range at any position through the output frame count returns zero samples.
@@ -106,3 +112,5 @@ The trial meter MUST return the same integrated loudness, including absence, as 
 - loudness-trials: `audio.NewLoudnessTrialMeter` takes a `*float64` ceiling in dBTP and returns an error for nonfinite values. `Add` consumes consecutive stereo blocks and allows the caller to reuse the block storage when it returns.
 
 - loudness-trials: `Result` reports `IntegratedLUFS` as nil when absent and returns `PeakExceedsCeiling` as a boolean. Repeated reads describe the supplied prefix and leave the meter open for more blocks.
+
+- faster-peak-report: faster-peak-report: The time limit is relative to the trial meter, so it doesn't depend on the speed of the computer. The measured ratio was about 30 before the change and between 1 and 2 with a prototype.
