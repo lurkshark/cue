@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261230T224703-48dde28bd6dc0433fc962e49
 ---
 
@@ -63,7 +63,11 @@ env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLED=0 GOPROXY=off GOSUMDB=off \
 The tests compiled and all nine focused evals failed on the pre-change implementation. The successful-withdrawal cases reached heard responses without an ID (CUE-315, CUE-316, CUE-318 and CUE-319). The migration case reached a version-4 report in history without an ID (CUE-317). An unknown observation returned `USAGE` instead of `OBSERVATION_NOT_FOUND` (CUE-318). Review help and both review pages lacked the required guidance (CUE-320).
 
 Implementation-writable paths include `packages/cue/internal/entry/review.go` and `help.go` for dispatch, diagnostics and guidance, and `packages/cue/internal/project/review.go`, `review_ledger.go` and `catalog_version.go` for the ledger, shared coverage, history and upgrade. The copy and delivery reference handling in `packages/cue/internal/project/save_catalog.go` and `save_evidence.go` is also writable. The existing command facade covers every eval.
+## Audit
+
+No findings; checked CUE-315, CUE-316, CUE-317, CUE-318, CUE-319, CUE-320
 ## Provenance
 
 - evals 2026-12-30T22:57:00.353407849Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1711 failing=15 passing=1696
+- audit 2026-12-30T22:57:23.474198667Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
