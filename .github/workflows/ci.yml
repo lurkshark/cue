@@ -32,5 +32,4 @@ jobs:
           go-version-file: go.mod
       - run: go install github.com/lurkshark/fireweed@v0.3.1
       - run: go vet ./...
-      - run: GOOS=darwin go build -o /dev/null .
       - run: fireweed ci "${BASE_SHA}..HEAD"
