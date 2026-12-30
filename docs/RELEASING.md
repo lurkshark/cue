@@ -1,6 +1,6 @@
 # Releasing Cue
 
-[Release](../.github/workflows/release.yml) runs Go tests and vet on Linux and macOS. Pull requests and pushes to `main` build a snapshot without publishing. A stable `vMAJOR.MINOR.PATCH` tag sets the version for the archives and Homebrew formula. Cue has no separate version file.
+[Release](../.github/workflows/release.yml) runs Go tests and vet on Linux. GoReleaser builds Linux and macOS archives on Linux. Only the Homebrew bottle jobs use macOS runners. Pull requests and pushes to `main` build a snapshot without publishing. A stable `vMAJOR.MINOR.PATCH` tag sets the version for the archives and Homebrew formula. Cue has no separate version file.
 
 ## One-time setup
 
