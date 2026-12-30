@@ -1,6 +1,6 @@
 ---
 module: audio
-phase: audit
+phase: impl
 run: 20261230T223617-744df620e2e000e8cd946b15
 ---
 
@@ -44,4 +44,8 @@ Both focused AUD-025 evals passed on the baseline. They cover the larger intersa
 ## Provenance
 
 - evals 2026-12-30T22:41:13.572224607Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=146 failing=1 passing=145
+- audit 2026-12-30T22:41:51.94830836Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked AUD-024, AUD-025
