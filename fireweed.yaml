@@ -1,5 +1,8 @@
 agent:
     default: codex-gpt-6-2-sol-high
+    host:
+        worker: {model: gpt-6.2-sol, effort: high}
+        audit: {model: gpt-6.3-astra, effort: high, mode: trusted}
     commands:
         codex-gpt-6-2-sol-high:
             # The source and eval appendices exceed both ARG_MAX and Codex's
@@ -67,7 +70,7 @@ audit:
 authoring:
     max_unapproved: 5
 base: main
-fireweed: '>=0.3, <0.4'
+fireweed: '>=0.3.2, <0.4'
 hooks:
     boundaries: go run .fireweed/hooks.go boundaries
     eval: go run .fireweed/hooks.go eval {module_dir} {report}
