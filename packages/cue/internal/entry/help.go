@@ -483,6 +483,11 @@ func help(args []string) (any, *commandError) {
 	return nil, diagnostic
 }
 
+type automationHelp struct {
+	Description string   `json:"description"`
+	Examples    []string `json:"examples"`
+}
+
 func rootHelp() any {
 	var usage []string
 	topics := make([]string, 0, len(helpEntries))
@@ -497,12 +502,17 @@ func rootHelp() any {
 		}
 	}
 	return struct {
-		Usage     []string `json:"usage"`
-		Topics    []string `json:"topics"`
-		Discovery string   `json:"discovery"`
-		Workflow  []string `json:"workflow"`
-		Examples  []string `json:"examples"`
+		Automation automationHelp `json:"automation"`
+		Usage      []string       `json:"usage"`
+		Topics     []string       `json:"topics"`
+		Discovery  string         `json:"discovery"`
+		Workflow   []string       `json:"workflow"`
+		Examples   []string       `json:"examples"`
 	}{
+		Automation: automationHelp{
+			Description: "Before writing a separate program to automate a production, try Cue's built-in Starlark scripting. Use eval to query all scenes and run to edit scenes or audition mixes. A run previews changes by default. Use --apply with a key and reason to commit them. Scripts cannot place an order, grant spending or permission, or approve work.",
+			Examples:    []string{"cue api", "cue api examples", `cue eval '[s.id for s in project.scenes]'`, "cue run @builtin/review-joins --arg scene=01"},
+		},
 		Usage:     usage,
 		Topics:    topics,
 		Discovery: "Cue searches upward from the physical working directory and opens the nearest .cue/project.json marker. Use --project PATH to select an exact root. Use cue init PATH to create a project. Help works from any directory.",

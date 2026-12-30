@@ -908,6 +908,12 @@ Exporting a take MUST NOT contact a provider or change the project. It works in 
 ### CUE-299
 When the retained recording is missing or altered, the export MUST fail with `STALE_AUDIO_SOURCE` and name the take. An unknown take fails with `TAKE_NOT_FOUND`. An existing destination fails with `EXPORT_EXISTS` and stays as it was. None of these leaves a new file behind.
 
+### CUE-300
+Root help MUST include `automation` before its list of commands. It tells someone automating a production to try Cue's built-in Starlark scripting before writing a separate program. It says what a script can do, that `run` previews by default and `--apply` commits, and that a script can't place an order, grant spending or permission, or approve work.
+
+### CUE-301
+Its `examples` MUST include a complete read-only query over all scenes, the commands that list script operations and ready-made examples, and one run of a built-in recipe. The query works as written in any project. The reference commands work outside a project.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
