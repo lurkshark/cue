@@ -31,6 +31,18 @@ type GlossaryMatch struct {
 	After  string `json:"after"`
 }
 
+type CaseVariant struct {
+	Term    string         `json:"term"`
+	Reading string         `json:"reading,omitempty"`
+	Lines   []GlossaryLine `json:"lines"`
+}
+
+type TermLookup struct {
+	TermVariants
+	Matches      []GlossaryMatch `json:"matches"`
+	CaseVariants []CaseVariant   `json:"case_variants"`
+}
+
 type GlossaryChange struct {
 	GlossaryLine
 	Before string `json:"before"`
@@ -44,9 +56,10 @@ type BlockedReading struct {
 
 type ReadingPreview struct {
 	Identity
-	Changes []GlossaryChange `json:"changes"`
-	Blocked []BlockedReading `json:"blocked"`
-	Impact  *ImpactSummary   `json:"impact,omitempty"`
+	Changes      []GlossaryChange `json:"changes"`
+	Blocked      []BlockedReading `json:"blocked"`
+	Impact       *ImpactSummary   `json:"impact,omitempty"`
+	CaseVariants []CaseVariant    `json:"case_variants"`
 }
 
 func (p *Project) GlossarySuggestions() (Identity, []TermSuggestion, error) {
@@ -72,37 +85,79 @@ func (p *Project) GlossarySuggestions() (Identity, []TermSuggestion, error) {
 	return identity, suggestions, nil
 }
 
-func (p *Project) FindTerm(term string) (Identity, []GlossaryMatch, TermVariants, error) {
+func (p *Project) FindTerm(term string) (Identity, TermLookup, error) {
 	if !glossaryTextValid(term) {
-		return Identity{}, nil, TermVariants{}, ErrInvalidTerm
+		return Identity{}, TermLookup{}, ErrInvalidTerm
 	}
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
-		return Identity{}, nil, TermVariants{}, err
+		return Identity{}, TermLookup{}, err
 	}
 	if tx != nil {
 		defer tx.close()
 	}
 	identity, err := tx.identity(p.initial)
 	if err != nil {
-		return identity, nil, TermVariants{}, err
+		return identity, TermLookup{}, err
 	}
 	scenes, err := tx.activeSceneDocuments(true)
 	if err != nil {
-		return identity, nil, TermVariants{}, err
+		return identity, TermLookup{}, err
 	}
 	variants, err := tx.termVariants(term)
 	if err != nil {
-		return identity, nil, variants, err
+		return identity, TermLookup{}, err
 	}
-	matches := []GlossaryMatch{}
-	for _, scene := range scenes {
-		for _, match := range findSceneTerm(scene, term) {
-			matches = append(matches, match)
-			variants.addUnreviewed(match.GlossaryLine)
+	var readings []Pronunciation
+	if len(scenes) > 0 {
+		readings, err = tx.pronunciations()
+		if err != nil {
+			return identity, TermLookup{}, err
 		}
 	}
-	return identity, matches, variants, nil
+	lookup := TermLookup{
+		TermVariants: variants,
+		Matches:      []GlossaryMatch{},
+		CaseVariants: glossaryCaseVariants(scenes, term, readings),
+	}
+	for _, scene := range scenes {
+		for _, match := range findSceneTerm(scene, term) {
+			lookup.Matches = append(lookup.Matches, match)
+			lookup.addUnreviewed(match.GlossaryLine)
+		}
+	}
+	return identity, lookup, nil
+}
+
+func glossaryCaseVariants(scenes []Scene, term string, readings []Pronunciation) []CaseVariant {
+	variants := []CaseVariant{}
+	positions := make(map[string]int)
+	for _, scene := range scenes {
+		for _, cue := range scene.Cues {
+			if cue.Kind != "dialogue" {
+				continue
+			}
+			line := GlossaryLine{scene.Ref, cue.ID, cue.Voice}
+			for spelling := range glossaryCaseSpellings(projectSpeech(cue.Text).text, term) {
+				position, exists := positions[spelling]
+				if !exists {
+					positions[spelling] = len(variants)
+					variants = append(variants, CaseVariant{Term: spelling, Lines: []GlossaryLine{line}})
+					continue
+				}
+				lines := variants[position].Lines
+				if lines[len(lines)-1] != line {
+					variants[position].Lines = append(lines, line)
+				}
+			}
+		}
+	}
+	for _, reading := range readings {
+		if position, exists := positions[reading.Term]; exists {
+			variants[position].Reading = reading.Reading
+		}
+	}
+	return variants
 }
 
 func findSceneTerm(scene Scene, term string) []GlossaryMatch {
@@ -158,7 +213,9 @@ func (p *Project) EditReading(term string, reading *string, apply bool, base str
 	if apply && base == "" {
 		return ReadingPreview{}, ErrReadingBase
 	}
-	preview := ReadingPreview{Identity: p.initial, Changes: []GlossaryChange{}, Blocked: []BlockedReading{}}
+	preview := ReadingPreview{
+		Identity: p.initial, Changes: []GlossaryChange{}, Blocked: []BlockedReading{}, CaseVariants: []CaseVariant{},
+	}
 	mode := catalogRead
 	if apply {
 		mode = catalogWrite
@@ -197,13 +254,14 @@ func (p *Project) EditReading(term string, reading *string, apply bool, base str
 	if err != nil {
 		return preview, err
 	}
-	proposed, changed := changeReading(current, term, reading)
-	if !changed {
-		return preview, nil
-	}
 	scenes, err := tx.activeSceneDocuments(true)
 	if err != nil {
 		return preview, err
+	}
+	preview.CaseVariants = glossaryCaseVariants(scenes, term, current)
+	proposed, changed := changeReading(current, term, reading)
+	if !changed {
+		return preview, nil
 	}
 	strategy, err := tx.recordingStrategy()
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {

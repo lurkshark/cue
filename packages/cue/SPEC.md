@@ -971,6 +971,18 @@ Withdrawing a report MUST NOT change the content revision, a decision, an approv
 ### CUE-320
 Help for `review` and the guidance on review pages MUST say to report only the intervals that were played and heard, that a passed check or an exported file is not evidence of listening, and how to withdraw a wrong report.
 
+### CUE-321
+`terms --find TERM` and the preview and result of `terms --set TERM READING` and `terms --remove TERM` MUST list every other spelling of the whole term in active dialogue that differs only in upper and lower case. Drafts are included and retired scenes are not. Spellings and lines are in script order, and the list is empty when there are none.
+
+### CUE-322
+An entry MUST give the `reading` that the glossary has for exactly that spelling, and leave the field out when there is none. In the preview from `--set`, `guidance` says how many spellings have no reading and that each needs its own `terms --set`.
+
+### CUE-323
+Listing a spelling MUST NOT change it. Readings still match case, so a reading for `us` doesn't change `US`. Cue doesn't suggest a reading for a listed spelling. `matches`, `changes`, `impact` and compiled requests are the same as without the list.
+
+### CUE-324
+A listed spelling MUST be a whole word or phrase by the same rules as a reading, including next to punctuation and at the start of a line. Part of a longer word is not listed, and neither is a plural or other form of the word.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1962,3 +1974,5 @@ Help for `review` and the guidance on review pages MUST say to report only the i
 - withdraw-heard: withdraw-heard: Withdrawing works even if the audio is missing or altered, because it removes a claim and doesn't make one.
 
 - withdraw-heard: withdraw-heard: Cue still accepts a report for a whole take. It can't tell what the caller heard, and a short take is often heard in one go.
+
+- case-variants: case-variants: Cue doesn't apply a reading to other spellings by itself, because `US` and `us` are different words.
