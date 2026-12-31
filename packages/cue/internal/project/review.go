@@ -81,7 +81,7 @@ func (c *catalogTx) reviewSource(ref string) (ReviewSource, error) {
 			return ReviewSource{}, err
 		}
 		if mix == nil || mix.frames == 0 {
-			return ReviewSource{}, sceneProblem(ErrPlacementMixMissing, ref, "use a mix reference from cue status")
+			return ReviewSource{}, sceneProblem(ErrPlacementMixMissing, ref, "use a stored mix reference")
 		}
 		return mix.reviewSource(), nil
 	}

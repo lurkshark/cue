@@ -208,7 +208,7 @@ func (tx *catalogTx) checkRegenerationSwitch(event RecordingSwitch) error {
 	if err != nil || named {
 		return err
 	}
-	return sceneProblem(ErrRecordingSwitch, event.PreviousTake, "use cue takes --keep to name the prior reading before changing selection")
+	return sceneProblem(ErrRecordingSwitch, event.PreviousTake, "name the prior reading before changing selection")
 }
 
 func (tx *catalogTx) bindRegenerationGrant(task *Regeneration, grant string) error {

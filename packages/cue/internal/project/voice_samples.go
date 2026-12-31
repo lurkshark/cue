@@ -72,28 +72,13 @@ func (p *Project) beginVoiceSampleWrite(id string) (*catalogTx, Identity, error)
 }
 
 func (c *catalogTx) ensureVoiceSamples() error {
-	switch {
-	case !c.hasVoiceSamples:
-		if _, err := c.Exec(voiceListeningSchema + voiceGenerationSchema); err != nil {
-			return err
-		}
-	case !c.hasReferenceProvenance:
-		// Older schemas allowed only one sample event at each revision.
-		// Hosted apply can commit several assignments in one revision.
-		if _, err := c.Exec(`
-			ALTER TABLE voice_listening_samples RENAME TO old_listening_samples;
-			ALTER TABLE voice_generation_events RENAME TO old_generation_events;
-			DROP INDEX voice_generation_latest;` + voiceListeningSchema + voiceGenerationSchema + `
-			INSERT INTO voice_listening_samples SELECT * FROM old_listening_samples;
-			INSERT INTO voice_generation_events
-				(position, voice_id, revision, source_path, source_digest, digest, duration_ms, withdrawal_reason)
-				SELECT * FROM old_generation_events;
-			DROP TABLE old_listening_samples;
-			DROP TABLE old_generation_events;`); err != nil {
-			return err
-		}
+	if c.hasVoiceSamples {
+		return nil
 	}
-	c.hasVoiceSamples, c.hasReferenceProvenance = true, true
+	if _, err := c.Exec(voiceListeningSchema + voiceGenerationSchema); err != nil {
+		return err
+	}
+	c.hasVoiceSamples = true
 	return nil
 }
 

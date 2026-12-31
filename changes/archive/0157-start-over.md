@@ -391,7 +391,7 @@ bases:
     CUE-380: e5422622
     CUE-381: 6a2f09d8
 module: cue
-phase: impl
+phase: applied
 run: 20261231T210857-b8ab551b4bf45287b274e8ca
 ---
 
@@ -1831,6 +1831,8 @@ These values MUST come only from the program itself. `build` is `release` for an
 
 - @spec(CUE-018) Release packaging reads `usage` from `cue help` and looks for the line `cue init PATH`.
 
+- @spec(CUE-224) New projects write marker format 2 and SQLite catalog format 7. Init creates the catalog before publishing the marker.
+
 ## Notes
 
 Every requirement of the old interface is removed here. A later change that carries one over names it `was-cue-` followed by the old number, so each can be traced. The old text stays readable with `git show`. Engine rules that belong in a module of their own move to `script`, `mix` or `requests`.
@@ -1846,12 +1848,15 @@ Fail-first verification used `CGO_ENABLED=0` with provider keys unset. The basel
 The CUE-383 audit correction compares the diagnostics for removed commands to the diagnostic for an unknown name, allowing the response to echo the supplied name. The targeted eval failed on the baseline with `CGO_ENABLED=0` and provider keys unset. For example, `run` and the unknown name both returned `USAGE` with different messages and hints.
 
 The public functions keep their signatures. They call the disposable `internal/command/run.go` forwarding stub during eval verification. Implementation can replace the stub when it removes the old command package.
+Offline `CGO_ENABLED=0 go test ./...` passed with provider keys unset, including the exclusive catalog lock timeout and the no-write format checks.
+
 ## Provenance
 
 - evals 2026-12-31T21:15:29.832260992Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=49 failing=22 passing=27
 - audit 2026-12-31T21:16:13.732376188Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2026-12-31T21:18:23.161046184Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=49 failing=22 passing=27
 - audit 2026-12-31T21:19:05.193699274Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2026-12-31T21:27:55.809682986Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=52 failing=0 passing=52
 
 ## Audit
 

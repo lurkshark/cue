@@ -429,7 +429,7 @@ func (p *Project) ShowProposal(id string, now time.Time) (Identity, Proposal, er
 		return identity, Proposal{}, err
 	}
 	if len(records) == 0 {
-		return identity, Proposal{}, sceneProblem(ErrProposalMissing, id, "choose an ID from cue proposals")
+		return identity, Proposal{}, sceneProblem(ErrProposalMissing, id, "choose a proposal ID from this project")
 	}
 	return identity, records[0].Proposal, nil
 }

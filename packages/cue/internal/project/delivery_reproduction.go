@@ -71,10 +71,6 @@ func (v *Inspection) rebuildLayeredMix(chapter programScene, take Take, settings
 	}
 	scene := chapter.scene.Scene
 	selected := view.selections[chapter.id]
-	draft, err := parseLayeredDraft(settings.Draft, scene.Ref)
-	if err != nil {
-		return media.Audio{}, err
-	}
-	mix, err := compileLayeredMix(v.tx, scene, take, selected, draft, scene.Ref, v.project.defaultLayeredRender(v.tx, true))
+	mix, err := compileLayeredMix(v.tx, scene, take, selected, settings.Settings, v.project.defaultLayeredRender(v.tx, true))
 	return mix.audio, err
 }

@@ -102,13 +102,13 @@ func (p Placement) resolveAnchor(take Take, cues []Cue, spans []media.AudioSpan)
 	reason := ""
 	switch {
 	case take.Ref == "":
-		reason = "Select a performance and confirm the source position with cue mark."
+		reason = "Select a performance and confirm the source position."
 	case take.Ref != source.Take || take.Digest != source.Digest:
 		reason = "The selected performance changed. Confirm the position on the selected take and recreate the placement."
 	case p.Anchor == "after" && (!source.Confirmed || timingCue(cues, source.Name).Kind != "dialogue"):
-		reason = "Confirm the dialogue span with cue mark and recreate the placement."
+		reason = "Confirm the dialogue span and recreate the placement."
 	case p.Anchor == "marker" && !source.Confirmed:
-		reason = "Confirm the point with cue mark and recreate the placement."
+		reason = "Confirm the point and recreate the placement."
 	}
 
 	direct, extent := p.DirectEndFrame-p.StartFrame, p.EndFrame-p.StartFrame

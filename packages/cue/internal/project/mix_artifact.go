@@ -194,7 +194,7 @@ func mixWAVName(digest string) string { return "mix-" + digest + ".wav" }
 func (p *Project) ExportSceneMix(ref, path string) (Identity, error) {
 	id, ok := strings.CutPrefix(ref, MixArtifactPrefix)
 	if !ok || !validMediaDigest(id) {
-		return Identity{}, sceneProblem(ErrMixArtifactMissing, ref, "use a reference from cue render or cue master")
+		return Identity{}, sceneProblem(ErrMixArtifactMissing, ref, "use a reference for a saved render or master")
 	}
 	identity, digest, err := p.mixArtifactDigest(id)
 	if errors.Is(err, ErrMixArtifactMissing) {

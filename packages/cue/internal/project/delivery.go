@@ -79,7 +79,7 @@ func (p *Project) PublishProgram(ref string) (Identity, Delivery, error) {
 
 func (tx *catalogTx) programRenderForPublication(ref string) (savedProgramRender, error) {
 	var saved savedProgramRender
-	ineligible := sceneProblem(ErrRenderNotPublishable, ref, "use the program master reference returned by cue render program")
+	ineligible := sceneProblem(ErrRenderNotPublishable, ref, "use a saved program master reference")
 	id, ok := strings.CutPrefix(ref, MixArtifactPrefix)
 	if !ok || !validMediaDigest(id) {
 		return saved, ineligible
@@ -186,7 +186,7 @@ func (p *Project) ShowDelivery(ref string) (Identity, Delivery, error) {
 }
 
 func (tx *catalogTx) deliveryRender(ref string) (savedProgramRender, error) {
-	missing := sceneProblem(ErrDeliveryMissing, ref, "use a delivery reference from cue status or cue history in this project")
+	missing := sceneProblem(ErrDeliveryMissing, ref, "use a delivery reference from this project")
 	id, ok := strings.CutPrefix(ref, DeliveryPrefix)
 	if !ok || !validMediaDigest(id) || tx == nil {
 		return savedProgramRender{}, missing

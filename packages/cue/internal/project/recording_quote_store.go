@@ -202,7 +202,7 @@ func (tx *catalogTx) writeRecordingQuotes(quotes []RecordingQuote) error {
 }
 
 func (tx *catalogTx) recordingQuote(id, projectID string) (RecordingQuote, error) {
-	missing := sceneProblem(ErrRecordingQuoteMissing, id, "use a quote issued in this project or run cue estimate SCENE, cue cast, or cue test-line")
+	missing := sceneProblem(ErrRecordingQuoteMissing, id, "use a quote issued by this project or prepare a new one")
 	var quote RecordingQuote
 	if tx == nil || !tx.hasRecordingQuotes {
 		return quote, missing
@@ -277,13 +277,13 @@ func (v *Inspection) InspectRecordingQuote(id string, now time.Time) (RecordingQ
 
 func (q RecordingQuote) refreshInstruction() string {
 	if q.IsLineTest() {
-		return "prepare a new quote with cue test-line"
+		return "prepare a new pronunciation test quote"
 	}
 	if q.summary.RoleAuditionText != nil {
-		return "prepare a new quote with cue cast --voice " + q.summary.Voice + " --line TEXT"
+		return "prepare a new audition quote for " + q.summary.Voice + " with the intended line"
 	}
 	if q.request.audition != nil {
-		return "prepare a new quote with cue cast or production.audition"
+		return "prepare a new casting audition quote"
 	}
 	return "run the scene estimate again"
 }

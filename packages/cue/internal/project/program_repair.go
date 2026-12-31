@@ -91,7 +91,7 @@ func (w *WorkingCopy) recordProgramRepair(after programRepairClock, inputs []pro
 		options.measureDry = proposal
 		if options.cache != nil {
 			options.cache = &programCache{
-				dryRoot: options.cache.dryRoot, chapterRoot: options.cache.chapterRoot,
+				root:    options.cache.root,
 				version: options.cache.version, readOnly: true,
 			}
 		}
@@ -484,13 +484,13 @@ func (c *catalogTx) programRepairSource(ref string) (ReviewSource, error) {
 		return ReviewSource{}, err
 	}
 	if !exists {
-		return ReviewSource{}, sceneProblem(ErrMixArtifactMissing, ref, "use the committed program playback reference from cue next")
+		return ReviewSource{}, sceneProblem(ErrMixArtifactMissing, ref, "use the playback reference for the committed program")
 	}
 	var digest string
 	var frames int64
 	err = c.QueryRow(`SELECT digest, frames FROM program_repair_results WHERE ref = ?`, ref).Scan(&digest, &frames)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ReviewSource{}, sceneProblem(ErrMixArtifactMissing, ref, "use the committed program playback reference from cue next")
+		return ReviewSource{}, sceneProblem(ErrMixArtifactMissing, ref, "use the playback reference for the committed program")
 	}
 	return programReviewSource(ref, digest, frames), err
 }

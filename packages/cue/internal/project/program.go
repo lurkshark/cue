@@ -423,7 +423,7 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy Strategy, 
 	switch strategy.Layout {
 	case layeredLayout:
 		if settings.Layered == nil {
-			return media.Audio{}, "", sceneProblem(ErrMixStrategy, scene.Ref, "commit the active layered mix with SceneMix.set_layers")
+			return media.Audio{}, "", sceneProblem(ErrMixStrategy, scene.Ref, "commit the active layered mix before assembling the program")
 		}
 		if settings.Layered.Manifest.LayeredMixReport == nil {
 			return media.Audio{}, "", sceneProblem(ErrReviewSource, scene.Ref, "restore the committed layered mix settings")
@@ -538,7 +538,7 @@ func (v *Inspection) programSceneAudio(chapter programScene, strategy Strategy, 
 		return audio, err
 	}
 	cache := options.cache
-	if cache == nil || cache.chapterRoot == nil {
+	if cache == nil || cache.root == nil {
 		audio, err := cold()
 		cache.trackChapter(scene.Ref, frames, plain && cache.dryHits() > hits)
 		return audio, digest, err
@@ -649,30 +649,27 @@ func (v *Inspection) programTakeAudio(take Take, load MixAudioLoader, check func
 }
 
 func (v *Inspection) programLayeredDryDigest(chapter programScene, settings *layeredMixSettings, take Take, options programAudioOptions) (string, error) {
-	draft, err := parseLayeredDraft(settings.Draft, chapter.scene.Ref)
-	if err != nil {
-		return "", err
-	}
+	layers := settings.Settings
 	// Recreate just the dry dialogue from the committed chapter clock.
 	// Insert lengths are already resolved, including sound trims and holds.
-	if len(settings.Manifest.Gaps) != len(draft.gaps) {
+	if len(settings.Manifest.Gaps) != len(layers.Gaps) {
 		return "", sceneProblem(ErrReviewSource, chapter.scene.Ref, "restore the committed layered mix settings")
 	}
-	gaps := make([]media.DialogueGap, len(draft.gaps))
+	gaps := make([]media.DialogueGap, len(layers.Gaps))
 	var inserts []any
 	for i, span := range settings.Manifest.Gaps {
-		gap := draft.gaps[i]
+		gap := layers.Gaps[i]
 		gaps[i] = media.DialogueGap{Name: span.Name, SourceFrame: span.SourceFrame,
-			Frames: span.EndFrame - span.StartFrame, FadeFrames: media.FrameAtMS(gap.fadeMS, media.StereoRate),
-			Insert: len(gap.effects) != 0}
-		for _, cue := range gap.effects {
+			Frames: span.EndFrame - span.StartFrame, FadeFrames: media.FrameAtMS(gap.FadeMS, media.StereoRate),
+			Insert: len(gap.Effects) != 0}
+		for _, cue := range gap.Effects {
 			layer := settings.Manifest.Layers[cue]
 			inserts = append(inserts, []any{cue, layer.Take, layer.SourceDigest, layer.SourceStart, layer.SourceEnd})
 		}
 	}
-	leadFrames := media.FrameAtMS(draft.leadMS, media.StereoRate)
+	leadFrames := media.FrameAtMS(layers.LeadMS, media.StereoRate)
 	// LayeredMixAudio has already verified the live dialogue and layer
-	// bindings. Only the draft settings that shape dry dialogue enter this key.
+	// bindings. Only the settings that shape dry dialogue enter this key.
 	inputs := []any{"layered", dryTakeInputs(take), leadFrames, gaps, inserts}
 	_, digest, _, err := options.cache.dryAudio(inputs, take.Frames, 0, options.reserve, options.check, func() (media.Audio, error) {
 		dialogue, err := v.programTakeAudio(take, options.load, options.check)

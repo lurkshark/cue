@@ -35,13 +35,7 @@ type ProgramCacheRange struct {
 	ReviewSpan
 }
 
-type ProgramCacheOwnership struct {
-	Scope        string `json:"scope"`
-	OwnerProject string `json:"owner_project"`
-}
-
 type ProgramCacheStats struct {
-	ProgramCacheOwnership
 	ReusedRanges           []ProgramCacheRange `json:"reused_ranges"`
 	RecomputedRanges       []ProgramCacheRange `json:"recomputed_ranges"`
 	DryHits                int                 `json:"dry_hits"`
@@ -51,9 +45,6 @@ type ProgramCacheStats struct {
 }
 
 func (s *ProgramCacheStats) Add(other ProgramCacheStats) {
-	if s.Scope == "" || other.Scope == "local" {
-		s.ProgramCacheOwnership = other.ProgramCacheOwnership
-	}
 	s.DryHits += other.DryHits
 	s.DryMisses += other.DryMisses
 	s.VerifiedBytes += other.VerifiedBytes
@@ -69,54 +60,27 @@ func (s *ProgramCacheStats) Add(other ProgramCacheStats) {
 }
 
 type programCache struct {
-	readOnly    bool
-	dryRoot     *os.Root
-	chapterRoot *os.Root
-	version     string
-	stats       ProgramCacheStats
+	readOnly bool
+	root     *os.Root
+	version  string
+	stats    ProgramCacheStats
 }
 
 func (p *Project) programCache(settings ProgramCacheOptions) *programCache {
 	cache := &programCache{version: settings.RendererVersion, stats: ProgramCacheStats{
-		ProgramCacheOwnership: p.localCacheOwnership(),
-		ReusedRanges:          []ProgramCacheRange{}, RecomputedRanges: []ProgramCacheRange{},
+		ReusedRanges: []ProgramCacheRange{}, RecomputedRanges: []ProgramCacheRange{},
 	}}
 	if !settings.Bypass {
 		// Cache access failures leave the normal source path available.
-		cache.chapterRoot, _ = p.openProgramCache(true)
-		cache.dryRoot = cache.chapterRoot
-		if root, ownership, ok := p.openFamilyDryCache(true); ok {
-			cache.dryRoot = root
-			cache.stats.ProgramCacheOwnership = ownership
-		}
+		cache.root, _ = p.openProgramCache(true)
 	}
 	return cache
 }
 
 func (c *programCache) close() {
-	if c.dryRoot != nil && c.dryRoot != c.chapterRoot {
-		c.dryRoot.Close()
+	if c.root != nil {
+		c.root.Close()
 	}
-	if c.chapterRoot != nil {
-		c.chapterRoot.Close()
-	}
-}
-
-func (p *Project) localCacheOwnership() ProgramCacheOwnership {
-	return ProgramCacheOwnership{Scope: "local", OwnerProject: p.ID()}
-}
-
-func (p *Project) openFamilyDryCache(create bool) (*os.Root, ProgramCacheOwnership, bool) {
-	owner, err := p.saveFamily(true)
-	if err != nil || owner == p {
-		return nil, p.localCacheOwnership(), false
-	}
-	defer owner.Close()
-	root, err := owner.openProgramCache(create)
-	if err != nil {
-		return nil, p.localCacheOwnership(), false
-	}
-	return root, ProgramCacheOwnership{Scope: "family", OwnerProject: owner.ID()}, true
 }
 
 func (p *Project) openProgramCache(create bool) (*os.Root, error) {
@@ -213,11 +177,11 @@ func (r dryCacheRecord) verifyPCM(pcm io.Reader) bool {
 }
 
 func (c *programCache) lookup(key string, pcmFrames int64, reserve func(int64) error, check func() error) (media.Audio, string) {
-	record, err := readDryCacheRecord(c.dryRoot, key)
+	record, err := readDryCacheRecord(c.root, key)
 	if err != nil || pcmFrames != 0 && record.Frames != pcmFrames {
 		return media.Audio{}, ""
 	}
-	file, err := record.openPCM(c.dryRoot)
+	file, err := record.openPCM(c.root)
 	if err != nil {
 		return media.Audio{}, ""
 	}
@@ -242,7 +206,7 @@ func (c *programCache) lookup(key string, pcmFrames int64, reserve func(int64) e
 }
 
 func (c *programCache) store(key, digest string, audio media.Audio) {
-	storeCachePCM(c.dryRoot, dryCacheRecord{Key: key, WAVDigest: digest, Frames: audio.Frames()}, audio)
+	storeCachePCM(c.root, dryCacheRecord{Key: key, WAVDigest: digest, Frames: audio.Frames()}, audio)
 }
 
 func storeCachePCM(root *os.Root, record dryCacheRecord, audio media.Audio) {
@@ -265,7 +229,7 @@ func storeCachePCM(root *os.Root, record dryCacheRecord, audio media.Audio) {
 func (c *programCache) dryAudio(inputs any, decodedFrames, pcmFrames int64, reserve func(int64) error, check func() error,
 	build func() (media.Audio, error)) (audio media.Audio, digest string, hit bool, err error) {
 	var key string
-	if c != nil && c.dryRoot != nil {
+	if c != nil && c.root != nil {
 		key = fingerprint(programDryRendererVersion, []byte(c.version), inputs)
 		if audio, digest = c.lookup(key, pcmFrames, reserve, check); digest != "" {
 			return audio, digest, true, nil
@@ -330,10 +294,10 @@ func (c *programCache) chapterKey(scene string) string {
 }
 
 func (c *programCache) lookupChapter(scene string, state chapterCacheState, frames int64, reserve func(int64) error, check func() error) (media.Audio, []media.AudioTimeMap, bool, error) {
-	if c.chapterRoot == nil {
+	if c.root == nil {
 		return media.Audio{}, nil, false, nil
 	}
-	record, err := readDryCacheRecord(c.chapterRoot, c.chapterKey(scene))
+	record, err := readDryCacheRecord(c.root, c.chapterKey(scene))
 	if err != nil || record.Frames != frames || record.Chapter.Dry != state.Dry {
 		return media.Audio{}, nil, false, nil
 	}
@@ -341,7 +305,7 @@ func (c *programCache) lookupChapter(scene string, state chapterCacheState, fram
 	if len(dirty) == 1 && dirty[0] == (media.AudioTimeMap{StartFrame: 0, EndFrame: frames}) {
 		return media.Audio{}, nil, false, nil
 	}
-	file, err := record.openPCM(c.chapterRoot)
+	file, err := record.openPCM(c.root)
 	if err != nil {
 		return media.Audio{}, nil, false, nil
 	}
@@ -363,14 +327,14 @@ func (c *programCache) lookupChapter(scene string, state chapterCacheState, fram
 }
 
 func (c *programCache) storeChapter(scene string, state chapterCacheState, audio media.Audio) {
-	if c.chapterRoot == nil || c.readOnly {
+	if c.root == nil || c.readOnly {
 		return
 	}
 	record := dryCacheRecord{
 		Key: c.chapterKey(scene), WAVDigest: audio.Metadata().Digest, Frames: audio.Frames(), Chapter: &state, VersionedPCM: true,
 	}
 	record.Checksum = fingerprint(record)
-	storeCachePCM(c.chapterRoot, record, audio)
+	storeCachePCM(c.root, record, audio)
 }
 
 // Treat an occurrence and its entire tail as one dependency. A dirty region
@@ -504,15 +468,13 @@ type ProgramCacheEntry struct {
 
 type ProgramCacheReport struct {
 	Identity
-	ProgramCacheOwnership
 	Entries       []ProgramCacheEntry `json:"entries"`
 	VerifiedBytes int64               `json:"verified_bytes"`
 }
 
 func (p *Project) ProgramCacheReport(verify, clear bool) (ProgramCacheReport, error) {
 	report := ProgramCacheReport{
-		ProgramCacheOwnership: p.localCacheOwnership(),
-		Entries:               []ProgramCacheEntry{},
+		Entries: []ProgramCacheEntry{},
 	}
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
@@ -524,15 +486,6 @@ func (p *Project) ProgramCacheReport(verify, clear bool) (ProgramCacheReport, er
 	report.Identity, err = tx.identity(p.initial)
 	if err != nil {
 		return report, err
-	}
-	if !clear {
-		family, ownership, ok := p.openFamilyDryCache(false)
-		if family != nil {
-			family.Close()
-		}
-		if ok {
-			report.ProgramCacheOwnership = ownership
-		}
 	}
 	root, err := p.openProgramCache(false)
 	if err != nil {

@@ -22,7 +22,7 @@ type countedStorageFile struct {
 func (p *Project) measureStorage(originals *StorageOriginals) (int64, map[string]int64, error) {
 	usage := map[string]int64{
 		"recordings": 0, "voice_samples": 0, "sounds": 0, "edits_and_renders": 0,
-		"playback": 0, "render_cache": 0, "recovery": 0, "catalog": 0, "other": 0,
+		"playback": 0, "render_cache": 0, "catalog": 0, "other": 0,
 	}
 	dir, err := p.metadata.Open(".")
 	if err != nil {
@@ -115,9 +115,6 @@ func storageUsagePart(parent string, info fs.FileInfo) string {
 	if parent == programCacheDir && isCacheCleanupFile(name) && !storageFileHasAliases(info) {
 		return "render_cache"
 	}
-	if parent == storageDirectory && validMediaDigest(name) && name == strings.ToLower(name) {
-		return "recovery"
-	}
 	if parent != "" {
 		if token, found := strings.CutPrefix(parent, "program-stage-"); found && isStorageToken(token) && isStorageToken(name) {
 			return "edits_and_renders"
@@ -136,7 +133,7 @@ func storageUsagePart(parent string, info fs.FileInfo) string {
 		return "playback"
 	}
 	switch name {
-	case markerName, saveOriginFile, catalogName, catalogName + "-journal", catalogName + "-wal", catalogName + "-shm":
+	case markerName, catalogName, catalogName + "-journal", catalogName + "-wal", catalogName + "-shm":
 		return "catalog"
 	}
 	stem, extension, _ := strings.Cut(name, ".")

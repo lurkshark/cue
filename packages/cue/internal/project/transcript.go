@@ -246,7 +246,7 @@ func (c *catalogTx) transcriptAt(take Take, revision string) (id, body string, e
 
 func (p *Project) ShowAlignment(ref string) (Identity, Alignment, error) {
 	id := strings.TrimPrefix(ref, AlignmentPrefix)
-	missing := sceneProblem(ErrAlignmentMissing, ref, "use the reference from cue import transcript")
+	missing := sceneProblem(ErrAlignmentMissing, ref, "use the reference for an imported transcript")
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
 		return Identity{}, Alignment{}, err

@@ -177,7 +177,7 @@ func (w *WorkingCopy) ChangePlacement(scene, id string, replacement *Placement, 
 		return err
 	}
 	if staged.current.Layered != nil {
-		return InvalidPlacement(id, "edit the layered draft with SceneMix.set_layers")
+		return InvalidPlacement(id, "edit the layered mix settings")
 	}
 	items := staged.current.Placements
 	index := placementIndex(items, id)

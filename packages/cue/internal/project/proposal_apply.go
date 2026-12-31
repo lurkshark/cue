@@ -370,7 +370,7 @@ func (p *Project) validateProgramPreview(work *WorkingCopy, r proposalRecord, op
 		if settings.Layered != nil {
 			staged.current = placementSettings{}
 			work.edits.placements[id] = staged
-			if err := work.SetLayers(id, settings.Layered.Draft, load, reserve, check); err != nil {
+			if err := work.SetLayers(id, settings.Layered.Settings, load, reserve, check); err != nil {
 				return err
 			}
 		} else {

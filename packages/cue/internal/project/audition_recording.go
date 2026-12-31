@@ -27,7 +27,7 @@ func (p *Project) ImportAudition(path, quoteID, receiptPath string) (Identity, T
 	}
 	frozen := quote.AuditionRequest()
 	if frozen == nil {
-		return Identity{}, Take{}, sceneProblem(ErrAuditionJob, quoteID, "use a quote from cue cast, production.audition, or cue test-line")
+		return Identity{}, Take{}, sceneProblem(ErrAuditionJob, quoteID, "use an audition or pronunciation test quote")
 	}
 	id := auditionTakePrefix + quoteID
 	ref := TakePrefix + id
@@ -108,7 +108,7 @@ func (c *catalogTx) auditionTake(job string) (Take, error) {
 	}
 	quoteID, ok := strings.CutPrefix(job, JobPrefix)
 	if !ok || !strings.HasPrefix(quoteID, RecordingQuotePrefix) || !validTakeID(quoteID) {
-		return Take{}, sceneProblem(ErrAuditionJob, job, "use the job reference from cue import audition")
+		return Take{}, sceneProblem(ErrAuditionJob, job, "use the job reference for an imported audition")
 	}
 	ref := TakePrefix + auditionTakePrefix + quoteID
 	take, err := c.requireTake(ref)
@@ -172,7 +172,7 @@ func (v *Inspection) auditionSpeech(take Take, inputs compiledRequestInputs) (st
 	}
 	// A casting quote may predate a role assignment. An explicit reference
 	// assignment ties that original audition to a role for local comparison.
-	if !v.tx.hasReferenceProvenance {
+	if !v.tx.hasVoiceSamples {
 		return source.Canonical, nil, nil
 	}
 	rows, err := v.tx.Query(`SELECT voice_id FROM voice_generation_events

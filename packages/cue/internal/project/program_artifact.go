@@ -354,7 +354,7 @@ func (p *Project) ShowProgram() (Identity, ProgramRender, error) {
 		return Identity{}, ProgramRender{}, err
 	}
 	if saved.Ref == "" {
-		return Identity{}, ProgramRender{}, sceneProblem(ErrProgramMissing, "program", "run cue program to assemble the current active scenes")
+		return Identity{}, ProgramRender{}, sceneProblem(ErrProgramMissing, "program", "render the current active scenes as a program")
 	}
 	saved.Stale = new(view.programRenderStale(saved))
 	return view.Identity, saved.ProgramRender, nil

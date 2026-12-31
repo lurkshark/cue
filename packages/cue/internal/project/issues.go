@@ -316,7 +316,7 @@ func (p *Project) Issues(id string, now time.Time) (Identity, []Issue, Editorial
 		return identity, issues, EditorialPolicy{}, err
 	}
 	if len(issues) == 0 {
-		return identity, nil, EditorialPolicy{}, sceneProblem(ErrIssueMissing, id, "choose an ID from cue issues")
+		return identity, nil, EditorialPolicy{}, sceneProblem(ErrIssueMissing, id, "choose an issue ID from this project")
 	}
 	if err := p.checkSelectedIssueEvidence(tx, &issues[0], now); err != nil {
 		return Identity{}, nil, EditorialPolicy{}, err
@@ -369,7 +369,7 @@ func (c *catalogTx) requireIssue(id string) (Issue, error) {
 		return Issue{}, err
 	}
 	if len(issues) == 0 {
-		return Issue{}, sceneProblem(ErrIssueMissing, IssuePrefix+id, "choose an ID from cue issues")
+		return Issue{}, sceneProblem(ErrIssueMissing, IssuePrefix+id, "choose an issue ID from this project")
 	}
 	return issues[0], nil
 }

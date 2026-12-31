@@ -351,7 +351,7 @@ func (c *catalogTx) strategy(id string) (Strategy, error) {
 			return Strategy{}, err
 		}
 	}
-	return Strategy{}, sceneProblem(ErrInvalidStrategy, id, "choose a version from cue strategies or import its definition")
+	return Strategy{}, sceneProblem(ErrInvalidStrategy, id, "choose a stored strategy version or supply its definition")
 }
 
 func (c *catalogTx) strategies() ([]StrategySummary, error) {
