@@ -390,6 +390,7 @@ bases:
     CUE-379: 789323cc
     CUE-380: e5422622
     CUE-381: 6a2f09d8
+blocked: audit hosted attempt allowance exhausted
 module: cue
 phase: audit
 run: 20261231T210857-b8ab551b4bf45287b274e8ca
