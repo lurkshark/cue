@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: audit
+phase: impl
 run: 20261231T214250-8e6964b35f302c8022704946
 set:
     depends_on:
@@ -122,12 +122,11 @@ A change MUST stay usable for seven days, across restarts. `project.change(id)` 
 - evals 2026-12-31T21:56:19.425096896Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=98 failing=37 passing=53
 - audit 2026-12-31T21:57:13.784312228Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2026-12-31T22:02:22.621518399Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=101 failing=40 passing=53
+- audit 2026-12-31T22:02:47.10212854Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
 ## Audit
 
-- CUE-389: "`cue apply CHANGE --reason TEXT` MUST commit exactly what the run previewed, in one transaction, and return a receipt with the actor, the reason and both revisions." — The evals check the resulting title, receipt and sibling states after apply completes. None asserts that the content, receipt and sibling retirement become visible atomically or roll back together.
-- CUE-393: "If anything the script read or changed has since changed, `cue apply` MUST fail with `STALE_CHANGE`, list it in `changed` and commit nothing." — The stale title test explicitly reads the title before changing it. No eval asserts that an intervening edit to an object the script changed without reading also makes the preview stale.
-- CUE-395: "A script MUST have 15 seconds to finish by default." — The eval checks that help reports 15,000 milliseconds. All timed execution checks override the limit, so none asserts that the default execution budget is 15 seconds.
+No findings; checked CUE-384, CUE-385, CUE-386, CUE-387, CUE-388, CUE-389, CUE-390, CUE-391, CUE-392, CUE-393, CUE-394, CUE-395, CUE-396, CUE-397, CUE-398
 ## Recovery
 
 - Recovered evals from attempt 1 (82bf84fc2f2f5f22a79b0d76e09ea4bf134b3401).
