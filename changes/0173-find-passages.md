@@ -4,7 +4,7 @@ module: cue
 
 ## Motivation
 
-Before listening, an agent narrows down where to listen. #59 asked for script access to every analysis. In the design these are functions that also work on a loose file.
+Before listening, an agent narrows down where to listen. #59 asked for script access to every analysis. In the design these are functions that also work on a loose file. One name can also be spoken in ten scenes by four voices, and agents need to hear every use side by side, with or without a transcript.
 
 ## Interface
 
@@ -13,6 +13,10 @@ Before listening, an agent narrows down where to listen. #59 asked for script ac
 - `review.find(sample, audio)` returns places that resemble a sample.
 - `take.set_mark(name, start_ms, end_ms=)` confirms where a line or an event is. `take.marks` lists marks and `take.marker(name)` returns one.
 - `cue check scene:ID` adds `final_pause`.
+
+- `take.set_transcript(data)` attaches a transcript with word or segment times. `take.transcript` returns words, estimated line positions and differences from the script.
+- `review.term(term, at=)` and `review.voice(voice, at=)` return the uses of a term or the lines of a voice with their audio where a position is known.
+- The built-in recipes `@builtin/compare-term` and `@builtin/compare-voice` play them.
 
 ## Added
 
@@ -40,6 +44,24 @@ The pause MUST be `short` if less than half of it is there and `met` otherwise. 
 ### new:was-cue-359
 A short or unclear pause MUST NOT change the exit code, readiness, an approval or an issue. The report has audio from before the last event to the real end of the take.
 
+### new:was-cue-041
+A transcript MUST belong to one exact take. Its words are matched to the scene's lines in order, and repeated phrases keep their own positions. Times that contradict each other or lie outside the recording fail.
+
+### new:was-cue-042
+Differences MUST be listed as substitutions, omissions and additions with their line, voice and range. A position from a transcript is marked as estimated. Neither a match nor a difference counts as heard or verified.
+
+### new:was-cue-043
+Without chosen ranges, `review.voice` MUST take one passage from each scene the voice speaks in, preferring marks and then transcript estimates. Scenes without a position are listed as skipped.
+
+### new:was-cue-040
+`review.voice` MUST put the voice's listening samples first and then its selected performances, in scene order. Comparing never gives permission to send a sample to a provider.
+
+### new:was-cue-046
+`review.term` MUST find every use of the term in the script, in order, whatever a transcript says, with its scene, line, voice and context. Ranges in `at` replace estimates.
+
+### new:was-cue-047
+Uses without a known position MUST be returned next to the playable ones and marked as untimed. If none can be played, the result still lists them all.
+
 ## Modified
 
 ## Removed
@@ -57,5 +79,7 @@ A short or unclear pause MUST NOT change the exit code, readiness, an approval o
 - Never use a transcript as evidence of a final pause. Its segment times are estimates and often run past the last word.
 
 - A final pause doesn't count if an ambience cue follows it, because an integrated recording includes ambience. A music cue after the pause doesn't matter.
+
+- A transcript belongs to one performance take and the scene script that was current when it was added. Older transcripts stay readable after script edits or later transcripts.
 
 ## Notes

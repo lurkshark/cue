@@ -56,7 +56,7 @@ After an interrupted check or render, running it again MUST reuse every part tha
 Checking and rendering a one-hour program with 40 scenes MUST work within 512 MiB of memory.
 
 ### new:listen-to-renders
-`cue listen` MUST accept `program` and `render:ID`, and with `--scene ID` or `--stem NAME` that part of a render. A page of a stored render is played from its file, however long it is.
+`cue listen` MUST accept `program` and `render:ID`, and with `--scene ID` or `--stem NAME` that part of a render. A page of a stored render is played from its file, however long it is. `review.occurrences` accepts `render.audio`.
 
 ### new:master-in-script
 `program.master()` MUST return the program with its delivery settings applied, with the same samples as `cue render program`. If that is more work than a script may do, `LIMIT_EXCEEDED` names `cue render`.

@@ -4,14 +4,25 @@ module: cue
 
 ## Motivation
 
-A production holds paid recordings that can't be made again for free. Agents need to see what takes up space, find damage and free what can be computed again.
+Trying a different direction for a whole production means working in a copy. The old copies shared a recovery store and a cache with their parent, which took more code and more rules than the copies were worth. A production also holds paid recordings that can't be made again for free, so agents need to back them up, find damage, see what takes up space and free what can be computed again.
 
 ## Interface
+
+`cue init PATH --from PROJECT` creates an independent copy of a committed project.
 
 - `cue storage` reports sizes. `--verify` checks every stored file. `--clear` deletes what can be computed again.
 - `cue storage --backup PATH` writes a complete second copy of the project. Unlike `cue init PATH --from PROJECT`, which starts a new project, a backup keeps the identity and the money.
 
 ## Added
+
+### new:was-cue-148
+A copy MUST be a project of its own, with its own identity and every file it needs, that keeps working after the original is moved or deleted. Nothing done in one affects the other.
+
+### new:was-cue-150
+A copy MUST keep the script, recordings with their receipts, edits, decisions, heard reports, issues with their audio, recipes and renders. If a file that these need is missing or damaged, the copy fails and names what uses it.
+
+### new:was-cue-149
+A copy MUST NOT carry over the budget, grants, open orders, holds, charges or unapplied changes. If the original has unsettled parts, the result lists them as staying there. An existing path fails, and no partial copy is left.
 
 ### new:was-cue-360
 `cue storage` MUST report the project's total size and its parts, which add up to it, and the size of Cue's playback files next to it. A file with two names counts once, and one that disappears while it is measured doesn't make the command fail.

@@ -4,7 +4,7 @@ module: cue
 
 ## Motivation
 
-A program is the active scenes in order, with gaps, overlaps and sounds that belong to no single scene. Plans, edit dictionaries and pins become methods with the same names as on a scene. It has to be possible to set up a program before every scene is recorded.
+A program is the active scenes in order, with gaps, overlaps and sounds that belong to no single scene. Plans, edit dictionaries and pins become methods with the same names as on a scene. It has to be possible to set up a program before every scene is recorded. A recurring sound also has to be compared across every place it occurs, including copies that a model baked into a performance.
 
 ## Interface
 
@@ -12,6 +12,8 @@ A program is the active scenes in order, with gaps, overlaps and sounds that bel
 - `program.place(...)` takes the arguments of `scene.place`. `after=` and `before=` accept a scene.
 - `program.placement(id)`, `program.placements`, `program.history()`, `program.at(revision)`.
 - `program.render()` returns the whole program as audio. `program.scene(id)` gives a scene's range.
+
+`review.occurrences(program_audio, sound, include_embedded=False)` returns the places a sound occurs. Each has the scene, positions in the scene and the program, the method, a score and `excerpt(before_ms=, after_ms=, tail=)`. The built-in recipe `@builtin/compare-sound --arg sound=ID` plays them.
 
 ## Added
 
@@ -35,6 +37,12 @@ A candidate MUST capture the whole program with its scenes, so that several arra
 
 ### new:was-cue-138
 One scene's gap, overlaps and placements MUST be recoverable from an earlier arrangement with `program.restore(scene, revision)`, with everything else left as it is.
+
+### new:was-cue-132
+Every placement of the sound MUST be found at its exact position, in the scene and in the program, with its treatment. This works on staged work and on an earlier arrangement.
+
+### new:was-cue-134
+With `include_embedded=True`, places that only resemble the sound MUST be added in time order and marked as approximate with their score. A match inside a known placement or its tail isn't listed twice.
 
 ### new:unrecorded-scenes
 Order, default gaps and absolute positions MUST be possible before every scene is recorded. An overlap with, or a placement anchored to, a scene without a recording fails and names the scene.

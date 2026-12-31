@@ -4,12 +4,14 @@ module: cue
 
 ## Motivation
 
-The estimate is a guess, and the hold stands until the real charge is known. `cue sync` asks for every outstanding charge, and an agent can report one that no provider will confirm.
+The estimate is a guess, and the hold stands until the real charge is known. `cue sync` asks for every outstanding charge, and an agent can report one that no provider will confirm. Spending outside Cue, such as in a provider's playground, uses up the same money, so the budget should know about it too.
 
 ## Interface
 
 - `cue sync [--wait SECONDS]` settles charges and reads prices. It returns what was settled, what is still open and the budget.
 - `cue attest charge part:ID MICROS --reason TEXT` settles one part by hand.
+
+`cue attest charge PROVIDER:GENERATION_ID MICROS --reason TEXT` records a charge that belongs to no order. `project.budget()` lists these in `external_charges`.
 
 ## Added
 
@@ -37,6 +39,18 @@ A missing key, a rejected login, a redirect or a malformed response MUST give an
 ### new:was-cue-216
 After a failed or uncertain part is settled, a new order with a new grant MUST be able to send its request again. The old order never sends it.
 
+### new:was-cue-287
+An outside charge MUST add to the confirmed charges and reduce what is available, without a hold, a grant or a take. Zero is valid.
+
+### new:was-cue-288
+Each provider and generation ID MUST count once. The same amount again changes nothing, and another amount fails with `CHARGE_CONFLICT`.
+
+### new:was-cue-289
+If the ID belongs to a part of one of the project's orders, the command MUST fail with `CHARGE_BELONGS_TO_PART` and name the part.
+
+### new:was-cue-309
+If a part later turns out to have an ID that was reported as an outside charge, the part alone MUST count. The outside charge leaves the totals and the list, and the part is settled in the usual way.
+
 ### new:money-in-delivery-report
 `project.delivery_report` MUST also list the confirmed charges and open holds of the recordings in the delivery. An open hold never makes intact audio fail.
 
@@ -53,5 +67,9 @@ After a failed or uncertain part is settled, a new order with a new grant MUST b
 - Billing lookups go in ledger order, wait 250 ms between retry rounds and treat HTTP 500, 502, 503 and 504 as temporary.
 
 - If Cue can look up a job's cost, accept a manually reported charge only after a lookup finds no billing record or an unusable cost. A later failed lookup removes that eligibility.
+
+- A charge from outside Cue is the amount the caller reports after checking with the provider. Cue doesn't look it up.
+
+- If a job and an outside charge describe the same provider request, count only the job. It has the hold, the request and a cost that Cue can look up.
 
 ## Notes
