@@ -390,7 +390,6 @@ bases:
     CUE-379: 789323cc
     CUE-380: e5422622
     CUE-381: 6a2f09d8
-blocked: audit hosted attempt allowance exhausted
 module: cue
 phase: audit
 run: 20261231T210857-b8ab551b4bf45287b274e8ca
@@ -1856,3 +1855,9 @@ The public functions keep their signatures. They call the disposable `internal/c
 ## Audit
 
 - CUE-383: "A command from an earlier release gets the same answer as any other unknown name." — The eval checks `USAGE` and the supported command list for both kinds of name, but never compares their diagnostics. A distinct message or hint for removed commands would pass.
+## Recovery
+
+- Recovered audit from attempt 1 (c58c5849156d8424e11ba4f8af8850c823344288).
+  Blocked reason: audit hosted attempt allowance exhausted
+  Rationale: Re-audit the verified CUE-383 correction after a truncated packet consumed the first audit session.
+
