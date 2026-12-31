@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS saved_change_runs (
 	project_id TEXT NOT NULL,
 	id TEXT NOT NULL,
 	reads BLOB NOT NULL,
+	inputs BLOB NOT NULL,
+	program BLOB NOT NULL,
 	PRIMARY KEY (project_id, id)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS saved_changes (
@@ -77,17 +79,31 @@ func (c ChangeDetails) summary() ChangeSummary {
 	return ChangeSummary{ID: c.ID, Label: c.Label, State: c.State, Needs: c.Needs, ExpiresAt: c.ExpiresAt}
 }
 
+type ProgramVersions struct {
+	Recipe    string            `json:"recipe,omitempty"`
+	Digest    string            `json:"digest,omitempty"`
+	Libraries map[string]string `json:"libraries,omitempty"`
+}
+
+type SavedRunInputs struct {
+	Files    map[string][]byte `json:"files,omitempty"`
+	Versions ProgramVersions   `json:"versions"`
+}
+
 type ChangeReceipt struct {
-	Actor         string `json:"actor"`
-	Reason        string `json:"reason"`
-	PriorRevision string `json:"prior_revision"`
-	Revision      string `json:"revision"`
+	Program       *ProgramVersions `json:"program,omitempty"`
+	Actor         string           `json:"actor"`
+	Reason        string           `json:"reason"`
+	PriorRevision string           `json:"prior_revision"`
+	Revision      string           `json:"revision"`
 }
 
 // savedEdits describes only the reproducible edits. Apply overlays them on the
 // current inspection, preserving unrelated edits made since the preview.
 type savedEdits struct {
-	Title *string `json:"title,omitempty"`
+	Title    *string                  `json:"title,omitempty"`
+	Sources  []stagedSource           `json:"sources,omitempty"`
+	Programs map[string]scriptProgram `json:"programs,omitempty"`
 }
 
 func (w *WorkingCopy) savedEdits() savedEdits {
@@ -231,7 +247,7 @@ func (p PreparedChanges) Previews() []ChangePreview {
 }
 
 // Save publishes the complete set only after the run and result checks pass.
-func (p PreparedChanges) Save(ctx context.Context, pages ResultPages) error {
+func (p PreparedChanges) Save(ctx context.Context, pages ResultPages, inputs SavedRunInputs) error {
 	if len(p.candidates) == 0 && len(pages.Pages) == 0 {
 		return nil
 	}
@@ -257,8 +273,16 @@ func (p PreparedChanges) Save(ctx context.Context, pages ResultPages) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO saved_change_runs (project_id, id, reads) VALUES (?, ?, ?)`,
-		tx.projectID, run, reads); err != nil {
+	inputData, err := json.Marshal(inputs.Files)
+	if err != nil {
+		return err
+	}
+	program, err := json.Marshal(inputs.Versions)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO saved_change_runs (project_id, id, reads, inputs, program) VALUES (?, ?, ?, ?, ?)`,
+		tx.projectID, run, reads, inputData, program); err != nil {
 		return err
 	}
 	for _, candidate := range p.candidates {
@@ -315,11 +339,11 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 	var run string
 	var expiresAt int64
 	var lifecycle changeLifecycle
-	var receipt, data, reads, writes []byte
-	err = tx.QueryRow(`SELECT c.run_id, c.expires_at, c.retired, c.receipt, c.edits, r.reads, c.writes
+	var receipt, data, reads, writes, versions []byte
+	err = tx.QueryRow(`SELECT c.run_id, c.expires_at, c.retired, c.receipt, c.edits, r.reads, c.writes, r.program
 		FROM saved_changes c JOIN saved_change_runs r ON r.project_id = c.project_id AND r.id = c.run_id
 		WHERE c.project_id = ? AND c.id = ?`, tx.projectID, id).
-		Scan(&run, &expiresAt, &lifecycle.retired, &receipt, &data, &reads, &writes)
+		Scan(&run, &expiresAt, &lifecycle.retired, &receipt, &data, &reads, &writes, &versions)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ApplyResult{}, changeNotFound(id)
 	}
@@ -367,20 +391,32 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 	}
 	prior := view.Revision
 	result := ApplyResult{Identity: view.Identity}
-	if work.documentsChanged() {
+	if !edits.empty() {
 		interview, err := tx.interview()
 		if err != nil {
 			return ApplyResult{}, err
 		}
-		if err := work.checkDocumentChoices(tx, interview.Policy().Policy); err != nil {
-			return ApplyResult{}, err
+		if work.documentsChanged() {
+			if err := work.checkDocumentChoices(tx, interview.Policy().Policy); err != nil {
+				return ApplyResult{}, err
+			}
 		}
 		result.Revision = newContentRevision()
 		if err := work.writeEdits(tx, interview, result.Revision); err != nil {
 			return ApplyResult{}, err
 		}
+		if err := edits.writeAssets(tx, result.Revision); err != nil {
+			return ApplyResult{}, err
+		}
 	}
 	result.Receipt = ChangeReceipt{Actor: "agent", Reason: reason, PriorRevision: prior, Revision: result.Revision}
+	var program ProgramVersions
+	if err := json.Unmarshal(versions, &program); err != nil {
+		return ApplyResult{}, err
+	}
+	if program.Digest != "" || len(program.Libraries) != 0 {
+		result.Receipt.Program = &program
+	}
 	if err := tx.publishAppliedChange(ctx, run, id, result.Receipt); err != nil {
 		return ApplyResult{}, err
 	}

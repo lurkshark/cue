@@ -11,6 +11,10 @@ import (
 
 type Limits struct {
 	ProgramBytes  int64 `json:"program_bytes"`
+	Libraries     int64 `json:"libraries"`
+	LibraryBytes  int64 `json:"library_bytes"`
+	LibraryDepth  int64 `json:"library_depth"`
+	FileBytes     int64 `json:"file_bytes"`
 	ArgumentBytes int64 `json:"argument_bytes"`
 	Steps         int64 `json:"steps"`
 	ResultBytes   int64 `json:"result_bytes"`
@@ -22,8 +26,12 @@ type Limit string
 
 const (
 	ProgramLimit  Limit = "program_bytes"
+	FileLimit     Limit = "file_bytes"
 	ArgumentLimit Limit = "argument_bytes"
 	ResultLimit   Limit = "result_bytes"
+	libraryCount  Limit = "libraries"
+	libraryBytes  Limit = "library_bytes"
+	libraryDepth  Limit = "library_depth"
 )
 
 func (l Limit) Error() string { return string(l) + " limit exceeded" }
@@ -31,8 +39,9 @@ func (l Limit) Error() string { return string(l) + " limit exceeded" }
 func ReadLimits(setting string) (Limits, error) {
 	engine := script.DefaultLimits()
 	limits := Limits{
-		ProgramBytes: int64(engine.SourceBytes), ArgumentBytes: 1 << 20, Steps: int64(engine.Steps),
+		ProgramBytes: int64(engine.SourceBytes), ArgumentBytes: 1 << 20, FileBytes: 16 << 20, Steps: int64(engine.Steps),
 		ResultBytes: 1 << 20, TimeMS: engine.Time.Milliseconds(), MemoryBytes: engine.MemoryBytes,
+		Libraries: 16, LibraryBytes: 256 << 10, LibraryDepth: 128,
 	}
 	if strings.TrimSpace(setting) == "" {
 		return limits, nil
@@ -43,7 +52,8 @@ func ReadLimits(setting string) (Limits, error) {
 	}
 	ceilings := map[string]*int64{
 		"program_bytes": &limits.ProgramBytes, "argument_bytes": &limits.ArgumentBytes, "steps": &limits.Steps,
-		"result_bytes": &limits.ResultBytes, "time_ms": &limits.TimeMS, "memory_bytes": &limits.MemoryBytes,
+		"result_bytes": &limits.ResultBytes, "file_bytes": &limits.FileBytes, "time_ms": &limits.TimeMS, "memory_bytes": &limits.MemoryBytes,
+		"libraries": &limits.Libraries, "library_bytes": &limits.LibraryBytes, "library_depth": &limits.LibraryDepth,
 	}
 	for name, size := range configured {
 		ceiling, known := ceilings[name]

@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-const catalogVersion = 7
+const catalogVersion = 8
 
 // Create the current schema before publishing the project marker.
 func (p *Project) initCatalog() error {

@@ -108,6 +108,39 @@ An unknown method, argument or object ID in a script MUST fail with the line, th
 ### CUE-405
 `summary(fields=None)` MUST work on every project object, collection and impact, and return the same fields that `report` gives. Objects that later changes add follow the same rule.
 
+### CUE-406
+`project.add_source(id, text)` MUST store the exact text, including line endings and Unicode, and `project.source(id).text` returns it after the original file is gone. Text in a source is never run.
+
+### CUE-407
+Adding the same text under the same ID again MUST stage nothing. Different text under an existing ID fails with `SOURCE_EXISTS`, and an empty text or an invalid ID fails too. `project.sources` keeps the order in which sources were added.
+
+### CUE-408
+A recipe MUST declare its description and its arguments, each with a type, an optional default and an optional range. `cue help` shows these without running it. Adding a recipe with an invalid header fails with the field.
+
+### CUE-409
+Cue MUST check and convert the arguments of a recipe before it runs, and refuse one that is missing, unknown, repeated or out of range.
+
+### CUE-410
+A library MUST only define values and functions. It can load other libraries of the project. A cycle, an unknown library, an operation on the project while loading, or more than 16 libraries or 256 KiB fails.
+
+### CUE-411
+A named recipe MUST run the committed version with the committed libraries, and a change records which versions it used. Built-in names can't be replaced by a project. Adding a recipe or library under a name the project already uses replaces it for later runs.
+
+### CUE-412
+`--file NAME=PATH` MUST give the script that file as `files["NAME"]`, with the path taken from the caller's directory. No other file can be read. `args["NAME"]` holds each `--arg` value as text.
+
+### CUE-413
+A change MUST keep the bytes of the files that its edits use. Changing or deleting a file after the run doesn't affect `cue apply`.
+
+### CUE-414
+A missing or unreadable file MUST fail before the script starts. Reading `.text` from a file that isn't UTF-8, or `.json` from invalid JSON, fails with a different code for each and names the file. A repeated name fails with `USAGE`.
+
+### CUE-415
+`cue eval` and `cue run` with `--file` MUST work outside a project. There, using `project` fails with `NO_PROJECT`.
+
+### CUE-416
+A recipe and a library MUST declare the API version they were written for. One that this version of Cue doesn't support fails before it runs, and the error names both versions.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -177,3 +210,11 @@ An unknown method, argument or object ID in a script MUST fail with the line, th
 - values-and-help: @spec(CUE-400) A missing, foreign or expired continuation returns `PAGE_UNAVAILABLE`. Continuations are reusable until expiration and do not advance the content revision.
 
 - values-and-help: @spec(CUE-402) A single command match that is missing only its final letter retains the CUE-018 unknown-help diagnostic. Search terms can match multiple words across a name and description.
+
+- script-inputs: A named recipe run reads the recipe and its pinned libraries from the same snapshot as the project state it starts from.
+
+- script-inputs: Imported libraries can total 256 KiB, counting each distinct file once, with up to 128 nested imports.
+
+- script-inputs: `@builtin/import-story` imports `--file story=PATH` as a project source under the string ID supplied by `--arg id=ID`.
+
+- script-inputs: Named input files share a default 16 MiB byte ceiling. A saved run retains the original bytes of each named file read through its text or JSON property.

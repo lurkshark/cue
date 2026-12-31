@@ -23,7 +23,12 @@ type projectView struct {
 	ref  string
 }
 
-func (v projectView) title() (string, error) { return v.run.Title(v.base) }
+func (v projectView) title() (string, error) {
+	if v.run == nil {
+		return "", ErrNoProject
+	}
+	return v.run.Title(v.base)
+}
 
 func (v projectView) result() (any, error) {
 	title, err := v.title()
@@ -69,6 +74,7 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 		"change":  document(stringMethod("id", false, h.change), "project.change(id)", "Look up a saved change by its ID.", "change", "Expiry in Unix milliseconds", requiring("report("+changeLookup+")", savedChangeRequired), "CHANGE_NOT_FOUND"),
 		"changes": document(memberProperty(h.changes), "project.changes", "List saved changes in the order they were created.", "collection of change", "Expiry in Unix milliseconds", "report(project.changes)"),
 	}
+	h.bindAssets(projectMembers)
 	briefMembers := map[string]script.Operation{
 		"update": document(stringMethod("title", true, h.updateTitle), "brief.update(title)", "Stage a nonblank working title in the project brief.", "None", unitless, `project.brief.update(title="A new working title")`, "INVALID_TITLE"),
 	}
@@ -89,6 +95,18 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 		"collection": withSummary(map[string]script.Operation{}, "collection", `report(project.changes.summary(fields=["label", "state"]))`),
 		"impact":     withSummary(map[string]script.Operation{}, "impact", "report(project.impact().summary())"),
 		"page":       {},
+		"source": withSummary(map[string]script.Operation{
+			"text": document(memberProperty(h.sourceText), "source.text", "Read a source's exact text.", "string", unitless,
+				sourceExample+"\nreport(story.text)"),
+		}, "source", sourceExample+"\nreport(story.summary())"),
+		"recipe": withSummary(map[string]script.Operation{
+			"description": document(memberProperty(func(call *script.Call) (any, error) {
+				return call.Receiver.Data.(recipeView).description()
+			}), "recipe.description", "Read the description declared in the recipe header.", "string", unitless,
+				recipeExample+"\nreport(recipe.description)"),
+		}, "recipe", recipeExample+"\nreport(recipe.summary())"),
+		"file": withSummary(h.fileMembers(), "file", requiring(`report(files["story"].summary())`,
+			"Pass a file with --file story=PATH, replacing PATH with its path.")),
 	}
 }
 
@@ -148,7 +166,7 @@ func (h *host) change(call *script.Call) (any, error) {
 		if listErr != nil {
 			return nil, listErr
 		}
-		return nil, &unknownChange{cause: err, suggestions: names.Closest(id, valid)}
+		return nil, &unknownObject{cause: err, suggestions: names.Closest(id, valid)}
 	}
 	if err != nil {
 		return nil, err
@@ -156,14 +174,14 @@ func (h *host) change(call *script.Call) (any, error) {
 	return changeObject(details, h.id.Revision)
 }
 
-type unknownChange struct {
+type unknownObject struct {
 	cause       error
 	suggestions []string
 }
 
-func (e *unknownChange) Error() string         { return e.cause.Error() }
-func (e *unknownChange) Unwrap() error         { return e.cause }
-func (e *unknownChange) Suggestions() []string { return e.suggestions }
+func (e *unknownObject) Error() string         { return e.cause.Error() }
+func (e *unknownObject) Unwrap() error         { return e.cause }
+func (e *unknownObject) Suggestions() []string { return e.suggestions }
 
 func (h *host) changes(call *script.Call) (any, error) {
 	items := []any{}
@@ -191,7 +209,16 @@ func recordObject(kind, ref, revision string, fields record) *script.Object {
 
 func changeProperty(name, description, returns, units string) script.Operation {
 	return document(memberProperty(func(call *script.Call) (any, error) {
-		fields := call.Receiver.Data.(record)
+		var fields record
+		switch view := call.Receiver.Data.(type) {
+		case record:
+			fields = view
+		case changeView:
+			if name == "receipt" {
+				return view.receipt, nil
+			}
+			fields = view.record
+		}
 		if name == "expires_at" {
 			return fields["expires_at_ms"], nil
 		}
@@ -203,21 +230,31 @@ func changeRecord(id, label, state string, expiresAt int64, needs []string) reco
 	return record{"id": id, "label": label, "state": state, "expires_at_ms": expiresAt, "needs": scriptStrings(needs)}
 }
 
+type changeView struct {
+	record
+	receipt any
+}
+
 func changeObject(details project.ChangeDetails, revision string) (*script.Object, error) {
 	impact, err := jsonScriptValue(impactResult(details.Impact))
 	if err != nil {
 		return nil, err
 	}
-	var receipt any
+	var receipt, summaryReceipt any
 	if details.Receipt != nil {
+		receipt, err = jsonScriptValue(details.Receipt)
+		if err != nil {
+			return nil, err
+		}
 		r := details.Receipt
-		receipt = map[string]any{
+		summaryReceipt = map[string]any{
 			"actor": r.Actor, "reason": r.Reason, "prior_revision": r.PriorRevision, "revision": r.Revision,
 		}
 	}
 	fields := changeRecord(details.ID, details.Label, details.State, details.ExpiresAt, details.Needs)
-	fields["impact"], fields["previews"], fields["receipt"] = impact, scriptStrings(details.Previews), receipt
-	return recordObject("change", details.ID, revision, fields), nil
+	fields["impact"], fields["previews"], fields["receipt"] = impact, scriptStrings(details.Previews), summaryReceipt
+	fields["ref"], fields["revision"] = details.ID, revision
+	return &script.Object{Type: "change", Key: details.ID, Data: changeView{fields, receipt}}, nil
 }
 
 func scriptStrings(values []string) []any {

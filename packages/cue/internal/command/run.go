@@ -48,6 +48,9 @@ func dispatch(args []string, in io.Reader, getenv func(string) string, now func(
 		return help(), nil
 	}
 	if len(args) == 2 && helpFlag(args[1]) {
+		if isRecipeTopic(args[0]) {
+			return recipeHelp(root, args[0], getenv)
+		}
 		if page, ok := findHelp(args[0]); ok {
 			return page, nil
 		}
@@ -72,7 +75,7 @@ func dispatch(args []string, in io.Reader, getenv func(string) string, now func(
 		case 1:
 			return help(), nil
 		default:
-			return topicHelp(args[1:], getenv)
+			return topicHelp(root, args[1:], getenv)
 		}
 	case "--version":
 		if len(args) != 1 || root != "" {

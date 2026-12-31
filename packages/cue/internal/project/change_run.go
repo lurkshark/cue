@@ -27,10 +27,12 @@ type ChangeRun struct {
 	startedAt  time.Time
 	candidates []savedCandidate
 	reads      map[string]string
+	sources    []stagedSource
+	programs   map[string]scriptProgram
 }
 
 func NewChangeRun(base *Inspection, now time.Time) *ChangeRun {
-	return &ChangeRun{base: base, work: base.WorkingCopy(), startedAt: now, reads: make(map[string]string)}
+	return &ChangeRun{base: base, work: base.WorkingCopy(), startedAt: now, reads: make(map[string]string), programs: make(map[string]scriptProgram)}
 }
 
 func (r *ChangeRun) Title(base bool) (string, error) {
@@ -134,7 +136,7 @@ func (r *ChangeRun) Changes(base bool, add func(ChangeSummary) error) error {
 }
 
 func (r *ChangeRun) Candidate(label string) (ChangeDetails, error) {
-	candidate, err := r.capture(label, r.work.savedEdits())
+	candidate, err := r.capture(label, r.captureEdits())
 	if err != nil {
 		return ChangeDetails{}, err
 	}
@@ -167,17 +169,15 @@ func (r *ChangeRun) capture(label string, edits savedEdits) (savedCandidate, err
 
 func (r *ChangeRun) Prepare() (PreparedChanges, error) {
 	candidates := slices.Clone(r.candidates)
-	final := r.work.savedEdits()
-	if final.Title != nil && !slices.ContainsFunc(candidates, func(c savedCandidate) bool {
-		return c.edits.Title != nil && *c.edits.Title == *final.Title
-	}) {
+	final := r.captureEdits()
+	if !final.empty() && !slices.ContainsFunc(candidates, func(c savedCandidate) bool { return c.edits.equal(final) }) {
 		candidate, err := r.capture("", final)
 		if err != nil {
 			return PreparedChanges{}, err
 		}
 		candidates = append(candidates, candidate)
 	}
-	if !slices.ContainsFunc(candidates, func(c savedCandidate) bool { return c.edits.Title != nil }) {
+	if !slices.ContainsFunc(candidates, func(c savedCandidate) bool { return !c.edits.empty() }) {
 		candidates = nil
 	}
 
@@ -185,16 +185,16 @@ func (r *ChangeRun) Prepare() (PreparedChanges, error) {
 	for _, ref := range slices.Sorted(maps.Keys(r.reads)) {
 		reads = append(reads, changeDependency{Ref: ref, Version: r.reads[ref]})
 	}
-	if _, readTitle := r.reads["title"]; !readTitle && len(candidates) != 0 {
-		version, err := r.base.tx.titleVersion()
-		if err != nil {
-			return PreparedChanges{}, err
-		}
-		writes := []changeDependency{{Ref: "title", Version: version}}
-		for i := range candidates {
-			if candidates[i].edits.Title != nil {
-				candidates[i].writes = writes
+	for i := range candidates {
+		for _, ref := range candidates[i].edits.refs() {
+			if _, observed := r.reads[ref]; observed {
+				continue
 			}
+			version, err := r.base.tx.changeVersion(ref, "", r.startedAt.UnixMilli())
+			if err != nil {
+				return PreparedChanges{}, err
+			}
+			candidates[i].writes = append(candidates[i].writes, changeDependency{Ref: ref, Version: version})
 		}
 	}
 	return PreparedChanges{project: r.base.project, candidates: candidates, reads: reads}, nil
@@ -216,6 +216,9 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 				return "", nil
 			}
 			return details.State, err
+		}
+		if ref == "sources" || ref == "recipes" || strings.HasPrefix(ref, sourcePrefix) || strings.HasPrefix(ref, RecipePrefix) {
+			return c.scriptAssetVersion(ref)
 		}
 		return "", fmt.Errorf("unknown saved change dependency %q", ref)
 	}

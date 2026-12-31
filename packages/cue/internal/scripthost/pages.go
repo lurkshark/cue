@@ -193,6 +193,9 @@ type pageView struct{ project.ResultPage }
 func (v pageView) result() (any, error) { return v.Value, nil }
 
 func (h *host) readPage(call *script.Call) (any, error) {
+	if h.view == nil {
+		return nil, ErrNoProject
+	}
 	id := call.Arguments["id"].(string)
 	page, err := h.view.ResultPage(call.Context, id, h.pages.Created)
 	if err != nil {
@@ -205,6 +208,9 @@ func (h *host) readPage(call *script.Call) (any, error) {
 }
 
 func (h *host) addPage(id string, body json.RawMessage) error {
+	if h.view == nil {
+		return ResultLimit
+	}
 	if err := h.reserveCaptured(int64(len(body)) + 128); err != nil {
 		return err
 	}

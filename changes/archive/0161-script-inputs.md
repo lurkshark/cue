@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261231T223709-a7f85ced550eb8838de30087
 ---
 
@@ -68,15 +68,21 @@ A recipe and a library MUST declare the API version they were written for. One t
 
 - `@builtin/import-story` imports `--file story=PATH` as a project source under the string ID supplied by `--arg id=ID`.
 
+- Named input files share a default 16 MiB byte ceiling. A saved run retains the original bytes of each named file read through its text or JSON property.
+
 ## Notes
 
 - With `CGO_ENABLED=0` and provider keys unset, `go test ./packages/cue/evals -run '^Test_CUE_(386|40[6-9]|41[0-6])_' -count=1 -v` compiled and failed all 19 new top-level evals across CUE-406 through CUE-416. The baseline rejects named file flags and lacks the source, recipe and library operations. The CUE-386 ambient-access eval passed. `Test_CUE_386_NamedFileAccessDoesNotReadItsSiblings` skipped on the baseline and is due when `script-inputs` is implemented.
 - The earlier CUE-384 through CUE-405 scripting evals passed with `go test ./packages/cue/evals -run '^Test_CUE_(38[4-9]|39[0-9]|40[0-5])_' -count=1` in the same environment.
 - The evals call the public Cue command boundary. Implementation can extend argument handling and routing under `internal/command`, script bindings and help under `internal/scripthost`, and staged source, recipe, library and receipt storage under `internal/project`.
+- The catalog format is now 8. Sources, registered programs and title edits in one saved change share a single content revision.
+- With CGO disabled and provider keys unset, the focused CUE-386 and CUE-406 through CUE-416 evals passed, including the previously skipped named-file isolation check.
+
 ## Provenance
 
 - evals 2026-12-31T22:45:27.56006519Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=210 failing=38 passing=160
 - audit 2026-12-31T22:45:49.902663385Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2026-12-31T22:59:46.5195476Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=225 failing=0 passing=214
 
 ## Audit
 

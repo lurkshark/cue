@@ -3,6 +3,9 @@ package scripthost
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
@@ -18,27 +21,41 @@ type host struct {
 	pages     project.ResultPages
 	captured  int64
 	start     time.Time
+	usedFiles map[string][]byte
+	versions  project.ProgramVersions
 }
 
 func newHost(view *project.Inspection, now time.Time, limits Limits) *host {
-	return &host{
-		changeRun: project.NewChangeRun(view, now), view: view, id: view.Identity, limits: limits,
+	h := &host{
+		view: view, limits: limits, usedFiles: make(map[string][]byte),
 		pages: project.ResultPages{Created: now}, start: time.Now(),
 	}
+	if view != nil {
+		h.id = view.Identity
+		h.changeRun = project.NewChangeRun(view, now)
+	}
+	return h
 }
 
-func Eval(ctx context.Context, p *project.Project, src script.Source, now func() time.Time, limits Limits) (json.RawMessage, error) {
+func readInspection(p *project.Project, read func(*project.Inspection) error) error {
+	if p == nil {
+		return read(nil)
+	}
+	return p.ReadInspection(read)
+}
+
+func Eval(ctx context.Context, p *project.Project, input Input, now func() time.Time, limits Limits) (json.RawMessage, error) {
 	var output json.RawMessage
 	var pages project.ResultPages
-	err := p.ReadInspection(func(view *project.Inspection) error {
+	err := readInspection(p, func(view *project.Inspection) error {
 		h := newHost(view, now(), limits)
-		request, err := h.request(ctx, src, true)
+		request, err := h.request(ctx, input, true)
 		if err != nil {
 			return executionError("eval", err)
 		}
 		value, err := script.Eval(ctx, request)
 		if err != nil {
-			return err
+			return h.scopeError(err)
 		}
 
 		if object, ok := value.(*script.Object); ok {
@@ -70,28 +87,34 @@ func Eval(ctx context.Context, p *project.Project, src script.Source, now func()
 	if err != nil {
 		return nil, err
 	}
-	if err := p.SaveResultPages(ctx, pages); err != nil {
-		return nil, err
+	if p != nil {
+		if err := p.SaveResultPages(ctx, pages); err != nil {
+			return nil, err
+		}
 	}
 	return output, nil
 }
 
-func Run(ctx context.Context, p *project.Project, src script.Source, now func() time.Time, limits Limits) (json.RawMessage, error) {
+func Run(ctx context.Context, p *project.Project, input Input, now func() time.Time, limits Limits) (json.RawMessage, error) {
 	var prepared project.PreparedChanges
+	var inputs project.SavedRunInputs
 	var output json.RawMessage
 	var pages project.ResultPages
-	err := p.ReadInspection(func(view *project.Inspection) error {
+	err := readInspection(p, func(view *project.Inspection) error {
 		h := newHost(view, now(), limits)
-		request, err := h.request(ctx, src, false)
+		request, err := h.request(ctx, input, false)
 		if err != nil {
 			return executionError("run", err)
 		}
 		if err := script.Run(ctx, request); err != nil {
-			return err
+			return h.scopeError(err)
 		}
-		prepared, err = h.changeRun.Prepare()
-		if err != nil {
-			return executionError("run", err)
+		if h.changeRun != nil {
+			prepared, err = h.changeRun.Prepare()
+			if err != nil {
+				return executionError("run", err)
+			}
+			inputs = project.SavedRunInputs{Files: h.usedFiles, Versions: h.versions}
 		}
 		output, err = h.finishRun(ctx, prepared.Previews())
 		if err != nil {
@@ -103,7 +126,7 @@ func Run(ctx context.Context, p *project.Project, src script.Source, now func() 
 	if err != nil {
 		return nil, err
 	}
-	if err := prepared.Save(ctx, pages); err != nil {
+	if err := prepared.Save(ctx, pages, inputs); err != nil {
 		return nil, err
 	}
 	return output, nil
@@ -180,7 +203,22 @@ func (h *host) check(ctx context.Context) func() error {
 	}
 }
 
+// The language's normal name resolution distinguishes project from a local
+// variable of the same name, including references that do not select a member.
+func (h *host) scopeError(err error) error {
+	var failure *script.Error
+	if h.view == nil && errors.As(err, &failure) && failure.Operation == "project" &&
+		strings.HasPrefix(failure.Message, "undefined: project") {
+		return &script.Error{Source: failure.Source, Line: failure.Line, Operation: "project", Message: ErrNoProject.Error(), Cause: ErrNoProject}
+	}
+	return err
+}
+
 func executionError(operation string, err error) error {
+	var located *script.Error
+	if errors.As(err, &located) {
+		return err
+	}
 	return &script.Error{Line: 1, Operation: operation, Message: err.Error(), Cause: err}
 }
 
@@ -192,11 +230,35 @@ func (h *host) reserveCaptured(bytes int64) error {
 	return nil
 }
 
-func (h *host) request(ctx context.Context, src script.Source, expression bool) (script.Request, error) {
+func (h *host) request(ctx context.Context, input Input, expression bool) (script.Request, error) {
 	request := script.Request{
-		Source: src, Limits: h.limits.engine(),
-		Values:     map[string]any{"project": h.projectObject(false)},
+		Source: input.Source, Limits: h.limits.engine(),
+		Values:     map[string]any{"files": h.fileValues(input)},
 		Operations: h.operations(), Types: h.types(),
+	}
+	// Native effects and access to project state remain disabled while any
+	// library initializes, including calls through a transitive library.
+	for _, kind := range []string{"project", "brief", "change", "recipe", "source", "file"} {
+		for name, op := range request.Types[kind].Members {
+			request.Types[kind].Members[name] = afterLibraryInit(kind+"."+name, op)
+		}
+	}
+	for _, name := range []string{"page", "report"} {
+		request.Operations[name] = afterLibraryInit(name, request.Operations[name])
+	}
+	if h.view != nil {
+		request.Values["project"] = h.projectObject(false)
+	}
+	var inputBytes int64
+	for name, data := range input.Files {
+		inputBytes += int64(len(data) + len(name) + 128)
+	}
+	request.Limits.MemoryBytes -= inputBytes
+	if request.Limits.MemoryBytes <= 0 {
+		return script.Request{}, script.MemoryLimit
+	}
+	if err := h.configureProgram(ctx, &request, input, expression); err != nil {
+		return script.Request{}, err
 	}
 	if err := bindSummarySelectors(&request, expression, h.check(ctx)); err != nil {
 		return script.Request{}, err
@@ -206,6 +268,17 @@ func (h *host) request(ctx context.Context, src script.Source, expression bool) 
 		return script.Request{}, script.TimeLimit
 	}
 	return request, nil
+}
+
+func afterLibraryInit(name string, op script.Operation) script.Operation {
+	invoke := op.Invoke
+	op.Invoke = func(call *script.Call) (any, error) {
+		if call.LoadingLibrary {
+			return nil, fmt.Errorf("%s is unavailable during library initialization", name)
+		}
+		return invoke(call)
+	}
+	return op
 }
 
 func (h *host) operations() map[string]script.Operation {

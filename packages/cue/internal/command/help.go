@@ -24,8 +24,8 @@ var helpCommands = []struct {
 }{
 	{"init", "cue init PATH", "Create a Cue project in a new or empty directory."},
 	{"next", "cue [--project PATH] next", "Show what the selected project needs next."},
-	{"eval", "cue eval EXPR", "Return the JSON value of one expression without staging edits or producing reports or audio."},
-	{"run", "cue run FILE | - | -e CODE", "Preview a Starlark script from a file, standard input or inline code."},
+	{"eval", "cue eval EXPR [--file NAME=PATH] [--arg NAME=VALUE]", "Return the JSON value of one expression without staging edits or producing reports or audio."},
+	{"run", "cue run FILE | - | -e CODE | @project/NAME | @builtin/NAME [--file NAME=PATH] [--arg NAME=VALUE]", "Preview a Starlark script or a named recipe."},
 	{"apply", "cue apply CHANGE --reason TEXT", "Commit a saved change from a preview and return its receipt."},
 	{"help", "cue help [NAME | WORDS]", "Describe a command, workflow topic, namespace or script operation, or search the available help."},
 	{"--version", "cue --version", "Show version and build information for this executable."},
@@ -34,11 +34,16 @@ var helpCommands = []struct {
 var workflowTopics = []helpMatch{
 	{"workflow", "Preview an edit, inspect its impact, and apply a saved change with a reason."},
 	{"limits", "Inspect the effective script resource ceilings and result size limit."},
+	{"recipes", "List built-in and committed project recipes and inspect their argument schemas."},
 }
 
 const workflowExample = `project.brief.update(title="The Lantern Room")
 report(project.impact())
 report(project.summary(fields=["title"]))`
+
+func isRecipeTopic(name string) bool {
+	return name == "recipes" || strings.HasPrefix(name, "@builtin/") || strings.HasPrefix(name, "@project/")
+}
 
 func helpFlag(arg string) bool { return arg == "--help" || arg == "-h" }
 
@@ -86,9 +91,12 @@ type helpMatch struct {
 	Description string `json:"description"`
 }
 
-func topicHelp(args []string, getenv func(string) string) (any, *diagnostic) {
+func topicHelp(root string, args []string, getenv func(string) string) (any, *diagnostic) {
 	words := strings.Fields(strings.Join(args, " "))
 	name := strings.Join(words, " ")
+	if isRecipeTopic(name) {
+		return recipeHelp(root, name, getenv)
+	}
 	if page, ok := findHelp(name); ok {
 		return page, nil
 	}

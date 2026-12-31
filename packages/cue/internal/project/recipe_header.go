@@ -1,7 +1,6 @@
 package project
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -13,17 +12,12 @@ import (
 	"unicode/utf8"
 )
 
-const (
-	RecipeReadCapability  = "project.read"
-	RecipeEditCapability  = "project.edit"
-	RecipeAudioCapability = "audio.render"
-)
+const supportedScriptAPI = 1
 
 type RecipeHeader struct {
-	APIVersion   int                       `json:"api_version"`
-	Description  string                    `json:"description"`
-	Capabilities []string                  `json:"capabilities"`
-	Arguments    map[string]RecipeArgument `json:"arguments"`
+	API         int                       `json:"api"`
+	Description string                    `json:"description"`
+	Arguments   map[string]RecipeArgument `json:"args"`
 }
 
 type RecipeArgument struct {
@@ -33,45 +27,35 @@ type RecipeArgument struct {
 	Max     any    `json:"max,omitempty"`
 }
 
-// ParseRecipeHeader leaves ordinary scripts without a header in the file-run API.
-func ParseRecipeHeader(ref string, source []byte, required bool) (*RecipeHeader, error) {
-	line, _, _ := bytes.Cut(source, []byte("\n"))
-	body, found := bytes.CutPrefix(line, []byte("# cue "))
+func ParseRecipeHeader(ref, source string, library bool) (*RecipeHeader, error) {
+	line, _, _ := strings.Cut(source, "\n")
+	body, found := strings.CutPrefix(line, "# cue ")
 	if !found {
-		if !required {
-			return nil, nil
-		}
-		return nil, recipeProblem(ErrRecipeHeader, ref, "the first line must start with # cue followed by a JSON header")
+		return nil, recipeProblem(ErrRecipeHeader, ref, "the first line must contain # cue and a JSON header declaring api")
 	}
-	if !utf8.Valid(source) {
+	if !utf8.ValidString(source) {
 		return nil, recipeProblem(ErrRecipeHeader, ref, "source must be UTF-8")
 	}
 	var header RecipeHeader
 	var arguments json.RawMessage
-	fields := map[string]any{
-		"api_version": &header.APIVersion, "description": &header.Description,
-		"capabilities": &header.Capabilities, "arguments": &arguments,
+	fields := map[string]any{"api": &header.API}
+	if !library {
+		fields["description"], fields["args"] = &header.Description, &arguments
 	}
-	if err := decodeMixFields(body, fields); err != nil {
+	if err := decodeMixFields([]byte(body), fields); err != nil {
 		return nil, recipeProblem(ErrRecipeHeader, ref, err.Error())
 	}
 	if len(fields) != 0 {
 		return nil, recipeProblem(ErrRecipeHeader, ref, "missing header fields: "+strings.Join(slices.Sorted(maps.Keys(fields)), ", "))
 	}
-	if header.APIVersion != 1 {
-		return nil, recipeProblem(ErrRecipeHeader, ref, fmt.Sprintf("unsupported API version %d; use 1", header.APIVersion))
+	if header.API != supportedScriptAPI {
+		return nil, recipeProblem(ErrRecipeHeader, ref, fmt.Sprintf("unsupported API version %d; this Cue supports API version %d", header.API, supportedScriptAPI))
 	}
-	seen := make(map[string]bool, len(header.Capabilities))
-	for _, capability := range header.Capabilities {
-		switch capability {
-		case RecipeReadCapability, RecipeEditCapability, RecipeAudioCapability:
-		default:
-			return nil, recipeProblem(ErrRecipeHeader, ref, fmt.Sprintf("unknown capability %q", capability))
-		}
-		if seen[capability] {
-			return nil, recipeProblem(ErrRecipeHeader, ref, fmt.Sprintf("repeated capability %q", capability))
-		}
-		seen[capability] = true
+	if library {
+		return &header, nil
+	}
+	if strings.TrimSpace(header.Description) == "" {
+		return nil, recipeProblem(ErrRecipeHeader, ref, "description must be nonblank")
 	}
 	header.Arguments = make(map[string]RecipeArgument)
 	err := visitMixFields(arguments, func(key string, raw json.RawMessage) error {
@@ -194,27 +178,14 @@ func compareRecipeNumbers(left, right any) int {
 	}
 }
 
-func (h *RecipeHeader) BindArguments(operands []string) (map[string]any, error) {
-	if h == nil && len(operands) == 0 {
-		return nil, nil
-	}
-	values := make(map[string]any)
-	for _, operand := range operands {
-		key, raw, hasValue := strings.Cut(operand, "=")
-		var arg RecipeArgument
-		var declared bool
-		if h != nil {
-			arg, declared = h.Arguments[key]
-		}
-		switch {
-		case !hasValue:
-			return nil, recipeProblem(ErrRecipeArgument, key, "use --arg KEY=VALUE")
-		case !declared:
+func (h *RecipeHeader) BindArguments(arguments map[string]string) (map[string]any, error) {
+	values := make(map[string]any, len(h.Arguments))
+	for _, key := range slices.Sorted(maps.Keys(arguments)) {
+		arg, declared := h.Arguments[key]
+		if !declared {
 			return nil, recipeProblem(ErrRecipeArgument, key, "argument is not declared in the recipe header")
-		case values[key] != nil:
-			return nil, recipeProblem(ErrRecipeArgument, key, "supply the argument once")
 		}
-		value := arg.parse(raw)
+		value := arg.parse(arguments[key])
 		if value == nil {
 			return nil, recipeProblem(ErrRecipeArgument, key, "expected a valid "+arg.Type)
 		}

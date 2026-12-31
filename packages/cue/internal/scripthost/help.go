@@ -34,7 +34,25 @@ func OperationHelpPages() []OperationHelp {
 			Units: op.Units, Effects: effects, ErrorCodes: op.ErrorCodes, Example: example, Requires: requires,
 		})
 	}
-	return pages
+	return append(pages,
+		OperationHelp{
+			Name: "files", Signature: `files["NAME"]`, Description: "Access a file named by --file.",
+			Returns: "file", Units: unitless, Effects: "Read-only", ErrorCodes: []string{"USAGE", "FILE_INPUT", "SCRIPT_ERROR", "LIMIT_EXCEEDED"},
+			Example: `report(files["story"].text)`, Requires: "Pass a UTF-8 file with --file story=PATH, replacing PATH with its path.",
+		},
+		OperationHelp{
+			Name: "args", Signature: `args["NAME"]`, Description: "Access an argument named by --arg.",
+			Returns: "string or declared recipe argument type", Units: unitless, Effects: "Read-only", ErrorCodes: []string{"USAGE", "RECIPE_ARGUMENT", "SCRIPT_ERROR", "LIMIT_EXCEEDED"},
+			Example: `report(args["label"])`, Requires: "Pass --arg label=rehearsal.",
+		},
+		OperationHelp{
+			Name: "load", Signature: "load(module, symbol, ...)", Description: "Import names from a committed project library.",
+			Returns: "library exports bound to script names", Units: unitless, Effects: "Read-only in run",
+			ErrorCodes: []string{"NO_PROJECT", "RECIPE_REF", "RECIPE_NOT_FOUND", "RECIPE_HEADER", "SCRIPT_ERROR", "LIMIT_EXCEEDED"},
+			Example: `load("project:lib/labels.star", "label")
+report(label("rehearsal"))`, Requires: "Apply the change staged by the cue help project.add_library example.",
+		},
+	)
 }
 
 const unitless = "None"
