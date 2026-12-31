@@ -5,6 +5,8 @@ import (
 	"math"
 	"slices"
 	"strings"
+
+	"github.com/lurkshark/cue/packages/cue/internal/media"
 )
 
 var ErrScriptForecastRange = errors.New("script forecast exceeds the supported USD micros range")
@@ -36,6 +38,7 @@ type ScriptForecast struct {
 	BlockedScenes   []scriptForecastBlock `json:"blocked_scenes"`
 	MissingBindings []StrategyBinding     `json:"missing_bindings"`
 	Exclusions      []string              `json:"exclusions"`
+	Runtime         scriptForecastRuntime `json:"runtime"`
 }
 
 type scriptForecastScene struct {
@@ -43,6 +46,18 @@ type scriptForecastScene struct {
 	Draft       bool                `json:"draft"`
 	KnownMicros int64               `json:"known_micros"`
 	Jobs        []scriptForecastJob `json:"jobs"`
+	EstimatedMS *int64              `json:"estimated_ms,omitempty"`
+	RecordedMS  *int64              `json:"recorded_ms,omitempty"`
+}
+
+type scriptForecastRuntime struct {
+	EstimatedMS     *int64 `json:"estimated_ms,omitempty"`
+	CurrentMS       *int64 `json:"current_ms,omitempty"`
+	RecordedScenes  int    `json:"recorded_scenes"`
+	EstimatedScenes int    `json:"estimated_scenes"`
+	DraftScenes     int    `json:"draft_scenes"`
+	UnknownScenes   int    `json:"unknown_scenes"`
+	GapsMS          int64  `json:"gaps_ms"`
 }
 
 type scriptForecastJob struct {
@@ -74,6 +89,10 @@ func (v *Inspection) ScriptForecast() (ScriptForecast, error) {
 	if err != nil {
 		return ScriptForecast{}, err
 	}
+	selections, err := v.tx.rawSelections()
+	if err != nil {
+		return ScriptForecast{}, err
+	}
 	report := ScriptForecast{
 		RatePreset:      historicalRatePreset,
 		Scenes:          make([]scriptForecastScene, 0, len(program.Order)),
@@ -86,7 +105,7 @@ func (v *Inspection) ScriptForecast() (ScriptForecast, error) {
 		if err != nil {
 			return ScriptForecast{}, err
 		}
-		if err := v.forecastScene(&report, scene.Scene, strategy, readings); err != nil {
+		if err := v.forecastScene(&report, scene.Scene, strategy, readings, selections[id][performanceJob]); err != nil {
 			return ScriptForecast{}, err
 		}
 	}
@@ -94,7 +113,78 @@ func (v *Inspection) ScriptForecast() (ScriptForecast, error) {
 		total := report.KnownMicros
 		report.TotalMicros = &total
 	}
+	report.Runtime = summarizeScriptRuntime(program, report.Scenes)
 	return report, nil
+}
+
+func summarizeScriptRuntime(program ProgramPlan, scenes []scriptForecastScene) scriptForecastRuntime {
+	var runtime scriptForecastRuntime
+	var estimated, current int64
+	allEstimated := true
+	for _, scene := range scenes {
+		if scene.Draft {
+			runtime.DraftScenes++
+		}
+		if scene.EstimatedMS != nil {
+			estimated += *scene.EstimatedMS
+		} else {
+			allEstimated = false
+		}
+		switch {
+		case scene.RecordedMS != nil:
+			current += *scene.RecordedMS
+			runtime.RecordedScenes++
+		case scene.EstimatedMS != nil:
+			current += *scene.EstimatedMS
+			runtime.EstimatedScenes++
+		default:
+			runtime.UnknownScenes++
+		}
+	}
+	if allEstimated {
+		runtime.EstimatedMS = &estimated
+	}
+	if runtime.UnknownScenes == 0 {
+		runtime.CurrentMS = &current
+	}
+	overlapFrom := make(map[string]string, len(program.Transitions))
+	for _, transition := range program.Transitions {
+		overlapFrom[transition.To] = transition.From
+	}
+	for i, id := range program.Order {
+		if i > 0 && overlapFrom[id] == program.Order[i-1] {
+			continue
+		}
+		runtime.GapsMS += program.chapterGapMS(id, i == 0)
+	}
+	return runtime
+}
+
+func (c *catalogTx) recordedSceneMS(id, selectedTake string, layout string) (*int64, error) {
+	mix, err := c.placementMix("scene_id", id)
+	if err != nil {
+		return nil, err
+	}
+	if mix != nil {
+		ms := media.DurationMS(mix.frames, media.StereoRate)
+		return &ms, nil
+	}
+	if layout == layeredLayout || selectedTake == "" {
+		return nil, nil
+	}
+	take, err := c.take(selectedTake)
+	if err != nil {
+		return nil, err
+	}
+	edit, err := c.currentEdit(take)
+	if err != nil {
+		return nil, err
+	}
+	if edit != nil {
+		ms := media.DurationMS(edit.Frames, media.StereoRate)
+		return &ms, nil
+	}
+	return &take.DurationMS, nil
 }
 
 func (scene Scene) speakingVoices() []string {
@@ -107,7 +197,7 @@ func (scene Scene) speakingVoices() []string {
 	return voices
 }
 
-func (v *Inspection) forecastScene(report *ScriptForecast, scene Scene, strategy Strategy, readings readingMatcher) error {
+func (v *Inspection) forecastScene(report *ScriptForecast, scene Scene, strategy Strategy, readings readingMatcher, selectedTake string) error {
 	row := scriptForecastScene{Scene: scene.Ref, Draft: scene.Draft, Jobs: []scriptForecastJob{}}
 	performance, err := v.forecastPerformance(scene, strategy.Performance, readings)
 	voices := scene.speakingVoices()
@@ -116,6 +206,9 @@ func (v *Inspection) forecastScene(report *ScriptForecast, scene Scene, strategy
 	}
 	if err := report.addForecastJob(&row, performanceJob, performance, err); err != nil {
 		return err
+	}
+	if err == nil && performance.Basis == "duration" {
+		row.EstimatedMS = &performance.DurationMS
 	}
 	for _, cue := range scene.Cues {
 		if strategy.soundRoute(cue.Kind).Adapter != seedSound {
@@ -130,6 +223,10 @@ func (v *Inspection) forecastScene(report *ScriptForecast, scene Scene, strategy
 		}
 	}
 	bindings, err := v.tx.missingStrategyBindings(strategy, scene.Ref, voices, nil)
+	if err != nil {
+		return err
+	}
+	row.RecordedMS, err = v.tx.recordedSceneMS(strings.TrimPrefix(scene.Ref, ScenePrefix), selectedTake, strategy.Layout)
 	if err != nil {
 		return err
 	}

@@ -58,6 +58,16 @@ type ProgramPlan struct {
 	Placements  []programPlacement  `json:"placements"`
 }
 
+func (plan ProgramPlan) chapterGapMS(id string, first bool) int64 {
+	if gap, overridden := plan.GapBeforeMS[id]; overridden {
+		return gap
+	}
+	if first {
+		return 0
+	}
+	return plan.GapMS
+}
+
 func ReadProgramPlan(path string) (ProgramPlan, error) {
 	body, err := readRegularFile(path)
 	if err != nil {
@@ -213,11 +223,7 @@ func (v *Inspection) programScenes(plan ProgramPlan) ([]programScene, error) {
 		if chapter.overlap != 0 {
 			continue
 		}
-		ms, overridden := plan.GapBeforeMS[chapter.id]
-		if !overridden && i != 0 {
-			ms = plan.GapMS
-		}
-		gap := media.FrameAtMS(ms, media.StereoRate)
+		gap := media.FrameAtMS(plan.chapterGapMS(chapter.id, i == 0), media.StereoRate)
 		gapFrames, err = advanceProgram(gapFrames, gap)
 		if err != nil {
 			return nil, err

@@ -1100,6 +1100,21 @@ Each file MUST be counted in one part. `playback` holds review pages and saved a
 ### CUE-363
 `storage` MUST NOT change, create or remove a file, follow a symbolic link, or read outside the selected project's own data to compute these totals.
 
+### CUE-364
+A scene's `estimated_ms` MUST be the length that its performance job is priced by. It covers spoken words, pauses and effects, and doesn't change when the scene is recorded. `runtime.estimated_ms` is the sum over active scenes, including drafts. Retired scenes are left out.
+
+### CUE-365
+A scene's `recorded_ms` MUST be the length of its current committed audio: its mix if it has one, otherwise its edit, otherwise its selected take. A layered scene has none until a mix is committed. `runtime.current_ms` uses `recorded_ms` where there is one and `estimated_ms` for the other scenes.
+
+### CUE-366
+A scene whose length can't be estimated and isn't recorded MUST count in `unknown_scenes` and have no `estimated_ms`. This includes a layered scene that is priced by its text and a scene with missing direction. While there is one, `estimated_ms` or `current_ms` in `runtime` is left out if that scene is missing from it, so a partial sum isn't taken for the whole.
+
+### CUE-367
+`runtime` MUST count drafts in `draft_scenes`, and `cue help estimate` MUST say that the total covers the script written so far, not the rest of the story. It says that gaps are reported separately, that overlaps and program sounds aren't included, and that `cue check program` gives the exact length once every scene is recorded.
+
+### CUE-368
+Prices, holds, blocked scenes and their totals in `estimate --script` MUST stay the same. The command still works offline, needs no credentials, and doesn't decode audio for the runtime.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -2123,3 +2138,5 @@ Each file MUST be counted in one part. `playback` holds review pages and saved a
 - final-pause: final-pause: A transcript isn't used as evidence. Its segment times are estimates, and a segment often runs past the last word.
 
 - storage-totals: storage-totals: There is no new cleanup command. The render cache is the only part that Cue can always rebuild, and it already has one.
+
+- script-runtime: script-runtime: Cue doesn't store a target length. The brief can state one in its own words, and the producer decides whether a longer program is acceptable.
