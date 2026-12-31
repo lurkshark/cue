@@ -1,6 +1,5 @@
 ---
 audit_rounds: 1
-blocked: evals hosted attempt allowance exhausted
 module: cue
 phase: evals
 run: 20261231T214250-8e6964b35f302c8022704946
@@ -127,3 +126,9 @@ A change MUST stay usable for seven days, across restarts. `project.change(id)` 
 - CUE-389: "`cue apply CHANGE --reason TEXT` MUST commit exactly what the run previewed, in one transaction, and return a receipt with the actor, the reason and both revisions." — The evals check the resulting title, receipt and sibling states after apply completes. None asserts that the content, receipt and sibling retirement become visible atomically or roll back together.
 - CUE-393: "If anything the script read or changed has since changed, `cue apply` MUST fail with `STALE_CHANGE`, list it in `changed` and commit nothing." — The stale title test explicitly reads the title before changing it. No eval asserts that an intervening edit to an object the script changed without reading also makes the preview stale.
 - CUE-395: "A script MUST have 15 seconds to finish by default." — The eval checks that help reports 15,000 milliseconds. All timed execution checks override the limit, so none asserts that the default execution budget is 15 seconds.
+## Recovery
+
+- Recovered evals from attempt 1 (82bf84fc2f2f5f22a79b0d76e09ea4bf134b3401).
+  Blocked reason: evals hosted attempt allowance exhausted
+  Rationale: Cover atomic publication, write-only conflicts, and actual default timeout before re-auditing CUE-389, CUE-393 and CUE-395.
+
