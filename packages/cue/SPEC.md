@@ -1160,6 +1160,9 @@ When another take is selected for an integrated scene, `recorded_ms` MUST follow
 ### CUE-380
 Music cues MUST NOT affect `final_pause`, wherever they are in the scene. The report is the same as for the scene without them. Pauses with only music between them count as pauses in a row, and a line followed only by music and pauses is still the last sound in the scene.
 
+### CUE-381
+A directory in `.cue` that is removed while `storage` measures it MUST NOT make the command fail, even if `storage` has already opened it. The files that are gone aren't counted, and `usage` still adds up to `project_bytes`.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
