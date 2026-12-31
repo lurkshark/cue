@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: requests
-phase: audit
+phase: impl
 run: 20261231T230735-5ab9ef6990a575ee274dd36d
 set:
     depends_on:
@@ -95,7 +95,8 @@ The REQ-010 eval varies a caller's listening WAV while keeping the permitted gen
 - evals 2026-12-31T23:14:43.537517508Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=74 failing=63 passing=11
 - audit 2026-12-31T23:15:11.881061758Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2026-12-31T23:17:12.143734039Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=75 failing=64 passing=11
+- audit 2026-12-31T23:17:28.511325473Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
 ## Audit
 
-- REQ-010: "File paths, guidance, listening samples, summary order and other scenes don't affect it." — No eval asserts that changing a listening sample leaves the request digest unchanged when the permitted generation clip stays the same.
+No findings; checked REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015
