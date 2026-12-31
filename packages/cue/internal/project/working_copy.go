@@ -171,10 +171,17 @@ func (w *WorkingCopy) stageScene(id string, scene InspectionScene) error {
 	return nil
 }
 
+func validateWorkingTitle(title string) error {
+	if err := (Interview{}).validate(nil, []Answer{{Field: "title", Value: title}}, ""); err != nil {
+		return sceneProblem(err, "title", "supply a nonblank UTF-8 working title")
+	}
+	return nil
+}
+
 func (w *WorkingCopy) UpdateBrief(title, bible *string) error {
 	if title != nil {
-		if err := (Interview{}).validate(nil, []Answer{{Field: "title", Value: *title}}, ""); err != nil {
-			return sceneProblem(err, "title", "supply a nonblank UTF-8 working title")
+		if err := validateWorkingTitle(*title); err != nil {
+			return err
 		}
 	}
 	if bible != nil {

@@ -11,13 +11,18 @@ import (
 )
 
 type diagnostic struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	Hint    string `json:"hint"`
+	Code      string   `json:"code"`
+	Message   string   `json:"message"`
+	Hint      string   `json:"hint"`
+	Line      int      `json:"line,omitempty"`
+	Operation string   `json:"operation,omitempty"`
+	Subject   string   `json:"subject,omitempty"`
+	Limit     string   `json:"limit,omitempty"`
+	Changed   []string `json:"changed,omitempty"`
 }
 
-func Run(args []string, _ io.Reader, out, _ io.Writer, _ func(string) string, _ func() time.Time, _ http.RoundTripper) int {
-	result, problem := dispatch(args)
+func Run(args []string, in io.Reader, out, _ io.Writer, getenv func(string) string, now func() time.Time, _ http.RoundTripper) int {
+	result, problem := dispatch(args, in, getenv, now)
 	status := 0
 	if problem != nil {
 		result = struct {
@@ -31,7 +36,7 @@ func Run(args []string, _ io.Reader, out, _ io.Writer, _ func(string) string, _ 
 	return status
 }
 
-func dispatch(args []string) (any, *diagnostic) {
+func dispatch(args []string, in io.Reader, getenv func(string) string, now func() time.Time) (any, *diagnostic) {
 	var root string
 	if len(args) > 0 && args[0] == "--project" {
 		if len(args) < 3 || args[1] == "" {
@@ -58,11 +63,18 @@ func dispatch(args []string) (any, *diagnostic) {
 			return nil, usage("Use cue [--project PATH] next.")
 		}
 		return next(root)
+	case "eval", "run":
+		return executeScript(root, args, in, getenv, now)
+	case "apply":
+		return apply(root, args[1:], now)
 	case "help":
 		switch len(args) {
 		case 1:
 			return help(), nil
 		case 2:
+			if args[1] == "limits" {
+				return limitsHelp(getenv)
+			}
 			return topicHelp(args[1])
 		default:
 			return nil, usage("Use cue help [TOPIC].")
@@ -86,32 +98,22 @@ func initProject(path string) (any, *diagnostic) {
 	id, err := project.Init(path)
 	switch {
 	case errors.Is(err, project.ErrExists):
-		return nil, &diagnostic{"PROJECT_EXISTS", err.Error(), "Choose a new or empty directory."}
+		return nil, problem("PROJECT_EXISTS", err.Error(), "Choose a new or empty directory.")
 	case err != nil:
-		return nil, &diagnostic{"PROJECT_INIT_FAILED", err.Error(), "Check the destination path and write permissions, then retry cue init PATH."}
+		return nil, problem("PROJECT_INIT_FAILED", err.Error(), "Check the destination path and write permissions, then retry cue init PATH.")
 	}
 	return projectResult{id, []string{"--project", path, "next"}}, nil
 }
 
 func next(root string) (any, *diagnostic) {
-	p, err := project.Resolve(root)
-	switch {
-	case errors.Is(err, project.ErrMissing):
-		return nil, &diagnostic{"NO_PROJECT", "No Cue project marker was found.", "Try cue --project ./production next, replacing ./production with the project root."}
-	case errors.Is(err, project.ErrFormat):
-		return nil, formatDiagnostic(err)
-	case err != nil:
-		return nil, &diagnostic{"INVALID_PROJECT", err.Error(), "Check the marker and its permissions. Restore damaged metadata from a backup."}
+	p, issue := resolveProject(root)
+	if issue != nil {
+		return nil, issue
 	}
 	defer p.Close()
 	id, err := p.ReadIdentity()
-	switch {
-	case errors.Is(err, project.ErrFormat):
-		return nil, formatDiagnostic(err)
-	case project.IsCatalogBusy(err):
-		return nil, &diagnostic{"CATALOG_BUSY", "Another operation is holding the project catalog.", "Retry the command once the catalog is available."}
-	case err != nil:
-		return nil, &diagnostic{"INVALID_CATALOG", err.Error(), "Check catalog permissions or restore the catalog from a backup."}
+	if err != nil {
+		return nil, catalogDiagnostic(err)
 	}
 	return struct {
 		projectResult
@@ -120,6 +122,34 @@ func next(root string) (any, *diagnostic) {
 	}{projectResult{id, []string{"help", "next"}}, "story", "This project needs a story."}, nil
 }
 
+func resolveProject(root string) (*project.Project, *diagnostic) {
+	p, err := project.Resolve(root)
+	switch {
+	case errors.Is(err, project.ErrMissing):
+		return nil, problem("NO_PROJECT", "No Cue project marker was found.", "Try cue --project ./production next, replacing ./production with the project root.")
+	case errors.Is(err, project.ErrFormat):
+		return nil, formatDiagnostic(err)
+	case err != nil:
+		return nil, problem("INVALID_PROJECT", err.Error(), "Check the marker and its permissions. Restore damaged metadata from a backup.")
+	}
+	return p, nil
+}
+
+func catalogDiagnostic(err error) *diagnostic {
+	switch {
+	case errors.Is(err, project.ErrFormat):
+		return formatDiagnostic(err)
+	case project.IsCatalogBusy(err):
+		return problem("CATALOG_BUSY", "Another operation is holding the project catalog.", "Retry the command once the catalog is available.")
+	default:
+		return problem("INVALID_CATALOG", err.Error(), "Check catalog permissions or restore the catalog from a backup.")
+	}
+}
+
 func formatDiagnostic(err error) *diagnostic {
-	return &diagnostic{"PROJECT_FORMAT", err.Error(), "Open the project with a Cue version that supports its format."}
+	return problem("PROJECT_FORMAT", err.Error(), "Open the project with a Cue version that supports its format.")
+}
+
+func problem(code, message, hint string) *diagnostic {
+	return &diagnostic{Code: code, Message: message, Hint: hint}
 }

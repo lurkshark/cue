@@ -16,6 +16,9 @@ var helpTopics = []struct {
 }{
 	{"init", "cue init PATH", "Create a Cue project in a new or empty directory."},
 	{"next", "cue [--project PATH] next", "Show what the selected project needs next."},
+	{"eval", "cue eval EXPR", "Return the JSON value of one expression without staging edits or producing reports or audio."},
+	{"run", "cue run FILE | - | -e CODE", "Preview a Starlark script from a file, standard input or inline code."},
+	{"apply", "cue apply CHANGE --reason TEXT", "Commit a saved change from a preview and return its receipt."},
 	{"help", "cue help [TOPIC]", "List available commands or show help for a command."},
 	{"--version", "cue --version", "Show version and build information for this executable."},
 }
@@ -55,14 +58,12 @@ func topicHelp(name string) (any, *diagnostic) {
 			closest = append(closest, topic.name)
 		}
 	}
-	return nil, &diagnostic{
-		"USAGE", "Unknown help topic " + quote(name) + ".",
-		"Try cue help " + strings.Join(closest, " or cue help ") + ".",
-	}
+	return nil, problem("USAGE", "Unknown help topic "+quote(name)+".",
+		"Try cue help "+strings.Join(closest, " or cue help ")+".")
 }
 
 func usage(message string) *diagnostic {
-	return &diagnostic{"USAGE", message, strings.Join(help().Usage, "\n")}
+	return problem("USAGE", message, strings.Join(help().Usage, "\n"))
 }
 
 func quote(name string) string { return strconv.Quote(name) }
