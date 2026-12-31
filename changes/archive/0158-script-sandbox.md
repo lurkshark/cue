@@ -1,6 +1,6 @@
 ---
 module: script
-phase: impl
+phase: applied
 run: 20261231T212844-840d0c0d8fc451acbad7dedf
 ---
 
@@ -62,15 +62,24 @@ An unknown attribute, operation or argument name MUST fail with the closest decl
 
 - Object identity uses type and a caller-supplied nonempty key, or pointer identity for objects without keys. Data remains opaque to the script.
 
+- Source bytes are shared by the entry source and each distinct library loaded during an invocation. A repeated import uses the same initialized library within that invocation.
+
+- The Go boundary rejects values past 256 levels of collection nesting, including cyclic collections. Starlark values can still contain cycles inside a script.
+
 ## Notes
 
 Copy from `packages/cue/internal/hosted`: `memory*.go`, `limits.go`, `deadline.go`, `eval_policy.go` and the general parts of `object.go`, `registry.go`, `recipe.go` and `execute.go`. The change before this one deletes them there, so take them from the history (`git show`).
 
 Fail-first: `CGO_ENABLED=0 go test ./packages/script/evals -count=1` compiled and failed for SCR-001 through SCR-009 with the unimplemented internal sandbox. The disposable implementation entry points are in `packages/script/internal/sandbox/sandbox.go`.
+
+Implementation check: `CGO_ENABLED=0 go test ./packages/script/evals -count=3` passed. Additional probes verified repeated explicit keywords, effectful property access through `getattr`, and cancellation during a built-in range scan.
+
+The inherited heap checkpoint uses process-wide Go runtime metrics. Allocation preflights and explicit caller reservations apply to each invocation. Concurrent Go allocation and collection can influence the heap checkpoint.
 ## Provenance
 
 - evals 2026-12-31T21:32:53.142517141Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=31 failing=31 passing=0
 - audit 2026-12-31T21:33:09.653880789Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2026-12-31T21:42:43.123413224Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=38 failing=0 passing=38
 
 ## Audit
 
