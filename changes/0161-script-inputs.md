@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261231T223709-a7f85ced550eb8838de30087
 ---
 
@@ -76,4 +76,8 @@ A recipe and a library MUST declare the API version they were written for. One t
 ## Provenance
 
 - evals 2026-12-31T22:45:27.56006519Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=210 failing=38 passing=160
+- audit 2026-12-31T22:45:49.902663385Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-406, CUE-407, CUE-408, CUE-409, CUE-410, CUE-411, CUE-412, CUE-413, CUE-414, CUE-415, CUE-416
