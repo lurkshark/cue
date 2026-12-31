@@ -251,6 +251,7 @@ type programPlacement struct {
 	SoundID     string          `json:"sound_id"`
 	AtMS        *int64          `json:"at_ms,omitempty"`
 	Chapter     *string         `json:"chapter,omitempty"`
+	Anchor      *string         `json:"anchor,omitempty"`
 	OffsetMS    *int64          `json:"offset_ms,omitempty"`
 	TrimStartMS int64           `json:"trim_start_ms,omitempty"`
 	TrimEndMS   int64           `json:"trim_end_ms,omitempty"`
@@ -314,7 +315,7 @@ func parseProgramEdit(body []byte) (ProgramPlan, error) {
 		var p programPlacement
 		_ = json.Unmarshal(raw, &p)
 		if err := decodeMixFields(raw, map[string]any{
-			"id": &p.ID, "sound_id": &p.SoundID, "at_ms": &p.AtMS, "chapter": &p.Chapter, "offset_ms": &p.OffsetMS,
+			"id": &p.ID, "sound_id": &p.SoundID, "at_ms": &p.AtMS, "chapter": &p.Chapter, "anchor": &p.Anchor, "offset_ms": &p.OffsetMS,
 			"trim_start_ms": &p.TrimStartMS, "trim_end_ms": &p.TrimEndMS, "fade_in_ms": &p.FadeInMS, "fade_out_ms": &p.FadeOutMS,
 			"gain_db": &p.GainDB, "pan": &p.Pan, "acoustics": &p.Acoustics,
 		}); err != nil {
@@ -324,9 +325,18 @@ func parseProgramEdit(body []byte) (ProgramPlan, error) {
 			return plan, InvalidPlacement(p.ID, "use a unique bare placement ID and a bare sound ID")
 		}
 		switch {
-		case p.AtMS != nil && (p.Chapter != nil || p.OffsetMS != nil || *p.AtMS < 0),
+		case p.AtMS != nil && (p.Chapter != nil || p.Anchor != nil || p.OffsetMS != nil || *p.AtMS < 0),
 			p.AtMS == nil && (p.Chapter == nil || *p.Chapter == "" || p.OffsetMS == nil):
-			return plan, InvalidPlacement(p.ID, "supply a nonnegative at_ms or a chapter with a signed offset_ms")
+			return plan, InvalidPlacement(p.ID, "supply a nonnegative at_ms or a chapter with a signed offset_ms and optional anchor")
+		}
+		if p.Anchor != nil {
+			switch *p.Anchor {
+			case "start":
+				p.Anchor = nil // Preserve the saved form of start-relative placements.
+			case "finish":
+			default:
+				return plan, InvalidPlacement(p.ID, `use "start" or "finish" for anchor`)
+			}
 		}
 		if p.Acoustics != nil {
 			a, err := DecodeAcoustics(p.Acoustics)

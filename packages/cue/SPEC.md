@@ -1034,6 +1034,21 @@ The command MUST NOT issue a quote, reserve money, contact a provider, or change
 ### CUE-341
 An unknown scene MUST fail with the same error as in `estimate SCENE`, and so must a retired one. A scene given twice is covered once. No failure returns a partial plan.
 
+### CUE-342
+A program placement with `anchor: "finish"` MUST start `offset_ms` after the end of its chapter, or before it if the offset is negative. The end is the chapter's `end_frame` in the manifest, including when the next chapter overlaps it. Program placements, gaps and the master don't move it. A sound that ends after the last chapter extends the program, as it does today.
+
+### CUE-343
+When a gap, an overlap, the order or the length of a chapter changes, a placement anchored to a finish MUST keep its offset from that chapter's end. If the chapter's own dry audio changed, the placement needs a current dry pin first, as one anchored to a start does.
+
+### CUE-344
+Without `anchor`, or with `"start"`, a chapter placement MUST behave as before. Saved edits keep their digests, renders, reviews and approvals, and an edit read back has `anchor` only if the placement uses `"finish"`.
+
+### CUE-345
+Another value for `anchor`, or `anchor` together with `at_ms`, MUST fail with `INVALID_PLACEMENT`. So does an offset that starts the sound before the program does. The saved edit is unchanged.
+
+### CUE-346
+`cue api Program` and `cue help assemble` MUST explain how to place a closing sound after the last scene with `anchor: "finish"`.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -2043,3 +2058,7 @@ An unknown scene MUST fail with the same error as in `estimate SCENE`, and so mu
 - plan-remaining: plan-remaining: Ordering several scenes with one command is a separate change. It would spend money, and a plan used on a real production will show what it has to handle.
 
 - plan-remaining: Before setup, a covered draft has a blocked performance job. Sound jobs enter the plan once setup freezes the strategy that defines their routes.
+
+- anchor-to-finish: anchor-to-finish: The value is `finish` because layered drafts already use `start` and `finish`.
+
+- anchor-to-finish: anchor-to-finish: The mix plan file proposed in #51 is left out. Scripts already set scene gain, fades, gaps, placements and the loudness target, and a second format would have to repeat their rules.

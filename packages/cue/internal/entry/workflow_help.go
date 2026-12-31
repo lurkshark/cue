@@ -43,7 +43,9 @@ var assemblyHelp = helpEntry{
 
 Run cue api examples.assembly and save the decoded stdin string from its example as assembly.star. Preview the script and listen to the three windows. The first two compare a 200 ms cut with the original. A 10 ms crossfade joins the cut. The third lets you hear the second bell carry into scene 02, which plays 2 dB quieter. An integrated recording is a single mix. To lower speech or music separately, use a layered scene.
 
-Applying replaces the two scene edits and program placements. Check and render at -16 LUFS with a -1 dBTP ceiling. Replace <render-ref> with the ref from render and <output.wav> with a fresh path. Compare the preview's master digest with the check, render and exported file. The cold audit rebuilds the saved master independently. This walkthrough does not publish the program or record the producer's acceptance. Those are separate decisions.`,
+Applying replaces the two scene edits and program placements. Check and render at -16 LUFS with a -1 dBTP ceiling. Replace <render-ref> with the ref from render and <output.wav> with a fresh path. Compare the preview's master digest with the check, render and exported file. The cold audit rebuilds the saved master independently. This walkthrough does not publish the program or record the producer's acceptance. Those are separate decisions.
+
+To add a closing bell 950 ms after the last scene, read the current program edit with p = project.program and edit = p.edit() in a new script. Set edit["dry_pins"]["02"] to scene 02's dry_digest from cue check program. Append {"id": "closing-bell", "sound_id": "bell", "chapter": "02", "anchor": "finish", "offset_ms": 950} to edit["placements"] and call p.set_edit(edit).`,
 	Examples: []string{
 		"cue api examples.assembly",
 		"cue run assembly.star",

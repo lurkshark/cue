@@ -294,7 +294,7 @@ report(i.verify("pass", r["ref"], r["start_ms"], r["end_ms"], version=i.issue_ve
 		programHistoryMember(),
 		programAtMember(),
 		runMember("set_edit", "set_edit(edit: dict)", "None",
-			"Stage a copy of a complete program edit. Pin chapters used by gap overrides, transitions, or relative placements with their current dry_digest.",
+			`Stage a copy of a complete program edit. Pin chapters used by gap overrides, transitions, or relative placements with their current dry_digest. A placement can use at_ms for an absolute time or chapter and a signed offset_ms for a chapter-relative time. The anchor defaults to "start". To play a closing sound 950 ms after the last scene, add {"id": "closing", "sound_id": "bell", "chapter": "02", "anchor": "finish", "offset_ms": 950} to placements, using the last chapter's ID.`,
 			"p = project.program\np.set_edit(p.edit())", programPrerequisite, setProgramEdit),
 
 		withPrerequisite(audioOperation("render", "render(*, gap_ms: int = 0, gap_before_ms: dict = {})",
