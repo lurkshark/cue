@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20261231T005958-a42ebad79ae86b2994938c7e
 ---
 
@@ -49,6 +49,8 @@ From issue #38. A cleanup preview and a scan of exported files are left out.
 
 The public evals in `packages/cue/evals/storage_totals_test.go` build media through Cue commands, measure the resulting files, and compare the use of disk space before and after `cache --clear`. They exercise both report modes from the parent and a connected saved copy, and check the retained recovery report and verification. The filesystem cases cover hard links, separate files with identical bytes, disappearing files, symbolic links, an explicit project competing with the caller's project, and catalogs with older and newer versions.
 
+The Linux CUE-363 eval watches for opens and reads of a competing project and a local export during each report mode. It also checks for traversal through a second symbolic link outside `.cue` when a control lookup shows that the fixture's filesystem records link access times. The access eval passes on the baseline, and the older-catalog rewrite still supplies fail-first evidence for CUE-363.
+
 Fail-first command: `env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLED=0 go test -mod=readonly ./packages/cue/evals -run '^Test_CUE_36[0-3]_' -count=1`. The baseline ran successfully through fixture setup and failed on missing project totals and usage for CUE-360 and CUE-361, absent report guidance and incomplete help for CUE-362, and a rewrite of the live older catalog in both report modes for CUE-363.
 
 Implementation-writable paths are `packages/cue/internal/project/storage.go` and new files in the same directory for measurement and classification, `packages/cue/internal/project/program_cache.go` for the existing cache file rules, and `packages/cue/internal/entry/help.go` for storage help. `packages/cue/internal/entry/run.go` prepares the live catalog before dispatch, and `packages/cue/internal/project/catalog.go`, `source.go`, and `catalog_version.go` contain the available catalog read and compatibility paths. Storage totals need to preserve the newer-catalog rejection and the existing family recovery inventory.
@@ -56,6 +58,7 @@ Implementation-writable paths are `packages/cue/internal/project/storage.go` and
 
 - evals 2026-12-31T01:07:24.003281875Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1837 failing=22 passing=1815
 - audit 2026-12-31T01:07:56.392788573Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- evals 2026-12-31T01:13:00.89520257Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1840 failing=22 passing=1818
 
 ## Audit
 
