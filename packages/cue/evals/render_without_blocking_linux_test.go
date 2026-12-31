@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -391,6 +392,11 @@ type pausedAudioProgram struct {
 // retained media. The public command is unchanged.
 func pauseProgramAudio(t *testing.T, root, cache, scratch, source string, at time.Time, args ...string) *pausedAudioProgram {
 	t.Helper()
+	return pauseBeforeRead(t, root, cache, scratch, source, at, []uint64{unix.SYS_READ, unix.SYS_PREAD64}, args...)
+}
+
+func pauseBeforeRead(t *testing.T, root, cache, scratch, source string, at time.Time, calls []uint64, args ...string) *pausedAudioProgram {
+	t.Helper()
 	binary, err := os.Executable()
 	requireOK(t, err)
 	dir := t.TempDir()
@@ -439,8 +445,8 @@ func pauseProgramAudio(t *testing.T, root, cache, scratch, source string, at tim
 			paused.finished = true
 			_ = cmd.Wait()
 			runtime.UnlockOSThread()
-			t.Fatalf("program exited before the retained audio read: status %v, stdout %s, stderr %s",
-				status, readAudioCapture(t, stdout), readAudioCapture(t, stderr))
+			t.Fatalf("program exited before the expected read of %s: status %v, stdout %s, stderr %s",
+				source, status, readAudioCapture(t, stdout), readAudioCapture(t, stderr))
 		}
 	}
 	wait() // The exec stop precedes the first instruction of the child.
@@ -451,7 +457,7 @@ func pauseProgramAudio(t *testing.T, root, cache, scratch, source string, at tim
 		wait()
 		switch status.StopSignal() {
 		case unix.SIGTRAP | 0x80:
-			if readingRetainedAudio(t, pid, source) {
+			if readingPath(t, pid, source, calls) {
 				return paused
 			}
 			delivered = 0
@@ -461,7 +467,7 @@ func pauseProgramAudio(t *testing.T, root, cache, scratch, source string, at tim
 	}
 }
 
-func readingRetainedAudio(t *testing.T, pid int, source string) bool {
+func readingPath(t *testing.T, pid int, source string, calls []uint64) bool {
 	t.Helper()
 	// Kernel layout of ptrace_syscall_info through the syscall entry union.
 	var info struct {
@@ -477,7 +483,7 @@ func readingRetainedAudio(t *testing.T, pid int, source string) bool {
 	if errno != 0 {
 		t.Fatalf("observe paused audio subprocess syscall: %v", errno)
 	}
-	if info.op != unix.PTRACE_SYSCALL_INFO_ENTRY || (info.number != unix.SYS_READ && info.number != unix.SYS_PREAD64) {
+	if info.op != unix.PTRACE_SYSCALL_INFO_ENTRY || !slices.Contains(calls, info.number) {
 		return false
 	}
 	path, err := os.Readlink(fmt.Sprintf("/proc/%d/fd/%d", pid, info.args[0]))
