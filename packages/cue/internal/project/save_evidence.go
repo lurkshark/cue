@@ -45,6 +45,36 @@ func (child *Project) copySaveEvidence(parent *Project, snapshot *Inspection, no
 }
 
 func (c *savedMediaCopy) copyCatalogMedia(now int64) error {
+	copyMedia := func(ref, name, digest string) error { return c.copyFile(ref, name, name, digest) }
+	if err := c.tx.visitCatalogOriginals(copyMedia); err != nil {
+		return err
+	}
+	if err := c.tx.saveRows("mix_artifacts", `SELECT 'render:' || id, digest, '' FROM mix_artifacts ORDER BY rowid`,
+		func(ref, digest, _ string) error {
+			name := mixWAVName(digest)
+			// An exact render may use the catalog's original WAV instead.
+			_, err := c.parent.metadata.Lstat(name)
+			if errors.Is(err, fs.ErrNotExist) && c.copied[recordingMediaName(digest, "wav")] == digest {
+				return nil
+			}
+			return copyMedia(ref, name, digest)
+		}); err != nil {
+		return err
+	}
+	if err := c.tx.saveRows("retained_auditions", fmt.Sprintf(`SELECT handle, wav_digest, '' FROM retained_auditions WHERE expires_at > %d ORDER BY rowid`, now),
+		func(ref, digest, _ string) error { return copyMedia(ref, auditionWAVName(digest), digest) }); err != nil {
+		return err
+	}
+	return c.tx.saveRows("sources", `SELECT 'source:' || id, digest, body FROM sources ORDER BY position`,
+		func(ref, digest, body string) error {
+			if fmt.Sprintf("%x", sha256.Sum256([]byte(body))) != digest {
+				return sceneProblem(ErrSaveEvidence, ref, "restore the imported source bytes before saving")
+			}
+			return nil
+		})
+}
+
+func (tx *catalogTx) visitCatalogOriginals(visit func(ref, name, digest string) error) error {
 	for _, set := range []struct {
 		table, query string
 		filename     func(ref, digest, format string) string
@@ -63,33 +93,15 @@ func (c *savedMediaCopy) copyCatalogMedia(now int64) error {
 			func(_, digest, _ string) string { return (GenerationReference{Digest: digest}).filename() }},
 		{"scene_placement_mixes", `SELECT ref, digest, '' FROM scene_placement_mixes WHERE frames > 0`,
 			func(_, digest, _ string) string { return placementMixWAV(digest) }},
-		{"mix_artifacts", `SELECT 'render:' || id, digest, '' FROM mix_artifacts`,
-			func(_, digest, _ string) string { return mixWAVName(digest) }},
-		{"retained_auditions", fmt.Sprintf(`SELECT handle, wav_digest, '' FROM retained_auditions WHERE expires_at > %d`, now),
-			func(_, digest, _ string) string { return auditionWAVName(digest) }},
 	} {
-		err := c.tx.saveRows(set.table, set.query+` ORDER BY rowid`, func(ref, digest, format string) error {
-			name := set.filename(ref, digest, format)
-			if set.table == "mix_artifacts" {
-				// An exact render may use the catalog's original WAV instead.
-				_, err := c.parent.metadata.Lstat(name)
-				if errors.Is(err, fs.ErrNotExist) && c.copied[recordingMediaName(digest, "wav")] == digest {
-					return nil
-				}
-			}
-			return c.copyFile(ref, name, name, digest)
+		err := tx.saveRows(set.table, set.query+` ORDER BY rowid`, func(ref, digest, format string) error {
+			return visit(ref, set.filename(ref, digest, format), digest)
 		})
 		if err != nil {
 			return err
 		}
 	}
-	return c.tx.saveRows("sources", `SELECT 'source:' || id, digest, body FROM sources ORDER BY position`,
-		func(ref, digest, body string) error {
-			if fmt.Sprintf("%x", sha256.Sum256([]byte(body))) != digest {
-				return sceneProblem(ErrSaveEvidence, ref, "restore the imported source bytes before saving")
-			}
-			return nil
-		})
+	return nil
 }
 
 func (c *savedMediaCopy) copyFile(ref, source, destination, digest string) error {

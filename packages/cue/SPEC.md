@@ -1115,6 +1115,26 @@ A scene whose length can't be estimated and isn't recorded MUST count in `unknow
 ### CUE-368
 Prices, holds, blocked scenes and their totals in `estimate --script` MUST stay the same. The command still works offline, needs no credentials, and doesn't decode audio for the runtime.
 
+### CUE-369
+
+`storage --verify` MUST check the retained audio of the selected project against its recorded digest. This covers every take, sound, listening sample, generation reference, saved scene edit and saved scene mix, and every recording received for a paid order. It includes audio that the program doesn't use, such as unselected takes and retired scenes. It works offline, in a moved project and in one that has never been saved as a copy.
+
+### CUE-370
+
+Each entry in `problems` MUST name every reference that uses the file. `path` is relative to the project root. `integrity` is `missing` when the file is absent and `corrupt` when its bytes differ from the digest or can't be read. A file that several references share is checked and listed once. The list is empty when everything matches.
+
+### CUE-371
+
+One damaged file MUST NOT stop the check or hide another. As with damaged recovery objects, the command still succeeds and reports what it found. It doesn't change, create or remove a file.
+
+### CUE-372
+
+`guidance` MUST say to put the exact original bytes back at `path`, from a backup or another copy of the project. When a verified recovery object has the same digest, it also names `storage --export`, which writes that object to a new file to copy from. After the file is restored, the entry is gone from the next check.
+
+### CUE-373
+
+`cue help storage` MUST say what `originals` covers. It leaves out program renders and private auditions. It also says that a project doesn't need the file at a take's `source_path` once the take is imported. `cue help check` says that `--audit` covers only what the saved program uses, and names `storage --verify` for the rest.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -2140,3 +2160,5 @@ Prices, holds, blocked scenes and their totals in `estimate --script` MUST stay 
 - storage-totals: storage-totals: There is no new cleanup command. The render cache is the only part that Cue can always rebuild, and it already has one.
 
 - script-runtime: script-runtime: Cue doesn't store a target length. The brief can state one in its own words, and the producer decides whether a longer program is acceptable.
+
+- verify-originals: verify-originals: The program audit doesn't change. It answers whether a delivery is sound, and a lost alternate take doesn't affect that.

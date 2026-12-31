@@ -2,9 +2,11 @@ package project
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,7 +19,7 @@ type countedStorageFile struct {
 	part string
 }
 
-func (p *Project) measureStorage() (int64, map[string]int64, error) {
+func (p *Project) measureStorage(originals *StorageOriginals) (int64, map[string]int64, error) {
 	usage := map[string]int64{
 		"recordings": 0, "voice_samples": 0, "sounds": 0, "edits_and_renders": 0,
 		"playback": 0, "render_cache": 0, "recovery": 0, "catalog": 0, "other": 0,
@@ -30,7 +32,13 @@ func (p *Project) measureStorage() (int64, map[string]int64, error) {
 	inodes := make(map[storageInode]*countedStorageFile)
 	var files []*countedStorageFile
 	var total int64
-	err = walkStorageUsage(dir, "", func(parent string, info fs.FileInfo) {
+	damaged := make(map[string]bool)
+	if originals != nil {
+		for _, problem := range originals.Problems {
+			damaged[problem.Path] = true
+		}
+	}
+	err = walkStorageUsage(dir, "", damaged, func(parent string, info fs.FileInfo) {
 		part := storageUsagePart(parent, info)
 		inode, indexed := storageFileInode(info)
 		previous := inodes[inode]
@@ -64,7 +72,7 @@ func (p *Project) measureStorage() (int64, map[string]int64, error) {
 	return total, usage, nil
 }
 
-func walkStorageUsage(dir *os.File, path string, visit func(string, fs.FileInfo)) error {
+func walkStorageUsage(dir *os.File, path string, damaged map[string]bool, visit func(string, fs.FileInfo)) error {
 	files, err := dir.Readdir(-1)
 	if err != nil {
 		return err
@@ -75,19 +83,19 @@ func walkStorageUsage(dir *os.File, path string, visit func(string, fs.FileInfo)
 		case file.Mode().IsRegular():
 			visit(path, file)
 		case file.IsDir():
-			child, err := openStorageUsageDir(dir, file)
-			if err != nil {
-				return err
-			}
-			if child == nil {
-				continue
-			}
 			childPath := file.Name()
 			if path != "" {
 				childPath = path + "/" + childPath
 			}
-			err = walkStorageUsage(child, childPath, visit)
-			child.Close()
+			child, err := openStorageUsageDir(dir, file)
+			if err == nil && child != nil {
+				err = walkStorageUsage(child, childPath, damaged, visit)
+				child.Close()
+			}
+			// An unreadable directory replacing an original is already reported as corrupt.
+			if errors.Is(err, fs.ErrPermission) && damaged[filepath.Join(metadataDir, childPath)] {
+				continue
+			}
 			if err != nil {
 				return err
 			}
