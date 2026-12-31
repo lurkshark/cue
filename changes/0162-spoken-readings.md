@@ -41,4 +41,4 @@ Taking a short phrase around one use of a term MUST return neighboring whole wor
 
 ## Notes
 
-Copy `glossary_match.go`, `representative_excerpt.go` and the phrase selection in `line_test_quote.go` from `packages/cue/internal/project`. Later changes in `cue` delete those files.
+Copy `glossary_match.go`, `contextualExcerpt` in `line_test_quote.go` and `transcriptWords` in `transcript_match.go` from `packages/cue/internal/project`. Later changes in `cue` delete the originals. `representative_excerpt.go` stays, because comparing voices uses it.

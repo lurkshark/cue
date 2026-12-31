@@ -37,7 +37,7 @@ Cue MUST check and convert the arguments of a recipe before it runs, and refuse 
 A library MUST only define values and functions. It can load other libraries of the project. A cycle, an unknown library, an operation on the project while loading, or more than 16 libraries or 256 KiB fails.
 
 ### new:was-cue-147
-A named recipe MUST run the committed version with the committed libraries, and a change records which versions it used. Built-in names can't be replaced by a project.
+A named recipe MUST run the committed version with the committed libraries, and a change records which versions it used. Built-in names can't be replaced by a project. Adding a recipe or library under a name the project already uses replaces it for later runs.
 
 ### new:named-files
 `--file NAME=PATH` MUST give the script that file as `files["NAME"]`, with the path taken from the caller's directory. No other file can be read. `args["NAME"]` holds each `--arg` value as text.

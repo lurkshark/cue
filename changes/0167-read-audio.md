@@ -18,6 +18,7 @@ The package opens a WAV or MP3 source supplied by the caller and returns its fac
 - the errors a caller can recognize: unsupported format, damaged file, changed source, invalid range
 
 The caller supplies a function that is told how many frames are about to be decoded and can refuse. The package opens no files by name and knows nothing about projects.
+`Check` reads a whole source once and reports silence or audio that can't be decoded.
 
 ## Added
 
@@ -25,7 +26,7 @@ The caller supplies a function that is told how many frames are about to be deco
 Opening a source MUST report its rate, channels, frames, duration rounded up to a millisecond, byte digest, and peaks for each channel and for the mono mix when asked. Extra WAV chunks and odd padding are accepted. Nearly canceled stereo is told apart from silence.
 
 ### new:damaged-files
-A missing, unsupported, truncated or undecodable source, or one that ends in a partial frame, MUST fail with a recognizably different error for each, and never with partial facts.
+Opening a missing, unsupported or truncated source, or one that ends in a partial frame, MUST fail with a recognizably different error for each, and never with partial facts. Opening reads the structure of the file and decodes no audio unless peaks are asked for. Audio that can't be decoded MUST fail when it is read, and a full check finds it anywhere in the source.
 
 ### new:mp3-trim
 When an MP3 states its encoder delay and padding, both MUST be left out, so that frame zero is the first frame given to the encoder. When it doesn't, or the values don't fit, the whole file is decoded and the trim is reported as unknown.
@@ -58,7 +59,7 @@ Writing a value MUST produce a stereo PCM16 WAV at 48 kHz with the same samples 
 
 - A mono MP3 counts as one source channel, even when the decoder expands it to two.
 
-- - audio-probe: Peaks are linear amplitudes relative to full scale, with PCM16 samples scaled by 32768. The stereo downmix peak is taken after averaging each frame's signed samples with equal weights.
+- Peaks are linear amplitudes relative to full scale, with PCM16 samples scaled by 32768. The stereo downmix peak is taken after averaging each frame's signed samples with equal weights.
 
 - A WAV with fewer PCM bytes than it declares is truncated. A complete data chunk that ends mid-frame is a separate failure, a partial final frame.
 
@@ -71,3 +72,5 @@ Writing a value MUST produce a stereo PCM16 WAV at 48 kHz with the same samples 
 ## Notes
 
 Copy `probe.go`, `mp3.go`, `wav.go`, `reference.go` and the conversion in `audio_value.go` from `packages/cue/internal/media`. Those hold a decoded buffer. The new value holds a source and an operation list instead. PCM WAV ranges can be read directly.
+
+Don't use the MP3 decoder's own `Seek`. It decodes only one earlier frame, which gave wrong samples in 56 of 200 random positions. Start a new decoder at least 10 frames early and discard that audio. A damaged start can panic, so keep the recovery in `mp3.go`.

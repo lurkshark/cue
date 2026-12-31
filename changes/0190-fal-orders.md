@@ -22,10 +22,10 @@ A part for fal MUST be queued once under the same grant, budget and reference ch
 A result MUST be downloaded only over HTTPS from `fal.media` or one of its subdomains, without a redirect and without sending the key. Its size is limited, and it is checked like any other recording. Its charge stays open until it is reported.
 
 ### new:was-cue-219
-If fal refuses the finished request with HTTP 400 or 422, the part MUST be `failed` with that status and reason. Any other error leaves it `pending`, so that a later sync can collect it.
+If fal refuses the finished request with HTTP 400 or 422, the part MUST be `failed` with that status. Any other error leaves it `pending`, so that a later sync can collect it.
 
 ### new:was-cue-220
-A recording that arrives after its part was settled MUST be kept as a take and never replace a selection.
+`cue sync` MUST keep collecting a fal part after its charge is settled, until its recording arrives or fal refuses it. A recording that arrives then is kept as a take and never replaces a selection. If fal reported the part complete but gave no usable result, and its charge is settled, a new order with a new grant MUST be able to send the request again.
 
 ### new:was-cue-221
 If a provider accepted a queued request and the catalog couldn't store its ID, the ID MUST be kept and recovered in the same way, so the request is never sent again.

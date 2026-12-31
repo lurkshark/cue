@@ -21,9 +21,15 @@ Recordings and reusable sounds enter a project through a script, from a file the
 - `project.add_sound(id, audio)`, `project.sounds`, `project.sound(id).audio`.
 - `cue check` verifies recordings.
 
-An `Audio` value has the operations of the `mix` module, with times in milliseconds or `frames(n)`: `clip`, `concat`, `repeat`, `insert`, `remove`, `replace`, `gain`, `fade`, `lowpass`, `highpass`, `width`, `pan`, `reflections` and `envelope`.
+An `Audio` value has these operations. Times are milliseconds or `frames(n)`.
 
-`audio.silence(ms)` and `audio.concat(clips, gap_ms=, crossfade_ms=)` make new values. `Audio.mix(other, at_ms=)` adds one to another. `Audio.duration_ms` and `Audio.frames` give the length.
+- `clip(start_ms, end_ms)`, `repeat(count, crossfade_ms=0)`, `remove(start_ms, end_ms, crossfade_ms=0)`.
+- `insert(at_ms, audio, crossfade_ms=0)`, `replace(start_ms, end_ms, audio, crossfade_ms=0)`, `mix(other, at_ms=0)`.
+- `gain(db)`, `fade(in_ms=0, out_ms=0)`, `envelope(start_ms, end_ms, gain_db, fade_ms=0)`.
+- `lowpass(hz)`, `highpass(hz)`, `width(amount)`, `pan(position, end=None)`, `reflections([{"delay_ms", "gain_db", "pan", "lowpass_hz"}])`.
+- `duration_ms` and `frames` give the length.
+
+`audio.silence(ms)` and `audio.concat(clips, gap_ms=0, crossfade_ms=0)` make new values.
 
 ## Added
 
@@ -31,7 +37,7 @@ An `Audio` value has the operations of the `mix` module, with times in milliseco
 `scene.add_take` MUST keep the file's exact bytes and format, so the take plays after the original file is gone. An added take is marked as imported and never gets a request, a receipt or a cost.
 
 ### new:was-cue-029
-The first take added for a job MUST become the selected one. A later take is kept next to it and changes nothing. A silent or damaged recording, a job the scene doesn't have, or an ID in use fails.
+The first take added for a job MUST become the selected one. A later take is kept next to it and changes nothing. A silent or damaged recording, a job the scene doesn't have, or an ID in use for other audio fails.
 
 ### new:was-cue-030
 `cue check scene:ID` MUST report for each job whether its selected take is missing, damaged or usable. It exits nonzero if any is missing or damaged, and never uses another take in its place.
@@ -49,13 +55,13 @@ Script times MUST be whole milliseconds, or exact frames through `frames(n)`, wh
 `project.add_sound` MUST store exactly the given audio as a stereo sound with its origin, whether it comes from a file, a take or an edit. Silence fails. A later change to where it came from doesn't affect the sound.
 
 ### new:save-decodes-nothing
-Saving or applying a change MUST NOT decode audio, however long the project is. It checks that the stored files it refers to are present with their digests, and fails with `STALE_AUDIO_SOURCE` if one isn't.
-
-### new:audio-budget
-Playing or measuring in a script MUST count only the audio decoded for that range. A ten-second clip near the end of an hour of audio works within the default limits. When the budget runs out, `LIMIT_EXCEEDED` names `cue check` or `cue render` if either can do the work.
+Saving an edit and applying any change MUST NOT decode audio, however long the project is. Both check that the stored files they refer to are present with their digests, and fail with `STALE_AUDIO_SOURCE` if one isn't.
 
 ### new:file-audio
 `files["NAME"].audio` MUST accept WAV and MP3, recognized by content. A damaged or unsupported file fails with its own code and names the file, before anything is staged.
+
+### new:checked-once
+Adding a take or a sound MUST read its audio once to check it, without counting that toward the script's audio or time limits. An hour-long file can be added. Audio made from operations is written to a file by `cue run`, so applying the change decodes nothing.
 
 ## Modified
 

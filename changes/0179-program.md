@@ -18,7 +18,7 @@ A program is the active scenes in order, with gaps, overlaps and sounds that bel
 ## Added
 
 ### new:was-cue-128
-The program MUST contain each active scene once, in playback order, with its gaps. Retiring a scene takes it out and keeps earlier programs playable. Restoring it puts it back in its place with its gap.
+The program MUST contain each active scene once, in the order of `project.scenes`, with its gaps. `add_scene(after=)` and `set_order` change that one order. Retiring a scene takes it out and keeps earlier programs playable. Restoring it puts it back in its place with its gap.
 
 ### new:was-cue-130
 `set_order`, `set_gap`, `overlap` and `place` MUST change only what they name. A gap and an overlap at the same join fail, and so do scenes that aren't neighbors, a missing or repeated scene, or an overlap longer than a scene.
@@ -30,7 +30,7 @@ A sound placed after a scene MUST start at its offset from the end of that scene
 A sound that ends after the last scene MUST extend the program. A position before the program's start fails. When the scene that a sound is anchored to changes its audio, the timing is flagged as it is within a scene.
 
 ### new:was-cue-135
-A candidate MUST capture the whole program with its scenes, so that several arrangements can be compared and one applied. Its preview is the same audio as the applied program.
+A candidate MUST capture the whole program with its scenes, so that several arrangements can be compared and one applied. `listen` on a candidate from `project.candidate` plays its program, and on one from `scene.candidate` that scene's mix. The preview is the same audio as after applying.
 
 ### new:was-cue-137
 `program.history()` MUST list every committed arrangement with its reason and changed scenes, and `program.at(revision)` returns it with its audio.
@@ -53,6 +53,9 @@ Playing ten seconds of a program MUST decode only the scenes and sounds that are
 ### new:retired-scene-sounds
 A sound anchored to a retired scene MUST be listed as unresolved until it is moved or removed, and the program can't be rendered while there is one.
 
+### new:program-coverage
+Listening coverage MUST carry over between versions of the program by the same rule as in a scene, and between a scene and the program where the audio is identical.
+
 ## Modified
 
 ## Removed
@@ -63,10 +66,10 @@ A sound anchored to a retired scene MUST be listed as unresolved until it is mov
 
 - A transition overlaps two adjacent chapters with an equal-power stereo crossfade. It replaces the default gap and conflicts with a positive gap set at the same boundary.
 
-- Retiring a scene keeps its program timing and placements visible until they are removed or moved. Refuse to render while any of them refer to a retired scene.
-
 - An exported chapter is a slice of the mastered program, so it includes transitions, program placements and mastering.
 
 ## Notes
 
 Moving a scene or changing a gap can change the sound under an open issue, so the rule from the issues change applies here too.
+
+`set_order` changes what `project.scenes` returns, so a saved change that looped over the scenes is refused afterwards, as it is when a scene is added.

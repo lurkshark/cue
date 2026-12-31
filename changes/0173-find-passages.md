@@ -45,7 +45,7 @@ The pause MUST be `short` if less than half of it is there and `met` otherwise. 
 A short or unclear pause MUST NOT change the exit code, readiness, an approval or an issue. The report has audio from before the last event to the real end of the take.
 
 ### new:was-cue-041
-A transcript MUST belong to one exact take. Its words are matched to the scene's lines in order, and repeated phrases keep their own positions. Times that contradict each other or lie outside the recording fail.
+`take.set_transcript` MUST accept `{"segments": [{"start_ms", "end_ms", "text"}]}`, where a segment can be a single word, and attach it to that exact take. Its words are matched to the scene's lines in order, and repeated phrases keep their own positions. Times that contradict each other or lie outside the recording fail.
 
 ### new:was-cue-042
 Differences MUST be listed as substitutions, omissions and additions with their line, voice and range. A position from a transcript is marked as estimated. Neither a match nor a difference counts as heard or verified.
@@ -53,14 +53,14 @@ Differences MUST be listed as substitutions, omissions and additions with their 
 ### new:was-cue-043
 Without chosen ranges, `review.voice` MUST take one passage from each scene the voice speaks in, preferring marks and then transcript estimates. Scenes without a position are listed as skipped.
 
-### new:was-cue-040
-`review.voice` MUST put the voice's listening samples first and then its selected performances, in scene order. Comparing never gives permission to send a sample to a provider.
-
 ### new:was-cue-046
 `review.term` MUST find every use of the term in the script, in order, whatever a transcript says, with its scene, line, voice and context. Ranges in `at` replace estimates.
 
 ### new:was-cue-047
 Uses without a known position MUST be returned next to the playable ones and marked as untimed. If none can be played, the result still lists them all.
+
+### new:audio-budget
+Playing or measuring in a script MUST count only the audio decoded for that range. A ten-second clip near the end of an hour of audio works within the default limits. When the budget runs out, `LIMIT_EXCEEDED` names `cue check` or `cue render` if either can do the work. The total length of the clips that a script returns is limited too.
 
 ## Modified
 

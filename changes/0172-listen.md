@@ -39,7 +39,7 @@ A reel MUST play its clips in order with 180 ms between them, and return where e
 `review.compare` MUST return a labeled reel of the same passage before and after. With `match_levels=True` it evens out the levels, keeps the balance between channels and reports each gain.
 
 ### new:was-cue-250
-Joining the pages of a range in order, without their overlap, MUST give the same samples as converting the range once.
+Joining the pages of a range in order, without their overlap, MUST give the same samples as converting the range once, except in a page that says it used the stronger channel. Each page makes that choice from its own audio alone.
 
 ### new:was-cue-254
 A returned file MUST stay available for at least one hour after Cue last returned it. Asking for the same audio again returns the same URL. Cue later deletes only files that it made for playback.
@@ -48,7 +48,7 @@ A returned file MUST stay available for at least one hour after Cue last returne
 Playback files MUST be readable only by the user, in the user's cache directory, or in a private temporary directory if that one can't be used. If neither works, `PLAYBACK_STORE_FAILED` recommends setting `XDG_CACHE_HOME`.
 
 ### new:was-cue-035
-Only `cue attest heard` MUST add a heard report. It stores the exact recording, range, stage and note, and labels them as reported by the agent. Playing, rendering or fetching audio never adds one. A blank note fails.
+Only `cue attest heard` MUST add a heard report. It stores the exact recording, range, stage and note, and labels them as reported by the agent. A report on a reel counts for each source range that the reel played. Playing, rendering or fetching audio never adds one. A blank note fails.
 
 ### new:was-cue-036
 Coverage MUST be the union of the heard ranges, so an overlap counts once. It tells unknown, partial and complete apart and gives the first range not heard. It belongs to one recording and stage, and never carries over to different audio.

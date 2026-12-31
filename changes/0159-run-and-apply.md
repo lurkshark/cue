@@ -18,7 +18,7 @@ Today a script is previewed, then run again to apply it. The second run can fail
 - `cue run FILE`, `cue run -` and `cue run -e CODE` preview a script.
 - `cue apply CHANGE --reason TEXT` commits a saved change.
 
-`cue run` returns `project`, `revision`, `reports`, `audio` and `changes`. Each change has `id`, `label`, `impact`, `needs`, `previews` and `expires_at`. Scripts get `report(value)`, `project.title`, `project.revision`, `project.base`, `project.brief.update(title=...)`, `project.candidate(label)`, `project.change(id)` and `project.impact()`, which describes the edits staged so far.
+`cue run` returns `project`, `revision`, `reports`, `audio` and `changes`. Each change has `id`, `label`, `impact`, `needs`, `previews` and `expires_at`. Scripts get `report(value)`, `project.title`, `project.revision`, `project.base`, `project.brief.update(title=...)`, `project.candidate(label)`, `project.changes`, `project.change(id)` and `project.impact()`, which describes the edits staged so far.
 
 A failure prints `{"error": {"code", "message", "hint", ...}}` and exits nonzero. `STALE_CHANGE` adds `changed`, a list of references.
 
@@ -34,7 +34,7 @@ A failure prints `{"error": {"code", "message", "hint", ...}}` and exits nonzero
 A script MUST have no access to files, processes, the environment, credentials, the network or the database, except what the command line names. An attempt fails with an error that says so. Text in a project is never run as code.
 
 ### new:was-cue-074
-Scripts MUST have finite limits on source size, arguments, steps, result size, time, memory, decoded audio and audition length. Passing one returns `LIMIT_EXCEEDED` with the name of the limit and saves no change. `CUE_HOST_LIMITS` can lower each limit. `cue help limits` lists the current values.
+Scripts MUST have finite limits on source size, arguments, steps, result size, time and memory. Passing one returns `LIMIT_EXCEEDED` with the name of the limit and saves no change. `CUE_HOST_LIMITS` can lower each limit. `cue help limits` lists the current values.
 
 ### new:was-cue-076
 Reads in a script MUST see the edits it has already staged, while `project.base` stays as the run found it. Looping over a collection visits the members it had when the loop started.
@@ -52,7 +52,7 @@ Applying a change again MUST return its first receipt and commit nothing, even a
 A run that stages edits MUST save them as a change with an `id`, and leave the project's content and revision as they were. If the staged edits leave the project the same as before, `changes` is empty.
 
 ### new:was-cue-098
-If anything the script read or changed has since changed, `cue apply` MUST fail with `STALE_CHANGE`, list it in `changed` and commit nothing. Reading a collection covers its membership and order. Other commits MUST NOT block the change.
+If anything the script read or changed has since changed, `cue apply` MUST fail with `STALE_CHANGE`, list it in `changed` and commit nothing. Reading a collection covers its membership and order. Other commits MUST NOT block the change. Heard reports, notes, spending and a new project revision never block it, even if the script read them.
 
 ### new:was-cue-099
 Applying one change MUST retire the others from the same run. Applying a retired, expired or unknown change fails with `CHANGE_RETIRED`, `CHANGE_EXPIRED` or `CHANGE_NOT_FOUND`, and a blank reason with `REASON_REQUIRED`. A change from another project counts as unknown.
@@ -65,6 +65,9 @@ A change MUST stay usable for seven days, across restarts. `project.change(id)` 
 
 ### new:refused-early
 `cue run` MUST fail if the project as it is now can't accept the staged edits, with the same `error.code` and `error.subject` that applying them would give. A change that `cue run` saved can then be applied unless something changes or it lists `needs`.
+
+### new:find-changes
+`project.changes` MUST list the project's saved changes, oldest first, with their label, state, needs and expiry, also in a new process.
 
 ## Modified
 

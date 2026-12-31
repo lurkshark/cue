@@ -22,10 +22,10 @@ Before spending anything, an agent needs to know what there is to record, what i
 The impact of a change MUST list the jobs whose request changes and those that stay reusable, and the approvals that become stale.
 
 ### new:was-cue-277
-A job with a reason that stops it, such as a missing reference or too many speaking voices, MUST be `blocked` with that reason and left out of totals. The other jobs still count.
+A job with a reason that stops it, such as a missing reference or too many speaking voices, MUST be `blocked` with that reason and left out of the totals to buy. If its text is complete it still has an estimate. `forecast_micros` MUST add the estimates of all jobs, blocked or not, so that a directed script has a forecast before casting. If a job has none, the forecast is marked as incomplete.
 
 ### new:was-cue-336
-The plan MUST list each job once with `record`, `duplicate`, `blocked` or `unpriced`. A request that an earlier scene already records is a `duplicate`. Drafts are `blocked`, and retired scenes are left out.
+The plan MUST list each job once with `record`, `duplicate`, `kept`, `import`, `blocked` or `unpriced`. A request that an earlier scene already records is a `duplicate`. A job whose selected take was imported is `kept`, and a layered music cue without a take is `import`. Neither counts in the totals or makes them incomplete. Drafts are `blocked`, and retired scenes are left out.
 
 ### new:was-cue-337
 The totals MUST count only the jobs to `record`, with the estimate and a suggested reserve. The reserve is 50 percent higher for jobs priced by duration and exact otherwise. If a job has no price or a scene is blocked, the total is marked as incomplete.

@@ -22,7 +22,7 @@ A fresh agent has only the executable. Help has to teach the whole path from a s
 Each topic MUST name what comes before and after it and have at least one script or command that runs. Together they lead from a story to a delivery without any other source.
 
 ### new:was-cue-210
-Every example in help MUST run as printed on the synthetic project that the page describes, without a key, a grant or a network.
+Every example in help MUST run as printed on the synthetic project that the page describes, without a key, a grant or a network. An example that needs one of these says so next to it, and runs as printed once it is there.
 
 ### new:was-cue-302
 `cue help assemble` MUST have one script that repairs a join, changes a scene's level, places a sound twice, once across a scene change, adds a closing sound and sets delivery settings. It then shows the commands that apply, check, render and export.

@@ -9,10 +9,10 @@ In a layered scene the dialogue, effects and ambience are separate recordings. M
 ## Interface
 
 - `scene.suggest_mix()` stages a first mix from the scene's cues and selected recordings, and returns what it was unsure of.
-- `scene.add_gap(id, at_ms=|after=line, ms=, sounds=[...], hold_ms=)` opens a pause in the dialogue. `sounds` play inside it one after the other. A gap has `set_ms`, `set_hold`, `move` and `remove`.
-- `scene.place` also takes `until=` (a line, a gap or `"end"`), `crossfade_ms=`, `duck_db=` and `normalize_peak=`.
+- `scene.add_gap(id, at_ms=|after=line, ms=, hold_ms=)` opens a pause in the dialogue. A gap has `set_ms`, `set_hold`, `move` and `remove`.
+- `scene.place` also accepts `scene.track(cue)` in place of audio, and `at=gap`. It takes `until=` (a line, a gap or `"end"`), `crossfade_ms=`, `duck_db=` and `normalize_peak=`.
 - `cue render scene:ID --stems` keeps `dialogue`, `effects`, `ambience`, `music`, `unscored` and `master`.
-- `scene.track(cue)` gives access to the recording and the edit of one sound.
+- `scene.track(cue)` is the current recording of one sound, with its `edit`.
 
 ## Added
 
@@ -20,13 +20,13 @@ In a layered scene the dialogue, effects and ambience are separate recordings. M
 A gap MUST open at a quiet point of the dialogue and move everything later in the scene by its length, once. The dialogue is otherwise unchanged. A gap at a point that isn't quiet is reported with a quieter point nearby.
 
 ### new:was-cue-119
-A layer MUST use the scene's selected recording for its cue, or a sound of the project, and its position can be a line, a gap, or the scene's start or end. If the recording is missing, the check fails and names the cue.
+`scene.place` MUST also accept `scene.track(cue)`. A placed track plays that cue's selected recording with its current edit, also after either changes, while placed audio never changes. Its position can also be a gap. If the recording is missing, the check fails and names the cue.
 
 ### new:was-cue-120
-Sounds inside a gap MUST play one after the other with their offsets, and speech resumes after the last one and the hold. Trimming a sound shortens the gap. A sound's reflections can run on under the speech.
+Sounds placed with `at=gap` MUST play one after the other in the order they were placed, each `offset_ms` after the end of the one before. A gap without `ms` lasts until the last one ends plus `hold_ms`, so trimming a sound shortens it. A gap with `ms` has exactly that length, and sounds that don't fit fail. A sound's reflections can run on under the speech.
 
 ### new:was-cue-121
-With `until`, a sound MUST repeat and end exactly at that point, also after the point moves. Too little material for the crossfade, or an end before the start, fails.
+With `until`, a sound MUST repeat and end exactly at the start of that line or gap, or at the scene's end, also after the point moves. Too little material for the crossfade, or an end before the start, fails.
 
 ### new:was-cue-122
 `duck_db` MUST lower only that sound while someone speaks in the scene's dialogue. The placement reports the intervals that it found.
@@ -57,6 +57,6 @@ In a layered scene, `scene.edit` MUST mean the dialogue performance. `scene.trac
 
 - Detect speech for ducking in the finished dry dialogue, using windows aligned to the start of the chapter. Keep detected speech separate from confirmed line times.
 
-- Suggest a cut for an effect only at a single quiet interval between its neighboring lines, within 750 ms of the preceding line's end. Leave an effect without a unique cut unplaced.
+- Suggest a cut for an effect only at a single quiet interval between its neighboring lines, within 750 ms of the preceding line's end. Without a unique cut, stage the effect as unresolved.
 
 ## Notes

@@ -8,12 +8,12 @@ Names and unusual words have to sound the same across scenes and voices. Agents 
 
 ## Interface
 
-`project.glossary.set(term, reading)`, `remove(term)`, `find(term)`, `suggestions()` and `add_note(term, voice, reading, reason)`. `project.glossary.readings` lists the entries.
+`project.glossary.set(term, reading)`, `remove(term)`, `find(term, also=[...])`, `suggestions()` and `add_note(term, voice, reading, reason)`. `project.glossary.readings` lists the entries.
 
 ## Added
 
 ### new:was-cue-044
-`suggestions()` MUST list likely names and unusual terms from active scenes. `find(term)` returns every whole-word use of any phrase, in script order, with its scene, line, voice and the lines around it. It never matches part of a longer word.
+`suggestions()` MUST list likely names and unusual terms from active scenes. `find(term)` returns every whole-word use of any phrase, in script order, with its scene, line, voice and the lines around it. It never matches part of a longer word. `also` adds aliases and other forms to the search, and each use says which form it is.
 
 ### new:was-cue-045
 A reading MUST change only the words sent to a model or shown as spoken, never the script. Readings match case, and the longest phrase wins where two overlap. A reading that would split an acting direction fails and names the line.

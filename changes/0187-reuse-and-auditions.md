@@ -46,7 +46,10 @@ A job with a matching recording MUST be `reuse`, and one with an unsettled reque
 `scene.selected_takes` MUST list the selected take of each job. `take.request` is the request a recording was made from, or `None` for an imported take. Its `voice_refs` maps each voice to the digest of the reference that was sent.
 
 ### new:damaged-paid-recording
-A job whose paid recording is damaged or missing MUST be `blocked` and name the file to put back, and never be `record`. Only an order with `replace_damaged=True` buys it again.
+A job whose paid recording is damaged or missing MUST be `blocked` and name the file to put back, and never be `record`. Only an order with `replace_damaged=True` buys it again, once, and `cue submit` lets that order through.
+
+### new:retake-orders
+While an issue's `regenerate` choice is open, a part that records that performance again MUST be sent only if the grant was given under that choice, the request differs from the earlier recording's, and no other retake for that choice is open or delivered. Under the delegated and consultative policies the choice MUST be the producer's. A choice that changed after the grant stops only that part.
 
 ## Modified
 

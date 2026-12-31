@@ -35,7 +35,7 @@ The strategies are `integrated-scene@2`, `layered-scene@2`, `integrated-fal@1` a
 Cue MUST ship the four strategies and describe each with its layout, provider, cost basis, reference requirements, limitations and guidance. The requirements of an integrated strategy state how many speaking voices a scene can have.
 
 ### new:was-cue-162
-`project.add_strategy` MUST check the provider, model, supplier and placeholders of a definition before accepting it. Missing, repeated or unsupported placeholders, a mixed layout or an ID that exists fail with the field at fault. Guidance in a definition is treated as text.
+`project.add_strategy` MUST check the provider, model, supplier and placeholders of a definition before accepting it. Missing, repeated or unsupported placeholders, a mixed layout or an ID that exists with a different definition fail with the field at fault. Guidance in a definition is treated as text.
 
 ## Modified
 

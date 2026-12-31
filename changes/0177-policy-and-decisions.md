@@ -9,7 +9,7 @@ An agent works on its own within limits the producer sets. The agent's decisions
 ## Interface
 
 - `project.decide(target, verdict, reason)` with the verdict `approve`, `revise` or `note`.
-- `cue attest decision TARGET VERDICT --reason TEXT` records the producer's decision. `TARGET` can be a voice, a script, a take, a scene, a change, or the policy as `policy delegated|consultative|autonomous`.
+- `cue attest decision TARGET VERDICT --reason TEXT [--revision REV]` records the producer's decision. `TARGET` is `voice:ID`, `script:SCENE`, `take:ID`, `scene:ID`, a change ID, or the policy as `policy delegated|consultative|autonomous`.
 - `project.approvals`, `project.decisions` and `scene.stale`. `history()` on any target returns its edits and decisions in order, each with a `kind`.
 
 ## Added
@@ -39,13 +39,16 @@ The producer's choice MUST be either `choose` on that change or `revise` on the 
 Under the consultative policy, these MUST need no choice: work on scenes without a selected take, new scenes, voices and sounds, the brief, the first take of a job, and restoring a scene.
 
 ### new:decision-raced
-If a decision about something that a change edits or decides was recorded after the run, `cue apply` MUST fail with `STALE_CHANGE` and name it. A producer's `choose` on that change, or a producer's `revise` that gives the choice it needs, doesn't make it stale.
+If an approval, a `revise` or a remedy for something that a change edits or decides was recorded after the run, `cue apply` MUST fail with `STALE_CHANGE` and name it. A note doesn't block it. Neither does a producer's `choose` on that change, or a producer's `revise` that gives the choice it needs.
 
 ### new:whose-approval-counts
 Under the delegated and autonomous policies, approvals by the agent MUST count for voices, scripts, takes and scenes. Under the consultative policy only the producer's count, and the agent can record just `note` and `revise`. A decision about a delivery is always the producer's.
 
 ### new:stale-scene
 `scene.stale` MUST be true exactly when an earlier approval of the scene, its script, its takes or its voices no longer covers the current version.
+
+### new:decision-revision
+`cue attest decision` MUST accept `--revision REV`, the project revision that the producer reviewed. If the target or a decision about it has changed since, it fails with `STALE_DECISION` and records nothing. Commands that Cue suggests for a producer's decision include it. The result always names the version that the decision covers.
 
 ## Modified
 

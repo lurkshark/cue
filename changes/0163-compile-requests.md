@@ -22,10 +22,10 @@ An integrated scene MUST become one request that has the cast, a timeline in sec
 A layered scene MUST become one dialogue request of ordered voice and text pairs, and one request for each effect or ambience cue with its description and duration. Pauses and music are never requested.
 
 ### new:references-in-order
-In an integrated request each speaking voice MUST have one reference slot, numbered by first line, with that voice's permitted generation clip. A voice without one blocks the request and is named. Listening samples are never attached.
+In an integrated request each speaking voice MUST have one reference slot, numbered by first line, with that voice's permitted generation clip. A voice without one blocks the request and is named, but the request still has its text and estimate. Listening samples are never attached.
 
 ### new:too-many-voices
-A scene with more speaking voices than its provider accepts MUST be blocked with the limit, the count and the voices. The limit is three for Seed on OpenRouter and six on fal. A layered scene has none. Voices are never dropped or merged.
+A scene with more speaking voices than its provider accepts MUST be blocked with the limit, the count and the voices, and still has an estimate. The limit is three for Seed on OpenRouter and six on fal. A layered scene has none. Voices are never dropped or merged.
 
 ### new:request-digest
 The digest MUST change when the model, the route, the text sent or the bytes of an attachment change. File paths, guidance, listening samples, summary order and other scenes don't affect it.
@@ -53,7 +53,7 @@ Markup in spoken words, an acting tag that isn't allowed, or a pause that can't 
 
 - Built-in OpenRouter Seed strategies ask for the supplier `seed`. An isolated request for one line, used for auditions and tests, contains no scene sounds and no other prose.
 
-- - seed-direction: For a turn with inline acting tags in its delivery, the delivery can supply the directed line and its spoken projection must match the canonical line. A delivery can also be a plain instruction for the whole turn.
+- For a turn with inline acting tags in its delivery, the delivery can supply the directed line and its spoken projection must match the canonical line. A delivery can also be a plain instruction for the whole turn.
 
 - Refuse explicit start times that reverse the order of foreground cues. An ambience bed may span foreground cues.
 
@@ -61,15 +61,15 @@ Markup in spoken words, an acting tag that isn't allowed, or a pause that can't 
 
 - A Drama request needs a provider voice ID for every speaking voice.
 
-- - drama-and-sound: Layered compilation returns the performance first, followed by sound jobs in cue order for cue kinds with a configured route.
+- Layered compilation returns the performance first, followed by sound jobs in cue order for cue kinds with a configured route.
 
-- - drama-and-sound: A Drama template receives bracketed card direction and bracketed whole-turn delivery. For inline delivery, the reading carries the acting tags and the delivery field is empty.
+- A Drama template receives bracketed card direction and bracketed whole-turn delivery. For inline delivery, the reading carries the acting tags and the delivery field is empty.
 
 - The historical offline price for Seed is 2,500 micros per second of audio, for performances and isolated sounds. Drama is priced by UTF-8 bytes of input.
 
-- - script-forecast: Seed counts words with the transcript tokenizer after applying pronunciations and removing acting tags. Drama uses an empty card direction for a directed draft line whose voice is still unassigned.
+- Seed counts words with the transcript tokenizer after applying pronunciations and removing acting tags. Drama uses an empty card direction for a directed draft line whose voice is still unassigned.
 
-- - casting-auditions: Casting uses the pinned Seed route when available. Layered strategies use their Seed effects or ambience route, and casting otherwise uses the bundled OpenRouter Seed route.
+- Casting uses the pinned Seed route when available. Layered strategies use their Seed effects or ambience route, and casting otherwise uses the bundled OpenRouter Seed route.
 
 - The supplier is part of each request digest. Correct a supplier in a new strategy version, because changing it in place would mark finished recordings as changed.
 
@@ -79,4 +79,4 @@ Markup in spoken words, an acting tag that isn't allowed, or a pause that can't 
 
 ## Notes
 
-Copy `compile_scene.go`, `drama_direction.go`, `seed_direction.go`, `seed_sound.go`, `wire_job.go` and the definitions in `strategy.go` from `packages/cue/internal/project`. The version 1 OpenRouter strategies aren't copied. Encoding the exact HTTP body stays in `providers`.
+Copy `compile_scene.go`, `drama_direction.go`, `seed_direction.go`, `seed_sound.go`, `wire_job.go`, the price calculation in `script_forecast.go` and the definitions in `strategy.go` from `packages/cue/internal/project`. The version 1 OpenRouter strategies aren't copied. Encoding the exact HTTP body stays in `providers`.

@@ -9,7 +9,7 @@ The director writes the whole script in Cue. Agents did this with JSON documents
 ## Interface
 
 - `project.add_voice(id, name, direction=, character=)`, and on a voice `set_name`, `set_direction`, `set_character` and `set_provider_voice`.
-- `project.add_scene(id, title, source, after=)`, and on a scene `set_title`, `set_beat`, `set_location`, `set_notes`, `move(after=)`, `retire(reason)` and `restore(reason)`.
+- `project.add_scene(id, title, source, after=)`, and on a scene `set_title`, `set_beat`, `set_location`, `set_notes`, `retire(reason)` and `restore(reason)`.
 - `scene.say(voice, text, id, direction=)`, `effect`, `ambience`, `music` and `pause`. All take `before=` or `after=` with a cue. Cues have `set_text`, `set_direction`, `move` and `remove`.
 - `scene.effect(name, description=, id=, duration_ms=, at_ms=)`. `ambience` and `music` take the same arguments, and `scene.pause(ms, id=)` a length.
 - `scene.line(id)`, `scene.cue(id)`, `scene.location` with `name` and `exterior`, `scene.status`, `scene.set_source(source)`.
@@ -36,7 +36,7 @@ A voice MUST need only a name and a direction. Character notes and a provider vo
 Changing a voice MUST keep its ID and leave other voices as they are. An empty name or direction fails. Setting a field to the value it has stages nothing.
 
 ### new:was-cue-012
-`project.add_scene` MUST append a draft that cites an existing source, or put it after the scene named by `after`. A new scene takes the same place in the program order. Other scenes keep their order, recordings and edits, and `project.scenes` lists active scenes in that order.
+`project.add_scene` MUST append a draft that cites an existing source, or put it after the scene named by `after`. Other scenes keep their order, recordings and edits. `project.scenes` lists active scenes in playback order, and there is no second order anywhere.
 
 ### new:was-cue-013
 A scene MUST be ready when it has a title, a source, a beat and at least one spoken line, and every line has a direction of its own or a voice with one. Otherwise it is a draft, and `scene.blockers` names each thing that is missing.
@@ -67,6 +67,9 @@ An unknown voice, a malformed line, a duplicate ID or an invalid duration in a s
 
 ### new:screenplay
 `project.set_script(text)` MUST accept several scenes in one text. It adds the new ones in the order given and updates the others. Scenes that the text doesn't mention stay as they are. A new scene uses the project's only source. If there are several, it stays a draft until `set_source`.
+
+### new:unrelated-work
+A saved change to one scene MUST stay applicable after another scene, voice or source is added or edited. A change whose script looped over `project.scenes` is refused with `STALE_CHANGE` after a scene is added or retired. Calling `project.impact()` doesn't count as reading the project.
 
 ## Modified
 

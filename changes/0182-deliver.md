@@ -10,12 +10,12 @@ A delivery is a finished render that the producer can accept. Publishing it, acc
 
 - `project.publish(render)` stages a delivery, `delivery:ID`. `project.deliveries` lists them.
 - `cue attest decision delivery:ID approve|revise --reason TEXT`.
-- `cue export REF PATH` writes a render, a scene, a stem, a take, a sound, the brief, a script, a voice or a transcript to a new path. For a render, `--scene ID` or `--stem NAME` selects a part. `scene:ID` is the scene's own mix. `cue listen delivery:ID` plays a delivery.
+- `cue export REF PATH` writes a copy to a new path. `REF` is `render:ID`, `scene:ID`, `take:ID`, `sound:ID`, `delivery:ID`, `brief`, `script:SCENE`, `voice:ID` or `transcript:TAKE`. For a render, `--scene ID` or `--stem NAME` selects a part. `scene:ID` is the scene's own mix. `cue listen delivery:ID` plays a delivery.
 
 ## Added
 
 ### new:was-cue-016
-`cue export` MUST write a new file and return its path, format, digest and the project's revision. Text comes out in the form that its `set_` or `replace` method accepts. An existing path or one inside `.cue` fails, and no partial file is left.
+`cue export` MUST write a new file and return its path, format, digest and the project's revision. The brief comes out in the form that `project.brief.replace` accepts, a script in the form of `scene.set_script`, and a voice or a transcript as JSON. An existing path or one inside `.cue` fails, and no partial file is left.
 
 ### new:was-cue-140
 `project.publish` MUST accept only a stored, intact render of the current revision, and record its settings and digest. It fails while an issue in an active scene is open or a scene lacks a current approval, and lists them. Publishing the same render again stages nothing.
@@ -33,7 +33,7 @@ The report MUST tell apart a damaged file, a missing scene, an old selection and
 Exporting a take MUST write its exact original bytes, for any take the project has. If the stored file is missing or altered, it fails with `STALE_AUDIO_SOURCE` and writes nothing.
 
 ### new:stale-export
-Exported text of a brief, a script or a voice MUST name the revision it came from. Passing it back fails with `STALE_EXPORT` if that object has changed since. Text without a revision is accepted. The revision line is never part of the stored text.
+Exported text of the brief or a script MUST name the revision it came from. Passing it back fails with `STALE_EXPORT` if that object has changed since. Text without a revision is accepted. The revision line is never part of the stored text.
 
 ## Modified
 

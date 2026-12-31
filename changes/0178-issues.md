@@ -28,13 +28,13 @@ Under the delegated policy the agent MUST be able to choose a reversible local e
 A choice MUST name one offered remedy and a reason, and hold for the issue as it is now. New evidence or a new policy asks for a new choice. Choosing `regenerate` orders nothing.
 
 ### new:was-cue-064
-`issue.verify` MUST be about the committed result, over a range that contains the changed passage. For `accept` that is the original. Audio from a change that hasn't been applied, or from something else, fails.
+`issue.verify` MUST be about the committed result, with `start_ms` and `end_ms` on the clock of `scene.mix.render()`, over a range that contains the changed passage. For `accept` it is the audio and clock of the issue. Audio from a change that hasn't been applied, or from something else, fails. The issue gives the range to check on that clock.
 
 ### new:was-cue-065
 A pass MUST close the issue, and a fail opens the choice again. Both keep their evidence. A new issue can replace a closed one with `supersedes=`. Neither one approves anything.
 
 ### new:was-cue-094
-A change that alters audio under an open issue MUST name the issue and follow its chosen remedy, or it fails and lists the issues it touches. This covers every way of changing the sound, including moving it. Changes elsewhere in the scene need nothing.
+A change that alters audio under an open issue MUST name the issue and follow its chosen remedy, or it fails and lists the issues it touches. This covers every way of changing the sound, including moving it. `cue apply` MUST check this again, so an issue filed or reopened after the run also blocks the change. Changes elsewhere in the scene need nothing.
 
 ### new:was-cue-262
 A producer's choice on an issue MUST also cover the edit that carries it out, or for `regenerate`, selecting the new take and going back to the old one. Anything else that the change edits needs its own choice.

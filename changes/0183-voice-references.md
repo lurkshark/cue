@@ -9,7 +9,7 @@ A generation reference is a recording of someone's voice that leaves the machine
 ## Interface
 
 - `voice.add_sample(audio, label=)`, `voice.samples`.
-- `voice.set_reference(audio_or_take, purpose="generation"|"listening")`, `voice.clear_reference(reason)`, `voice.generation_ref`.
+- `voice.set_reference(audio_or_take)` for generation, `voice.clear_reference(reason)`, `voice.generation_ref`.
 - `cue apply CHANGE --permit-generation VOICE --reason TEXT`, once for each voice.
 
 ## Added
@@ -25,6 +25,12 @@ Clearing a reference MUST withdraw the permission at once and keep the recording
 
 ### new:was-cue-180
 A generation reference MUST be 2 to 30 seconds of sound that isn't silent, taken whole from its source, which can be an MP3. Shorter audio is never repeated to fill it. The original file and its digest are kept, and a source that has changed fails.
+
+### new:was-cue-040
+`review.voice` MUST put the voice's listening samples first and then its selected performances, in scene order. Comparing never gives permission to send a sample to a provider.
+
+### new:reference-digest
+`voice.generation_ref.digest` MUST be the digest of the audio as it is sent to a provider. The original file is kept with its own digest.
 
 ## Modified
 
