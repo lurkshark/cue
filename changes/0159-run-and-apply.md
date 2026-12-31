@@ -1,5 +1,6 @@
 ---
 audit_rounds: 1
+blocked: evals hosted attempt allowance exhausted
 module: cue
 phase: evals
 run: 20261231T214250-8e6964b35f302c8022704946
