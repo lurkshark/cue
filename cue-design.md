@@ -133,7 +133,7 @@ cue eval --file rough=take3.wav 'review.analyze(files["rough"].audio)'
 ```sh
 cue attest heard a_12 --note "Opening line is clear."
 cue attest decision delivery:d_3 approve --reason "The producer accepted the final mix."
-cue attest charge job:j_28 41200 --reason "From the provider's invoice."
+cue attest charge part:p_28 41200 --reason "From the provider's invoice."
 ```
 
 A script records the agent's own decisions and `cue attest decision` records the producer's. The two can't be confused, so neither takes an actor flag.
@@ -428,7 +428,7 @@ scene.place(bell, id="shop-bell", after=scene.line("iris-04"), offset_ms=250)
 
 | Anchor | Meaning | After a 400 ms deletion earlier in the scene |
 | --- | --- | --- |
-| `at_ms=15480, anchor="timeline"` | Absolute scene time | Remains at 15,480 ms |
+| `at_ms=15480` | Absolute scene time | Remains at 15,480 ms |
 | `after=scene.line("iris-04"), offset_ms=250` | End of that line plus a delay | Moves 400 ms earlier if the line moves intact |
 | `at=take.marker("door-opens")` | A point in a specific source recording | Follows that source frame through the edit map |
 
@@ -504,6 +504,8 @@ issue = scene.add_issue(
 )
 issue.choose("edit", reason="Preserve the delivery and avoid a retake.")
 ```
+
+The choice has to be applied before a change that carries it out, so a repair never picks its own remedy.
 
 If the policy leaves the remedy to the producer, `cue attest decision issue:signal edit` records their choice.
 
@@ -704,12 +706,13 @@ An ambiguous timeout retains the hold and requires reconciliation. `cue sync` re
 
 ```json
 {
-  "error": "STALE_CHANGE",
-  "change": "change_2",
-  "changed": ["scene:01.edit"],
-  "message": "The scene changed after the audition. Run the script again against its current edit.",
-  "next": "cue eval 'project.scene(\"01\").history()'",
-  "committed": false
+  "error": {
+    "code": "STALE_CHANGE",
+    "subject": "change_2",
+    "changed": ["scene:01"],
+    "message": "The scene changed after the audition.",
+    "hint": "Run the script again against its current edit."
+  }
 }
 ```
 
@@ -732,6 +735,20 @@ Script errors include the call site, symbol, and expected units. Media failures 
 ```
 
 **The production API is independent of the interpreter.** Go domain types express snapshots, edits, timing, impact, and receipts. Adapters convert their arguments and results at the boundary. No Starlark values, command-line parsing, or subprocess calls belong in the production API. An additional client can reuse the same behavior without embedding a shell.
+
+### Modules
+
+Each part that works without a project is a module with its own evals, so its rules are tested directly and not through whole commands.
+
+| Module | Responsibility | Depends on |
+| --- | --- | --- |
+| `cue` | Commands, script API, project state, authority and money | All others |
+| `script` | Runs a script within limits, with only the operations it is given | |
+| `mix` | Audio values, cuts, treatments, mixes, mastering and analysis, decoded only where they are read | `audio` |
+| `requests` | Turns a scene, a cast and a strategy into exact, priced recording requests | `providers` |
+| `providers` | Exchanges with recording services | |
+| `audio` | Resampling, loudness and peak limiting | |
+| `store` | Files that are written once and checked by digest | |
 
 ### Libraries and recipes
 
@@ -803,6 +820,7 @@ The current release has 68 commands and a script API with several styles. Both a
 
 - Build the new interface on one branch and merge it whole, so `main` never offers two interfaces.
 - Delete the old commands, script names, JSON plan formats and their tests. Keep no aliases, conversions or hints for the old names.
+- Clear the old interface away first, then build on the engine that is left. Nothing new has to work next to the old commands.
 - Projects made with earlier releases don't open. Finish them with the release that made them.
 - Carry over each requirement about production behavior, such as money, authority, audio accuracy and recovery. Drop those that only describe the old surface.
 
