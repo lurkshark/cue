@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261230T235641-1a176f99af0064e7414402ea
 ---
 
 ## Motivation
@@ -20,22 +22,22 @@ Recording 23 scenes took shell loops, individual job logs and a separate ledger.
 
 ## Added
 
-### new:remaining-work
+### CUE-336
 `estimate --remaining` MUST list each recording job of the covered scenes once, with the action that `estimate SCENE` gives it: `record`, `reuse`, `duplicate`, `pending`, `blocked` or `unpriced`. The one difference is that an exact request which an earlier scene in the list will record is a `duplicate`. Drafts are covered as `blocked`. Retired scenes are left out.
 
-### new:remaining-cost
+### CUE-337
 `new_estimate_micros` and `new_reserve_micros` MUST count only the jobs whose action is `record`. `unpriced_jobs` counts jobs that would be new work but have no price, so that the totals aren't taken for the full cost. `fits_budget` is true only if there are no unpriced jobs, no unsettled costs without a hold, and `new_reserve_micros` is within the available budget.
 
-### new:remaining-blockers
+### CUE-338
 Jobs stopped for the same reason MUST appear under one entry in `blockers`, in program order. A missing generation reference for one voice is one entry, however many scenes use that voice. Different voices are different reasons.
 
-### new:remaining-reads-only
+### CUE-339
 The command MUST NOT issue a quote, reserve money, contact a provider, or change the project. It needs no credentials. While it checks retained audio, other commands can read and change the project without waiting for it, and its result describes the revision it reports.
 
-### new:remaining-next-step
+### CUE-340
 `next_args` MUST lead to `estimate` for the first scene with a job to record. If there is none, it leads to the first pending job, and otherwise to `next`.
 
-### new:remaining-selection
+### CUE-341
 An unknown scene MUST fail with the same error as in `estimate SCENE`, and so must a retired one. A scene given twice is covered once. No failure returns a partial plan.
 
 ## Modified
@@ -56,3 +58,13 @@ From issue #28. This is its preflight report. Bounded concurrency, dispatch, res
 A blocker's reason is text today. Group by the error and its subject, not by the scene's wording.
 
 For the evals, use the fixture from the issue, spread over several scenes: a reusable take, a duplicate request, a blocked scene, an outstanding job and a new request. Add a second scene blocked by the same voice.
+
+The public CLI evals in `packages/cue/evals/plan_remaining_test.go` cover all six actions, layered job order, budget thresholds, grouped blockers, project immutability, follow-up commands and selector diagnostics. Outstanding attempts use simulated lost responses. The legacy unsettled-cost case clears the hold on a real attempt because the public submission flow requires a hold. The Linux eval reuses the retained-audio pause fixture to test a status read and a scene commit during planning, then checks the old and fresh results separately.
+
+Fail-first command: `env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLED=0 GOPROXY=off GOSUMDB=off go test -mod=readonly ./packages/cue/evals -run '^Test_CUE_(336|337|338|339|340|341)_' -count=1 -v`. The tests compiled and reached the public CLI. Each ID failed because `estimate --remaining` returned `USAGE`. The corresponding single-scene calls returned `SCENE_NOT_FOUND` and `SCENE_RETIRED` for the bad selectors.
+
+Implementation-writable paths are under `packages/cue/internal/entry` and `packages/cue/internal/project`. CLI dispatch, help and result shaping can use `entry/run.go`, `entry/help.go` and `entry/recording_quotes.go`. Shared job evaluation can use `project/recording_quotes.go`, `project/request_reuse.go` and `project/provider_submission.go`. The catalog snapshot and budget paths are in `project/program_inspection.go`, `project/inspection.go` and `project/spend_budget.go`.
+## Provenance
+
+- evals 2026-12-31T00:04:32.411657185Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1758 failing=16 passing=1742
+
