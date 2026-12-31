@@ -1,6 +1,7 @@
 package evals_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -53,13 +54,15 @@ func Test_CUE_018_UnknownHelpTopicSuggestsClosestCommand(t *testing.T) {
 }
 
 func Test_CUE_383_UnknownAndRemovedCommandsListSupportedCommands(t *testing.T) {
+	const unknownName = "quux"
 	outside := t.TempDir()
 	root := filepath.Join(outside, "project")
 	initProject(t, root)
 	for _, caller := range []string{outside, root} {
 		t.Chdir(caller)
 		before := snapshotTree(t, outside)
-		for _, name := range []string{"quux", "status", "version", "run", "cache", "mcp", "api"} {
+		unknown := runCommand(t, unknownName)
+		for _, name := range []string{unknownName, "status", "version", "run", "cache", "mcp", "api"} {
 			t.Run(filepath.Base(caller)+"/"+name, func(t *testing.T) {
 				result := assertFailure(t, "USAGE", name)
 				for _, command := range supportedCommands {
@@ -67,6 +70,10 @@ func Test_CUE_383_UnknownAndRemovedCommandsListSupportedCommands(t *testing.T) {
 						t.Errorf("cue %q must list %q as a supported command, got %s", name, command, result.body)
 					}
 				}
+				want := unknown
+				// The generic diagnostic may echo the name that was passed in.
+				want.body = bytes.ReplaceAll(unknown.body, []byte(unknownName), []byte(name))
+				assertSameResult(t, want, result)
 			})
 		}
 		assertTree(t, outside, before)
