@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20261231T221455-f1ffe2f3951111cbc9446563
 ---
 
@@ -54,11 +54,23 @@ An unknown method, argument or object ID in a script MUST fail with the line, th
 ## Notes
 
 - Public CLI fail-first covered all seven IDs. The baseline lacks operation help and the overview, returns `USAGE` for a search term, lacks a suggestion for a misspelled change ID, rejects oversized list results and does not support projected reports or summaries. The baseline already supplies the tested method and argument suggestions.
+- The audit correction checks default project and change results for unrequested fields. Further cases populate an actual script, compiled request and synthetic recording before testing that their detailed values stay out of default `eval` and `report` results. The scene summary eval compares both a scene and its ordered collection, with and without field selection.
+- The targeted audit correction run used `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_(401|405)_' -count=1 -v` with provider keys unset. Default project and change results passed the omission check on the baseline. The existing projection and summary checks failed on the missing `report` argument and `summary` methods respectively.
+- Fireweed v0.3.2 rejects changes to approved `conditional_cases` metadata. These cases skip while their prerequisite public routes are unavailable. Both IDs have reachable coverage in this change.
+
+  | Eval | Prerequisite |
+  | --- | --- |
+  | `Test_CUE_401_DefaultSceneResultsOmitFullScript` | `write-scenes` supplies scene creation and scripts. |
+  | `Test_CUE_401_DefaultRecordingRequestResultsOmitPromptAndDigest` | `plan-recordings` supplies compilation and its request values. |
+  | `Test_CUE_401_DefaultTakeResultsOmitDigestAndSamples` | `takes-and-sounds` supplies synthetic take import and audio values. |
+  | `Test_CUE_405_SceneAndSceneCollectionSummariesMatchReports` | `write-scenes` supplies scene creation and its collection. |
+
 - Implementation can extend the command help and script diagnostics under `internal/command`, and result projection, pagination and script bindings under `internal/scripthost`. Project-level continuation storage can live under `internal/project`. The public Go command boundary stays unchanged.
 ## Provenance
 
 - evals 2026-12-31T22:21:00.321205475Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=156 failing=41 passing=107
 - audit 2026-12-31T22:21:27.982425872Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- evals 2026-12-31T22:26:35.507103076Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=164 failing=41 passing=111
 
 ## Audit
 

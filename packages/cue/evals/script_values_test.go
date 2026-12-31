@@ -205,6 +205,134 @@ report(` + explicit + `)`
 	assertEqualJSON(t, output.Reports[3], []byte(explicit))
 }
 
+func Test_CUE_401_DefaultProjectAndChangeResultsOmitUnrequestedFields(t *testing.T) {
+	root := t.TempDir()
+	initProject(t, root)
+	change := previewTitle(t, root, previewTime, "An alternate title")
+	assertDefaultResultsOmit(t, root, []string{"project", "project.changes", changeExpr(change.ID)},
+		[]string{"prompt", "digest", "samples"})
+}
+
+func Test_CUE_401_DefaultSceneResultsOmitFullScript(t *testing.T) {
+	root := t.TempDir()
+	initProject(t, root)
+	requireScriptHelp(t, root, "project.add_scene", "write-scenes")
+	createDirectedSceneForResults(t, root)
+	const scene = `project.scene("01")`
+	script := evalAt[string](t, root, previewTime, scene+".script.text")
+	if !strings.Contains(script, "The silver saucer is empty.") || !strings.Contains(script, "The moth flew east at dawn.") {
+		t.Fatalf("expected both lines in the explicitly requested script, got %q", script)
+	}
+	assertDefaultResultsOmit(t, root, []string{"project", "project.scenes", scene, scene + ".script"}, nil, script)
+}
+
+func Test_CUE_401_DefaultRecordingRequestResultsOmitPromptAndDigest(t *testing.T) {
+	root := t.TempDir()
+	initProject(t, root)
+	requireScriptHelp(t, root, "production.compile", "plan-recordings")
+	createDirectedSceneForResults(t, root)
+	selectIntegratedStrategyForResults(t, root)
+	const requests = `production.compile(project.scene("01"))`
+	const request = requests + "[0]"
+	prompt := evalAt[string](t, root, previewTime, request+".prompt")
+	digest := evalAt[string](t, root, previewTime, request+".digest")
+	if strings.TrimSpace(prompt) == "" || digest == "" {
+		t.Fatalf("expected an explicitly requested prompt and digest, got %q and %q", prompt, digest)
+	}
+	assertDefaultResultsOmit(t, root, []string{request, requests}, []string{"prompt", "digest"}, prompt, digest)
+}
+
+func Test_CUE_401_DefaultTakeResultsOmitDigestAndSamples(t *testing.T) {
+	root := t.TempDir()
+	initProject(t, root)
+	requireScriptHelp(t, root, "scene.add_take", "takes-and-sounds")
+	createDirectedSceneForResults(t, root)
+	selectIntegratedStrategyForResults(t, root)
+	path := scriptAudioFixture(t)
+	result := callScript(t, root, "", previewTime, "", "run", "--file", "recording="+path,
+		"-e", `project.scene("01").add_take("performance", files["recording"].audio, id="local-01")`)
+	saved := onlyChange(t, decodePreview(t, result))
+	receiptOf(t, applyAt(t, root, previewTime, saved.ID, "Save the synthetic recording"))
+	const take = `project.take("local-01")`
+	digest := evalAt[string](t, root, previewTime, take+".digest")
+	if digest == "" || evalAt[int](t, root, previewTime, take+".audio.duration_ms") <= 0 {
+		t.Fatal("expected a stored digest and nonempty audio for the synthetic take")
+	}
+	assertDefaultResultsOmit(t, root, []string{"project", "project.takes", take, take + ".audio"},
+		[]string{"digest", "source_digest", "recipe_digest", "samples"}, digest)
+}
+
+func createDirectedSceneForResults(t *testing.T, root string) {
+	t.Helper()
+	const setup = `source = project.add_source("story", "A synthetic story about a moth.")
+voice = project.add_voice("narrator", name="Narrator", direction="Warm and deliberate")
+scene = project.add_scene("01", title="An empty saucer", source=source)
+scene.set_beat("Notice what disappeared")
+scene.say(voice, "The silver saucer is empty.", id="opening")
+scene.say(voice, "The moth flew east at dawn.", id="closing")`
+	_, saved := preview(t, root, previewTime, setup)
+	receiptOf(t, applyAt(t, root, previewTime, onlyChange(t, saved).ID, "Save the directed scene"))
+}
+
+func selectIntegratedStrategyForResults(t *testing.T, root string) {
+	t.Helper()
+	_, saved := preview(t, root, previewTime, `project.set_strategy("integrated-scene@2")`)
+	if len(saved.Changes) > 0 {
+		receiptOf(t, applyAt(t, root, previewTime, onlyChange(t, saved).ID, "Select the integrated scene strategy"))
+	}
+}
+
+func assertDefaultResultsOmit(t *testing.T, root string, expressions, fields []string, contents ...string) {
+	t.Helper()
+	var code strings.Builder
+	for _, expr := range expressions {
+		fmt.Fprintf(&code, "report(%s)\n", expr)
+	}
+	result, output := preview(t, root, previewTime, code.String())
+	if len(output.Reports) != len(expressions) {
+		t.Fatalf("expected %d reports, got %s", len(expressions), result.body)
+	}
+	assertResultOmits(t, result.body, fields, contents...)
+	for index, expr := range expressions {
+		t.Run(expr, func(t *testing.T) {
+			result := callScript(t, root, "", previewTime, "", "eval", expr)
+			direct := evalValue[json.RawMessage](t, result)
+			assertResultOmits(t, result.body, fields, contents...)
+			assertEqualJSON(t, direct, output.Reports[index])
+		})
+	}
+}
+
+func assertResultOmits(t *testing.T, result []byte, fields []string, contents ...string) {
+	t.Helper()
+	var value any
+	requireOK(t, json.Unmarshal(result, &value))
+	assertValueOmits(t, value, fields, contents)
+}
+
+func assertValueOmits(t *testing.T, value any, fields, contents []string) {
+	t.Helper()
+	switch value := value.(type) {
+	case map[string]any:
+		for field, child := range value {
+			if slices.Contains(fields, field) {
+				t.Errorf("default result includes unrequested field %q", field)
+			}
+			assertValueOmits(t, child, fields, contents)
+		}
+	case []any:
+		for _, child := range value {
+			assertValueOmits(t, child, fields, contents)
+		}
+	case string:
+		for _, content := range contents {
+			if strings.Contains(value, content) {
+				t.Errorf("default result includes unrequested content %q", content)
+			}
+		}
+	}
+}
+
 func Test_CUE_405_SummaryMatchesReportForEveryAvailableValueKind(t *testing.T) {
 	root := t.TempDir()
 	initProject(t, root)
@@ -220,30 +348,53 @@ func Test_CUE_405_SummaryMatchesReportForEveryAvailableValueKind(t *testing.T) {
 		{"saved impact", changeExpr(change.ID) + ".impact", "changed_fields", `["title"]`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			fields := "[" + strconv.Quote(test.field) + "]"
-			summary := evalAt[json.RawMessage](t, root, previewTime, test.value+".summary(fields=None)")
-			direct := evalAt[json.RawMessage](t, root, previewTime, test.value)
-			projected := evalAt[json.RawMessage](t, root, previewTime, test.value+".summary(fields="+fields+")")
-			code := fmt.Sprintf("value = %s\nreport(value)\nreport(value, fields=%s)\nreport(value.summary())", test.value, fields)
-			_, reports := preview(t, root, previewTime, code)
-			if len(reports.Reports) != 3 {
-				t.Fatalf("expected plain, projected and summarized reports, got %+v", reports)
-			}
-			assertEqualJSON(t, direct, reports.Reports[0])
-			assertEqualJSON(t, summary, direct)
-			assertEqualJSON(t, reports.Reports[2], direct)
-			assertEqualJSON(t, projected, reports.Reports[1])
-			var table struct {
-				Fields []string
-				Rows   [][]json.RawMessage
-			}
-			requireOK(t, json.Unmarshal(projected, &table))
-			if !slices.Equal(table.Fields, []string{test.field}) || len(table.Rows) != 1 || len(table.Rows[0]) != 1 {
-				t.Fatalf("projection should contain one selected cell: %s", projected)
-			}
-			if test.expected != "" {
-				assertEqualJSON(t, table.Rows[0][0], []byte(test.expected))
-			}
+			assertSummaryMatchesReport(t, root, test.value, test.field, test.expected)
 		})
+	}
+}
+
+func Test_CUE_405_SceneAndSceneCollectionSummariesMatchReports(t *testing.T) {
+	root := t.TempDir()
+	initProject(t, root)
+	requireScriptHelp(t, root, "project.add_scene", "write-scenes")
+	createSceneFixture(t, root)
+	t.Run("scene", func(t *testing.T) {
+		assertSummaryMatchesReport(t, root, `project.scene("01")`, "title", `"First scene"`)
+	})
+	t.Run("scene collection", func(t *testing.T) {
+		assertSummaryMatchesReport(t, root, "project.scenes", "title", `"First scene"`, `"Second scene"`)
+	})
+}
+
+func assertSummaryMatchesReport(t *testing.T, root, value, field string, expected ...string) {
+	t.Helper()
+	fields := "[" + strconv.Quote(field) + "]"
+	summary := evalAt[json.RawMessage](t, root, previewTime, value+".summary(fields=None)")
+	direct := evalAt[json.RawMessage](t, root, previewTime, value)
+	projected := evalAt[json.RawMessage](t, root, previewTime, value+".summary(fields="+fields+")")
+	code := fmt.Sprintf("value = %s\nreport(value)\nreport(value, fields=%s)\nreport(value.summary())", value, fields)
+	_, reports := preview(t, root, previewTime, code)
+	if len(reports.Reports) != 3 {
+		t.Fatalf("expected plain, projected and summarized reports, got %+v", reports)
+	}
+	assertEqualJSON(t, direct, reports.Reports[0])
+	assertEqualJSON(t, summary, direct)
+	assertEqualJSON(t, reports.Reports[2], direct)
+	assertEqualJSON(t, projected, reports.Reports[1])
+	var table struct {
+		Fields []string
+		Rows   [][]json.RawMessage
+	}
+	requireOK(t, json.Unmarshal(projected, &table))
+	if !slices.Equal(table.Fields, []string{field}) || len(table.Rows) != len(expected) {
+		t.Fatalf("projection should contain %d rows for %q: %s", len(expected), field, projected)
+	}
+	for index, row := range table.Rows {
+		if len(row) != 1 {
+			t.Fatalf("projection should contain one cell per row: %s", projected)
+		}
+		if expected[index] != "" {
+			assertEqualJSON(t, row[0], []byte(expected[index]))
+		}
 	}
 }
