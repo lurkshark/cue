@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261231T013533-028abfc8bf5328c1884bb7c6
 ---
 
@@ -63,7 +63,11 @@ The public evals in `packages/cue/evals/verify_originals_test.go` cover moved pr
 On the pre-implementation baseline, `go test ./packages/cue/evals -run 'Test_CUE_(369|370|371|372|373)_' -count=1 -v` ran all seven test cases with `CGO_ENABLED=0`, `GOPROXY=off`, `GOSUMDB=off`, `GOTOOLCHAIN=local`, and provider keys unset. The fixtures reached their expected assertions. CUE-369 through CUE-372 failed because `storage --verify` omitted `originals`. CUE-373 failed on coverage and scope in both help topics and on the absent report in the render and audition exclusion check. The cold program audit succeeded and returned equivalent results after the unused take was removed.
 
 Implementation can add the verification report, integrity checks, and recovery guidance in `packages/cue/internal/project/storage.go` or a companion file. The inventory code can reuse the catalog queries and media naming in `packages/cue/internal/project/save_evidence.go` and `packages/cue/internal/project/provider_delivery.go`. Both help topics live in `packages/cue/internal/entry/help.go`. These paths are implementation-writable.
+## Audit
+
+No findings; checked CUE-369, CUE-370, CUE-371, CUE-372, CUE-373
 ## Provenance
 
 - evals 2026-12-31T01:44:00.075172382Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1867 failing=9 passing=1858
+- audit 2026-12-31T01:44:27.168618726Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
