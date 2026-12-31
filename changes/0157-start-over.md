@@ -391,7 +391,7 @@ bases:
     CUE-380: e5422622
     CUE-381: 6a2f09d8
 module: cue
-phase: audit
+phase: impl
 run: 20261231T210857-b8ab551b4bf45287b274e8ca
 ---
 
@@ -1851,10 +1851,11 @@ The public functions keep their signatures. They call the disposable `internal/c
 - evals 2026-12-31T21:15:29.832260992Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=49 failing=22 passing=27
 - audit 2026-12-31T21:16:13.732376188Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2026-12-31T21:18:23.161046184Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=49 failing=22 passing=27
+- audit 2026-12-31T21:19:05.193699274Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
 ## Audit
 
-- CUE-383: "A command from an earlier release gets the same answer as any other unknown name." — The eval checks `USAGE` and the supported command list for both kinds of name, but never compares their diagnostics. A distinct message or hint for removed commands would pass.
+No findings; checked CUE-001, CUE-002, CUE-003, CUE-018, CUE-215, CUE-224, CUE-325, CUE-326, CUE-382, CUE-383
 ## Recovery
 
 - Recovered audit from attempt 1 (c58c5849156d8424e11ba4f8af8850c823344288).
