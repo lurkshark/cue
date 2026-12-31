@@ -1,5 +1,7 @@
 ---
 module: requests
+phase: audit
+run: 20261231T225955-8d4eea25b65413314680f66b
 ---
 
 ## Motivation
@@ -12,19 +14,19 @@ Given a line of dialogue, its direction and the glossary readings, the package r
 
 ## Added
 
-### new:whole-terms
+### REQ-001
 A term MUST match only as a whole word or phrase, with Unicode letters, next to punctuation and at the start or end of a line. Part of a longer word never matches, and neither does a plural or another form.
 
-### new:longest-reading
+### REQ-002
 A reading MUST replace every exact, case-sensitive match in the spoken text. Where two terms overlap, the longest wins. Script spelling and punctuation outside a match stay as they are.
 
-### new:directions-kept
+### REQ-003
 Acting directions inside a line MUST stay next to the words they belong to. A direction that falls inside a phrase with a reading fails with an error that names the phrase.
 
-### new:other-spellings
+### REQ-004
 Listing other spellings MUST return each spelling of the whole term that differs only in upper and lower case, once, in the order of the lines, with the lines that contain it.
 
-### new:phrase-around
+### REQ-005
 Taking a short phrase around one use of a term MUST return neighboring whole words that contain the use, no longer than the given number of words. If the term occurs more than once and no use is named, it fails and lists the uses.
 
 ## Modified
@@ -39,6 +41,17 @@ Taking a short phrase around one use of a term MUST return neighboring whole wor
 
 - Never apply a reading to other spellings or capitalizations automatically, because `US` and `us` are different words.
 
+- A use identifies its zero-based input line and half-open UTF-8 byte range. An excerpt can select a use by its range in the supplied line.
+
+- When multiple case spellings first occur on the same line, list them in their order of appearance on that line.
+
 ## Notes
 
 Copy `glossary_match.go`, `contextualExcerpt` in `line_test_quote.go` and `transcriptWords` in `transcript_match.go` from `packages/cue/internal/project`. Later changes in `cue` delete the originals. `representative_excerpt.go` stays, because comparing voices uses it.
+
+- With `CGO_ENABLED=0` and provider keys unset, `go test ./packages/requests/... -run '^Test_REQ_00[1-5]_' -count=1 -v` compiled and ran. Each of REQ-001 through REQ-005 failed on a behavioral assertion against the stubs.
+- Replace the temporary behavior in `packages/requests/internal/dialogue/readings.go` during implementation. The facade exposes plain values for the request compiler and glossary.
+## Provenance
+
+- evals 2026-12-31T23:03:25.295017352Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=11 failing=10 passing=1
+
