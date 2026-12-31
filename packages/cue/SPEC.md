@@ -1135,6 +1135,22 @@ One damaged file MUST NOT stop the check or hide another. As with damaged recove
 
 `cue help storage` MUST say what `originals` covers. It leaves out program renders and private auditions. It also says that a project doesn't need the file at a take's `source_path` once the take is imported. `cue help check` says that `--audit` covers only what the saved program uses, and names `storage --verify` for the rest.
 
+### CUE-374
+
+`cue help workflows` MUST say that a task covering many scenes, or one that will be repeated, can be a script. It names `cue eval` for questions, `cue run` for previews and edits, and `cue api` for the operations. It says that a script can't place an order, grant spending or permission, or approve work.
+
+### CUE-375
+
+`cue help review` and `cue help listen` MUST each name `cue run @builtin/review-joins --arg scene=01` as the way to hear every join in a scene's saved edit. They say that it needs a scene with a saved edit, and that it plays nothing when that edit has no joins.
+
+### CUE-376
+
+`cue api recipes` MUST list every built-in recipe in `builtin`, inside and outside a project. `recipes` still holds only the recipes that the project has registered.
+
+### CUE-377
+
+When no project is found and `--project` isn't given, `cue api recipes` and `cue api libraries` MUST succeed with an empty `recipes` or `libraries` list. `guidance` says that these belong to a project and how to list them for one. With `--project`, or in a project that can't be opened, both fail as they do now.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -2162,3 +2178,5 @@ One damaged file MUST NOT stop the check or hide another. As with damaged recove
 - script-runtime: script-runtime: Cue doesn't store a target length. The brief can state one in its own words, and the producer decides whether a longer program is acceptable.
 
 - verify-originals: verify-originals: The program audit doesn't change. It answers whether a delivery is sound, and a lost alternate take doesn't affect that.
+
+- find-scripting: find-scripting: Built-in recipes have their own field, so a script that reads `recipes` still gets only the project's own.

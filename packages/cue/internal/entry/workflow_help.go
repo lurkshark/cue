@@ -5,6 +5,8 @@ var workflowHelp = helpEntry{
 	Usage: []string{"cue help workflows"},
 	Description: `Start in a project with cue next. The example commands use literal sample values. The sample production has scene 01, a directed dialogue cue opening containing "river gate", and a sound cue bell. The timing example assumes an imported performance that runs past 1920 ms. The term quote assumes opening is cast with a permitted generation reference. The layered and program examples assume selected recordings and a mix ready for assembly. In other commands, replace placeholders such as SCENE, ID, or <file> with values from your project. Use cue help TOPIC for the accepted forms.
 
+A task covering many scenes or one you will repeat can be a script. Use cue eval for read-only questions, cue run for previews and edits, and cue api to find available operations. Scripts cannot place an order, grant spending or permission, or approve work.
+
 Adaptation starts with the brief, source, and scene context. See cue help adapt for fidelity, duration, casting roles, and audible action.
 Casting starts with a dry audition quote for one directed line. See cue help cast and cue help reference for listening and attachment permission.
 For an optional term quote, listen to existing evidence with cue compare --term "river gate" and use cue test-line if a reading still needs a test.
