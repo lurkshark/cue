@@ -71,13 +71,8 @@ func dispatch(args []string, in io.Reader, getenv func(string) string, now func(
 		switch len(args) {
 		case 1:
 			return help(), nil
-		case 2:
-			if args[1] == "limits" {
-				return limitsHelp(getenv)
-			}
-			return topicHelp(args[1])
 		default:
-			return nil, usage("Use cue help [TOPIC].")
+			return topicHelp(args[1:], getenv)
 		}
 	case "--version":
 		if len(args) != 1 || root != "" {

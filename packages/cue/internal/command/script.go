@@ -147,6 +147,7 @@ func scriptDiagnostic(err error) *diagnostic {
 	var stale *project.StaleChange
 	var limit scripthost.Limit
 	var engineLimit script.Limit
+	var suggestions interface{ Suggestions() []string }
 
 	var result *diagnostic
 	switch {
@@ -167,7 +168,13 @@ func scriptDiagnostic(err error) *diagnostic {
 	case errors.Is(err, project.ErrReasonRequired):
 		result = problem("REASON_REQUIRED", err.Error(), "Supply a reason with --reason TEXT.")
 	case errors.Is(err, project.ErrChangeNotFound):
-		result = problem("CHANGE_NOT_FOUND", err.Error(), "Use cue eval 'project.changes' to find saved changes for this project.")
+		hint := "Use cue eval 'project.changes' to find saved changes for this project."
+		if errors.As(err, &suggestions) && len(suggestions.Suggestions()) > 0 {
+			hint = "Did you mean " + strings.Join(suggestions.Suggestions(), ", ") + "? " + hint
+		}
+		result = problem("CHANGE_NOT_FOUND", err.Error(), hint)
+	case errors.Is(err, project.ErrPageUnavailable):
+		result = problem("PAGE_UNAVAILABLE", err.Error(), "Run the original query again to get a new page ID.")
 	case errors.Is(err, project.ErrChangeRetired):
 		result = problem("CHANGE_RETIRED", err.Error(), "Run a new preview to stage another change.")
 	case errors.Is(err, project.ErrChangeExpired):

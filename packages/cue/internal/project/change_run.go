@@ -82,6 +82,41 @@ func (r *ChangeRun) Change(id string, base bool) (ChangeDetails, error) {
 	return details, err
 }
 
+// ChangeIDs supplies nearby-ID candidates without observing collection state.
+func (r *ChangeRun) ChangeIDs(base bool, add func(string) error) error {
+	exists, err := r.base.tx.hasSavedChanges()
+	if err != nil {
+		return err
+	}
+	if exists {
+		rows, err := r.base.tx.Query(`SELECT id FROM saved_changes WHERE project_id = ?`, r.base.tx.projectID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			if err := add(id); err != nil {
+				return err
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+	if !base {
+		for _, candidate := range r.candidates {
+			if err := add(candidate.preview.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (r *ChangeRun) Changes(base bool, add func(ChangeSummary) error) error {
 	position, err := r.base.tx.changeSummaries(r.startedAt.UnixMilli(), add)
 	if err != nil {

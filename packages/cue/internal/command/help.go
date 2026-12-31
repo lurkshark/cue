@@ -1,17 +1,25 @@
 package command
 
 import (
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/lurkshark/cue/packages/cue/internal/names"
+	"github.com/lurkshark/cue/packages/cue/internal/scripthost"
 )
 
 type helpPage struct {
-	Topic   string   `json:"topic,omitempty"`
-	Usage   []string `json:"usage"`
-	Summary string   `json:"summary"`
+	Topic      string   `json:"topic,omitempty"`
+	Usage      []string `json:"usage"`
+	Summary    string   `json:"summary"`
+	Example    string   `json:"example,omitempty"`
+	Namespaces []string `json:"namespaces,omitempty"`
+	Topics     []string `json:"topics,omitempty"`
+	Steps      []string `json:"steps,omitempty"`
 }
 
-var helpTopics = []struct {
+var helpCommands = []struct {
 	name, usage, summary string
 }{
 	{"init", "cue init PATH", "Create a Cue project in a new or empty directory."},
@@ -19,75 +27,169 @@ var helpTopics = []struct {
 	{"eval", "cue eval EXPR", "Return the JSON value of one expression without staging edits or producing reports or audio."},
 	{"run", "cue run FILE | - | -e CODE", "Preview a Starlark script from a file, standard input or inline code."},
 	{"apply", "cue apply CHANGE --reason TEXT", "Commit a saved change from a preview and return its receipt."},
-	{"help", "cue help [TOPIC]", "List available commands or show help for a command."},
+	{"help", "cue help [NAME | WORDS]", "Describe a command, workflow topic, namespace or script operation, or search the available help."},
 	{"--version", "cue --version", "Show version and build information for this executable."},
 }
 
+var workflowTopics = []helpMatch{
+	{"workflow", "Preview an edit, inspect its impact, and apply a saved change with a reason."},
+	{"limits", "Inspect the effective script resource ceilings and result size limit."},
+}
+
+const workflowExample = `project.brief.update(title="The Lantern Room")
+report(project.impact())
+report(project.summary(fields=["title"]))`
+
 func helpFlag(arg string) bool { return arg == "--help" || arg == "-h" }
 
+func commandUsage() []string {
+	usage := make([]string, 0, len(helpCommands))
+	for _, command := range helpCommands {
+		usage = append(usage, command.usage)
+	}
+	return usage
+}
+
 func help() helpPage {
-	page := helpPage{Summary: "Cue audio production."}
-	for _, topic := range helpTopics {
-		page.Usage = append(page.Usage, topic.usage)
+	page := helpPage{
+		Usage: commandUsage(), Summary: "Cue audio production. Run the example in a project created with cue init PATH.",
+		Example: workflowExample, Namespaces: scriptNamespaces(scripthost.OperationHelpPages()),
+	}
+	for _, topic := range workflowTopics {
+		page.Topics = append(page.Topics, topic.Name)
 	}
 	return page
 }
 
+func scriptNamespaces(operations []scripthost.OperationHelp) []string {
+	var namespaces []string
+	for _, op := range operations {
+		if namespace, _, ok := strings.Cut(op.Name, "."); ok {
+			namespaces = append(namespaces, namespace)
+		}
+	}
+	slices.Sort(namespaces)
+	return slices.Compact(namespaces)
+}
+
 func findHelp(name string) (helpPage, bool) {
-	for _, topic := range helpTopics {
-		if topic.name == name {
-			return helpPage{Topic: name, Usage: []string{topic.usage}, Summary: topic.summary}, true
+	for _, command := range helpCommands {
+		if command.name == name {
+			return helpPage{Topic: name, Usage: []string{command.usage}, Summary: command.summary}, true
 		}
 	}
 	return helpPage{}, false
 }
 
-func topicHelp(name string) (any, *diagnostic) {
+type helpMatch struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+func topicHelp(args []string, getenv func(string) string) (any, *diagnostic) {
+	words := strings.Fields(strings.Join(args, " "))
+	name := strings.Join(words, " ")
 	if page, ok := findHelp(name); ok {
 		return page, nil
 	}
-	var closest []string
-	nearest := len([]rune(name)) + len("--version") + 1
-	for _, topic := range helpTopics {
-		distance := editDistance(name, topic.name)
-		if distance < nearest {
-			closest = closest[:0]
-			nearest = distance
+	switch name {
+	case "limits":
+		return limitsHelp(getenv)
+	case "workflow":
+		return helpPage{
+			Topic: name, Usage: []string{"cue help workflow"}, Summary: workflowTopics[0].Description, Example: workflowExample,
+			Steps: []string{
+				"Create a project with cue init PATH, then work in that directory or prefix commands with --project PATH.",
+				"Save the example as draft.star and preview it with cue run draft.star. Review the reports and changes.",
+				"Use cue apply CHANGE --reason TEXT with the returned change ID and your reason to commit the preview.",
+				"Inspect the result with cue eval 'project.summary()'.",
+			},
+		}, nil
+	}
+
+	operations := scripthost.OperationHelpPages()
+	namespaces := scriptNamespaces(operations)
+	if slices.Contains(namespaces, name) {
+		var members []helpMatch
+		for _, op := range operations {
+			if strings.HasPrefix(op.Name, name+".") {
+				members = append(members, helpMatch{op.Name, op.Description})
+			}
 		}
-		if distance == nearest {
-			closest = append(closest, topic.name)
+		return struct {
+			Topic      string      `json:"topic"`
+			Operations []helpMatch `json:"operations"`
+		}{name, members}, nil
+	}
+
+	index := slices.Clone(workflowTopics)
+	for _, command := range helpCommands {
+		index = append(index, helpMatch{command.name, command.summary})
+	}
+	for _, op := range operations {
+		if name == op.Name {
+			return op, nil
 		}
+		index = append(index, helpMatch{op.Name, op.Description})
+	}
+	if matches := searchHelp(strings.ToLower(name), index); len(matches) != 0 && !incompleteCommand(name, matches) {
+		return struct {
+			Matches []helpMatch `json:"matches"`
+		}{matches}, nil
+	}
+	valid := namespaces
+	for _, entry := range index {
+		valid = append(valid, entry.Name)
 	}
 	return nil, problem("USAGE", "Unknown help topic "+quote(name)+".",
-		"Try cue help "+strings.Join(closest, " or cue help ")+".")
+		"Try cue help "+strings.Join(names.Closest(name, valid), " or cue help ")+".")
+}
+
+func searchHelp(phrase string, index []helpMatch) []helpMatch {
+	if phrase == "" {
+		return nil
+	}
+	words := strings.Fields(phrase)
+	var matches [4][]helpMatch
+	for _, entry := range index {
+		name := strings.ToLower(entry.Name)
+		description := strings.ToLower(entry.Description)
+		switch {
+		case strings.Contains(name, phrase):
+			matches[0] = append(matches[0], entry)
+		case containsWords(name, words):
+			matches[1] = append(matches[1], entry)
+		case strings.Contains(description, phrase):
+			matches[2] = append(matches[2], entry)
+		case containsWords(name+" "+description, words):
+			matches[3] = append(matches[3], entry)
+		}
+	}
+	return slices.Concat(matches[:]...)
+}
+
+func containsWords(text string, words []string) bool {
+	for _, word := range words {
+		if !strings.Contains(text, word) {
+			return false
+		}
+	}
+	return true
+}
+
+// Preserve the command lookup diagnostic for an unambiguous, one-letter
+// truncation of a command. Broader queries remain ordinary search terms.
+func incompleteCommand(query string, matches []helpMatch) bool {
+	if len(matches) != 1 {
+		return false
+	}
+	name := matches[0].Name
+	_, command := findHelp(name)
+	return command && len(name) == len(query)+1 && strings.HasPrefix(name, query)
 }
 
 func usage(message string) *diagnostic {
-	return problem("USAGE", message, strings.Join(help().Usage, "\n"))
+	return problem("USAGE", message, strings.Join(commandUsage(), "\n"))
 }
 
 func quote(name string) string { return strconv.Quote(name) }
-
-func editDistance(name, topic string) int {
-	input, target := []rune(name), []rune(topic)
-	older, previous, current := make([]int, len(target)+1), make([]int, len(target)+1), make([]int, len(target)+1)
-	for j := range previous {
-		previous[j] = j
-	}
-	for i, char := range input {
-		current[0] = i + 1
-		for j, other := range target {
-			cost := 0
-			if char != other {
-				cost = 1
-			}
-			value := min(previous[j+1]+1, current[j]+1, previous[j]+cost)
-			if i > 0 && j > 0 && char == target[j-1] && input[i-1] == other {
-				value = min(value, older[j-1]+1)
-			}
-			current[j+1] = value
-		}
-		older, previous, current = previous, current, older
-	}
-	return previous[len(target)]
-}

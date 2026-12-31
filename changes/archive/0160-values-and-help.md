@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: impl
+phase: applied
 run: 20261231T221455-f1ffe2f3951111cbc9446563
 ---
 
@@ -51,7 +51,14 @@ An unknown method, argument or object ID in a script MUST fail with the line, th
 - @spec(CUE-402) Search returns a `matches` list. A match in the name ranks ahead of a match only in the description, and search accepts words in one argument or across arguments.
 - @spec(CUE-404) The overview returns `example`, `namespaces` and `topics` alongside command `usage`. The `workflow` topic teaches the preview and apply sequence, and `limits` describes script ceilings.
 
+- @spec(CUE-400) A missing, foreign or expired continuation returns `PAGE_UNAVAILABLE`. Continuations are reusable until expiration and do not advance the content revision.
+- @spec(CUE-402) A single command match that is missing only its final letter retains the CUE-018 unknown-help diagnostic. Search terms can match multiple words across a name and description.
+
 ## Notes
+
+- Cue registers summaries on host objects. A syntax-tree pass adapts `.summary` selectors on native Starlark lists and dictionaries at the host boundary, preserving source lines and their built-in iteration and indexing. Collection and impact summaries share the report projection.
+- Snapshot pages are stored in the project catalog. Run pages and staged changes publish in one transaction, and expired pages are discarded when new continuations are saved.
+- Focused offline verification passed with `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_(018|387|388|399|400|401|402|403|404|405)_' -count=1` and provider keys unset.
 
 - Public CLI fail-first covered all seven IDs. The baseline lacks operation help and the overview, returns `USAGE` for a search term, lacks a suggestion for a misspelled change ID, rejects oversized list results and does not support projected reports or summaries. The baseline already supplies the tested method and argument suggestions.
 - The audit correction checks default project and change results for unrequested fields. Further cases populate an actual script, compiled request and synthetic recording before testing that their detailed values stay out of default `eval` and `report` results. The scene summary eval compares both a scene and its ordered collection, with and without field selection.
@@ -72,6 +79,7 @@ An unknown method, argument or object ID in a script MUST fail with the line, th
 - audit 2026-12-31T22:21:27.982425872Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2026-12-31T22:26:35.507103076Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=164 failing=41 passing=111
 - audit 2026-12-31T22:26:54.171697083Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2026-12-31T22:37:03.384264906Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=168 failing=0 passing=156
 
 ## Audit
 

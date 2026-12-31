@@ -231,8 +231,8 @@ func (p PreparedChanges) Previews() []ChangePreview {
 }
 
 // Save publishes the complete set only after the run and result checks pass.
-func (p PreparedChanges) Save(ctx context.Context) error {
-	if len(p.candidates) == 0 {
+func (p PreparedChanges) Save(ctx context.Context, pages ResultPages) error {
+	if len(p.candidates) == 0 && len(pages.Pages) == 0 {
 		return nil
 	}
 	tx, err := p.project.beginCatalogContext(ctx, catalogWrite)
@@ -243,6 +243,12 @@ func (p PreparedChanges) Save(ctx context.Context) error {
 		return ErrMissingCatalog
 	}
 	defer tx.close()
+	if err := tx.saveResultPages(ctx, pages); err != nil {
+		return err
+	}
+	if len(p.candidates) == 0 {
+		return tx.Commit()
+	}
 	if _, err := tx.ExecContext(ctx, savedChangesSchema); err != nil {
 		return err
 	}
