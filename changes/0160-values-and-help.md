@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: audit
+phase: impl
 run: 20261231T221455-f1ffe2f3951111cbc9446563
 ---
 
@@ -71,8 +71,8 @@ An unknown method, argument or object ID in a script MUST fail with the line, th
 - evals 2026-12-31T22:21:00.321205475Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=156 failing=41 passing=107
 - audit 2026-12-31T22:21:27.982425872Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2026-12-31T22:26:35.507103076Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=164 failing=41 passing=111
+- audit 2026-12-31T22:26:54.171697083Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
 ## Audit
 
-- CUE-401: "Full scripts, prompts, digests and samples appear only when a script asks for that value." — The eval checks that the running script’s source is absent and that explicitly supplied values survive reporting. It never asserts that default project results omit prompts, digests and samples.
-- CUE-405: "Objects that later changes add follow the same rule." — The eval compares summaries with reports only for the current value kinds. No assertion checks that comparison for later objects when available, such as scenes and their collection.
+No findings; checked CUE-399, CUE-400, CUE-401, CUE-402, CUE-403, CUE-404, CUE-405
