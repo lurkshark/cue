@@ -113,3 +113,17 @@ func (c *catalogTx) takeMark(take Take, name string) (*TakeMark, error) {
 	}
 	return &mark, err
 }
+
+func (c *catalogTx) confirmedDialogueMark(take Take, cue Cue) (*TakeMark, error) {
+	if cue.Kind != "dialogue" {
+		return nil, nil
+	}
+	mark, err := c.takeMark(take, cue.ID)
+	if err != nil {
+		return nil, err
+	}
+	if mark == nil || mark.Digest != take.Digest || mark.StartMS >= mark.EndMS {
+		return nil, nil
+	}
+	return mark, nil
+}

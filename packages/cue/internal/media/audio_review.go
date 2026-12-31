@@ -26,7 +26,7 @@ func (a Audio) WAVDigest(check func() error) (string, error) {
 }
 
 func (a Audio) Probe(check func() error) (ProbeResult, error) {
-	measurement, err := measurePCM(checkedReader{bytes.NewReader(a.pcm), check}, 2)
+	measurement, err := measurePCM(checkedReader{bytes.NewReader(a.pcm), check}, 2, nil)
 	if err != nil {
 		return ProbeResult{}, err
 	}

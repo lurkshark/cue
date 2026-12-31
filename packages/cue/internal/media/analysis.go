@@ -64,7 +64,7 @@ func (a *signalAnalyzer) measure(input io.Reader, pcmChannels int, measureTones 
 	channels := len(r.ChannelPeaks)
 	// Four envelope blocks form one spectrum. Cap their size for WAVs with
 	// unusually high sample rates, while measuring levels on every source frame.
-	hop := max(1, min(4096, int(rate*envelopeMS/1000)))
+	hop := envelopeFrames(rate)
 	frameSize := 2 * pcmChannels
 	pcm := make([]byte, hop*frameSize)
 	var tone toneAnalyzer
@@ -115,6 +115,10 @@ func (a *signalAnalyzer) measure(input io.Reader, pcmChannels int, measureTones 
 		r.RMS = math.Sqrt(monoEnergy / float64(end-start))
 	}
 	return nil
+}
+
+func envelopeFrames(rate int64) int {
+	return int(max(1, min(4096, rate*envelopeMS/1000)))
 }
 
 func (a *signalAnalyzer) span(start, end int64) AnalysisSpan {

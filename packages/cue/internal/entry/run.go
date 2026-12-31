@@ -768,6 +768,15 @@ func checkRecordings(p *project.Project, override, scene string) (any, *commandE
 	if err != nil {
 		return nil, projectError(err)
 	}
+	for _, job := range report.Jobs {
+		if pause := job.FinalPause; pause != nil {
+			request := listenRequest{
+				file: job.Take, projectOverride: p.RootPath(),
+				startMS: pause.ListenStartMS, endMS: pause.ListenEndMS, originMS: pause.ListenStartMS,
+			}
+			pause.ListenArgs = request.args()
+		}
+	}
 	var diagnostic *commandError
 	for _, job := range report.Jobs {
 		if job.Status != project.RecordingUsable {

@@ -14,9 +14,10 @@ type RecordingCheck struct {
 }
 
 type RecordingJob struct {
-	Job    string `json:"job"`
-	Status string `json:"status"`
-	Take   string `json:"take,omitempty"`
+	Job        string      `json:"job"`
+	Status     string      `json:"status"`
+	Take       string      `json:"take,omitempty"`
+	FinalPause *FinalPause `json:"final_pause,omitempty"`
 	RequestReuse
 }
 
@@ -44,28 +45,33 @@ func recordingJobs(scene Scene, strategy Strategy) ([]string, error) {
 }
 
 func (c *catalogTx) readyRecordingJobs(id string) ([]string, error) {
-	stored, err := c.scene(id)
-	if err != nil {
-		return nil, err
-	}
-	if stored.retired {
-		return nil, sceneProblem(ErrSceneRetired, stored.Ref, "restore the scene before working with its recording jobs")
-	}
-	if stored.Draft {
-		return nil, sceneProblem(ErrSceneDraft, stored.Ref, "finish adaptation and mark the scene ready first")
-	}
-	strategy, err := c.recordingStrategy()
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrBriefMissing
-	}
-	if err != nil {
-		return nil, err
-	}
-	scene, err := stored.document()
+	scene, strategy, err := c.readyRecordingScene(id)
 	if err != nil {
 		return nil, err
 	}
 	return recordingJobs(scene, strategy)
+}
+
+func (c *catalogTx) readyRecordingScene(id string) (Scene, Strategy, error) {
+	stored, err := c.scene(id)
+	if err != nil {
+		return Scene{}, Strategy{}, err
+	}
+	if stored.retired {
+		return Scene{}, Strategy{}, sceneProblem(ErrSceneRetired, stored.Ref, "restore the scene before working with its recording jobs")
+	}
+	if stored.Draft {
+		return Scene{}, Strategy{}, sceneProblem(ErrSceneDraft, stored.Ref, "finish adaptation and mark the scene ready first")
+	}
+	strategy, err := c.recordingStrategy()
+	if errors.Is(err, sql.ErrNoRows) {
+		return Scene{}, Strategy{}, ErrBriefMissing
+	}
+	if err != nil {
+		return Scene{}, Strategy{}, err
+	}
+	scene, err := stored.document()
+	return scene, strategy, err
 }
 
 func (c *catalogTx) rawSelections() (map[string]map[string]string, error) {
@@ -102,7 +108,11 @@ func (p *Project) CheckRecordings(id string) (Identity, RecordingCheck, error) {
 	if tx != nil {
 		defer tx.close()
 	}
-	jobs, err := tx.readyRecordingJobs(id)
+	scene, strategy, err := tx.readyRecordingScene(id)
+	if err != nil {
+		return Identity{}, RecordingCheck{}, err
+	}
+	jobs, err := recordingJobs(scene, strategy)
 	if err != nil {
 		return Identity{}, RecordingCheck{}, err
 	}
@@ -110,7 +120,7 @@ func (p *Project) CheckRecordings(id string) (Identity, RecordingCheck, error) {
 	if err != nil {
 		return Identity{}, RecordingCheck{}, err
 	}
-	strategy, selections, err := tx.recordingState()
+	selections, err := tx.rawSelections()
 	if err != nil {
 		return Identity{}, RecordingCheck{}, err
 	}
@@ -125,6 +135,11 @@ func (p *Project) CheckRecordings(id string) (Identity, RecordingCheck, error) {
 	}
 	report := RecordingCheck{Scene: ScenePrefix + id, Jobs: make([]RecordingJob, 0, len(jobs))}
 	integrity := make(map[string]string, len(jobs))
+	var pause *FinalPause
+	var lastSound Cue
+	if strategy.Layout == integratedLayout && selections[id][performanceJob] != "" {
+		pause, lastSound = closingPause(scene.Cues)
+	}
 	for _, job := range jobs {
 		entry := RecordingJob{Job: job, Status: recordingMissing}
 		selected := selections[id][job]
@@ -133,8 +148,10 @@ func (p *Project) CheckRecordings(id string) (Identity, RecordingCheck, error) {
 			if err != nil {
 				return Identity{}, RecordingCheck{}, err
 			}
-			entry.Take = take.Ref
-			entry.Status = p.originalIntegrity(take, integrity)
+			entry, err = p.checkSelectedRecording(tx, take, pause, lastSound, integrity)
+			if err != nil {
+				return Identity{}, RecordingCheck{}, err
+			}
 			report.Review, err = tx.appendSelectionCoverage(report.Review, take, strategy)
 			if err != nil {
 				return Identity{}, RecordingCheck{}, err
@@ -157,12 +174,21 @@ func (p *Project) checkOriginal(take Take) string {
 }
 
 func (p *Project) inspectOriginal(take Take, options CompileOptions) (string, error) {
+	return p.inspectOriginalEnding(take, options, nil)
+}
+
+func (p *Project) inspectOriginalEnding(take Take, options CompileOptions, ending *media.QuietEnding) (string, error) {
 	file, err := p.OpenTakeOriginal(take)
 	if err != nil {
 		return recordingBadHash, nil
 	}
 	defer file.Close()
-	facts, err := media.InspectChecked(file, take.Ref, options.Check)
+	var facts media.ProbeResult
+	if ending != nil {
+		facts, *ending, err = media.InspectEnding(file, take.Ref, options.Check)
+	} else {
+		facts, err = media.InspectChecked(file, take.Ref, options.Check)
+	}
 	if options.Check != nil {
 		if err := options.Check(); err != nil {
 			return "", err

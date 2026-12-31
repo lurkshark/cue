@@ -1070,6 +1070,24 @@ When `next` leads to the first program render, its `task` MUST say to add any sc
 ### CUE-353
 `cue help status` and `cue api project.status` MUST each give one `cue eval` example that returns the scenes that aren't recorded yet, the budget and the jobs whose charge is unsettled. It works as written in any project, returns empty lists when there is nothing to report, and its output doesn't grow with finished scenes or settled jobs.
 
+### CUE-354
+For a usable selected take, `check SCENE` MUST compare the pause that ends the scene with the sound left after the last audible event in the take. A scene ends in a pause if no dialogue or effect cue follows its last pause. Pauses in a row are added together, and `cue` names the first. Layered scenes, other scenes, and missing or damaged takes have no `final_pause`.
+
+### CUE-355
+The status MUST be `short` if less than half of the requested time is available, and `met` otherwise. A take whose last word is followed by 100 ms is `short` for a request of 3,000 ms, and one followed by 3,000 ms is `met`.
+
+### CUE-356
+A confirmed end of the last dialogue cue from `mark` MUST be used if that cue is the last sound in the scene, with `evidence` `mark`. Otherwise the end is measured from the quiet that runs to the end of the take, with `evidence` `measured`. A mark on another take or on changed audio isn't used.
+
+### CUE-357
+If there is no such mark and the take doesn't end in measurable quiet, the status MUST be `unclear`, with no `available_ms`. This covers background sound that hides the end of the speech, and a take that stops while something is still sounding. `check` never reports either as `short`.
+
+### CUE-358
+`listen_args` MUST play from before the last audible event to the real end of the take, or the last seconds of the take if the status is `unclear`. Playback adds no silence to the end.
+
+### CUE-359
+A short or unclear pause MUST NOT change the job's `status`, the exit code, `next_args`, readiness, an approval, an issue or listening coverage. The comparison describes the raw take. An edit or a program that adds silence doesn't change it.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -2087,3 +2105,7 @@ When `next` leads to the first program render, its `task` MUST say to add any sc
 - program-mix-help: program-mix-help: The JSON plan stays limited to gaps. One place for the rest of the mix keeps its preview, history and undo the same for every edit.
 
 - program-mix-help: program-mix-help: There is no compact mode for `status`. A script query returns only what the caller asks for, and a new mode would need its own rules for what to leave out.
+
+- final-pause: final-pause: The limit is half of the requested time because a generated performance doesn't time a pause exactly. The report gives both numbers, so a director can apply a stricter one.
+
+- final-pause: final-pause: A transcript isn't used as evidence. Its segment times are estimates, and a segment often runs past the last word.
