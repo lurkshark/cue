@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261231T001345-056fb27f4ecb30d2eb48f9d7
 ---
 
@@ -47,7 +47,11 @@ From issue #51. In a test, a sound placed 950 ms after the end of a two-scene pr
 The public evals in `packages/cue/evals/anchor_to_finish_test.go` failed on the pre-implementation code with `env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLED=0 GOPROXY=off GOSUMDB=off go test ./packages/cue/evals -run '^Test_CUE_34[2-6]_' -count=1`. CUE-342 and CUE-343 rejected valid finish placements. CUE-344 rejected an explicit start on a saved edit with an approved and reviewed delivery. CUE-345 rejected the valid control that resolves one frame after the program starts, after reporting the expected errors for invalid edits. CUE-346 found missing finish instructions in both help surfaces. A temporary Go overlay using supported start-relative timings passed the fixture checks for the overlap, gap, reorder, dry pin refresh, delivery history and rejected-edit cases.
 
 CUE-342 through CUE-345 can use the existing writable `packages/cue/internal/project/program_edit.go` and `packages/cue/internal/project/program.go` paths for validation, saved edit readback, dry pin checks and frame resolution. CUE-346 can use `packages/cue/internal/hosted/registry.go` and `packages/cue/internal/entry/workflow_help.go`. The public command entry point needs no stub.
+## Audit
+
+No findings; checked CUE-342, CUE-343, CUE-344, CUE-345, CUE-346
 ## Provenance
 
 - evals 2026-12-31T00:21:39.393728951Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1773 failing=7 passing=1766
+- audit 2026-12-31T00:22:01.891142846Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
