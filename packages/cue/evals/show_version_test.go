@@ -5,7 +5,6 @@ import (
 	"debug/buildinfo"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,21 +12,26 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/lurkshark/cue/packages/cue"
 )
 
-func Test_CUE_325_VersionFormsReturnTheSameObject(t *testing.T) {
-	t.Chdir(t.TempDir())
-	result := runOfflineVersionCommand(t, "version")
-	assertEquivalentWorkflowResults(t, result, runOfflineVersionCommand(t, "--version"))
-	var got struct {
-		Product, Version, Build, OS, Arch string
-	}
-	requireOK(t, json.Unmarshal(result.body, &got))
-	if got.Product != "lurkshark/cue" || strings.TrimSpace(got.Version) == "" || got.Build != "development" || got.OS != runtime.GOOS || got.Arch != runtime.GOARCH {
-		t.Errorf("a development invocation must identify the product, version and platform, got %s", result.body)
+func Test_CUE_325_VersionWorksWithoutAnAvailableProjectOrWritableDirectory(t *testing.T) {
+	outside, broken := t.TempDir(), t.TempDir()
+	initProject(t, broken)
+	marker := filepath.Join(broken, projectMarker)
+	requireOK(t, os.WriteFile(marker, []byte("{broken"), 0o400))
+	makeVersionDirReadOnly(t, filepath.Dir(marker))
+
+	for _, dir := range []string{outside, broken} {
+		t.Chdir(dir)
+		makeVersionDirReadOnly(t, dir)
+		before := snapshotTree(t, dir)
+		result := runCommand(t, "--version")
+		var got struct{ Product, Version, Build, OS, Arch string }
+		requireOK(t, json.Unmarshal(result.body, &got))
+		if result.status != 0 || got.Product != "lurkshark/cue" || strings.TrimSpace(got.Version) == "" || got.Build != "development" || got.OS != runtime.GOOS || got.Arch != runtime.GOARCH {
+			t.Errorf("a development invocation must identify the product, version, build and platform, got status %d and %s", result.status, result.body)
+		}
+		assertTree(t, dir, before)
 	}
 }
 
@@ -75,15 +79,13 @@ func Test_CUE_326_VersionComesFromTheBuiltExecutable(t *testing.T) {
 			}
 
 			for _, dir := range []string{outside, unrelated} {
-				word := runVersionExecutable(t, binary, dir, "version")
-				flag := runVersionExecutable(t, binary, dir, "--version")
-				assertEquivalentWorkflowResults(t, word, flag)
+				result := runVersionExecutable(t, binary, dir)
 				var got struct {
 					Product, Version, Build, Commit, OS, Arch string
 				}
-				requireOK(t, json.Unmarshal(word.body, &got))
-				if got.Product != "lurkshark/cue" || got.Version != version || got.Build != build || got.Commit != commit || got.OS != runtime.GOOS || got.Arch != runtime.GOARCH {
-					t.Errorf("from %q, want %s %s with commit %q for %s/%s, got %s", dir, build, version, commit, runtime.GOOS, runtime.GOARCH, word.body)
+				requireOK(t, json.Unmarshal(result.body, &got))
+				if result.status != 0 || got.Product != "lurkshark/cue" || got.Version != version || got.Build != build || got.Commit != commit || got.OS != runtime.GOOS || got.Arch != runtime.GOARCH {
+					t.Errorf("from %q, want %s %s with commit %q for %s/%s, got %s", dir, build, version, commit, runtime.GOOS, runtime.GOARCH, result.body)
 				}
 			}
 		})
@@ -104,69 +106,6 @@ func Test_CUE_326_VersionComesFromTheBuiltExecutable(t *testing.T) {
 	versionGit(t, source, "tag", "v0.9.10-rc.1")
 	checkBuild("prerelease tag", "true", "development", "v0.9.10-rc.1", versionGit(t, source, "rev-parse", "HEAD"))
 	checkBuild("unstamped build", "false", "development", "unknown", "")
-}
-
-func Test_CUE_327_VersionWorksWithoutProjectCredentialsNetworkOrWrites(t *testing.T) {
-	outside, broken := t.TempDir(), t.TempDir()
-	marker := filepath.Join(broken, projectMarker)
-	requireOK(t, os.MkdirAll(filepath.Dir(marker), 0o700))
-	requireOK(t, os.WriteFile(marker, []byte("{broken"), 0o400))
-
-	for _, caller := range []struct{ name, dir, nextError string }{
-		{"outside project", outside, "NO_PROJECT"},
-		{"broken project", broken, "INVALID_PROJECT"},
-	} {
-		t.Run(caller.name, func(t *testing.T) {
-			t.Chdir(caller.dir)
-			assertFailure(t, caller.nextError, "next")
-			if caller.dir == broken {
-				makeVersionDirReadOnly(t, filepath.Dir(marker))
-			}
-			makeVersionDirReadOnly(t, caller.dir)
-			before := snapshotTree(t, caller.dir)
-			assertEquivalentWorkflowResults(t, runOfflineVersionCommand(t, "version"), runOfflineVersionCommand(t, "--version"))
-			for _, form := range []string{"version", "--version"} {
-				for _, extra := range [][]string{{"unexpected"}, {"--extra"}, {"unexpected", "--help"}} {
-					args := append([]string{form}, extra...)
-					result := runOfflineVersionCommand(t, args...)
-					if result.status == 0 || result.Error.Code != "USAGE" {
-						t.Errorf("cue %q must fail with USAGE, got status %d and %s", args, result.status, result.body)
-					}
-				}
-			}
-			assertTree(t, caller.dir, before)
-		})
-	}
-}
-
-func Test_CUE_328_HelpExplainsHowToIdentifyTheInstalledCue(t *testing.T) {
-	t.Chdir(t.TempDir())
-	root := runCommand(t, "--help")
-	var help struct{ Topics []string }
-	requireOK(t, json.Unmarshal(root.body, &help))
-	if root.status != 0 || !slices.Contains(help.Topics, "version") {
-		t.Error("root help must list the version topic")
-	}
-	topic := runCommand(t, "help", "version")
-	assertEquivalentWorkflowResults(t, topic, runCommand(t, "version", "--help"))
-	for _, pattern := range []string{
-		`(?i)\b(?:command\s+-v|type(?:\s+-[a-z]+)?|which|where(?:\.exe)?|Get-Command)\s+cue\b`,
-		`(?i)\bproduct\b[^.]*\bCUE (?:configuration )?language\b|\bCUE (?:configuration )?language\b[^.]*\bproduct\b`,
-		`(?i)\b(?:does\s+not|doesn['’]t|cannot|can['’]t|will\s+not|never|no|without)\b[^.]*\b(?:newer|latest|updates?|up.to.date)\b`,
-	} {
-		assertWorkflowGuidance(t, topic.body, pattern)
-	}
-}
-
-func runOfflineVersionCommand(t *testing.T, args ...string) commandResult {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	transport := priceTransport(func(req *http.Request) (*http.Response, error) {
-		t.Errorf("cue %q attempted a network request to %s", args, req.URL.Redacted())
-		return nil, errors.New("offline version eval")
-	})
-	status := cue.RunWith(args, strings.NewReader(""), &stdout, &stderr, func(string) string { return "" }, time.Now, transport)
-	return decodePlaybackResult(t, status, stdout.Bytes(), stderr.Bytes())
 }
 
 func makeVersionDirReadOnly(t *testing.T, dir string) {
@@ -203,10 +142,10 @@ func buildVersionExecutable(t *testing.T, source, vcs string) string {
 	return binary
 }
 
-func runVersionExecutable(t *testing.T, binary, dir, form string) commandResult {
+func runVersionExecutable(t *testing.T, binary, dir string) commandResult {
 	t.Helper()
 	var stderr bytes.Buffer
-	cmd := exec.CommandContext(t.Context(), binary, form)
+	cmd := exec.CommandContext(t.Context(), binary, "--version")
 	cmd.Dir = dir
 	cmd.Env = append(versionFixtureEnv(), "HTTP_PROXY=http://127.0.0.1:0", "HTTPS_PROXY=http://127.0.0.1:0", "NO_PROXY=")
 	cmd.Stderr = &stderr
@@ -218,7 +157,7 @@ func runVersionExecutable(t *testing.T, binary, dir, form string) commandResult 
 	} else {
 		requireOK(t, err)
 	}
-	return decodePlaybackResult(t, status, stdout, stderr.Bytes())
+	return decodeCommand(t, status, stdout, stderr.Bytes())
 }
 
 func versionFixtureEnv() []string {

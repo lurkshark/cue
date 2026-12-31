@@ -6,7 +6,7 @@ already_satisfied:
     - CUE-215
     - CUE-325
     - CUE-326
-    - new:new-project
+    - CUE-382
 bases:
     CUE-001: ee73ab34
     CUE-002: 5b9168c2
@@ -390,6 +390,8 @@ bases:
     CUE-380: e5422622
     CUE-381: 6a2f09d8
 module: cue
+phase: audit
+run: 20261231T210857-b8ab551b4bf45287b274e8ca
 ---
 
 ## Motivation
@@ -404,10 +406,10 @@ Cue is replacing its whole interface. Section 13 of cue-design.md says to delete
 
 ## Added
 
-### new:new-project
+### CUE-382
 In a new project, `cue next` MUST return the `project` and `revision` that `cue init` returned, and say that the project needs a story. It returns the same answer each time and changes nothing.
 
-### new:unknown-command
+### CUE-383
 A name that isn't a command MUST fail with `USAGE` and list the commands that work. A command from an earlier release gets the same answer as any other unknown name.
 
 ## Modified
@@ -1837,3 +1839,11 @@ Between this change and the end of the queue, `cue` can't produce a drama. That 
 Delete all files in `evals` except those that test what remains, and drop their helpers. Keep the engine under `internal/project` and `internal/media` that later changes build on, even where nothing calls it yet. Delete `internal/entry`, `internal/hosted` and the engine code that serves only saved copies, the shared recovery store, catalog upgrades, line plans and layered draft files.
 
 Some files to delete share code with parts that stay. `api.go` keeps its two functions and calls a new, small command package. Move `withCatalogSnapshot` out of `catalog_version.go` and `visitCatalogOriginals` out of `save_evidence.go` before deleting those files. Keep `media_store.go`, which is the ordinary media store. `program.go` and `mix.go` use types from the `layered_*.go` files, so keep the layered mix calculation and delete only its draft format.
+
+Fail-first verification used `CGO_ENABLED=0` with provider keys unset. The baseline advertises removed commands in `help` (CUE-018), accepts or misdiagnoses unsupported project and catalog formats (CUE-224), and omits the available commands from unknown-command diagnostics (CUE-383). The catalog lock evals use an exclusive SQLite lock and passed on the baseline, including the 20-second timeout and retry hint (CUE-215).
+
+The public functions keep their signatures. They call the disposable `internal/command/run.go` forwarding stub during eval verification. Implementation can replace the stub when it removes the old command package.
+## Provenance
+
+- evals 2026-12-31T21:15:29.832260992Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=49 failing=22 passing=27
+
