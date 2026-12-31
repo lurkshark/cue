@@ -21,6 +21,9 @@ func closingPause(cues []Cue) (*FinalPause, Cue) {
 	var pause *FinalPause
 	for i := len(cues) - 1; i >= 0; i-- {
 		cue := cues[i]
+		if cue.Kind == "music" {
+			continue
+		}
 		if cue.Kind != "pause" {
 			return pause, cue
 		}
