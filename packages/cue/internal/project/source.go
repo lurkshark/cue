@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/lurkshark/cue/packages/store"
 )
 
 const (
@@ -189,13 +191,13 @@ func (p *Project) openCatalog(ctx context.Context, access catalogMode) (*sql.DB,
 		}
 		busyTimeout = min(busyTimeout, (remaining + time.Millisecond - 1).Milliseconds())
 	}
-	query := fmt.Sprintf("mode=%s&_pragma=busy_timeout(%d)&_pragma=foreign_keys(1)", mode, busyTimeout)
+	query := fmt.Sprintf("mode=%s&_pragma=busy_timeout(%d)&_pragma=foreign_keys(%t)", mode, busyTimeout, access != catalogUpgrade)
 	switch access {
-	case catalogWrite, catalogCreate:
+	case catalogWrite, catalogCreate, catalogUpgrade:
 		query += "&_txlock=immediate"
 	case catalogProbe:
 		query += "&readonly_shm=1"
-		file, err := p.metadata.Open(catalogName)
+		file, err := store.OpenFile(p.metadata, catalogName)
 		if err != nil {
 			return nil, err
 		}

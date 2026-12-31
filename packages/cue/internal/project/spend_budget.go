@@ -9,7 +9,15 @@ var (
 	ErrSpendAmount     = errors.New("amount must be a nonnegative integer in USD micros")
 	ErrJobMissing      = errors.New("provider job was not found in this project")
 	ErrUnreservedSpend = errors.New("the project has unsettled provider costs without holds")
+	ErrArchivedJob     = errors.New("a saved role audition job is historical")
 )
+
+func (attempt SpendAttempt) ArchivedJobError() error {
+	if !attempt.Archived {
+		return nil
+	}
+	return sceneProblem(ErrArchivedJob, attempt.Ref, "manage the live job in the project that ordered it")
+}
 
 const spendLedgerSchema = `
 CREATE TABLE IF NOT EXISTS spend_budget (
@@ -101,14 +109,19 @@ func (tx *catalogTx) spendBudget() (SpendBudget, error) {
 	if tx == nil || !tx.hasSpendLedger {
 		return budget, nil
 	}
-	err := tx.QueryRow(`SELECT
+	err := tx.QueryRow(`WITH attempts AS (
+		SELECT a.*, NOT EXISTS (
+			SELECT 1 FROM role_auditions r WHERE r.job_ref = a.ref AND r.archived
+		) AS live FROM spend_attempts a WHERE a.project_id = ?
+	)
+	SELECT
 		COALESCE((SELECT limit_micros FROM spend_budget WHERE project_id = ?), 0),
 		COALESCE(SUM(charge_micros), 0),
-		COALESCE(SUM(hold_micros) FILTER (WHERE charge_micros IS NULL), 0),
-		COUNT(*) FILTER (WHERE charge_micros IS NULL AND hold_micros IS NULL),
-		COUNT(*) FILTER (WHERE charge_micros IS NULL),
+		COALESCE(SUM(hold_micros) FILTER (WHERE live AND charge_micros IS NULL), 0),
+		COUNT(*) FILTER (WHERE live AND charge_micros IS NULL AND hold_micros IS NULL),
+		COUNT(*) FILTER (WHERE live AND charge_micros IS NULL),
 		COALESCE(SUM(MAX(0, charge_micros - COALESCE(hold_micros, 0))), 0)
-		FROM spend_attempts WHERE project_id = ?`, tx.projectID, tx.projectID).
+		FROM attempts`, tx.projectID, tx.projectID).
 		Scan(&budget.LimitMicros, &budget.ConfirmedMicros, &budget.HeldMicros, &budget.UnreservedUnknowns, &budget.Pending, &budget.OverrunMicros)
 	if err != nil {
 		return SpendBudget{}, err
@@ -142,12 +155,14 @@ type SpendAttempt struct {
 	FailureReason  string  `json:"failure_reason,omitempty"`
 	FailureCode    string  `json:"failure_code,omitempty"`
 	HTTPStatus     *int    `json:"http_status,omitempty"`
+	Archived       bool    `json:"archived,omitempty"`
 }
 
 func (tx *catalogTx) spendAttemptQuery() string {
 	const fields = `SELECT a.ref, a.quote_id, a.grant_id, a.hold_micros, a.charge_micros, `
+	const archived = `EXISTS (SELECT 1 FROM role_auditions r WHERE r.job_ref = a.ref AND r.archived)`
 	if !tx.hasSpendSubmissions {
-		return fields + `'reserved', '', '', '', NULL, '', NULL, '', '', NULL, '', 0 FROM spend_attempts a`
+		return fields + `'reserved', '', '', '', NULL, '', NULL, '', '', NULL, '', 0, ` + archived + ` FROM spend_attempts a`
 	}
 	const submission = `COALESCE(s.job, ''), COALESCE(s.request_digest, ''),
 		COALESCE(s.provider, ''), s.estimate_micros, COALESCE(s.take, ''), s.generation_id, `
@@ -159,14 +174,14 @@ func (tx *catalogTx) spendAttemptQuery() string {
 		requestID = `COALESCE(q.request_id, '')`
 	}
 	if !tx.hasSpendDelivery {
-		return fields + `COALESCE(s.status, 'reserved'), ` + submission + `'', '', NULL, '', 0` + attempts
+		return fields + `COALESCE(s.status, 'reserved'), ` + submission + `'', '', NULL, '', 0, ` + archived + attempts
 	}
 	unusable := "0"
 	if tx.hasUnusableCosts {
 		unusable = `EXISTS (SELECT 1 FROM spend_unusable_costs u WHERE u.ref=a.ref AND u.generation_id=s.generation_id)`
 	}
 	return fields + `CASE ` + queueStatus + `WHEN s.status = 'reserved' AND f.ref IS NOT NULL THEN 'uncertain'
-		ELSE COALESCE(s.status, 'reserved') END, ` + submission + `COALESCE(f.failure_code, ''), COALESCE(f.failure_reason, ''), f.http_status, ` + requestID + ", " + unusable +
+		ELSE COALESCE(s.status, 'reserved') END, ` + submission + `COALESCE(f.failure_code, ''), COALESCE(f.failure_reason, ''), f.http_status, ` + requestID + ", " + unusable + ", " + archived +
 		attempts + ` LEFT JOIN spend_submission_failures f ON f.ref = s.ref`
 }
 
@@ -257,7 +272,7 @@ func scanSpendAttempt(row interface{ Scan(...any) error }) (SpendAttempt, error)
 	var attempt SpendAttempt
 	err := row.Scan(&attempt.Ref, &attempt.Quote, &attempt.Grant, &attempt.HoldMicros, &attempt.ChargeMicros,
 		&attempt.Status, &attempt.Job, &attempt.RequestDigest, &attempt.Provider, &attempt.EstimateMicros, &attempt.Take, &attempt.GenerationID,
-		&attempt.FailureCode, &attempt.FailureReason, &attempt.HTTPStatus, &attempt.RequestID, &attempt.NoUsableCost)
+		&attempt.FailureCode, &attempt.FailureReason, &attempt.HTTPStatus, &attempt.RequestID, &attempt.NoUsableCost, &attempt.Archived)
 	if err == nil && attempt.ChargeMicros != nil {
 		overrun := *attempt.ChargeMicros
 		if attempt.HoldMicros != nil {

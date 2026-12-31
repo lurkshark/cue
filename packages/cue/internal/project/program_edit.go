@@ -21,6 +21,15 @@ var (
 	ErrProgramEditMissing        = errors.New("program edit was not found")
 )
 
+// ProgramPlacementError identifies invalid placements on the program timeline.
+type ProgramPlacementError struct{ error }
+
+func (e *ProgramPlacementError) Unwrap() error { return e.error }
+
+func invalidProgramPlacement(id, detail string) error {
+	return &ProgramPlacementError{InvalidPlacement(id, detail)}
+}
+
 const programEditHistorySchema = `CREATE TABLE IF NOT EXISTS program_edit_history (
 	position INTEGER PRIMARY KEY,
 	id TEXT NOT NULL UNIQUE,
@@ -47,6 +56,16 @@ type ProgramPlan struct {
 	DryPins     map[string]string   `json:"dry_pins"`
 	Transitions []programTransition `json:"transitions"`
 	Placements  []programPlacement  `json:"placements"`
+}
+
+func (plan ProgramPlan) chapterGapMS(id string, first bool) int64 {
+	if gap, overridden := plan.GapBeforeMS[id]; overridden {
+		return gap
+	}
+	if first {
+		return 0
+	}
+	return plan.GapMS
 }
 
 func ReadProgramPlan(path string) (ProgramPlan, error) {
@@ -204,11 +223,7 @@ func (v *Inspection) programScenes(plan ProgramPlan) ([]programScene, error) {
 		if chapter.overlap != 0 {
 			continue
 		}
-		ms, overridden := plan.GapBeforeMS[chapter.id]
-		if !overridden && i != 0 {
-			ms = plan.GapMS
-		}
-		gap := media.FrameAtMS(ms, media.StereoRate)
+		gap := media.FrameAtMS(plan.chapterGapMS(chapter.id, i == 0), media.StereoRate)
 		gapFrames, err = advanceProgram(gapFrames, gap)
 		if err != nil {
 			return nil, err
@@ -251,6 +266,7 @@ type programPlacement struct {
 	SoundID     string          `json:"sound_id"`
 	AtMS        *int64          `json:"at_ms,omitempty"`
 	Chapter     *string         `json:"chapter,omitempty"`
+	Anchor      *string         `json:"anchor,omitempty"`
 	OffsetMS    *int64          `json:"offset_ms,omitempty"`
 	TrimStartMS int64           `json:"trim_start_ms,omitempty"`
 	TrimEndMS   int64           `json:"trim_end_ms,omitempty"`
@@ -314,34 +330,43 @@ func parseProgramEdit(body []byte) (ProgramPlan, error) {
 		var p programPlacement
 		_ = json.Unmarshal(raw, &p)
 		if err := decodeMixFields(raw, map[string]any{
-			"id": &p.ID, "sound_id": &p.SoundID, "at_ms": &p.AtMS, "chapter": &p.Chapter, "offset_ms": &p.OffsetMS,
+			"id": &p.ID, "sound_id": &p.SoundID, "at_ms": &p.AtMS, "chapter": &p.Chapter, "anchor": &p.Anchor, "offset_ms": &p.OffsetMS,
 			"trim_start_ms": &p.TrimStartMS, "trim_end_ms": &p.TrimEndMS, "fade_in_ms": &p.FadeInMS, "fade_out_ms": &p.FadeOutMS,
 			"gain_db": &p.GainDB, "pan": &p.Pan, "acoustics": &p.Acoustics,
 		}); err != nil {
-			return plan, InvalidPlacement(p.ID, err.Error())
+			return plan, invalidProgramPlacement(p.ID, err.Error())
 		}
 		if !catalogID.MatchString(p.ID) || seen[p.ID] || !catalogID.MatchString(p.SoundID) {
-			return plan, InvalidPlacement(p.ID, "use a unique bare placement ID and a bare sound ID")
+			return plan, invalidProgramPlacement(p.ID, "use a unique bare placement ID and a bare sound ID")
 		}
 		switch {
-		case p.AtMS != nil && (p.Chapter != nil || p.OffsetMS != nil || *p.AtMS < 0),
+		case p.AtMS != nil && (p.Chapter != nil || p.Anchor != nil || p.OffsetMS != nil || *p.AtMS < 0),
 			p.AtMS == nil && (p.Chapter == nil || *p.Chapter == "" || p.OffsetMS == nil):
-			return plan, InvalidPlacement(p.ID, "supply a nonnegative at_ms or a chapter with a signed offset_ms")
+			return plan, invalidProgramPlacement(p.ID, "supply a nonnegative at_ms or a chapter with a signed offset_ms and optional anchor")
+		}
+		if p.Anchor != nil {
+			switch *p.Anchor {
+			case "start":
+				p.Anchor = nil // Preserve the saved form of start-relative placements.
+			case "finish":
+			default:
+				return plan, invalidProgramPlacement(p.ID, `use "start" or "finish" for anchor`)
+			}
 		}
 		if p.Acoustics != nil {
 			a, err := DecodeAcoustics(p.Acoustics)
 			if err != nil {
-				return plan, InvalidPlacement(p.ID, err.Error())
+				return plan, invalidProgramPlacement(p.ID, err.Error())
 			}
 			// Canonicalize nested dictionary key order for stable edit comparisons.
 			var fields map[string]json.RawMessage
 			if err := json.Unmarshal(p.Acoustics, &fields); err != nil {
-				return plan, InvalidPlacement(p.ID, err.Error())
+				return plan, invalidProgramPlacement(p.ID, err.Error())
 			}
 			if len(a.Reflections) != 0 {
 				var taps []map[string]json.RawMessage
 				if err := json.Unmarshal(fields["reflections"], &taps); err != nil {
-					return plan, InvalidPlacement(p.ID, err.Error())
+					return plan, invalidProgramPlacement(p.ID, err.Error())
 				}
 				fields["reflections"], err = json.Marshal(taps)
 				if err != nil {
@@ -683,7 +708,7 @@ func (p programPlacement) resolve(v *Inspection, start int64) (Placement, error)
 	if p.Acoustics != nil {
 		acoustics, err = DecodeAcoustics(p.Acoustics)
 		if err != nil {
-			return Placement{}, InvalidPlacement(p.ID, err.Error())
+			return Placement{}, invalidProgramPlacement(p.ID, err.Error())
 		}
 	}
 	anchor := "timeline"
@@ -695,7 +720,11 @@ func (p programPlacement) resolve(v *Inspection, start int64) (Placement, error)
 		TrimStartMS:   p.TrimStartMS, TrimEndMS: p.TrimEndMS,
 		Treatment: media.Treatment{FadeInMS: p.FadeInMS, FadeOutMS: p.FadeOutMS, GainDB: p.GainDB, Pan: p.Pan, Acoustics: acoustics},
 	}
-	return resolvePlacementSound(item, sound, p.SoundID)
+	resolved, err := resolvePlacementSound(item, sound, p.SoundID)
+	if errors.Is(err, ErrInvalidPlacement) {
+		return Placement{}, &ProgramPlacementError{err}
+	}
+	return resolved, err
 }
 
 func (v *Inspection) unresolvedProgramOverrides() ([]unresolvedProgramOverride, error) {

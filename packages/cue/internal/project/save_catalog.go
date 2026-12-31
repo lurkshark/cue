@@ -9,13 +9,14 @@ import (
 	"slices"
 )
 
-// Only these production tables are portable. Live spending authority,
-// provider queue state, caches, and the parent's other copies stay local.
+// Only these production tables are portable. Role job history is copied
+// separately. Spending authority, caches, and the parent's other copies stay local.
 var savedCatalogTables = []string{
 	"sources", "content_revisions", "brief", "brief_replacements", "strategy_changes", "strategy_definitions",
 	"voices", "voice_listening_samples", "voice_generation_events",
 	"scenes", "scene_book", "scene_documents", "scene_membership", "pronunciations", "pronunciation_notes",
 	"recording_takes", "recording_receipts", "provider_recording_takes", "raw_recordings", "recording_switches", "performance_names", "performance_edit_names",
+	"role_auditions",
 	"transcript_alignments", "take_marks",
 	"review_decisions", "review_observations", "review_issues", "issue_resolutions", "issue_outcome_events", "issue_regenerations",
 	"run_receipts", "retained_auditions", "performance_edits", "performance_repair_links",
@@ -105,5 +106,26 @@ func (p *Project) copySaveCatalog(ctx context.Context, child *Project) error {
 	if err := catalog.installCatalogSchema(); err != nil {
 		return fmt.Errorf("initialize saved catalog: %w", err)
 	}
+	if err := catalog.copyRoleSpend(p.ID(), child.ID()); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+func (tx *catalogTx) copyRoleSpend(parent, child string) error {
+	if _, err := tx.Exec(`INSERT INTO spend_attempts (position, ref, project_id, quote_id, grant_id, hold_micros, charge_micros)
+		SELECT a.position, a.ref, ?, a.quote_id, a.grant_id, a.hold_micros, a.charge_micros
+		FROM parent_copy.spend_attempts a JOIN main.role_auditions r ON r.job_ref = a.ref
+		WHERE a.project_id = ? ORDER BY a.position`, child, parent); err != nil {
+		return err
+	}
+	for _, table := range []string{"spend_submissions", "spend_submission_failures", "spend_fal_queue",
+		"spend_manual_charges", "spend_unusable_costs"} {
+		if _, err := tx.Exec(`INSERT INTO main.` + table + ` SELECT evidence.* FROM parent_copy.` + table + ` evidence
+			WHERE evidence.ref IN (SELECT ref FROM main.spend_attempts)`); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(`UPDATE role_auditions SET archived = 1`)
+	return err
 }

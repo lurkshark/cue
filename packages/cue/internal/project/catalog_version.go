@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/lurkshark/cue/packages/store"
@@ -15,7 +16,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-const catalogVersion = 4
+const catalogVersion = 6
 
 var (
 	ErrCatalogTooNew   = errors.New("project catalog is too new")
@@ -76,14 +77,28 @@ func (p *Project) probeCatalogVersion(ctx context.Context) (version int, found b
 // Let SQLite examine a private snapshot before allowing it to touch the real
 // journal or WAL. In particular, recovery must not rewrite a newer catalog.
 func (p *Project) probeCatalogSnapshot(ctx context.Context) (int, error) {
+	var version int
+	err := p.withCatalogSnapshot(func(snapshot *Project) error {
+		db, err := snapshot.openCatalog(ctx, catalogRead)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		version, err = readCatalogVersion(db.QueryRowContext(ctx, `PRAGMA user_version`))
+		return err
+	})
+	return version, err
+}
+
+func (p *Project) withCatalogSnapshot(read func(*Project) error) error {
 	dir, err := os.MkdirTemp("", "cue-catalog-")
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer os.RemoveAll(dir)
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer root.Close()
 	files := []string{catalogName, catalogName + "-journal", catalogName + "-wal"}
@@ -94,7 +109,7 @@ func (p *Project) probeCatalogSnapshot(ctx context.Context) (int, error) {
 			continue
 		}
 		if err != nil {
-			return 0, err
+			return err
 		}
 		stats[i], err = file.Stat()
 		if err == nil {
@@ -107,7 +122,7 @@ func (p *Project) probeCatalogSnapshot(ctx context.Context) (int, error) {
 		}
 		file.Close()
 		if err != nil {
-			return 0, err
+			return err
 		}
 	}
 	for i, name := range files {
@@ -118,20 +133,14 @@ func (p *Project) probeCatalogSnapshot(ctx context.Context) (int, error) {
 		}
 		if before == nil || err != nil || !os.SameFile(before, after) ||
 			before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
-			return 0, errCatalogChanged
+			return errCatalogChanged
 		}
 	}
-	snapshot := Project{metadata: root}
-	db, err := snapshot.openCatalog(ctx, catalogRead)
-	if err != nil {
-		return 0, err
-	}
-	defer db.Close()
-	return readCatalogVersion(db.QueryRowContext(ctx, `PRAGMA user_version`))
+	return read(&Project{initial: p.initial, metadata: root})
 }
 
 func (p *Project) upgradeCatalog(ctx context.Context) error {
-	c, err := p.beginCatalogTx(ctx, catalogWrite)
+	c, err := p.beginCatalogTx(ctx, catalogUpgrade)
 	if c == nil || err != nil {
 		return err
 	}
@@ -166,6 +175,7 @@ func (c *catalogTx) installCatalogSchema() error {
 		issueOutcomeSchema, regenerationSchema, regenerationGrantSchema, runReceiptsSchema,
 		editSchema, proposalSchema, proposalReceiptsSchema, soundSchema, placementMixSchema, takeMarkSchema,
 		recipeSchema, recordingQuoteSchema, pronunciationNoteSchema, retainedAuditionSchema,
+		roleAuditionSchema,
 		mixArtifactSchema, programRenderSchema, programEditHistorySchema, programRepairSchema, deliverySchema, storageMembersSchema,
 		spendLedgerSchema, externalChargeSchema, spendSubmissionSchema, spendDeliverySchema, spendFalQueueSchema,
 		providerRecordingSchema, manualChargeSchema, unusableCostSchema, recordedDeliverySchema,
@@ -180,6 +190,16 @@ func (c *catalogTx) installCatalogSchema() error {
 	}
 	if !hasReason {
 		if _, err := c.Exec(`ALTER TABLE spend_submission_failures ADD COLUMN failure_reason TEXT`); err != nil {
+			return err
+		}
+	}
+	var hasWithdrawalReason bool
+	if err := c.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('review_observations') WHERE name = 'withdrawn_reason')`).
+		Scan(&hasWithdrawalReason); err != nil {
+		return err
+	}
+	if !hasWithdrawalReason {
+		if _, err := c.Exec(`ALTER TABLE review_observations ADD COLUMN withdrawn_reason TEXT`); err != nil {
 			return err
 		}
 	}
@@ -205,6 +225,39 @@ func (c *catalogTx) installCatalogSchema() error {
 			}
 		}
 	}
+	if err := c.allowScenelessTakes(); err != nil {
+		return err
+	}
 	_, err := c.ExecContext(c.ctx, fmt.Sprintf("PRAGMA user_version = %d", catalogVersion))
 	return err
+}
+
+func (c *catalogTx) allowScenelessTakes() error {
+	var sceneRequired bool
+	if err := c.QueryRow(`SELECT "notnull" FROM pragma_table_info('recording_takes') WHERE name = 'scene_id'`).
+		Scan(&sceneRequired); err != nil || !sceneRequired {
+		return err
+	}
+	// Rebuild the table under the schema writer with foreign keys disabled.
+	// Keeping the original name preserves incoming references from take evidence.
+	schema := strings.Replace(recordingTakeSchema, "recording_takes", "recording_takes_v6", 1)
+	if _, err := c.Exec(schema + `
+		INSERT INTO recording_takes_v6
+			(rowid, id, scene_id, job, revision, source_path, format, digest, sample_rate,
+			 channels, frames, duration_ms, peak, downmixed_peak, start_trim_frames, end_trim_frames)
+		SELECT rowid, id, scene_id, job, revision, source_path, format, digest, sample_rate,
+			channels, frames, duration_ms, peak, downmixed_peak, start_trim_frames, end_trim_frames
+		FROM recording_takes ORDER BY rowid;
+		DROP TABLE recording_takes;
+		ALTER TABLE recording_takes_v6 RENAME TO recording_takes;`); err != nil {
+		return err
+	}
+	var invalid bool
+	if err := c.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)`).Scan(&invalid); err != nil {
+		return err
+	}
+	if invalid {
+		return errors.New("take catalog migration found invalid foreign keys")
+	}
+	return nil
 }

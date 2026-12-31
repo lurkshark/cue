@@ -242,20 +242,25 @@ func (t *programTimeline) addChapter(chapter ProgramChapter, overlap int64) {
 }
 
 func (v *Inspection) resolveProgramPlacements(plan ProgramPlan, timeline *programTimeline, priorClock bool) error {
-	starts := make(map[string]int64, len(timeline.chapters))
-	for _, chapter := range timeline.chapters {
-		starts[strings.TrimPrefix(chapter.Scene, ScenePrefix)] = chapter.StartFrame
+	chapters := make(map[string]*ProgramChapter, len(timeline.chapters))
+	for i := range timeline.chapters {
+		chapter := &timeline.chapters[i]
+		chapters[strings.TrimPrefix(chapter.Scene, ScenePrefix)] = chapter
 	}
 	for _, p := range plan.Placements {
 		var start int64
 		if p.AtMS != nil {
 			start = media.FrameAtMS(*p.AtMS, media.StereoRate)
 		} else {
-			start = starts[*p.Chapter]
+			chapter := chapters[*p.Chapter]
+			start = chapter.StartFrame
+			if p.Anchor != nil && *p.Anchor == "finish" {
+				start = chapter.EndFrame
+			}
 			if p.OffsetMS != nil {
 				const maxMS = media.MaxStereoWAVFrames / (media.StereoRate / 1000)
 				if *p.OffsetMS > maxMS || *p.OffsetMS < -maxMS {
-					return InvalidPlacement(p.ID, "resolve the offset within the program WAV clock")
+					return invalidProgramPlacement(p.ID, "resolve the offset within the program WAV clock")
 				}
 				start += *p.OffsetMS * (media.StereoRate / 1000)
 			}

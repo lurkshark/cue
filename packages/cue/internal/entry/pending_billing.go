@@ -46,7 +46,7 @@ func syncPendingCommand(override string, args []string, getenv func(string) stri
 	}
 	var pending []string
 	for _, job := range jobs {
-		if job.ChargeMicros == nil && job.BillingGenerationID() != "" {
+		if !job.Archived && job.ChargeMicros == nil && job.BillingGenerationID() != "" {
 			pending = append(pending, job.Ref)
 		}
 	}
@@ -65,6 +65,9 @@ func syncPendingCommand(override string, args []string, getenv func(string) stri
 		Skipped:       []cliargs.BillingJob{}, Outstanding: []outstandingBillingJob{},
 	}
 	for _, job := range cliargs.BillingJobs(p.RootPath(), jobs) {
+		if job.Archived {
+			continue
+		}
 		outcome := outcomes[job.Ref]
 		switch {
 		case outcome.settled:

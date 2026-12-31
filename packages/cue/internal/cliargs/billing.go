@@ -8,7 +8,7 @@ type BillingJob struct {
 }
 
 func BillingNextArgs(root string, job project.SpendAttempt) []string {
-	if job.ChargeMicros != nil {
+	if job.Archived || job.ChargeMicros != nil {
 		return nil
 	}
 	var args []string

@@ -61,7 +61,9 @@ func programCommand(p *project.Project, override string, args []string, check bo
 	if len(paths) == 1 {
 		explicit, err := project.ReadProgramPlan(paths[0])
 		if err != nil {
-			return nil, projectCommandError(err)
+			diagnostic := projectCommandError(err)
+			diagnostic.Hint = "A JSON program plan accepts only gap_ms and gap_before_ms. For scene levels, fades, music, and other mix edits, see cue help assemble."
+			return nil, diagnostic
 		}
 		plan = &explicit
 	}

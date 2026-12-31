@@ -12,16 +12,40 @@ import (
 
 const registerRecipeUsage = "cue [--project DIR] register @project/NAME"
 
+type recipeListResult struct {
+	*project.Identity
+	Recipes  []project.RecipeSummary `json:"recipes"`
+	Builtin  []project.RecipeSummary `json:"builtin"`
+	Guidance string                  `json:"guidance,omitempty"`
+}
+
+type libraryListResult struct {
+	*project.Identity
+	Libraries []project.RecipeSummary `json:"libraries"`
+	Guidance  string                  `json:"guidance,omitempty"`
+}
+
 func recipeCommand(override, action, ref string, limits hosted.Limits) (any, *commandError) {
 	p, diagnostic := resolveProject(override)
-	if diagnostic != nil {
+	allowProjectless := override == "" && (action == "recipes" || action == "libraries")
+	if diagnostic != nil && (!allowProjectless || diagnostic.Code != "NO_PROJECT") {
 		return nil, diagnostic
 	}
-	defer p.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(limits.TimeMS)*time.Millisecond)
 	defer cancel()
 	deadline, _ := ctx.Deadline()
+
+	if p == nil {
+		if action == "recipes" {
+			return listRecipes(nil, deadline)
+		}
+		return libraryListResult{
+			Libraries: []project.RecipeSummary{},
+			Guidance:  "Libraries belong to a project. Run cue --project DIR api libraries, replacing DIR with the project root.",
+		}, nil
+	}
+	defer p.Close()
 
 	if action == "register" {
 		if !strings.HasPrefix(ref, project.RecipePrefix) || strings.Contains(strings.TrimPrefix(ref, project.RecipePrefix), "/") {
@@ -60,26 +84,35 @@ func recipeCommand(override, action, ref string, limits hosted.Limits) (any, *co
 
 	switch action {
 	case "recipes":
-		recipes, err := view.Recipes()
-		if err != nil {
-			return nil, recipeCommandError(err, deadline)
-		}
-		return struct {
-			project.Identity
-			Recipes []project.RecipeSummary `json:"recipes"`
-		}{view.Identity, recipes}, nil
+		return listRecipes(view, deadline)
 	case "libraries":
 		libraries, err := p.Libraries(ctx, limits.ProgramBytes)
 		if err != nil {
 			return nil, recipeCommandError(err, deadline)
 		}
-		return struct {
-			project.Identity
-			Libraries []project.RecipeSummary `json:"libraries"`
-		}{view.Identity, libraries}, nil
+		return libraryListResult{Identity: &view.Identity, Libraries: libraries}, nil
 	default: // show
 		return showRecipe(p, view, override, ref, limits.ProgramBytes, deadline)
 	}
+}
+
+func listRecipes(view *project.Inspection, deadline time.Time) (any, *commandError) {
+	builtin, err := builtinRecipeSummaries()
+	if err != nil {
+		return nil, recipeCommandError(err, deadline)
+	}
+	if view == nil {
+		return recipeListResult{
+			Recipes:  []project.RecipeSummary{},
+			Builtin:  builtin,
+			Guidance: "Registered recipes belong to a project. Run cue --project DIR api recipes, replacing DIR with the project root.",
+		}, nil
+	}
+	recipes, err := view.Recipes()
+	if err != nil {
+		return nil, recipeCommandError(err, deadline)
+	}
+	return recipeListResult{Identity: &view.Identity, Recipes: recipes, Builtin: builtin}, nil
 }
 
 func showRecipe(p *project.Project, view *project.Inspection, override, ref string, maxBytes int, deadline time.Time) (any, *commandError) {

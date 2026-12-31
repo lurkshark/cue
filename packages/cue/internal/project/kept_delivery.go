@@ -166,8 +166,7 @@ func (v *Inspection) recordKeptDelivery(attempt *SpendAttempt) (bool, string, er
 	if err != nil || quote.summary.Provider != openRouter || quote.request.RequestSummary != kept.Request || quote.sceneID != kept.Scene {
 		return false, "", invalid
 	}
-	scene, err := tx.sceneAt(kept.Scene, kept.SceneRevision)
-	if err != nil || kept.SceneRevision == "" || scene.revision != kept.SceneRevision {
+	if !quote.matchesDeliveryScene(tx, kept.SceneRevision) {
 		return false, "", invalid
 	}
 	audio, err := store.OpenFile(root, keptDeliveryAudioName(body))

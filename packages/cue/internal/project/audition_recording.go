@@ -52,7 +52,7 @@ func (p *Project) ImportAudition(path, quoteID, receiptPath string) (Identity, T
 	}
 
 	take := Take{
-		Ref: ref, Scene: ScenePrefix + quote.sceneID, Job: JobPrefix + quoteID,
+		Ref: ref, Scene: quote.SceneRef(), Job: JobPrefix + quoteID,
 		Origin: "verified_audition", SourcePath: sourcePath, Format: facts.Format, ProbeResult: facts,
 	}
 	identity, err := tx.identity(p.initial)
@@ -71,6 +71,9 @@ func (p *Project) ImportAudition(path, quoteID, receiptPath string) (Identity, T
 		take = stored
 	case errors.Is(err, sql.ErrNoRows):
 		if err := tx.insertTake(&identity, &take); err != nil {
+			return Identity{}, Take{}, err
+		}
+		if err := tx.recordRoleAudition(quote, take.Job, "playable", take.Ref); err != nil {
 			return Identity{}, Take{}, err
 		}
 	default:

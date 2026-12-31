@@ -3,9 +3,13 @@ package entry
 import (
 	"fmt"
 	"strings"
+
+	"github.com/lurkshark/cue/packages/cue/internal/hosted"
+	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
 const (
+	reviewJoinsGuidance   = " Use cue run " + reviewJoinsRef + " --arg scene=01 to hear every join in the scene. The recipe needs a scene with a saved edit and plays nothing when the edit has no joins."
 	recordedSceneGuidance = " In consultative mode ask the producer before changing each active scene with a selected recording. Use the current token from cue status to report the choice with cue decide scene:ID TOKEN revise --actor producer --reason TEXT."
 	importSourceUsage     = "cue [--project DIR] import source PATH --id ID"
 	importVoiceUsage      = "cue [--project DIR] import voice FILE --id ID [--base REV]"
@@ -39,6 +43,11 @@ var helpEntries = []helpEntry{
 		[]string{"cue help import scene", "cue status --help"},
 	},
 	{
+		"version", []string{"cue version", "cue --version"},
+		"Use command -v cue to find the executable your shell runs. The product field distinguishes lurkshark/cue from the CUE configuration language. The version gives no indication of whether a newer release is available.",
+		[]string{"cue version", "cue --version"},
+	},
+	{
 		"init", []string{"cue init PATH"},
 		"Create a project in a new or empty directory. Cue writes the .cue/project.json marker and returns the command to begin intake.",
 		[]string{"cue init ./production"},
@@ -56,7 +65,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"listen", []string{"cue listen FILE [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue [--project DIR] listen {take:ID|edit:ID|sound:ID|mix:ID} [START_MS END_MS] [--compact|--stereo] [--part N] [--out NEW.wav] [--max-bytes N]", "cue [--project DIR] listen HANDLE [START_MS END_MS] [--out FILE]", "cue [--project DIR] listen PROPOSAL [--part N] [--out NEW.wav]", batchUsage},
-		"Play a caller-relative or absolute WAV or MP3 without opening a project, or use a take:ID, committed edit:ID, sound:ID, scene mix reference, or delivery:ID from a project. Find the current mix in cue status SCENE. The start is included and the end is excluded. Compact playback defaults to 16 kHz mono in parts of up to 20 seconds. Stereo playback uses 48 kHz stereo in parts of up to 3500 ms. Parts start at 1. By default audio_url is a private file:// WAV available for at least one hour after the last request. Use --out to save a fresh WAV, or --max-bytes for inline audio with a limit on the encoded JSON response. Follow next_args to continue playback or retrieve an excerpt by handle. Use cue listen HANDLE to play the selected format in parts. Add --out to export the whole excerpt. Optional handle times are relative to the start of the excerpt. Retrieve hosted auditions in their originating project. Rerun the script for a fresh handle after expiry. Pass a saved proposal ID to hear its stereo windows in audition order. Follow next_args in the same project to hear each part. For --batch, pass a JSON array of labeled windows from a file or stdin. Give each entry a file path or a ref containing a take:ID and both time boundaries. The reel uses 180 ms gaps. Reopen playback pages with the same plan and --page N, starting at 1. For stdin, resupply the plan on each invocation. Batch --out saves the complete stereo reel. Choose a remedy under the applicable editorial policy before correcting a defect. Approval requires a separate decision.",
+		"Play a caller-relative or absolute WAV or MP3 without opening a project, or use a take:ID, committed edit:ID, sound:ID, scene mix reference, or delivery:ID from a project. Find the current mix in cue status SCENE. The start is included and the end is excluded. Compact playback defaults to 16 kHz mono in parts of up to 20 seconds. Stereo playback uses 48 kHz stereo in parts of up to 3500 ms. Parts start at 1. By default audio_url is a private file:// WAV available for at least one hour after the last request. Use --out to save a fresh WAV, or --max-bytes for inline audio with a limit on the encoded JSON response. Follow next_args to continue playback or retrieve an excerpt by handle. Use cue listen HANDLE to play the selected format in parts. Add --out to export the whole excerpt. Optional handle times are relative to the start of the excerpt. Retrieve hosted auditions in their originating project. Rerun the script for a fresh handle after expiry. Pass a saved proposal ID to hear its stereo windows in audition order. Follow next_args in the same project to hear each part. For --batch, pass a JSON array of labeled windows from a file or stdin. Give each entry a file path or a ref containing a take:ID and both time boundaries. The reel uses 180 ms gaps. Reopen playback pages with the same plan and --page N, starting at 1. For stdin, resupply the plan on each invocation. Batch --out saves the complete stereo reel. Choose a remedy under the applicable editorial policy before correcting a defect. Approval requires a separate decision." + reviewJoinsGuidance,
 		[]string{"cue listen rehearsal.mp3 1000 4500", "cue listen take:local-01 --stereo", "cue listen sound:bell --stereo", `cue listen "$EDIT_REF" --stereo`, "cue listen recordings/take.wav --stereo --part 2 --out excerpt.wav", `cue listen "$HANDLE" 100 450 --out excerpt.wav`,
 			`rehearsals.json contains [{"label":"First reading","file":"rehearsal.wav","start_ms":0,"end_ms":3500},{"label":"Second reading","ref":"take:local-01","start_ms":1000,"end_ms":4500}]`,
 			"cue listen --batch rehearsals.json --out reel.wav", `cue listen "$PROPOSAL"`},
@@ -83,8 +92,8 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"status", []string{"cue [--project DIR] status [SCENE]"},
-		"List imported sources and voices, active scenes in playback order, and retired scenes. See each active review target's approval state, blockers, and current decision token. Project status includes saved delivery playback, listening coverage, and billing activity, including charges for retired scenes. Supply a scene ID or scene:ID to focus on its readiness, reviews, and decisions.",
-		[]string{"cue status", "cue status 01"},
+		"List imported sources and voices, active scenes in playback order, and retired scenes. See each active review target's approval state, blockers, and current decision token. Project status includes saved delivery playback, listening coverage, and billing activity, including charges for retired scenes. Supply a scene ID or scene:ID to focus on its readiness, reviews, and decisions. The cue eval example returns unrecorded active scene refs, the budget, and job refs with unsettled charges.",
+		[]string{"cue status", "cue status 01", "cue eval '" + hosted.CompactStatusQuery + "'"},
 	},
 	{
 		"eval", []string{"cue [--project DIR] eval EXPR"},
@@ -103,7 +112,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"api", []string{"cue api [TOPIC]", "cue [--project DIR] api recipes|libraries"},
-		"Browse Starlark families, signatures, return types, units, modes, and runnable examples from any directory. Use cue api all for the full index, cue api examples for the embedded preview scripts, and cue api limits for the effective run and eval ceilings. In a project, cue api recipes lists registered recipes and cue api libraries lists current library files.",
+		"Browse Starlark families, signatures, return types, units, modes, and runnable examples from any directory. Use cue api all for the full index, cue api examples for the embedded preview scripts, and cue api limits for the effective run and eval ceilings. Use cue api recipes to list built-in recipes from any directory. In a project it also lists registered recipes, and cue api libraries lists current library files.",
 		[]string{"cue api", "cue api all", "cue api examples", "cue api limits", "cue api project", "cue api Scene.take", "cue api report", "cue api recipes", "cue api libraries"},
 	},
 	{
@@ -156,9 +165,9 @@ var helpEntries = []helpEntry{
 		[]string{"cue import receipt opening-receipt.json --take local-01"},
 	},
 	{
-		"cast", []string{"cue [--project DIR] cast SCENE CUE DIRECTION"},
-		"Quote a dry original voice reading one dialogue line with the current glossary. A draft can be uncast. Choose a varied 6–20 word line for a reference and review the duration warning before ordering. Use cue show QUOTE to inspect the exact model inputs. Ordering requires separate spending authorization.",
-		[]string{`cue cast 01 opening "Low and measured, with clear consonants"`},
+		"cast", []string{"cue [--project DIR] cast SCENE CUE DIRECTION", "cue [--project DIR] cast --voice ID --line TEXT [--direction TEXT]", "cue [--project DIR] cast --voice ID"},
+		"Quote a dry original voice reading one line with the current glossary. Use --voice to quote from a voice card or list the role's auditions. A role quote uses the card direction unless you supply --direction. A draft can be uncast. Choose a varied 6–20 word line for a reference and review the duration warning before ordering. Use cue show QUOTE to inspect the exact model inputs. Ordering requires separate spending authorization.",
+		[]string{`cue cast 01 opening "Low and measured, with clear consonants"`, `cue cast --voice narrator --line "The last light went out as the tide turned."`, `cue cast --voice narrator`},
 	},
 	{
 		"test-line", []string{"cue [--project DIR] test-line SCENE CUE [--term TERM]"},
@@ -195,7 +204,7 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"check", []string{"cue [--project DIR] check SCENE", "cue [--project DIR] check scene:ID", "cue [--project DIR] check program [PLAN] [--gain-db DB] [--peak-limit DBFS]", "cue [--project DIR] check program [PLAN] --loudness LUFS [--true-peak DBTP]", "cue [--project DIR] check program --audit [--cold]", checkLinesUsage, prepareLinesUsage},
-		"Verify the selected take for every recording job in a ready scene. Supply scene:ID or a bare scene ID other than program. Use check scene:program for the recordings of a scene named program. The report identifies missing selections, digest failures, decode failures, and usable recordings. After a successful check, follow next_args to start or resume any unfinished review in the scene. Use check program to preview the whole program's WAV digest, peaks, duration, and chapter bounds without saving a render. It accepts the same plan and mastering options as render program and reports advisory loudness for the finished master and each chapter. For a saved program, --audit checks the master, chapters, selections, repairs, review intervals, decisions and billing. Add --cold to rebuild from committed inputs without using the render cache or changing the project. Matching audio does not imply approval. Outside a project, use --lines to check an ordered JSON line plan. Set draft to true or false and supply a lines array with speaker, text, and take for each line. Relative takes resolve from the plan directory. Use trim_head_ms and trim_tail_ms to trim, gap_ms or crossfade_ms before the line, and gain_db to adjust its level. Check reports source spans, output spans, duration, and peak without writing audio. Use --lines --source to prepare an editable draft JSON plan from prose on stdout.",
+		"Verify the selected take for every recording job in a ready scene. Supply scene:ID or a bare scene ID other than program. Use check scene:program for the recordings of a scene named program. The report identifies missing selections, digest failures, decode failures, and usable recordings. After a successful check, follow next_args to start or resume any unfinished review in the scene. Use check program to preview the whole program's WAV digest, peaks, duration, and chapter bounds without saving a render. It accepts the same plan and mastering options as render program and reports advisory loudness for the finished master and each chapter. The --audit option covers only what the saved program uses. It checks the master, chapters, selections, repairs, review intervals, decisions and billing. Use cue storage --verify to check retained audio outside the saved program. Add --cold to rebuild from committed inputs without using the render cache or changing the project. Matching audio does not imply approval. Outside a project, use --lines to check an ordered JSON line plan. Set draft to true or false and supply a lines array with speaker, text, and take for each line. Relative takes resolve from the plan directory. Use trim_head_ms and trim_tail_ms to trim, gap_ms or crossfade_ms before the line, and gain_db to adjust its level. Check reports source spans, output spans, duration, and peak without writing audio. Use --lines --source to prepare an editable draft JSON plan from prose on stdout.",
 		[]string{"cue check 01", "cue check scene:program", "cue check program --gain-db -3 --peak-limit -1", "cue check program --loudness -16", "cue check program --audit --cold", "cue check --lines --source story.txt > lines.json", "cue check --lines lines.json"},
 	},
 	{
@@ -221,8 +230,8 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"program", []string{"cue [--project DIR] program [--check] [PLAN]"},
-		"Assemble verified active scene mixes using the saved program edit. See cue help assemble for a walkthrough from a scene cut to an exported master. Use cue api Program to learn how to reorder chapters, pin timed overrides, overlap transitions, and place program sounds. Use --check to return the WAV digest, peak, loudness, duration, and half-open chapter frame ranges without saving a render. Use cue check program to specify a master gain, sample peak ceiling, or loudness target. An optional caller-relative or absolute JSON plan sets gap_ms between chapters and gap_before_ms overrides keyed by bare scene ID. Gaps use nonnegative whole milliseconds. A gap-only plan defaults to zero, and only a chapter override inserts silence before the first chapter. Render to keep exportable 48 kHz stereo WAVs for the program and each chapter. Checks and renders report dry cache activity and reused and recomputed frame ranges. Set CUE_NO_CACHE=1 to bypass the render cache. Use cue show program to recall the latest render, its saved input revision, and whether its assembly inputs have changed.",
-		[]string{"cue program --check", "cue program transitions.json", `Plan JSON {"gap_ms": 160, "gap_before_ms": {"01": 50, "02": 0}}`},
+		"Assemble verified active scene mixes using the saved program edit. A caller-relative or absolute JSON plan sets only chapter gaps. Use a script for scene levels, fades, music, and a closing sound. See cue help assemble for a walkthrough. Use cue api Program to learn how to reorder chapters, pin timed overrides, overlap transitions, and place program sounds. Use --check to return the WAV digest, peak, loudness, duration, and half-open chapter frame ranges without saving a render. Use cue check program to specify a master gain, sample peak ceiling, or loudness target. Set gap_ms between chapters and gap_before_ms overrides keyed by bare scene ID. Gaps use nonnegative whole milliseconds. A gap-only plan defaults to zero, and only a chapter override inserts silence before the first chapter. Render to keep exportable 48 kHz stereo WAVs for the program and each chapter. Checks and renders report dry cache activity and reused and recomputed frame ranges. Set CUE_NO_CACHE=1 to bypass the render cache. Use cue show program to recall the latest render, its saved input revision, and whether its assembly inputs have changed.",
+		[]string{"cue program --check", "cue program gap-plan.json", `Plan JSON {"gap_ms": 160, "gap_before_ms": {"01": 50, "02": 0}}`},
 	},
 	{
 		"cache", []string{"cue [--project DIR] cache [--verify|--clear]"},
@@ -249,8 +258,8 @@ var helpEntries = []helpEntry{
 			"cue takes 01 --restore first-reading --from second-reading"},
 	},
 	{
-		"review", []string{reviewPageUsage, reviewHeardUsage, reviewDiffUsage, reviewTimingUsage},
-		"Use a raw take:ID, a committed edit:ID, or a delivery:ID for overlapping pages starting at 1. Delivery pages identify intersecting transitions and use the program clock for heard reports. Omit --out <path> from listen_args to play, or supply a fresh WAV path to export. Follow next_args for the next page. After listening, report the actual half-open interval in milliseconds with the page's digest and a nonblank note. Use cue history REF to recover observations for that audio. Performance review links retained pronunciation evidence for recurring terms. With --diff, read the script and transcript differences and play their compact audio windows. Estimated times are approximate, including when several cues fall inside one segment. Use next_args for manual review. To check timing, supply a scene ID and --timing to list sounds and nearby dialogue. Add a sound ID and a dialogue ID to compare their positions in the selected raw performance. A positive line_minus_sound_ms means the sound starts first. Override either estimate with a whole-millisecond position before EOF. Pass the returned plan array on stdin to cue listen --batch -. Approval requires a separate decision.",
+		"review", []string{reviewPageUsage, reviewHeardUsage, reviewWithdrawUsage, reviewDiffUsage, reviewTimingUsage},
+		"Use a raw take:ID, a committed edit:ID, or a delivery:ID for overlapping pages starting at 1. Delivery pages identify intersecting transitions and use the program clock for heard reports. Omit --out <path> from listen_args to play, or supply a fresh WAV path to export. Follow next_args for the next page. Give each heard interval in half-open milliseconds with the page's digest and a nonblank note. " + reviewHeardGuidance + " Performance review links retained pronunciation evidence for recurring terms. With --diff, read the script and transcript differences and play their compact audio windows. Estimated times are approximate, including when several cues fall inside one segment. Use next_args for manual review. To check timing, supply a scene ID and --timing to list sounds and nearby dialogue. Add a sound ID and a dialogue ID to compare their positions in the selected raw performance. A positive line_minus_sound_ms means the sound starts first. Override either estimate with a whole-millisecond position before EOF. Pass the returned plan array on stdin to cue listen --batch -. Approval requires a separate decision." + reviewJoinsGuidance,
 		[]string{"cue review take:local-01 --page 2", "cue review take:local-01 --diff", `cue review take:local-01 --heard 0 3500 --sha "$DIGEST" --note "The opening line is clear."`,
 			"cue review 01 --timing", "cue review 01 --timing bell greeting --sound-ms 1400 --line-ms 1920"},
 	},
@@ -333,9 +342,9 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 		[]string{"cue add-scene 02 source:story"},
 	},
 	{
-		"estimate", []string{"cue [--project DIR] estimate SCENE [--unknown-rate]", "cue [--project DIR] estimate --script"},
-		"Estimate a scene to see fresh work, matching recordings, exact duplicates, pending attempts, and unresolved jobs. Use cue show with the pending attempt's job reference to find its next action. Fresh priced jobs receive offline quotes that expire after one hour. Use --unknown-rate to quote eligible fresh requests without a price. Those quotes require explicit acknowledgment and a positive reservation when issuing a grant. Use cue show QUOTE to check applicability. Use --script to forecast one recording pass for the active script in integer USD micros using an offline historical rate preset. Directed drafts can be priced before generation references or Fish Audio IDs are available. Review missing bindings and blocked jobs separately. When a job is unpriced, use the known subtotal until its direction is complete. Suggested holds are informational. Casting, tests, and retakes are excluded. Scene estimates link retained pronunciation evidence and suggest optional line tests for uncovered speakers.",
-		[]string{"cue estimate scene:01", "cue estimate scene:01 --unknown-rate", "cue estimate --script"},
+		"estimate", []string{"cue [--project DIR] estimate SCENE [--unknown-rate]", "cue [--project DIR] estimate --script", "cue [--project DIR] estimate --remaining [SCENE ...]"},
+		"Estimate a scene to see fresh work, matching recordings, exact duplicates, pending attempts, and unresolved jobs. Use cue show with the pending attempt's job reference to find its next action. Fresh priced jobs receive offline quotes that expire after one hour. Use --unknown-rate to quote eligible fresh requests without a price. Those quotes require explicit acknowledgment and a positive reservation when issuing a grant. Use cue show QUOTE to check applicability. Use --script to forecast one recording pass for the active script in integer USD micros using an offline historical rate preset. Runtime totals cover the script written so far, including drafts. Gaps appear separately. Runtime totals omit overlaps and program sounds. Use cue check program for the exact length once every scene is recorded. Directed drafts can be priced before generation references or Fish Audio IDs are available. Review missing bindings and blocked jobs separately. When a job is unpriced, use the known subtotal until its direction is complete. Suggested holds are informational. Casting, tests, and retakes are excluded. Scene estimates link retained pronunciation evidence and suggest optional line tests for uncovered speakers. Use --remaining to review remaining work and available budget offline without issuing quotes. Pass scene references to limit the plan. Drafts appear as blocked, and the plan groups jobs that share a blocker. Follow next_args to estimate the first scene with new work or inspect the first pending job.",
+		[]string{"cue estimate scene:01", "cue estimate scene:01 --unknown-rate", "cue estimate --script", "cue estimate --remaining", "cue estimate --remaining scene:01 scene:02"},
 	},
 	{
 		"budget", []string{budgetUsage},
@@ -431,7 +440,7 @@ Open cue context 01 for the brief, source, and current scene. Use cue help impor
 	},
 	{
 		"storage", []string{"cue [--project DIR] storage [--verify]", "cue [--project DIR] storage --export PATH --out NEW_FILE"},
-		"List audio enrolled by saves across the project family, with logical bytes, distinct digests, and recovery availability. Use --verify to check the bytes of each recovery object and working file against the recorded digest. Export a verified recovery object by passing its exact listed path to --export and a fresh caller path to --out. Detached copies can verify their local members.",
+		project.StorageTotalsGuidance + " " + project.StorageCacheGuidance + " Use --verify to check each recovery object and working file against its recorded digest. The originals report checks the selected project's retained takes, sounds, listening samples, generation references, saved scene edits and scene mixes, and recordings received for paid orders. It excludes program renders and private auditions. A take's source_path is provenance only after import. Export a verified recovery object by passing its exact listed path to --export and a fresh caller path to --out. Detached copies can verify their local members.",
 		[]string{"cue storage --verify", `cue storage --export "$OBJECT_PATH" --out recovered.wav`},
 	},
 	{

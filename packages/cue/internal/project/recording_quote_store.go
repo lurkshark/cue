@@ -41,7 +41,31 @@ type recordingQuoteInputs struct {
 	PermissionRevisions []string `json:",omitempty"`
 }
 
-func (q RecordingQuote) SceneID() string { return q.sceneID }
+func (q RecordingQuote) SceneRef() string {
+	if q.sceneID == "" {
+		return ""
+	}
+	return ScenePrefix + q.sceneID
+}
+
+func (q RecordingQuote) submissionSceneRevision(tx *catalogTx) (string, error) {
+	if q.sceneID == "" {
+		return "", nil
+	}
+	scene, err := tx.scene(q.sceneID)
+	return scene.revision, err
+}
+
+func (q RecordingQuote) matchesDeliveryScene(tx *catalogTx, revision string) bool {
+	if q.sceneID == "" {
+		return revision == ""
+	}
+	if revision == "" {
+		return false
+	}
+	scene, err := tx.sceneAt(q.sceneID, revision)
+	return err == nil && scene.revision == revision
+}
 
 func (q RecordingQuote) AuditionRequest() *CompiledRequest {
 	if q.request.audition == nil {
@@ -93,6 +117,9 @@ func (q RecordingQuote) RetainedBytes() int {
 	size := 1024 + len(q.request.References)*256 + len(q.request.Prompt) + len(q.request.route.Template)
 	if source := q.request.audition; source != nil {
 		size += len(source.Cue) + len(source.Direction) + len(source.Voice) + len(source.Canonical) + len(source.Term)
+		if source.Role != nil {
+			size += len(source.Role.Direction) + len(source.Role.SpokenLine)
+		}
 	}
 	for _, turn := range q.request.Turns {
 		size += 32 + len(turn.Voice) + len(turn.Text)
@@ -208,8 +235,10 @@ func (tx *catalogTx) recordingQuote(id, projectID string) (RecordingQuote, error
 		return quote, errors.New("stored recording quote does not match its frozen request")
 	}
 	sample := request.route.Adapter == seedAudition || request.route.Adapter == seedLineTest
+	role := request.audition.roleText()
 	if sample != (request.audition != nil) || sample && !request.validAuditionInputs(request.route.Adapter, request.audition) ||
-		quote.IsLineTest() != (row.LineTestSummary != nil) {
+		quote.IsLineTest() != (row.LineTestSummary != nil) || (quote.sceneID == "") != (role != nil) ||
+		(role == nil) != (row.RoleAuditionText == nil) || role != nil && *role != *row.RoleAuditionText {
 		return quote, errors.New("stored audition quote has inconsistent inputs")
 	}
 	return quote, nil
@@ -249,6 +278,9 @@ func (v *Inspection) InspectRecordingQuote(id string, now time.Time) (RecordingQ
 func (q RecordingQuote) refreshInstruction() string {
 	if q.IsLineTest() {
 		return "prepare a new quote with cue test-line"
+	}
+	if q.summary.RoleAuditionText != nil {
+		return "prepare a new quote with cue cast --voice " + q.summary.Voice + " --line TEXT"
 	}
 	if q.request.audition != nil {
 		return "prepare a new quote with cue cast or production.audition"

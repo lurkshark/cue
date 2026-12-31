@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,9 +14,15 @@ import (
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/store"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const storageDirectory = "storage"
+
+const StorageTotalsGuidance = "The logical_bytes and distinct_objects fields cover only audio enrolled by saved copies across the project family. A project can contain files even when those fields are zero. The project_bytes total covers the selected project's .cue directory and excludes saved copies and files exported elsewhere."
+
+const StorageCacheGuidance = "Use cue cache --clear to free render cache space."
 
 var (
 	ErrStorageNotListed   = errors.New("storage object is not listed")
@@ -25,10 +32,14 @@ var (
 
 type StorageReport struct {
 	Identity
-	LogicalBytes            int64           `json:"logical_bytes"`
-	DistinctObjects         int             `json:"distinct_objects"`
-	SharedRecoveryAvailable bool            `json:"shared_recovery_available"`
-	Objects                 []StorageObject `json:"objects"`
+	LogicalBytes            int64             `json:"logical_bytes"`
+	DistinctObjects         int               `json:"distinct_objects"`
+	SharedRecoveryAvailable bool              `json:"shared_recovery_available"`
+	Objects                 []StorageObject   `json:"objects"`
+	ProjectBytes            int64             `json:"project_bytes"`
+	Usage                   map[string]int64  `json:"usage"`
+	Guidance                string            `json:"guidance"`
+	Originals               *StorageOriginals `json:"originals,omitempty"`
 }
 
 type StorageObject struct {
@@ -63,19 +74,32 @@ func (p *Project) Storage(verify bool) (StorageReport, error) {
 		defer shared.Close()
 	}
 	report, err := p.storageInventory(family, shared != nil, verify)
-	if err != nil || !verify {
+	if err != nil {
 		return report, err
+	}
+	report.ProjectBytes, report.Usage, err = p.measureStorage(report.Originals)
+	if err != nil {
+		return StorageReport{}, err
+	}
+	report.Guidance = StorageTotalsGuidance
+	if report.Usage["render_cache"] > 0 {
+		report.Guidance += " " + StorageCacheGuidance
+	}
+	if !verify {
+		return report, nil
 	}
 	for i := range report.Objects {
 		object := &report.Objects[i]
 		if shared != nil {
-			object.Integrity, _ = checkStorageFile(shared, storedAudio{object.Digest, object.Digest, object.Bytes})
+			measurement := measureStorageFile(shared, object.Digest)
+			object.Integrity = measurement.memberIntegrity(storedAudio{object.Digest, object.Digest, object.Bytes})
 		} else if errors.Is(sharedErr, fs.ErrNotExist) {
 			object.Integrity = "missing"
 		} else {
 			object.Integrity = "corrupt"
 		}
 	}
+	report.Originals.addGuidance(report.Objects)
 	return report, nil
 }
 
@@ -133,14 +157,19 @@ func (p *Project) storageInventory(family *Project, shared, verify bool) (Storag
 	report := StorageReport{SharedRecoveryAvailable: shared, Objects: []StorageObject{}}
 	objects := make(map[string]*StorageObject)
 	visit := func(copy *Project) error {
-		id, audio, err := copy.readStorageMembers()
+		selected := copy.ID() == p.ID()
+		catalog, err := copy.readStorageCatalog(verify && selected)
 		if err != nil {
 			return err
 		}
-		if copy == p || id.Project == p.ID() {
-			report.Identity = id
+		var measurements map[string]storageMeasurement
+		if selected {
+			report.Identity = catalog.Identity
+			if verify {
+				report.Originals, measurements = copy.verifyStorageOriginals(catalog.originals)
+			}
 		}
-		for _, file := range audio {
+		for _, file := range catalog.members {
 			object := objects[file.digest]
 			if object == nil {
 				object = &StorageObject{Digest: file.digest, Bytes: file.bytes, Path: storageObjectPath(file.digest)}
@@ -149,9 +178,13 @@ func (p *Project) storageInventory(family *Project, shared, verify bool) (Storag
 			if object.Bytes != file.bytes {
 				return fmt.Errorf("conflicting recorded sizes for storage object %s", file.digest)
 			}
-			member := StorageMember{Project: id.Project, Path: filepath.Join(metadataDir, file.name)}
+			member := StorageMember{Project: catalog.Project, Path: filepath.Join(metadataDir, file.name)}
 			if verify {
-				member.Integrity, member.actual = checkStorageFile(copy.metadata, file)
+				measurement, checked := measurements[file.name]
+				if !checked {
+					measurement = measureStorageFile(copy.metadata, file.name)
+				}
+				member.Integrity, member.actual = measurement.memberIntegrity(file), measurement.digest
 			}
 			object.Members = append(object.Members, member)
 			report.LogicalBytes += file.bytes
@@ -178,51 +211,105 @@ func (p *Project) storageInventory(family *Project, shared, verify bool) (Storag
 	return report, nil
 }
 
-func (p *Project) readStorageMembers() (Identity, []storedAudio, error) {
-	tx, err := p.beginCatalog(catalogRead)
-	if err != nil {
-		return Identity{}, nil, err
+type storageCatalog struct {
+	Identity
+	members   []storedAudio
+	originals map[string]*StorageOriginalProblem
+}
+
+func (p *Project) readStorageCatalog(originals bool) (storageCatalog, error) {
+	catalog, err := p.readStorageCatalogMode(catalogProbe, originals)
+	var sqliteErr *sqlite.Error
+	if errors.Is(err, errCatalogProbeWAL) || errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_READONLY_ROLLBACK {
+		err = p.withCatalogSnapshot(func(snapshot *Project) error {
+			var err error
+			catalog, err = snapshot.readStorageCatalogMode(catalogRead, originals)
+			return err
+		})
 	}
-	if tx != nil {
-		defer tx.close()
+	return catalog, err
+}
+
+func (p *Project) readStorageCatalogMode(mode catalogMode, originals bool) (storageCatalog, error) {
+	tx, err := p.beginCatalogTx(context.Background(), mode)
+	if err != nil {
+		return storageCatalog{}, err
+	}
+	if tx == nil {
+		return storageCatalog{Identity: p.initial}, nil
+	}
+	defer tx.close()
+	if _, err := readCatalogVersion(tx.QueryRow(`PRAGMA user_version`)); err != nil {
+		return storageCatalog{}, err
+	}
+	if err := tx.loadSchema(); err != nil {
+		return storageCatalog{}, err
 	}
 	id, err := tx.identity(p.initial)
-	if err != nil || tx == nil {
-		return id, nil, err
+	if err != nil {
+		return storageCatalog{}, err
 	}
+	members, err := tx.storageMembers()
+	if err != nil {
+		return storageCatalog{}, err
+	}
+	catalog := storageCatalog{Identity: id, members: members}
+	if originals {
+		catalog.originals, err = tx.storageOriginals()
+	}
+	return catalog, err
+}
+
+func (tx *catalogTx) storageMembers() ([]storedAudio, error) {
 	exists, err := tx.hasDeliveryTable("storage_members")
 	if err != nil || !exists {
-		return id, nil, err
+		return nil, err
 	}
 	rows, err := tx.Query(`SELECT name, digest, bytes FROM storage_members ORDER BY name`)
 	if err != nil {
-		return id, nil, err
+		return nil, err
 	}
 	defer rows.Close()
 	var audio []storedAudio
 	for rows.Next() {
 		var member storedAudio
 		if err := rows.Scan(&member.name, &member.digest, &member.bytes); err != nil {
-			return id, nil, err
+			return nil, err
 		}
 		if filepathLeaf(member.name) == "" || !validMediaDigest(member.digest) || member.digest != strings.ToLower(member.digest) || member.bytes < 0 {
-			return id, nil, fmt.Errorf("invalid storage member %q", member.name)
+			return nil, fmt.Errorf("invalid storage member %q", member.name)
 		}
 		audio = append(audio, member)
 	}
-	return id, audio, rows.Err()
+	return audio, rows.Err()
 }
 
-func checkStorageFile(root *os.Root, audio storedAudio) (integrity, actual string) {
-	digest, size, err := store.Measure(root, audio.name, nil)
+type storageMeasurement struct {
+	digest string
+	bytes  int64
+	err    error
+}
+
+func measureStorageFile(root *os.Root, name string) storageMeasurement {
+	digest, size, err := store.Measure(root, name, nil)
+	return storageMeasurement{digest, size, err}
+}
+
+func (m storageMeasurement) integrity(digest string) string {
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return "missing", ""
-	case err != nil:
-		return "corrupt", ""
-	case digest == audio.digest && size == audio.bytes:
-		return "verified", digest
+	case errors.Is(m.err, fs.ErrNotExist):
+		return "missing"
+	case m.err == nil && m.digest == digest:
+		return "verified"
 	default:
-		return "corrupt", digest
+		return "corrupt"
 	}
+}
+
+func (m storageMeasurement) memberIntegrity(audio storedAudio) string {
+	integrity := m.integrity(audio.digest)
+	if integrity == "verified" && m.bytes != audio.bytes {
+		return "corrupt"
+	}
+	return integrity
 }

@@ -941,6 +941,216 @@ When a job gets a generation ID or fal request ID that was already reported as a
 ### CUE-310
 A reported outside amount MUST NOT settle the job or change its hold. The job is settled in the usual way, through `sync-cost` or `charge JOB`. Its own charge is then the only one counted, even if the amount differs from the one reported.
 
+### CUE-311
+While one of these commands decodes, mixes, masters or measures audio, other commands MUST be able to read and change the project without waiting for that audio work. They return the same results as when nothing else is running.
+
+### CUE-312
+A recording that a provider delivers during that work MUST be saved with the job as usual. The submission succeeds with one request and one hold, and needs no `recover`.
+
+### CUE-313
+Each of these commands MUST use the project as it was when the command started reading. Its `revision`, inputs, audio and findings all describe that revision, even if another command commits a change before it finishes. A render that finishes after such a change is saved, and is reported as stale by the same rules as any older render.
+
+### CUE-314
+When one of these commands succeeds or returns an error, it MUST leave no temporary copy of project data behind. Any copy it makes while running is readable only by the user.
+
+### CUE-315
+`review REF --withdraw OBSERVATION --reason TEXT` MUST stop that report from counting as listening. Coverage in `status`, `next`, `check`, the delivery audit and scripts is then what the remaining reports for the same audio give. If two reports overlap, the part covered by the other one still counts. `next` can lead to the interval again.
+
+### CUE-316
+`history REF` MUST keep a withdrawn report in its place with its original interval, actor and note, and add `withdrawn_reason`. Reports that count have no such field. This holds across restarts and in saved copies.
+
+### CUE-317
+Every heard report MUST have an `id` that is unique in the project and doesn't change, including reports made before this change.
+
+### CUE-318
+An unknown report, or one that belongs to another `REF`, MUST fail with `OBSERVATION_NOT_FOUND`. A blank reason fails with `WITHDRAWAL_REASON_REQUIRED`. Withdrawing a report again succeeds, changes nothing and returns the first reason. No failure changes coverage or history.
+
+### CUE-319
+Withdrawing a report MUST NOT change the content revision, a decision, an approval, an issue or any other report. The same interval can be reported again after it is heard.
+
+### CUE-320
+Help for `review` and the guidance on review pages MUST say to report only the intervals that were played and heard, that a passed check or an exported file is not evidence of listening, and how to withdraw a wrong report.
+
+### CUE-321
+`terms --find TERM` and the preview and result of `terms --set TERM READING` and `terms --remove TERM` MUST list every other spelling of the whole term in active dialogue that differs only in upper and lower case. Drafts are included and retired scenes are not. Spellings and lines are in script order, and the list is empty when there are none.
+
+### CUE-322
+An entry MUST give the `reading` that the glossary has for exactly that spelling, and leave the field out when there is none. In the preview from `--set`, `guidance` says how many spellings have no reading and that each needs its own `terms --set`.
+
+### CUE-323
+Listing a spelling MUST NOT change it. Readings still match case, so a reading for `us` doesn't change `US`. Cue doesn't suggest a reading for a listed spelling. `matches`, `changes`, `impact` and compiled requests are the same as without the list.
+
+### CUE-324
+A listed spelling MUST be a whole word or phrase by the same rules as a reading, including next to punctuation and at the start of a line. Part of a longer word is not listed, and neither is a plural or other form of the word.
+
+### CUE-325
+`cue version` and `cue --version` MUST print one JSON object with `product`, `version`, `build`, `os` and `arch`, and exit with status zero. They include `commit` when the program has one recorded.
+
+### CUE-326
+These values MUST come only from the program itself. `build` is `release` when the program was built from an unmodified stable release tag, and `development` for anything else. When the program has no version recorded, `version` is `unknown`. The current directory, its Git repository and the network have no effect.
+
+### CUE-327
+Both forms MUST work outside a project, in a broken project, and without a key, a network or a writable directory. They change no files. Any extra argument fails with `USAGE`.
+
+### CUE-328
+Root help MUST list `version`. `cue help version` says how to find which `cue` the shell runs, that `product` tells it apart from the CUE language, and that the version doesn't show whether a newer release exists.
+
+### CUE-329
+With a voice card and a strategy, `cast --voice ID --line TEXT` MUST return a quote in a project that has no scenes. The word limit, duration warnings, glossary readings, price, routing and expiry are those of a scene audition. The model receives the same request as for a scene cue with the same words and direction. `line` is the text as given and `spoken_line` is the text after glossary readings.
+
+### CUE-330
+A role audition MUST be ordered, recovered, imported and settled with the commands and authorization that a scene audition uses. A matching pending or delivered audition is reused under the same rules, without another request or hold. The result is a playable take.
+
+### CUE-331
+An explicit `--direction` MUST govern the audition whatever the voice card says, then or later. Without it, a quote goes stale when the card's direction changes, and names the command that quotes it again. A blank direction or line fails with `INVALID_AUDITION_LINE`, and an unknown voice with `VOICE_NOT_FOUND`.
+
+### CUE-332
+`cast --voice ID` MUST list every audition ordered or imported for that role from a `--voice` quote, oldest first, with its job, state, exact line, direction and next action. Pending, failed and playable auditions can be told apart, and playable ones name their take. The list is the same after a restart, and later changes to the voice card, glossary or scenes don't alter the recorded text.
+
+### CUE-333
+Role auditions MUST NOT add or change a scene, cue or scene history, and don't count toward readiness, the script forecast, the program or a delivery. Their holds and charges count in the budget and are listed by `jobs`.
+
+### CUE-334
+A playable role audition MUST work with `cast-reference` and `reference` under the existing rules for scene auditions. Quoting, ordering, listing or listening to one never grants permission to use it for generation.
+
+### CUE-335
+A saved copy of a project MUST keep its role auditions, with their audio, receipts and charges, as it keeps scene auditions.
+
+### CUE-336
+`estimate --remaining` MUST list each recording job of the covered scenes once, with the action that `estimate SCENE` gives it: `record`, `reuse`, `duplicate`, `pending`, `blocked` or `unpriced`. The one difference is that an exact request which an earlier scene in the list will record is a `duplicate`. Drafts are covered as `blocked`. Retired scenes are left out.
+
+### CUE-337
+`new_estimate_micros` and `new_reserve_micros` MUST count only the jobs whose action is `record`. `unpriced_jobs` counts jobs that would be new work but have no price, so that the totals aren't taken for the full cost. `fits_budget` is true only if there are no unpriced jobs, no unsettled costs without a hold, and `new_reserve_micros` is within the available budget.
+
+### CUE-338
+Jobs stopped for the same reason MUST appear under one entry in `blockers`, in program order. A missing generation reference for one voice is one entry, however many scenes use that voice. Different voices are different reasons.
+
+### CUE-339
+The command MUST NOT issue a quote, reserve money, contact a provider, or change the project. It needs no credentials. While it checks retained audio, other commands can read and change the project without waiting for it, and its result describes the revision it reports.
+
+### CUE-340
+`next_args` MUST lead to `estimate` for the first scene with a job to record. If there is none, it leads to the first pending job, and otherwise to `next`.
+
+### CUE-341
+An unknown scene MUST fail with the same error as in `estimate SCENE`, and so must a retired one. A scene given twice is covered once. No failure returns a partial plan.
+
+### CUE-342
+A program placement with `anchor: "finish"` MUST start `offset_ms` after the end of its chapter, or before it if the offset is negative. The end is the chapter's `end_frame` in the manifest, including when the next chapter overlaps it. Program placements, gaps and the master don't move it. A sound that ends after the last chapter extends the program, as it does today.
+
+### CUE-343
+When a gap, an overlap, the order or the length of a chapter changes, a placement anchored to a finish MUST keep its offset from that chapter's end. If the chapter's own dry audio changed, the placement needs a current dry pin first, as one anchored to a start does.
+
+### CUE-344
+Without `anchor`, or with `"start"`, a chapter placement MUST behave as before. Saved edits keep their digests, renders, reviews and approvals, and an edit read back has `anchor` only if the placement uses `"finish"`.
+
+### CUE-345
+Another value for `anchor`, or `anchor` together with `at_ms`, MUST fail with `INVALID_PLACEMENT`. So does an offset that starts the sound before the program does. The saved edit is unchanged.
+
+### CUE-346
+`cue api Program` and `cue help assemble` MUST explain how to place a closing sound after the last scene with `anchor: "finish"`.
+
+### CUE-347
+`cue api Program.set_edit` MUST list every field that a program placement and a transition accept, with units, and say which are required. It says that `at_ms` is an absolute time and that `chapter` with a signed `offset_ms` counts from the chapter's start. Its example places one sound that leads into a chapter and is runnable in a project with the documented recordings.
+
+### CUE-348
+The same help MUST say that a dry pin is the chapter's `dry_digest` from `cue program --check`, and that a scene edit has to be applied before its new digest can be read there.
+
+### CUE-349
+`cue help program` MUST say that a JSON plan sets only the gaps, and that scene levels, fades, music and a closing sound go into a script. It names `cue help assemble` in the same place.
+
+### CUE-350
+When a JSON plan contains a key that only a script can set, or an unknown key, the hint of `INVALID_PROGRAM_PLAN` MUST name the plan's two fields and `cue help assemble`. When a placement in a program edit is rejected, the hint of `INVALID_PLACEMENT` names `cue api Program.set_edit`. A rejected scene placement still names `cue api Scene.place`.
+
+### CUE-351
+`cue help assemble` MUST mention music under a scene change, a closing sound that extends the program past the last scene, and a silent tail, and say how each is done. For a silent tail, the closing sound's file ends in silence.
+
+### CUE-352
+When `next` leads to the first program render, its `task` MUST say to add any scene levels, fades and music first, and `learn` includes `assemble`. `next_args` stays the same.
+
+### CUE-353
+`cue help status` and `cue api project.status` MUST each give one `cue eval` example that returns the scenes that aren't recorded yet, the budget and the jobs whose charge is unsettled. It works as written in any project, returns empty lists when there is nothing to report, and its output doesn't grow with finished scenes or settled jobs.
+
+### CUE-354
+For a usable selected take, `check SCENE` MUST compare the pause that ends the scene with the sound left after the last audible event in the take. A scene ends in a pause if no dialogue or effect cue follows its last pause. Pauses in a row are added together, and `cue` names the first. Layered scenes, other scenes, and missing or damaged takes have no `final_pause`.
+
+### CUE-355
+The status MUST be `short` if less than half of the requested time is available, and `met` otherwise. A take whose last word is followed by 100 ms is `short` for a request of 3,000 ms, and one followed by 3,000 ms is `met`.
+
+### CUE-356
+A confirmed end of the last dialogue cue from `mark` MUST be used if that cue is the last sound in the scene, with `evidence` `mark`. Otherwise the end is measured from the quiet that runs to the end of the take, with `evidence` `measured`. A mark on another take or on changed audio isn't used.
+
+### CUE-357
+If there is no such mark and the take doesn't end in measurable quiet, the status MUST be `unclear`, with no `available_ms`. This covers background sound that hides the end of the speech, and a take that stops while something is still sounding. `check` never reports either as `short`.
+
+### CUE-358
+`listen_args` MUST play from before the last audible event to the real end of the take, or the last seconds of the take if the status is `unclear`. Playback adds no silence to the end.
+
+### CUE-359
+A short or unclear pause MUST NOT change the job's `status`, the exit code, `next_args`, readiness, an approval, an issue or listening coverage. The comparison describes the raw take. An edit or a program that adds silence doesn't change it.
+
+### CUE-360
+`project_bytes` MUST be the total size of the files in the selected project's `.cue` directory, and the parts in `usage` MUST add up to it. Every part is present, with zero if it is empty. A file that is stored under two names on disk is counted once. The total is a measurement at that moment, and a file that disappears while it is being measured doesn't make the command fail.
+
+### CUE-361
+Each file MUST be counted in one part. `playback` holds review pages and saved auditions, `recovery` holds the shared recovery objects, and `render_cache` holds what `cache --clear` can remove. A file that Cue doesn't recognize is counted under `other` and never described as safe to delete.
+
+### CUE-362
+`guidance` MUST say that `logical_bytes` and `distinct_objects` cover only audio enrolled by saved copies, and that zero there doesn't mean the project is empty. It says that saved copies, and files exported elsewhere, aren't part of `project_bytes`. If `render_cache` isn't empty, it names `cache --clear` as the way to free that space. `cue help storage` explains the same difference.
+
+### CUE-363
+`storage` MUST NOT change, create or remove a file, follow a symbolic link, or read outside the selected project's own data to compute these totals.
+
+### CUE-364
+A scene's `estimated_ms` MUST be the length that its performance job is priced by. It covers spoken words, pauses and effects, and doesn't change when the scene is recorded. `runtime.estimated_ms` is the sum over active scenes, including drafts. Retired scenes are left out.
+
+### CUE-365
+A scene's `recorded_ms` MUST be the length of its current committed audio: its mix if it has one, otherwise its edit, otherwise its selected take. A layered scene has none until a mix is committed. `runtime.current_ms` uses `recorded_ms` where there is one and `estimated_ms` for the other scenes.
+
+### CUE-366
+A scene whose length can't be estimated and isn't recorded MUST count in `unknown_scenes` and have no `estimated_ms`. This includes a layered scene that is priced by its text and a scene with missing direction. While there is one, `estimated_ms` or `current_ms` in `runtime` is left out if that scene is missing from it, so a partial sum isn't taken for the whole.
+
+### CUE-367
+`runtime` MUST count drafts in `draft_scenes`, and `cue help estimate` MUST say that the total covers the script written so far, not the rest of the story. It says that gaps are reported separately, that overlaps and program sounds aren't included, and that `cue check program` gives the exact length once every scene is recorded.
+
+### CUE-368
+Prices, holds, blocked scenes and their totals in `estimate --script` MUST stay the same. The command still works offline, needs no credentials, and doesn't decode audio for the runtime.
+
+### CUE-369
+
+`storage --verify` MUST check the retained audio of the selected project against its recorded digest. This covers every take, sound, listening sample, generation reference, saved scene edit and saved scene mix, and every recording received for a paid order. It includes audio that the program doesn't use, such as unselected takes and retired scenes. It works offline, in a moved project and in one that has never been saved as a copy.
+
+### CUE-370
+
+Each entry in `problems` MUST name every reference that uses the file. `path` is relative to the project root. `integrity` is `missing` when the file is absent and `corrupt` when its bytes differ from the digest or can't be read. A file that several references share is checked and listed once. The list is empty when everything matches.
+
+### CUE-371
+
+One damaged file MUST NOT stop the check or hide another. As with damaged recovery objects, the command still succeeds and reports what it found. It doesn't change, create or remove a file.
+
+### CUE-372
+
+`guidance` MUST say to put the exact original bytes back at `path`, from a backup or another copy of the project. When a verified recovery object has the same digest, it also names `storage --export`, which writes that object to a new file to copy from. After the file is restored, the entry is gone from the next check.
+
+### CUE-373
+
+`cue help storage` MUST say what `originals` covers. It leaves out program renders and private auditions. It also says that a project doesn't need the file at a take's `source_path` once the take is imported. `cue help check` says that `--audit` covers only what the saved program uses, and names `storage --verify` for the rest.
+
+### CUE-374
+
+`cue help workflows` MUST say that a task covering many scenes, or one that will be repeated, can be a script. It names `cue eval` for questions, `cue run` for previews and edits, and `cue api` for the operations. It says that a script can't place an order, grant spending or permission, or approve work.
+
+### CUE-375
+
+`cue help review` and `cue help listen` MUST each name `cue run @builtin/review-joins --arg scene=01` as the way to hear every join in a scene's saved edit. They say that it needs a scene with a saved edit, and that it plays nothing when that edit has no joins.
+
+### CUE-376
+
+`cue api recipes` MUST list every built-in recipe in `builtin`, inside and outside a project. `recipes` still holds only the recipes that the project has registered.
+
+### CUE-377
+
+When no project is found and `--project` isn't given, `cue api recipes` and `cue api libraries` MUST succeed with an empty `recipes` or `libraries` list. `guidance` says that these belong to a project and how to list them for one. With `--project`, or in a project that can't be opened, both fail as they do now.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -1924,3 +2134,49 @@ A reported outside amount MUST NOT settle the job or change its hold. The job is
 - assembly-walkthrough: assembly-walkthrough: The guide places the bell by its time in the program, worked out from the length of scene `01`. This needs no digest pins. The script starts from the original takes, so it can be repeated.
 
 - job-owns-charge: The job's own record wins because it has the hold, the request and a cost that Cue can look up. The outside amount is only what the caller reported.
+
+- render-without-blocking: render-without-blocking: Longer waits are not the fix. The time needed grows with the length of the program, and any fixed limit can be passed.
+
+- render-without-blocking: render-without-blocking: Saving a finished render still needs the catalog for a moment, like any other write.
+
+- withdraw-heard: withdraw-heard: Withdrawing works even if the audio is missing or altered, because it removes a claim and doesn't make one.
+
+- withdraw-heard: withdraw-heard: Cue still accepts a report for a whole take. It can't tell what the caller heard, and a short take is often heard in one go.
+
+- case-variants: case-variants: Cue doesn't apply a reading to other spellings by itself, because `US` and `us` are different words.
+
+- show-version: show-version: Cue uses the build information that Go already puts in the program. The release files need no change.
+
+- show-version: version-help: `cue version --help` takes the command-help route and agrees with `cue help version`. Extra arguments to the version-reporting forms fail with `USAGE`.
+
+- cast-for-role: cast-for-role: An audition for a role belongs to the voice card. It isn't stored as a hidden scene, because scenes feed the forecast, readiness and the program.
+
+- cast-for-role: cast-for-role: There is no new comparison command. Attach the candidates with `reference take:ID --voice ID --purpose listening`, then run `compare ID --level-match`.
+
+- cast-for-role: cast-for-role: The list leaves out quotes that were never ordered. They expire after an hour and hold no audio.
+
+- plan-remaining: plan-remaining: The plan issues no quotes. A quote lasts an hour, and a long production takes longer than that to authorize and record.
+
+- plan-remaining: plan-remaining: Ordering several scenes with one command is a separate change. It would spend money, and a plan used on a real production will show what it has to handle.
+
+- plan-remaining: Before setup, a covered draft has a blocked performance job. Sound jobs enter the plan once setup freezes the strategy that defines their routes.
+
+- anchor-to-finish: anchor-to-finish: The value is `finish` because layered drafts already use `start` and `finish`.
+
+- anchor-to-finish: anchor-to-finish: The mix plan file proposed in #51 is left out. Scripts already set scene gain, fades, gaps, placements and the loudness target, and a second format would have to repeat their rules.
+
+- program-mix-help: program-mix-help: The JSON plan stays limited to gaps. One place for the rest of the mix keeps its preview, history and undo the same for every edit.
+
+- program-mix-help: program-mix-help: There is no compact mode for `status`. A script query returns only what the caller asks for, and a new mode would need its own rules for what to leave out.
+
+- final-pause: final-pause: The limit is half of the requested time because a generated performance doesn't time a pause exactly. The report gives both numbers, so a director can apply a stricter one.
+
+- final-pause: final-pause: A transcript isn't used as evidence. Its segment times are estimates, and a segment often runs past the last word.
+
+- storage-totals: storage-totals: There is no new cleanup command. The render cache is the only part that Cue can always rebuild, and it already has one.
+
+- script-runtime: script-runtime: Cue doesn't store a target length. The brief can state one in its own words, and the producer decides whether a longer program is acceptable.
+
+- verify-originals: verify-originals: The program audit doesn't change. It answers whether a delivery is sound, and a lost alternate take doesn't affect that.
+
+- find-scripting: find-scripting: Built-in recipes have their own field, so a script that reads `recipes` still gets only the project's own.

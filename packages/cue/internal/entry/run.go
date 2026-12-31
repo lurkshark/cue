@@ -76,7 +76,7 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 	if len(args) == 0 || len(args) == 1 && isHelp(args[0]) {
 		return help(nil)
 	}
-	if len(args) == 2 && isHelp(args[1]) {
+	if len(args) == 2 && isHelp(args[1]) && args[0] != "--version" {
 		return help(args[:1])
 	}
 	if args[0] == "help" {
@@ -89,6 +89,11 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 		return dispatchResumeRead(override, args, in, handles, transport)
 	}
 	switch args[0] {
+	case "version", "--version":
+		if len(args) != 1 || override != "" {
+			return nil, usageError()
+		}
+		return executableVersion(), nil
 	case "prices":
 		return pricesCommand(args[1:], handles.getenv, transport)
 	case "grant":
@@ -215,7 +220,15 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 		}
 		return nil, usageError()
 	}
-	p, diagnostic := resolveProject(override)
+	if args[0] == "estimate" && args[1] == "--remaining" {
+		return estimateRemainingCommand(override, args[2:])
+	}
+	openProject := resolveProject
+	if args[0] == "storage" && len(args) <= 2 {
+		// Reports read the catalog as it stands, without triggering upgrades.
+		openProject = resolveProjectMarker
+	}
+	p, diagnostic := openProject(override)
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
@@ -391,6 +404,10 @@ func validProjectArgs(args []string) bool {
 	case "context", "publish":
 		return len(args) == 2
 	case "cast":
+		if len(args) > 1 && args[1] == "--voice" {
+			return len(args) >= 3 && args[2] != "" &&
+				(len(args) == 3 || (len(args) == 5 || len(args) == 7 && args[5] == "--direction") && args[3] == "--line")
+		}
 		return len(args) == 4 && args[1] != "" && args[2] != ""
 	case "test-line":
 		return (len(args) == 3 || len(args) == 5 && args[3] == "--term" && args[4] != "") &&
@@ -398,6 +415,11 @@ func validProjectArgs(args []string) bool {
 	case "plan", "prompts":
 		return len(args) == 2 && args[1] != "" && !strings.HasPrefix(args[1], "--")
 	case "estimate":
+		if len(args) >= 2 && args[1] == "--remaining" {
+			return !slices.ContainsFunc(args[2:], func(ref string) bool {
+				return ref == "" || strings.HasPrefix(ref, "--")
+			})
+		}
 		if len(args) == 2 && args[1] == "--script" {
 			return true
 		}
@@ -452,6 +474,9 @@ func runProjectCommand(p *project.Project, override string, args []string, handl
 		}
 		return providerJobDetail(p.RootPath(), identity, attempt, next), nil
 	case "cast":
+		if args[1] == "--voice" {
+			return roleCastCommand(p, override, args[2:], handles.now())
+		}
 		return castCommand(p, override, args[1], args[2], args[3], handles.now())
 	case "test-line":
 		return testLineCommand(p, override, args, handles.now())
@@ -747,6 +772,15 @@ func checkRecordings(p *project.Project, override, scene string) (any, *commandE
 	identity, report, err := p.CheckRecordings(scene)
 	if err != nil {
 		return nil, projectError(err)
+	}
+	for _, job := range report.Jobs {
+		if pause := job.FinalPause; pause != nil {
+			request := listenRequest{
+				file: job.Take, projectOverride: p.RootPath(),
+				startMS: pause.ListenStartMS, endMS: pause.ListenEndMS, originMS: pause.ListenStartMS,
+			}
+			pause.ListenArgs = request.args()
+		}
 	}
 	var diagnostic *commandError
 	for _, job := range report.Jobs {
@@ -1064,7 +1098,7 @@ func nextRecordingReview(override string, scenes []project.SceneStatus, result *
 				result.setReviewClock(recording)
 				return
 			}
-			started = started || recording.CoveredFrames > 0
+			started = started || recording.HasReports
 			if firstGap.Uncovered == nil && recording.Uncovered != nil {
 				firstGap, firstScene = recording, scene.Ref
 			}
@@ -1127,6 +1161,7 @@ func scopedArgs(override string, args ...string) []string {
 
 func projectError(err error) *commandError {
 	var wire *project.WireReferenceError
+	var programPlacement *project.ProgramPlacementError
 	message := err.Error()
 	switch {
 	case errors.Is(err, project.ErrCatalogTooNew):
@@ -1184,6 +1219,8 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "INVALID_GAIN_ENVELOPE", Message: message, Hint: "Use Scene.set_envelopes with the dry master digest, nonoverlapping in-bounds intervals, and valid targets and fades."}
 	case errors.Is(err, project.ErrStaleDryTiming):
 		return &commandError{Code: "STALE_DRY_TIMING", Message: message, Hint: "Audition the current dry master, recheck the affected timing, then bind the intervals or recreate the replacement."}
+	case errors.As(err, &programPlacement):
+		return &commandError{Code: "INVALID_PLACEMENT", Message: message, Hint: "Use a unique placement ID, a library sound ID, and valid program timing and treatment settings. See cue api Program.set_edit."}
 	case errors.Is(err, project.ErrInvalidPlacement):
 		return &commandError{Code: "INVALID_PLACEMENT", Message: message, Hint: "Use a unique placement ID, whole dry library audio and valid timeline and treatment settings. See cue api Scene.place."}
 	case errors.Is(err, project.ErrPlacementMixMissing):
@@ -1357,6 +1394,8 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "UNRESERVED_PROVIDER_COST", Message: message, Hint: "Use cue budget and cue jobs to inspect the ledger and reconcile unsettled costs before placing a new order."}
 	case errors.Is(err, project.ErrJobMissing):
 		return &commandError{Code: "JOB_NOT_FOUND", Message: message, Hint: "Use a job reference listed by cue jobs in this project."}
+	case errors.Is(err, project.ErrArchivedJob):
+		return &commandError{Code: "ARCHIVED_JOB", Message: message, Hint: "Open the project that ordered this audition to manage its live job."}
 	case errors.Is(err, project.ErrWireQuoteType):
 		return &commandError{Code: "INVALID_WIRE_QUOTE", Message: message, Hint: "Use a quote from cue cast or cue test-line, or compile the scene by its scene ID."}
 	case errors.As(err, &wire):

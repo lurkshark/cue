@@ -6,7 +6,7 @@ import (
 )
 
 // The receipt names the saved artifacts. SelectedTakes and Approvals describe
-// the live project at the same read transaction as the optional cold render.
+// the project at the same starting snapshot as the optional cold render.
 type DeliveryAudit struct {
 	Master     auditMaster     `json:"master"`
 	Chapters   []auditChapter  `json:"chapters"`
@@ -85,11 +85,12 @@ func (a *DeliveryAudit) finding(code, target, hint string) {
 
 func (p *Project) AuditDelivery(cold bool) (Identity, DeliveryAudit, error) {
 	a := DeliveryAudit{Findings: []AuditFinding{}, OpenIssues: []auditIssue{}, Repairs: []auditIssue{}}
-	v, err := p.Inspect(context.Background())
+	snapshot, err := p.inspectProgram(context.Background())
 	if err != nil {
 		return Identity{}, a, err
 	}
-	defer v.Close()
+	defer snapshot.Close()
+	v := snapshot.Inspection
 	saved, err := v.tx.latestProgramRender()
 	if err != nil {
 		return v.Identity, a, err
@@ -334,11 +335,13 @@ func (a *DeliveryAudit) bills(v *Inspection) error {
 		switch {
 		case job.ChargeMicros != nil:
 			state = "settled"
+		case job.Archived:
+			state = "archived"
 		case job.Provider == "openrouter" && job.BillingGenerationID() == "":
 			state = "missing_generation_id"
 		}
 		a.Billing.Jobs = append(a.Billing.Jobs, auditJob{job, state})
-		if job.ChargeMicros == nil && job.HoldMicros != nil && *job.HoldMicros > 0 {
+		if !job.Archived && job.ChargeMicros == nil && job.HoldMicros != nil && *job.HoldMicros > 0 {
 			hint := "Verify the provider cost and use cue charge with the confirmed micros and supporting evidence."
 			if job.BillingGenerationID() != "" && !job.NoUsableCost {
 				hint = "Use cue sync-cost to reconcile the hold against the provider receipt."

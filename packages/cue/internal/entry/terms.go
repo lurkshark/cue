@@ -2,6 +2,7 @@ package entry
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
@@ -99,15 +100,14 @@ func terms(override string, args []string) (any, *commandError) {
 		}{projectResult{id, scopedArgs(override, "terms", "--find", "<text>")}, suggestions,
 			"Replace <text> with a suggested term or any exact phrase to find its dialogue."}, nil
 	case "--find":
-		id, matches, variants, err := p.FindTerm(req.term)
+		id, lookup, err := p.FindTerm(req.term)
 		if err != nil {
 			return nil, readingError(req.term, err)
 		}
 		return struct {
 			projectResult
-			project.TermVariants
-			Matches []project.GlossaryMatch `json:"matches"`
-		}{projectResult{id, scopedArgs(override, "terms")}, variants, matches}, nil
+			project.TermLookup
+		}{projectResult{id, scopedArgs(override, "terms")}, lookup}, nil
 	case "--note":
 		id, note, affected, err := p.SavePronunciationNote(req.note)
 		if err != nil {
@@ -144,6 +144,19 @@ func editReading(p *project.Project, override string, req termRequest) (any, *co
 		}
 		next = append(next, "--apply", "--base", preview.Revision)
 		guidance = "Review the spoken lines and run next_args to apply this glossary edit."
+	}
+	if !req.apply && req.reading != nil {
+		missing := 0
+		for _, variant := range preview.CaseVariants {
+			if variant.Reading == "" {
+				missing++
+			}
+		}
+		if missing == 1 {
+			guidance += " 1 case variant has no glossary reading and needs its own terms --set."
+		} else {
+			guidance += fmt.Sprintf(" %d case variants have no glossary reading. Each needs its own terms --set.", missing)
+		}
 	}
 	return struct {
 		project.ReadingPreview

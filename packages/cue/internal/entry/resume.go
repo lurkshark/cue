@@ -266,8 +266,8 @@ func productionAction(root string, state project.Production, result intakeResult
 	}
 	if result.Delivery == nil && state.HasBrief && len(state.Scenes) > 0 {
 		return resumeAction{productionStep{Stage: "delivery", NextArgs: scopedArgs(root, "render", "program"),
-			Task: "The selected recordings have complete reported coverage. Render the assembled program for delivery review."},
-			"agent", []string{"program", "render", "publish"}}
+			Task: "The selected recordings have complete reported coverage. Add any scene levels, fades, and music first, then render the assembled program for delivery review."},
+			"agent", []string{"assemble", "program", "render", "publish"}}
 	}
 	return resumeAction{}
 }

@@ -48,9 +48,30 @@ func Probe(path string) (ProbeResult, error) {
 }
 
 func Inspect(source io.Reader, label string) (ProbeResult, error) {
+	return InspectChecked(source, label, nil)
+}
+
+// InspectEnding locates terminal quiet during the same decode that verifies the original.
+func InspectEnding(source io.Reader, label string, check func() error) (ProbeResult, QuietEnding, error) {
+	var meter endingMeter
+	facts, err := inspect(source, label, check, &meter)
+	if err != nil {
+		return ProbeResult{}, QuietEnding{}, err
+	}
+	return facts, meter.terminalQuiet(), nil
+}
+
+func inspect(source io.Reader, label string, check func() error, ending *endingMeter) (ProbeResult, error) {
+	if check != nil {
+		source = checkedReader{source, check}
+	}
 	var result ProbeResult
-	info, format, err := readAudio(source, label, func(input io.Reader, _ int64, _, pcmChannels int) (int64, error) {
-		measurement, err := measurePCM(input, pcmChannels)
+	info, format, err := readAudio(source, label, func(input io.Reader, rate int64, _, pcmChannels int) (int64, error) {
+		if ending != nil {
+			ending.hop = int64(envelopeFrames(rate))
+			ending.bridge = FrameAtMS(endingBridgeMS, rate)
+		}
+		measurement, err := measurePCM(input, pcmChannels, ending)
 		result.Peak, result.DownmixedPeak = measurement.Peak, measurement.DownmixedPeak
 		return measurement.Frames, err
 	})
@@ -68,10 +89,7 @@ func Inspect(source io.Reader, label string) (ProbeResult, error) {
 
 // InspectChecked checks the caller's limit between reads while probing audio.
 func InspectChecked(source io.Reader, label string, check func() error) (ProbeResult, error) {
-	if check != nil {
-		source = checkedReader{source, check}
-	}
-	return Inspect(source, label)
+	return inspect(source, label, check, nil)
 }
 
 // The MP3 decoder emits stereo PCM even when the source has one channel.
@@ -144,8 +162,7 @@ type pcmMeasurement struct {
 	DownmixedPeak float64
 }
 
-func measurePCM(input io.Reader, channels int) (pcmMeasurement, error) {
-	const fullScale = 32768
+func measurePCM(input io.Reader, channels int, ending *endingMeter) (pcmMeasurement, error) {
 	var buf [32 * 1024]byte
 	var frames int64
 	var peak, mixedPeak int32
@@ -160,18 +177,21 @@ func measurePCM(input io.Reader, channels int) (pcmMeasurement, error) {
 		}
 		for frame := buf[:n]; len(frame) > 0; frame = frame[frameSize:] {
 			left := int32(int16(binary.LittleEndian.Uint16(frame)))
-			sum := left
+			var right int32
 			peak = max(peak, left, -left)
 			if channels == 2 {
-				right := int32(int16(binary.LittleEndian.Uint16(frame[2:])))
+				right = int32(int16(binary.LittleEndian.Uint16(frame[2:])))
 				peak = max(peak, right, -right)
-				sum += right
 			}
+			if ending != nil {
+				ending.add(left, right)
+			}
+			sum := left + right
 			mixedPeak = max(mixedPeak, sum, -sum)
 		}
 		frames += int64(n / frameSize)
 		if err != nil {
-			return pcmMeasurement{frames, float64(peak) / fullScale, float64(mixedPeak) / float64(fullScale*channels)}, nil
+			return pcmMeasurement{frames, float64(peak) / pcmFullScale, float64(mixedPeak) / float64(pcmFullScale*channels)}, nil
 		}
 	}
 }

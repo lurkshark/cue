@@ -14,8 +14,10 @@ import (
 const (
 	reviewPageUsage      = "cue [--project DIR] review REF [--page N]"
 	reviewHeardUsage     = "cue [--project DIR] review REF --heard START_MS END_MS --sha HASH --note TEXT"
+	reviewWithdrawUsage  = "cue [--project DIR] review REF --withdraw OBSERVATION --reason TEXT"
 	reviewDiffUsage      = "cue [--project DIR] review take:ID --diff"
-	reviewExportGuidance = "Omit --out <path> from listen_args to play or replace <path> with a fresh WAV path to export. After listening, use cue review REF --heard START_MS END_MS --sha HASH --note TEXT to report the interval you heard. Use the page's digest for HASH."
+	reviewExportGuidance = "Omit --out <path> from listen_args to play or replace <path> with a fresh WAV path to export. Use cue review REF --heard START_MS END_MS --sha HASH --note TEXT with the page's digest for HASH."
+	reviewHeardGuidance  = "Report only the intervals you played and heard. A passed check or an exported file is not evidence of listening. To correct a wrong report, find its id in the heard result or cue history REF and run cue review REF --withdraw OBSERVATION --reason TEXT."
 	firstReviewGuidance  = "For a possible defect, record the scene, time range, evidence, expectation, and what you observed. Compare a reversible edit, regeneration with revised direction, and acceptance where appropriate. Weigh quality, cost, continuity, and the risk of losing a good performance. Record the choice under the current editorial policy before acting. Approval requires a separate decision."
 )
 
@@ -27,6 +29,15 @@ func review(p *project.Project, override string, args []string, handles audioHan
 		return reviewTiming(p, ref, args[2:])
 	case len(args) == 2 && args[1] == "--diff":
 		return reviewTranscript(p, ref)
+	case len(args) == 5 && args[1] == "--withdraw" && args[3] == "--reason":
+		id, observation, err := p.WithdrawHeard(ref, args[2], args[4])
+		if err != nil {
+			return nil, reviewError(ref, err)
+		}
+		return struct {
+			projectResult
+			project.ReviewObservation
+		}{projectResult{id, scopedArgs(override, "next")}, observation}, nil
 	case len(args) == 8 && args[1] == "--heard" && args[4] == "--sha" && args[6] == "--note":
 		start, startErr := strconv.ParseInt(args[2], 10, 64)
 		end, endErr := strconv.ParseInt(args[3], 10, 64)
@@ -117,7 +128,7 @@ func openReviewPage(p *project.Project, ref string, number int64, handles audioH
 	if diagnostic := handles.store(handle, receipt); diagnostic != nil {
 		return nil, diagnostic
 	}
-	guidance := reviewExportGuidance
+	guidance := reviewExportGuidance + " " + reviewHeardGuidance
 	if page.TimeMap != nil || page.Source.Stage == project.DeliveryReviewStage {
 		guidance += " Use absolute milliseconds on the cited audio's timeline for heard reports."
 	}
@@ -163,6 +174,12 @@ func reviewError(ref string, err error) *commandError {
 	case errors.Is(err, project.ErrHeardNote):
 		diagnostic.Code = "HEARD_NOTE_REQUIRED"
 		diagnostic.Hint = "Supply nonblank UTF-8 evidence of what you heard with --note TEXT."
+	case errors.Is(err, project.ErrObservationNotFound):
+		diagnostic.Code = "OBSERVATION_NOT_FOUND"
+		diagnostic.Hint = "Run cue history REF and use the id of the report you want to withdraw."
+	case errors.Is(err, project.ErrWithdrawalReason):
+		diagnostic.Code = "WITHDRAWAL_REASON_REQUIRED"
+		diagnostic.Hint = "Supply a nonblank UTF-8 explanation with --reason TEXT."
 	case errors.Is(err, project.ErrReviewSource):
 		if strings.HasPrefix(ref, project.DeliveryPrefix) {
 			diagnostic.Code = "STALE_AUDIO_SOURCE"

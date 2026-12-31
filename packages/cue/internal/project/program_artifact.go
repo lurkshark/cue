@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -68,7 +69,7 @@ const (
 )
 
 func (p *Project) prepareProgram(explicit *ProgramPlan, purpose programPurpose, settings ProgramCacheOptions) (*programSpool, error) {
-	view, err := p.Inspect(context.Background())
+	view, err := p.inspectProgram(context.Background())
 	if err != nil {
 		return nil, err
 	}
@@ -251,14 +252,14 @@ func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile, cache 
 	if err := spool.master(profile); err != nil {
 		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
+	stageDir := "program-stage-" + rand.Text()
+	if err := p.metadata.Mkdir(stageDir, 0o700); err != nil {
+		return Identity{}, ProgramRender{}, ProgramCacheStats{}, fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+	}
+	defer p.metadata.RemoveAll(stageDir)
 	staged := make(map[string]string)
-	defer func() {
-		for name := range staged {
-			p.metadata.Remove(name)
-		}
-	}()
 	stage := func(write func(io.Writer) error, shareOriginal bool) (string, error) {
-		temp := "program-stage-" + rand.Text()
+		temp := filepath.Join(stageDir, rand.Text())
 		digest := sha256.New()
 		if err := p.stageMedia(temp, func(f *os.File) error {
 			return write(io.MultiWriter(f, digest))

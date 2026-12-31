@@ -21,6 +21,7 @@ const (
 	catalogWrite
 	catalogCreate
 	catalogProbe
+	catalogUpgrade
 )
 
 func IsCatalogBusy(err error) bool {
@@ -107,14 +108,11 @@ func (p *Project) beginCatalogContext(ctx context.Context, mode catalogMode) (*c
 		}
 		version, err := readCatalogVersion(c.QueryRow(`PRAGMA user_version`))
 		if err == nil && version < catalogVersion {
-			if mode == catalogRead {
-				c.close()
-				if err := p.upgradeCatalog(ctx); err != nil {
-					return nil, err
-				}
-				continue
+			c.close()
+			if err := p.upgradeCatalog(ctx); err != nil {
+				return nil, err
 			}
-			err = c.installCatalogSchema()
+			continue
 		}
 		if err == nil {
 			err = c.loadSchema()
@@ -219,7 +217,15 @@ func (c *catalogTx) identity(initial Identity) (Identity, error) {
 		return id, nil
 	}
 	if c.versioned {
-		err := c.QueryRow(`SELECT revision FROM content_revisions ORDER BY position DESC LIMIT 1`).Scan(&id.Revision)
+		query := `SELECT revision FROM content_revisions`
+		if c.hasRecordings {
+			// Role takes have immutable evidence revisions outside the script's
+			// content history. They leave the program input revision intact.
+			query += ` AS v WHERE NOT EXISTS (
+				SELECT 1 FROM recording_takes t WHERE t.revision = v.revision AND t.scene_id IS NULL
+			)`
+		}
+		err := c.QueryRow(query + ` ORDER BY position DESC LIMIT 1`).Scan(&id.Revision)
 		if !errors.Is(err, sql.ErrNoRows) {
 			return id, err
 		}

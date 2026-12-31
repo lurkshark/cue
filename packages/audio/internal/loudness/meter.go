@@ -32,9 +32,7 @@ type Meter struct {
 
 func (m *Meter) Add(block [][2]float64) {
 	m.power.add(block, true)
-	for _, frame := range block {
-		m.peak.add(frame)
-	}
+	m.peak.add(block)
 }
 
 func (m *Meter) Result() Result {

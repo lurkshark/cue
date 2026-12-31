@@ -53,6 +53,33 @@ func glossaryPhraseStarts(text, term string) iter.Seq[int] {
 	}
 }
 
+func glossaryCaseSpellings(text, term string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		// Simple case folding preserves rune counts but can change byte lengths.
+		// Keep both ends of the candidate window in the original spoken text.
+		end := 0
+		for range term {
+			if end == len(text) {
+				return
+			}
+			_, size := utf8.DecodeRuneInString(text[end:])
+			end += size
+		}
+		for start := range text {
+			spelling := text[start:end]
+			if spelling != term && strings.EqualFold(spelling, term) &&
+				glossaryBoundary(text, start) && glossaryBoundary(text, end) && !yield(spelling) {
+				return
+			}
+			if end == len(text) {
+				return
+			}
+			_, size := utf8.DecodeRuneInString(text[end:])
+			end += size
+		}
+	}
+}
+
 type tagGap struct {
 	offset  int // Byte offset in the spoken projection.
 	removed int // Total omitted bytes through this tag.

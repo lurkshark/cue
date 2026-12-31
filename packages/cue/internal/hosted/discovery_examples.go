@@ -14,6 +14,12 @@ var voiceAttachmentsExample string
 //go:embed examples/assembly.star
 var assemblyExample string
 
+//go:embed examples/program_lead_in.star
+var programLeadInExample string
+
+const CompactStatusQuery = `{"unrecorded_scenes": [s["ref"] for s in project.status()["scenes"] if s["readiness"] != "recorded"], ` +
+	`"budget": project.budget(), "unsettled_jobs": [j["ref"] for j in project.jobs() if j["charge_micros"] == None and not j.get("archived", False)]}`
+
 var discoveryExamples = []Symbol{
 	previewExample("examples.assembly", "Cut and crossfade the opening, lower the second scene, bridge the chapters with a bell and audition the stereo master. See cue help assemble for the full sequence.",
 		"Use a fresh integrated project with ready scenes 01 and 02 in order and no gap. Give each a selected synthetic performance WAV at least three seconds long. Import a 320 ms synthetic strike with cue sound bell bell.wav. Applying replaces scene edits and program placements.", assemblyExample),

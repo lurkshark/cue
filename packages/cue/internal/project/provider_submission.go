@@ -139,7 +139,7 @@ func (p *Project) PrepareSubmission(quoteID, grantID string, now func() time.Tim
 	if err != nil {
 		return ProviderSubmission{}, err
 	}
-	scene, err := tx.scene(quote.sceneID)
+	sceneRevision, err := quote.submissionSceneRevision(tx)
 	if err != nil {
 		return ProviderSubmission{}, err
 	}
@@ -178,12 +178,15 @@ func (p *Project) PrepareSubmission(quoteID, grantID string, now func() time.Tim
 		VALUES (?, ?, ?, ?, ?, ?)`, attempt.Ref, attempt.Job, attempt.Provider, attempt.RequestDigest, attempt.EstimateMicros, attempt.Status); err != nil {
 		return ProviderSubmission{}, err
 	}
+	if err := tx.recordRoleAudition(quote, attempt.Ref, "pending", ""); err != nil {
+		return ProviderSubmission{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return ProviderSubmission{}, err
 	}
 	return ProviderSubmission{
 		Identity: identity, SpendAttempt: attempt, Body: wire.Body, Endpoint: wire.Endpoint, quote: quote,
-		sceneRevision: scene.revision,
+		sceneRevision: sceneRevision,
 	}, nil
 }
 
@@ -240,6 +243,9 @@ func (v *Inspection) blockingRequestAttempt(provider, digest string) (SpendAttem
 }
 
 func (v *Inspection) blocksNewSubmission(attempt SpendAttempt) (bool, error) {
+	if attempt.Archived {
+		return false, nil
+	}
 	if attempt.ChargeMicros == nil || attempt.Take != "" {
 		return true, nil
 	}
@@ -300,6 +306,9 @@ func (p *Project) FailSubmission(ref, code, reason string, httpStatus *int, gene
 	// the reservation and failure together describe an uncertain delivery.
 	if rejected {
 		if _, err := tx.Exec(`UPDATE spend_submissions SET status = 'failed' WHERE ref = ?`, ref); err != nil {
+			return err
+		}
+		if err := tx.updateRoleAudition(ref, "failed", ""); err != nil {
 			return err
 		}
 	}
