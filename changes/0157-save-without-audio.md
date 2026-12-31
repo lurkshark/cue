@@ -31,7 +31,10 @@ An order, a `gap_ms` and placements with `at_ms` MUST be saved even if some acti
 When a program edit is saved, Cue MUST pin each scene that has a timed override and no pin yet to its current performance. If the same script also edits that scene, the pin is for the edited performance. `Program.edit()` and `Program.at()` return the saved pins.
 
 ### new:stale-pins
-When the performance of a pinned scene with a timed override has changed, `check program`, `render program` and saving a program edit MUST fail with `INVALID_PROGRAM_PLAN` and name the scene. The hint says to check the timing and then remove the scene from `dry_pins`, and saving the edit without that pin accepts the current performance. A scene edit changes the performance, even if it only changes the gain. Sounds placed in the scene and envelopes from `set_envelopes` don't. A pin for a scene without a timed override has no effect.
+When the performance of a pinned scene with a timed override has changed, `check program`, `render program` and saving a program edit MUST fail with `INVALID_PROGRAM_PLAN` and name the scene. The hint says to check the timing and then remove the scene from `dry_pins`, and saving the edit without that pin accepts the current performance.
+
+### new:pin-scope
+A scene edit MUST make the scene's pin stale, even if it only changes the gain. Sounds placed in the scene and envelopes from `set_envelopes` don't. A pin for a scene without a timed override has no effect.
 
 ### new:preview-checks-the-edit
 A preview MUST refuse a program edit with the same `error.code` and `error.subject` that applying it would return for its order, pins, overlaps, placements or missing recordings.
