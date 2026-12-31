@@ -1104,7 +1104,7 @@ Each file MUST be counted in one part. `playback` holds review pages and saved a
 A scene's `estimated_ms` MUST be the length that its performance job is priced by. It covers spoken words, pauses and effects, and doesn't change when the scene is recorded. `runtime.estimated_ms` is the sum over active scenes, including drafts. Retired scenes are left out.
 
 ### CUE-365
-A scene's `recorded_ms` MUST be the length of its current committed audio: its mix if it has one, otherwise its edit, otherwise its selected take. A layered scene has none until a mix is committed. `runtime.current_ms` uses `recorded_ms` where there is one and `estimated_ms` for the other scenes.
+A scene's `recorded_ms` MUST be the length that the scene has in the program. For an integrated scene, that is the length of its edit if it has one, otherwise of its selected take, and it is longer if a placed sound plays past that end. A layered scene has none until a layered mix is committed, and then it is the length of that mix. `runtime.current_ms` uses `recorded_ms` where there is one and `estimated_ms` for the other scenes.
 
 ### CUE-366
 A scene whose length can't be estimated and isn't recorded MUST count in `unknown_scenes` and have no `estimated_ms`. This includes a layered scene that is priced by its text and a scene with missing direction. While there is one, `estimated_ms` or `current_ms` in `runtime` is left out if that scene is missing from it, so a partial sum isn't taken for the whole.
@@ -1150,6 +1150,12 @@ One damaged file MUST NOT stop the check or hide another. As with damaged recove
 ### CUE-377
 
 When no project is found and `--project` isn't given, `cue api recipes` and `cue api libraries` MUST succeed with an empty `recipes` or `libraries` list. `guidance` says that these belong to a project and how to list them for one. With `--project`, or in a project that can't be opened, both fail as they do now.
+
+### CUE-378
+An integrated scene with no selected take MUST have no `recorded_ms`, even if sounds are placed in it. It isn't counted in `recorded_scenes`, and `runtime.current_ms` uses its `estimated_ms`.
+
+### CUE-379
+When another take is selected for an integrated scene, `recorded_ms` MUST follow that take. The length of a mix made with the earlier take doesn't count. A sound that is anchored to the earlier take isn't counted until it is placed again, and `estimate --script` still succeeds.
 
 ## Decisions
 
@@ -2180,3 +2186,5 @@ When no project is found and `--project` isn't given, `cue api recipes` and `cue
 - verify-originals: verify-originals: The program audit doesn't change. It answers whether a delivery is sound, and a lost alternate take doesn't affect that.
 
 - find-scripting: find-scripting: Built-in recipes have their own field, so a script that reads `recipes` still gets only the project's own.
+
+- runtime-current-take: @spec(CUE-365) The length comes from the current take, edit and placements, as in the program, because a saved mix isn't rebuilt when another take is selected.

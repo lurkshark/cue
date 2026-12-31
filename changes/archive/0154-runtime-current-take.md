@@ -2,7 +2,7 @@
 bases:
     CUE-365: 48660b46
 module: cue
-phase: impl
+phase: applied
 run: 20261231T032919-d4901a736fe62a762902a553
 ---
 
@@ -50,6 +50,7 @@ Found in the review of pull request #66, which implements the changes up to 0153
 
 - evals 2026-12-31T03:38:35.581603494Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1883 failing=3 passing=1880
 - audit 2026-12-31T03:38:44.983240568Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2026-12-31T03:43:35.732131755Z agent=manual fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1883 failing=0 passing=1883
 
 ## Audit
 
