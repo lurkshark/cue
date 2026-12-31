@@ -1,0 +1,61 @@
+---
+module: cue
+---
+
+## Motivation
+
+Before listening, an agent narrows down where to listen. #59 asked for script access to every analysis. In the design these are functions that also work on a loose file.
+
+## Interface
+
+- `review.analyze(audio, start_ms=, end_ms=)` returns levels, quiet spans, tones and attacks.
+- `review.windows(audio, focus=)` returns ranges to listen to. `focus` is `endings`, `attacks`, `tones` or `quiet`.
+- `review.find(sample, audio)` returns places that resemble a sample.
+- `take.set_mark(name, start_ms, end_ms=)` confirms where a line or an event is. `take.marks` lists marks and `take.marker(name)` returns one.
+- `cue check scene:ID` adds `final_pause`.
+
+## Added
+
+### new:was-cue-048
+`review.analyze` MUST measure any audio value, including staged edits and files outside a project, and report times from the start of that value. Without a range it covers the whole value.
+
+### new:was-cue-050
+`review.windows` MUST return labeled ranges with their positions, ready to pass to `listen`. Endings include the last spoken passage. Silence has no events.
+
+### new:was-cue-051
+`review.find` MUST rank the matches and mark weak ones as uncertain. A match is never treated as a placement, a mark or a decision.
+
+### new:was-cue-052
+For an effect and a line of the same scene, `review.gap(scene, effect, line)` MUST return the planned and the actual distance in signed milliseconds, positive when the effect comes first, and say whether each position is confirmed, estimated or unknown.
+
+### new:was-cue-114
+A mark MUST belong to one take, at positions on that take's own clock. Marks on dialogue lines and on named events are kept through restarts. A mark outside the recording fails.
+
+### new:was-cue-354
+When a scene ends in a pause, `cue check` MUST compare the requested pause with the sound left after the last audible event of its selected take. Pauses in a row add up, and music cues don't count. Layered scenes and damaged takes have no `final_pause`.
+
+### new:was-cue-355
+The pause MUST be `short` if less than half of it is there and `met` otherwise. It is `unclear` when the recording doesn't end in measurable quiet. A confirmed mark for the last line is used before a measurement.
+
+### new:was-cue-359
+A short or unclear pause MUST NOT change the exit code, readiness, an approval or an issue. The report has audio from before the last event to the real end of the take.
+
+## Modified
+
+## Removed
+
+## Decisions
+
+- Confirmed timing for a line belongs to one exact take. Authored script times and general listening reports never count as confirmed timing.
+
+- An audition excerpt around a detected event or ending includes 350 ms on each side, clipped at the recording's boundaries.
+
+- Estimate when a sound starts from the nearest attack candidate within 1,000 ms of its planned start, preferring the earlier one on a tie. Without evidence, report its position as unavailable.
+
+- A scripted final pause is met if the take leaves at least half of the requested time, because generated performances don't time pauses exactly. Report both times.
+
+- Never use a transcript as evidence of a final pause. Its segment times are estimates and often run past the last word.
+
+- A final pause doesn't count if an ambience cue follows it, because an integrated recording includes ambience. A music cue after the pause doesn't matter.
+
+## Notes

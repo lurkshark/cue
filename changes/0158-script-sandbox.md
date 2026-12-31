@@ -1,0 +1,59 @@
+---
+module: script
+---
+
+## Motivation
+
+Cue's scripts need limits on time, memory and reach that hold however a script is written. That code sits inside `cue`, where it can only be tested through whole commands. It knows nothing about audio or projects, so it gets a module of its own. `cue` uses it in the next change.
+
+## Interface
+
+The package runs one Starlark program or expression. The caller supplies:
+
+- the source and a name for it
+- the named values and operations that the script can use, each operation with a signature, a description, units, error codes, an example and whether it has an effect
+- limits on source size, steps, time and memory
+- a function that returns the source of a library, if libraries are allowed
+
+It returns the value of an expression, or an error that holds the line, the operation, a message and the caller's own error if there was one. It can also list the declared operations. The caller can pause the clock and can add its own memory use to the budget. No type from the interpreter needs to appear in the caller's domain code.
+
+## Added
+
+### new:supplied-names
+A script MUST reach only the values and operations that the caller supplies. It can't read files, the environment, the clock or the network, or load a library that the caller doesn't return.
+
+### new:script-errors
+A failure MUST report the line in the named source, the operation and a message. An error that the caller's operation returned can still be recognized by the caller. A failure inside a library names the library.
+
+### new:limit-errors
+Passing a limit on source size, steps, time or memory MUST stop the script with an error that names the limit. Canceling the run stops it too. The process never crashes, and the next run starts clean.
+
+### new:memory-in-use
+Everything a script holds MUST count toward its memory limit, including temporary copies, slices and comprehensions. Memory it no longer uses doesn't count, so a loop that builds and drops a large value succeeds if each value fits.
+
+### new:one-huge-operation
+One operation that asks for more memory than the limit, such as repeating a list, expanding a range or replacing text, MUST fail before it allocates. Joining an empty value or repeating a value once adds nothing when no copy is made.
+
+### new:paused-clock
+Time while the caller has paused the clock MUST NOT count toward the time limit.
+
+### new:fast-loops
+A script MUST be able to finish 50,000 passes of a loop within 15 seconds and default limits, where each pass looks up a dictionary value, compares it with the loop counter and adds two whole numbers.
+
+### new:effects-refused
+When the caller evaluates an expression, an operation that is declared to have an effect MUST be refused before it runs, also when a function in the expression calls it.
+
+### new:closest-names
+An unknown attribute, operation or argument name MUST fail with the closest declared names of the same kind. A missing, repeated or wrongly typed argument names the operation and the argument.
+
+## Modified
+
+## Removed
+
+## Decisions
+
+- Collections visit the members they had when a loop started. A list that a script changes during its own loop fails, as Starlark requires.
+
+## Notes
+
+Copy from `packages/cue/internal/hosted`: `memory*.go`, `limits.go`, `deadline.go`, `eval_policy.go` and the general parts of `object.go`, `registry.go`, `recipe.go` and `execute.go`. The change before this one deletes them there, so take them from the history (`git show`).
