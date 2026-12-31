@@ -2,7 +2,7 @@
 bases:
     CUE-354: eb06b3b7
 module: cue
-phase: audit
+phase: impl
 run: 20261231T034403-2cb909d408e70852dcc1d861
 ---
 
@@ -45,4 +45,8 @@ The fixtures ask for a 3,000 ms pause and use a take with background sound, 3,00
 ## Provenance
 
 - evals 2026-12-31T03:49:07.958225437Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1891 failing=6 passing=1885
+- audit 2026-12-31T03:49:14.73985607Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-354, CUE-380
