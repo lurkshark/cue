@@ -1,18 +1,18 @@
-# Cue · A CLI with a code interface
+# Cue · A production you operate with code
 
 **Design proposal** · Greenfield audio production system · For product designers, agent developers and implementers
 
 ## The decision
 
-Build one portable executable with two ways to use the same production engine. A short command answers a familiar question or carries out a specific decision. A Starlark program combines operations, keeps intermediate results local and returns just the evidence the agent needs. An agent can switch between the two at any step.
+Build one portable executable with **one language for the work and a few commands for its effects**. An agent writes a Starlark script to read the project, edit it, compare versions, prepare orders and record its own decisions. Every run is a preview and saves what it staged under an ID. `cue apply ID` commits exactly that. The other commands play audio, do long jobs, spend money, write files and record what happened outside Cue.
 
-**The unit of interaction is a decision.** If an agent needs to hear three versions of a repair before choosing one, Cue should be able to prepare all three in one invocation. The agent listens, makes or requests the decision, then applies the exact version it heard.
+**The unit of interaction is a decision.** If an agent needs to hear three versions of a repair before choosing one, Cue prepares all three in one invocation. The agent listens, makes or requests the decision, then applies the exact version it heard.
 
 **The first release should help an agent make a better drama with less producer intervention.** Start with one complete path from source to a listenable scene. Let the agent find a problem, hear alternatives, keep a strong performance and hand off the result. Add infrastructure when a production exposes a concrete obstacle.
 
-Each script stages its work privately. Preview is the default. The caller can authorize a direct local edit or save selected alternatives for a later choice. Neither action buys a recording or grants creative approval.
+Running a script never buys a recording, changes the production or grants the producer's approval.
 
-This is a greenfield proposal. Commands and examples describe the intended product. Python highlighting is used for Starlark. Prototype trials inform the design. The authored changes define the executable scope of this rebuild. The interface comparison supports composition and compact output. Model token savings remain unproven.
+This is a greenfield proposal. Nobody depends on Cue yet, so the interface has no compatibility to keep. Commands and examples describe the intended product. Python highlighting is used for Starlark. The authored changes define what has been built. Model token savings remain unproven.
 
 **Reading paths**
 
@@ -25,8 +25,8 @@ This is a greenfield proposal. Commands and examples describe the intended produ
 ```sh
 cue next
 cue eval '[s.id for s in project.scenes if s.stale]'
-cue api audio
-cue api Audio.insert
+cue help Audio
+cue help Audio.insert
 ```
 
 From anywhere inside a project, an agent can ask what needs attention, discover one family of functions and look up the operation it needs. Here it wants to compare three pauses before a bicycle bell's last strike.
@@ -46,7 +46,7 @@ compare_gaps()
 STAR
 ```
 
-The host can reuse decoded audio across the edits and return three labeled previews. The script handles no temporary filenames, sample arrays, or intermediate edit documents. Add an input schema to save the code as a recipe. Later sections show how to turn those previews into selectable changes.
+The host can reuse decoded audio across the edits and return three labeled previews. The script handles no temporary filenames, sample arrays, or intermediate edit documents. Later sections show how to turn those previews into changes that can be applied.
 
 ## 1. Product contract
 
@@ -60,88 +60,104 @@ The general pattern applies to domains beyond audio. Give the agent a few stable
 | Expressiveness | An agent can invent an audition, a continuity check or a batch transformation without adding a command. |
 | Discoverability | A new agent can start with `cue next` and learn just the operations needed for its current task. |
 | Continuity | A fresh session can explain what changed, why it changed, what was heard and what still needs a decision. |
-| Trust | Either interface produces the same checks, costs, revisions and invalidation rules for equivalent work. |
+| Trust | What the agent previewed is what gets committed. Nothing else changes the production. |
 | Portability | The Go executable includes the interpreter, local audio tools, storage, help and built-in recipes. Local work needs no daemon or external scripting runtime. |
 
 The initial product excludes a graphical editor, arbitrary native extensions, an interactive interpreter session and general-purpose shell access inside scripts. Provider access is optional. A local project can be inspected, edited, reviewed and rendered offline.
 
-## 2. Decide where an operation belongs
+## 2. Scripts do the work, commands have the effects
 
-| When the agent wants to… | Preferred surface | Example |
-| --- | --- | --- |
-| Orient itself or resume work | Command | `cue next` |
-| Inspect one known object | Command | `cue show scene:01` |
-| Answer an ad hoc question | Read-only expression | `cue eval 'project.scene("01").duration_ms'` |
-| Commit a known, authorized local edit | Transactional script | `cue run --apply --key signal-1 --reason "Correct the signal" repair.star` |
-| Compare, filter, branch, iterate or transform | Script | Find every scene using an outdated narrator reference |
-| Repeat a technique with new inputs | Named recipe | `cue run @builtin/review-joins --arg scene=01` |
-| Save alternatives for another listening turn | Script with explicit persistence | `cue run --propose options.star` |
-| Choose a previously computed result | Command with an immutable identifier | `cue apply p_8hf2 --reason "Cleaner join"` |
-| Order a recording | Explicit action with independent authority checks | `cue submit q_19cs --grant g_6k` |
+| The agent wants to… | It uses |
+| --- | --- |
+| Find out what to do | `cue next` |
+| Ask anything about the project | `cue eval` |
+| Edit, compare, prepare an order, or record its own decision | `cue run`, then `cue apply` for the result it wants |
+| Hear something | `cue listen` |
+| Process a whole production | `cue check`, `cue render` |
+| Spend money | `cue budget`, `cue grant`, `cue submit`, `cue sync` |
+| Record what happened outside Cue | `cue attest` |
 
-**Rule for adding a command.** A command earns a name when it is a frequent starting point, a common one-step outcome or a consequential boundary. A reusable technique begins as a recipe. An operation that needs access to samples, persistent state or provider credentials belongs in the host. The design avoids maintaining a separate command for every method in the scripting API.
+**Each operation has one home.** There is no command that edits a scene and no script function that spends. An agent never has to choose between two ways to do the same thing, and learning the script API is learning the production.
 
-For example, `cue status` is worth learning. An operation to compare every outdoor bell with its indoor counterpart at three gain settings belongs in a script. A team that uses that comparison often can publish a named recipe with its own help.
+**A script has no effect.** It can be stopped, repeated or thrown away. An effect that can't be undone, reaches outside the project or can outlast a script therefore needs a command.
+
+**Rule for adding a command.** It must have an effect that a script can't have. A frequent task isn't a reason. It gets a better script function or a built-in recipe.
 
 ### Why host a language?
 
 Shell pipelines already handle batching and filtering well. They remain a good choice when a command produces all the data needed for the next operation. Hosting becomes valuable when intermediate values are expensive to serialize, multiple operations need a consistent view of state, or a result needs to carry its provenance into a later decision. One Starlark invocation can keep an audio graph, exact timing and a project snapshot together.
 
-The cost is a second syntax to learn, an interpreter to constrain and a public programming API to maintain. Choose a small Starlark dialect with functions, comprehensions, loops and explicit host objects. Give the language no ambient access to the operating system. Keep the same help and error vocabulary across both surfaces. If a routine task requires boilerplate to start a script, the product is missing a shortcut.
+The cost is a second syntax to learn, an interpreter to constrain and a public programming API to maintain. Choose a small Starlark dialect with functions, comprehensions, loops and explicit host objects. Give the language no ambient access to the operating system. Keep the same help and error vocabulary in scripts and commands. If a routine task takes more than one line of script, the API is missing a function.
 
 **What counts toward token efficiency?** Charge the whole interaction, including discovery, program text, errors, intermediate results and follow-up questions. Measure what reaches the model after any local filtering. A short command and a script should both be able to request the same compact view of a familiar object. Prefer a script when the agent needs to define a new view, combine objects, or reuse a calculation. Audio that the agent must actually hear still consumes listening capacity.
 
 ## 3. The command surface
 
 ```text
-cue init PATH                     Create a project and start intake
-cue next                          Show the next decision and relevant context
-cue status [TARGET]               Show delivery, review, decisions, approvals and cost
-cue show REF                      Inspect a project object, artifact or proposal
-cue history [TARGET]              Explain changes and decisions
-cue help [TOPIC]                  Learn a workflow
-cue api [SYMBOL]                  Discover script objects, methods and examples
-cue eval EXPR                     Return one read-only expression as JSON
-cue run [MODE] FILE|-|@RECIPE     Preview by default. Choose --apply or --propose
-cue import KIND PATH --id ID      Ingest a source, document or media asset
-cue estimate --script             Forecast a full pass before casting
-cue estimate SCENE                Show reuse, costs and optional pronunciation checks
-cue probe FILE                    Inspect a media file without a project
-cue listen REF                    Fetch a specific audio preview
-cue review REF                    Page through a recording or report a heard range
-cue compare --term TERM           Find and compare a word or phrase across voices
-cue apply PROPOSAL --reason TEXT  Commit a validated local change
-cue issue SCENE FILE              Record a defect, evidence and alternatives
-cue decide TARGET ...             Record a choice and its rationale
-cue verify ISSUE ...              Record the outcome against a revision
-cue submit QUOTE --grant GRANT    Order exactly the authorized remote work
-cue render [TARGET]               Compute a local artifact and return its ID
-cue export REF PATH               Write a copy to an explicit destination
-cue publish REF                   Register a delivery in the project history
+Work
+  cue next [REF]                      Show the next decision and what is needed to make it
+  cue help [TOPIC|SYMBOL]             Learn a workflow, or look up a script operation
+  cue eval EXPR                       Return the value of one expression
+  cue run FILE | - | -e CODE | @NAME  Preview a script and save what it staged
+  cue apply CHANGE --reason TEXT      Commit one saved change
+
+Hear and process
+  cue listen REF|HANDLE               Play or fetch audio, one page at a time
+  cue check [REF ...]                 Verify recordings and measure the program
+  cue render [REF ...]                Compute finished audio and return its ID
+
+Order recordings
+  cue budget [MICROS]                 Show or set the project's spending limit
+  cue grant ORDER --reserve MICROS    Record permission to buy an exact order
+  cue submit ORDER                    Send an order, or continue one
+  cue sync                            Collect results, charges and prices from providers
+
+Connect
+  cue init PATH                       Create a project
+  cue attest KIND ...                 Record something heard, decided or charged outside Cue
+  cue export REF PATH                 Write a copy to an explicit destination
+  cue storage                         Verify, back up or clear stored files
+  cue mcp                             Offer eval, run and listen to an agent that accepts audio
 ```
 
-Flags such as `--project PATH`, `--format json` and `--limit N` have the same meaning across commands. Use explicit filesystem paths for initialization, imports and exports. The list shows the main operations. Workflow help supplies the detailed forms and examples. A growing project should primarily acquire new recipes and domain objects.
+These 17 commands are the whole surface. `--project PATH` works with all of them. `eval` and `run` accept `--file NAME=PATH` for each file a script may read and `--arg NAME=VALUE` for other inputs. There are no draft, plan or report files. A script holds those values and Cue saves the result.
+
+**Files.** A script reads only the files named on the command line, as `files["name"].audio`, `.text` or `.json`. This is how a story, a recording or a sound enters a project, and it works for a loose file outside any project.
+
+```sh
+cue eval --file rough=take3.wav 'review.analyze(files["rough"].audio)'
+```
+
+**Statements about the outside world.** `cue attest` records what Cue can't observe. Everything it records is labeled as reported by the agent.
+
+```sh
+cue attest heard a_12 --note "Opening line is clear."
+cue attest decision delivery:d_3 approve --reason "The producer accepted the final mix."
+cue attest charge job:j_28 41200 --reason "From the provider's invoice."
+```
+
+A script records the agent's own decisions and `cue attest decision` records the producer's. The two can't be confused, so neither takes an actor flag.
+
+**Orders.** A script prepares an order with any number of recordings. One grant covers it. `cue submit` sends the parts that are still needed, a few at a time, and reports progress. Running it again continues after an interruption. It never resends a request that a provider may already have accepted. `cue sync` only reads from providers.
 
 ### Project discovery
 
-Both surfaces use a single resolver before opening state.
+Every command uses a single resolver before opening state.
 
 1. An explicit `--project PATH` names the exact root. Fail if invalid, even if the working directory belongs to another project.
 2. Otherwise, walk from the physical working directory toward the filesystem root. Select the nearest `.cue/project.json` marker. A nested production wins. Stop with a diagnostic if a marker is malformed or unreadable.
 3. Create the marker at initialization, before the first onboarding answer. An interrupted interview is a discoverable project.
-4. Outside a project, keep general help, API lookup, initialization and standalone media inspection available. For project operations report `NO_PROJECT` with an example of `--project`. Never initialize implicitly.
+4. Outside a project, keep help, initialization and expressions over named files available. For other operations report `NO_PROJECT` with an example of `--project`. Never initialize implicitly.
 
-Shell paths for a script, import or export resolve against the caller's working directory. References inside a script resolve through the selected project's catalog. A script's location never changes its target. Results identify the selected project and revision so an agent can catch a mistaken working directory.
+Paths for a script, `--file` or an export resolve against the caller's working directory. References inside a script resolve through the selected project's catalog. A script's location never changes its target. Results identify the selected project and revision so an agent can catch a mistaken working directory.
 
-Resolve the root once per invocation. Keep object IDs independent of directory names. Creating a folder called `01` must leave the meaning of `cue show scene:01` unchanged. If an inner project is still in intake, offer its next question and keep the enclosing production out of scope. Test these rules with the same operation from the root, a nested folder, and a different project with an explicit override.
+Resolve the root once per invocation. Keep object IDs independent of directory names. Creating a folder called `01` must leave the meaning of `scene:01` unchanged. If an inner project is still in intake, offer its next question and keep the enclosing production out of scope. Test these rules with the same operation from the root, a nested folder, and a different project with an explicit override.
 
 ```sh
 cue --project ./post run ./post/recipes/check.star
 cd post/recipes
-cue status
-cue run - <<'STAR'
-report(project.title)
-STAR
+cue next
+cue eval 'project.title'
 ```
 
 ### Progressive guidance
@@ -161,13 +177,13 @@ For example, after a producer asks for a change to an existing mix, the agent mi
   "task": "Compare pauses before the third strike",
   "reason": "The producer wants two quick strikes followed by a longer pause.",
   "policy": "delegated",
-  "learn": ["cue api Audio.insert", "cue help review"]
+  "learn": ["cue help Audio.insert", "cue help review"]
 }
 ```
 
-Prioritize work the agent can safely continue. Surface required producer decisions when they block the requested action. An outstanding approval for an earlier scene should remain visible without hiding a finished mix or an authorized correction. `cue status` expands the [four dimensions of progress](#four-views-of-production-progress).
+Prioritize work the agent can safely continue. Surface required producer decisions when they block the requested action. An outstanding approval for an earlier scene should remain visible without hiding a finished mix or an authorized correction. `project.status()` returns the [four dimensions of progress](#four-views-of-production-progress) for any scene or the whole production. When the next step is a script, `next` returns one that runs as it stands or marks what to fill in.
 
-Help teaches process. API lookup teaches syntax. A single registry describes each operation's signature, units, effects, return type, error codes and a short runnable example. The registry supplies both the Starlark bindings and reference documentation. `cue api` initially lists only namespaces. `cue api Audio.insert` explains one method. `--format json` supports agents that generate or validate scripts programmatically.
+`cue help` teaches both the process and the syntax, and searches both. A single registry describes each operation's signature, units, effects, return type, error codes and a short runnable example. The registry supplies both the Starlark bindings and reference documentation. `cue help` first shows the shape of a production, one working script and the namespaces. `cue help Audio.insert` explains one method.
 
 Include valid ranges, defaults, timing coordinates, and mutually exclusive options in symbol help. Distinguish a pause before a cut from the gap between scenes. Validate each operation as soon as its arguments are known, before decoding or rendering unrelated audio. A bad reflection delay should identify the placement, supplied value, and allowed range in the first diagnostic. Test examples at the documented boundaries.
 
@@ -175,23 +191,29 @@ During intake, the same mechanism asks one meaningful question at a time. Store 
 
 ## 4. Working with code
 
-The Go host embeds Starlark. Each invocation starts with a clean interpreter, an identified project revision, and explicit capabilities. File and stdin execution have the same semantics. Use functions for loops and branches. Across runs, agents share project state, saved recipes, and artifact IDs. Interpreter variables disappear.
+The Go host embeds Starlark. Each invocation starts with a clean interpreter, an identified project revision, and the files and arguments named on the command line. File and stdin execution have the same semantics. Use functions for loops and branches. Across runs, agents share project state, saved recipes, and artifact IDs. Interpreter variables disappear.
 
-### Choose how the work ends
+### Preview, then apply
 
 | Invocation | Behavior on success |
 | --- | --- |
-| `cue eval EXPR` | Evaluate one expression in a read-only environment and report the value. |
-| `cue run FILE` | Preview. Return the requested evidence and compact impact summary, then discard staged changes. |
-| `cue run --propose FILE` | Save only the alternatives nominated by the script, with their evidence. Leave the active edit unchanged. |
-| `cue run --apply --key KEY --reason TEXT FILE` | Commit the explicitly staged, permitted changes in one transaction. Return a receipt. |
-| `cue apply ID --reason TEXT` | Recheck the caller's authority and apply one saved plan by ID without rerunning the script. |
+| `cue eval EXPR` | Return the value of one expression. It can't stage anything. |
+| `cue run FILE` | Return reports, auditions and impact. Save the staged edits as a change and return its ID. |
+| `cue apply CHANGE --reason TEXT` | Commit that change in one transaction and return a receipt. |
 
-**The script nominates. The caller controls persistence.** `candidate.propose()` nominates an alternative. In a plain preview it can return a labeled audition, but it creates no durable proposal or applicable ID. With `--propose`, publish all nominated plans together only after the script succeeds. Reject an empty nomination set, conflicting mode flags or a nomination during direct apply. A recipe cannot change its own mode.
+**One way to commit.** `run` has no modes. A change holds the finished edits and their audio, so `apply` doesn't run the script again. The agent commits what it saw and heard, and a preview can't pass where applying would fail for the same project. A saved change has no effect and expires if nobody applies it.
 
-**Listening leaves the edit alone.** Constructing or auditioning alternatives never selects one. An apply run that only listens commits no content changes. An agent can stage a known repair directly. When the choice requires another listening turn, save the options with `--propose` and use `cue apply ID --reason TEXT` for the exact choice. Rerunning code starts a fresh evaluation against current inputs.
+**Apply is safe to repeat.** Applying the same change twice returns the first receipt. If anything the script read or changed has since changed, `apply` refuses and names it, and the agent runs the script again. Unrelated work doesn't get in the way. No retry key is needed.
 
-Temporary audio, result pages and offline quotes may survive cleanup until their stated expiration. They provide inspection or a separately authorized next action. They cannot stand in for a saved proposal, change the active production or establish that anybody listened.
+**Alternatives are several changes from one run.** `project.candidate(label)` captures the working copy as its own change. Applying one retires its siblings. There is no separate step to save or nominate it.
+
+**The agent's decisions are part of a change.** `project.decide(target, verdict, reason)` stages an approval, a request for revision or a note. The preview lists each one with its target, reason, what has been heard and what still blocks it. Applying the change records decisions about exactly those versions, so there are no tokens to copy.
+
+- Each decision names one target and has its own reason. There is no "approve all".
+- A change can't approve something it also edits.
+- A script's decisions are always the agent's. The project policy says which ones need the producer.
+
+**Listening leaves the edit alone.** Auditioning alternatives never selects one. A run that only listens saves no change.
 
 ### What a script sees
 
@@ -212,16 +234,44 @@ report(project.impact().summary())
 
 Here `before` and `after` are separate values. The review helper resolves the placement ID in both render manifests. If a change has no usable comparison point, it asks for explicit time ranges. No mix file needs to pass through the model's context.
 
+### One vocabulary for every object
+
+The same words do the same thing on a scene, a program and a voice.
+
+- **Find.** `project.scenes` is a collection and `project.scene("01")` is one member. The same goes for voices, sources, sounds, takes, issues, renders and orders.
+- **Edit.** A method on an object changes that object. `add_`, `set_` and `remove` mean what they say. No edit is a dictionary that the script takes apart, changes and hands back.
+- **Place.** `scene.place(...)` and `program.place(...)` take the same arguments and return the same placement.
+- **Time.** A plain number is milliseconds. `frames(n)` gives an exact position anywhere a time is accepted, so no method needs a second version for frames.
+- **Pin.** Cue remembers which performance a timed edit was made for. If that performance changes, the edit is flagged until the agent accepts or changes its timing. Scripts never handle digests.
+
+```python
+program = project.program
+program.set_order(["01", "03", "02"])
+program.set_gap(before="03", ms=1200)
+program.overlap("03", "02", ms=400)
+program.place(project.sound("coda").audio, id="coda", after=project.scene("02"), offset_ms=950)
+program.set_delivery(loudness=-16, true_peak=-1)
+```
+
+Delivery settings belong to the program. `cue check` and `cue render` use them, so a check and a render can't disagree.
+
+### Audio is a description until it is needed
+
+An audio value records how to make a sound. Cue decodes only what is played or measured, and keeps finished parts for the next run. Clipping ten seconds from an hour-long program costs about ten seconds of audio, plus any earlier processing that is still audible. Saving an edit decodes nothing. Script limits therefore restrict how much a script hears or measures, and not how long the production is.
+
+Measuring or rendering all of a long program can outlast a script. `cue check` and `cue render` do that against a committed revision, report progress on stderr and reuse finished parts when repeated. A script that runs out of budget gets an error that names the command to use.
+
 ### Small vocabulary, predictable output
 
 | Entry point | Principal values and operations |
 | --- | --- |
-| `project` | Brief, sources, speakers, scenes, assets, program, revisions, issues, and impact |
+| `project` | Status, brief, sources, voices, scenes, sounds, glossary, program, revisions, issues, decisions, and impact |
+| `scene` and `program` | Order, timing, placements, takes, edits, mix, and delivery settings |
 | `audio` and `Audio` | Clip, insert, concatenate, crossfade, envelope, filters, reflections, pan, and mix |
-| `analysis` | Peaks, quiet regions, pitches, attacks, and similarity candidates |
-| `review` | Listening windows, joins, comparisons, occurrences, and reels |
-| `production` | Compile, inspect dependencies, estimate, check reuse, and prepare a quote |
-| `report`, `listen`, `candidate.propose` | Return selected data, present media or nominate an alternative under the caller’s mode |
+| `review` | Peaks, quiet regions, tones, attacks, joins, comparisons, occurrences, and reels |
+| `production` | Compile, read prompts, check reuse, estimate, and prepare an order |
+| `files`, `args` | The inputs named on the command line |
+| `report`, `listen` | Return selected data or present media |
 
 Required ID lookups fail with a typed diagnostic and nearby valid IDs. Optional relationships can return `None`. Collections have stable order. `cue eval` exposes pure inspection operations and excludes mutations, output functions, artifact creation, and remote work.
 
@@ -250,9 +300,9 @@ report(project.scenes, fields=["id", "title", "status"])
 }
 ```
 
-Only requested values and a small execution summary reach stdout. Results exclude sample arrays, embedded references, full scripts, and model prompts unless explicitly requested through appropriate operations. `listen` returns a handle, label, range, duration, and source identity. An audio-capable transport can attach media. A text client can fetch a handle with `cue listen`.
+Only requested values and a small execution summary reach stdout. Results exclude sample arrays, embedded references, full scripts, and model prompts unless explicitly requested through appropriate operations. `listen` returns a handle, label, range, duration, and source identity. An audio-capable transport can attach media. A text client can fetch a handle with `cue listen`. Through `cue mcp`, the audio of a preview arrives with its result.
 
-Cue limits text and media separately. Return omitted counts and a snapshot-bound continuation retrievable through `cue show page_3`. Expiration requires rerunning the query. Errors return a structured diagnostic and a nonzero exit status. Human-readable progress goes to stderr.
+Cue limits text and media separately. Return omitted counts and a snapshot-bound continuation retrievable through `cue eval 'page("page_3")'`. Expiration requires rerunning the query. Errors return a structured diagnostic and a nonzero exit status. Human-readable progress goes to stderr.
 
 Size the whole encoded response against the receiving transport's byte limit, including metadata and encoding overhead. If the budget is unknown or audio would overflow it, return labeled handles with expiration times. The [listening contract](#7-listening-and-review) applies to both commands and scripts.
 
@@ -263,13 +313,14 @@ Size the whole encoded response against the receiving transport's byte limit, in
 ```sh
 cue init post
 cd post
-cue import source ../story.txt --id story
-cue next
+cue run --file story=../story.txt opening.star
+cue apply change_1 --reason "Draft the opening"
 ```
 
-The agent conducts intake with the producer, then saves known answers incrementally. This example runs once with `cue run --apply --key opening-1 --reason "Draft the opening" opening.star`. The project remains resumable if some choices are open.
+The agent conducts intake with the producer and saves answers as they become known. `cue next` asks for the earliest one that is missing. The project remains resumable if some choices are open. This is `opening.star`.
 
 ```python
+story = project.add_source("story", files["story"].text)
 project.brief.update(
     title="The Sunday Post",
     treatment="Faithful radio adaptation",
@@ -278,7 +329,7 @@ project.brief.update(
 )
 project.set_strategy("integrated-scene@2")
 iris = project.add_voice("iris", name="Iris", direction="Warm, dry Yorkshire delivery.")
-scene = project.add_scene("01", title="Sorting Office", source=project.source("story"))
+scene = project.add_scene("01", title="Sorting Office", source=story)
 scene.set_location("office", exterior=False)
 scene.say(iris, "Dad had a particular way of ringing the bell.", id="iris-01")
 scene.effect("bell", description="Two quick strikes, a pause, then one.", id="signal")
@@ -318,25 +369,26 @@ The production trial exposed both a proper name and a lowercase word. Repeat thi
 
 Estimate the entire directed script before voice attachments. Flag incomplete totals and exclude optional purchases and retries. On The Tower of the Elephant, all 15 pre-casting scene forecasts matched the later estimates. The first pass actually cost $2.9773 against a $3.422125 forecast.
 
-An audition, a performance, and an isolated effect follow the same request lifecycle. The agent first inspects a draft with strategy-specific guidance. `cue estimate SCENE` and the corresponding script operation use the same compiled requests and evidence. Compiling a request freezes the prompt, model, routing, and permitted attachment identities. Preparing a quote makes no provider call.
+An audition, a performance, and an isolated effect follow the same request lifecycle. The agent first inspects a draft with strategy-specific guidance. Compiling a request freezes the prompt, model, routing, and permitted attachment identities. Preparing an order makes no provider call.
 
 ```python
 iris = project.voice("iris")
 line = project.scene("01").line("iris-01")
 request = production.audition(iris, line)
 report(request.summary())
-report(production.quote(request).summary())
+order = production.order([request])
+report(order.summary())
 ```
 
-A quote summary includes a retrievable ID, expiration, reuse status, estimate, uncertainty and suggested reservation. Only a quote whose inputs still match the committed project is eligible for submission. A quote based on uncommitted changes is an estimate until the agent commits and refreshes it. A changed prompt or attachment requires a new quote. With independent spending authority, the agent can order and inspect the result.
+An order lists its requests with their reuse status, estimate and uncertainty, and gives an ID, expiration and suggested reservation. Only an order whose inputs match the committed project can be submitted. One based on unapplied changes is an estimate. A changed prompt or attachment requires a new order. With independent spending authority, the agent can order and inspect the result.
 
 ```sh
-cue submit q_19cs --grant g_6k
-cue show job:j_28
+cue grant order_19 --reserve 60000 --reason "The producer approved the auditions."
+cue submit order_19
 cue listen take:t_12
 ```
 
-After listening and obtaining permission to use a clip for generation, the agent assigns the selected reference in an authorized transaction.
+After listening and obtaining permission to use a clip for generation, the agent assigns the selected reference in a script and applies it with `--permit-generation iris`. The flag records permission to send that recording to a provider, which a script can't give.
 
 ```python
 iris = project.voice("iris")
@@ -344,9 +396,9 @@ iris.set_reference(project.take("t_12"), purpose="generation")
 report(project.impact().summary())
 ```
 
-A listening-only reference never enters a model request. Compile the scene from the committed script and voice references. `production.compile(scene)` returns one or more requests according to the strategy. Inspect and quote each missing request. Previously verified recordings with matching inputs remain reusable. A returned take has a stable ID. Use `scene.select_take("performance", project.take("t_43"))` to select it after review. Layered strategies expose role IDs for dialogue, individual effects, and ambient tracks.
+A listening-only reference never enters a model request. Compile the scene from the committed script and voice references. `production.compile(scene)` returns one or more requests according to the strategy. Inspect and order the missing ones. Previously verified recordings with matching inputs remain reusable. A returned take has a stable ID. Use `scene.select_take("performance", project.take("t_43"))` to select it after review. Layered strategies expose role IDs for dialogue, individual effects, and ambient tracks.
 
-For offline work, `cue import take take.wav --scene 01 --job performance --id local-01` registers an external recording with local provenance. The agent can select that recording without a provider receipt. Cue must distinguish an imported recording from a verified response to a particular request.
+For offline work, `scene.add_take("performance", files["take"].audio, id="local-01")` registers an external recording with local provenance. The original file is kept unchanged. The agent can select that recording without a provider receipt. Cue must distinguish an imported recording from a verified response to a particular request.
 
 ## 6. Editing, timing, and delivery
 
@@ -358,7 +410,7 @@ For offline work, `cue import take take.wav --scene 01 --job performance --id lo
 | `scene.edit.audio` | The corrected performance after source edits. In a layered scene, address each track's edit explicitly. |
 | `scene.mix.render()` | Scene timeline including placements, envelopes, and treatments |
 | `project.program.render()` | Assembled scenes with transitions and chapter positions |
-| `project.program.master(profile)` | Delivery processing with explicit loudness, peak, and format settings |
+| `project.program.master()` | Delivery processing with the program's loudness, peak and format settings |
 
 Each rendered value carries its input revisions and a timing map. An effect treatment acts on the supplied signal. Filtering a mixed performance affects the entire mix. Independent control of embedded sources would require separate recordings or additional processing outside the first release.
 
@@ -394,12 +446,12 @@ Insertion or deletion shifts later source content. Existing placements follow th
 
 | Operation | Effect |
 | --- | --- |
-| `render()` or `cue render` | Compute an immutable audio value, optionally cached. The command returns an artifact ID. |
+| `render()` or `cue render` | Compute immutable audio. The command keeps the result and returns its ID. |
 | `listen()` or `cue listen` | Present or fetch a labeled excerpt for review. Playback conveys no approval. |
 | `cue export REF PATH` | Write a copy to a caller-selected path. Refuse accidental overwrite. |
-| `cue publish REF` | Record an official local delivery after checking the revision, open issues, and required approvals. No external upload occurs. |
+| `project.publish(render)` | Stage an official local delivery after checking the revision, open issues, and required approvals. No external upload occurs. |
 
-Scripts may compute and audition values. Export and publication are separate explicit actions, even in apply mode. A preview of a draft must be traceable to a committed revision before publication.
+Scripts may compute and audition values. Export and publication are separate explicit actions. Only a render of a committed revision can be published.
 
 ## 7. Listening and review
 
@@ -408,13 +460,13 @@ An agent needs to answer three questions by ear. Has it heard enough of the prod
 ### Cover a recording
 
 ```sh
-cue review take:t_43 --page 1
-cue review take:t_43 --heard 0 10800 --sha "$AUDIO_SHA" --note "Opening line is clear."
+cue listen take:t_43 --page 1
+cue attest heard a_12 --note "Opening line is clear."
 ```
 
 Resolve the matched audio directly. Prepare overlapping pages once per audio identity and review settings. Return a compact page with the source revision, actual interval, relevant cue IDs, audio handle and next-page instruction. Reuse prepared audio across processes. Page numbers are navigation aids. Store any reported interval against the exact recording and its time coordinates.
 
-The second command records a listener’s explicit observation. Use it only after hearing the indicated range. An agent may cover several pages before recording a note. Resume from reported intervals, merging overlaps without counting them twice. If the listener supplied no evidence, show coverage as unknown. A playback request, successful transfer or truncated response cannot mark a range heard. No per-page acknowledgment or persistent playback cursor is required.
+The second command records a listener’s explicit observation. The handle `a_12` from the page identifies the exact audio and range. Use it only after hearing all of it. An agent may cover several pages before recording a note. Resume from reported intervals, merging overlaps without counting them twice. If the listener supplied no evidence, show coverage as unknown. A playback request, successful transfer or truncated response cannot mark a range heard. No per-page acknowledgment or persistent playback cursor is required.
 
 ### Investigate a moment
 
@@ -427,11 +479,11 @@ If the listener identifies a defect, pause for a remedy decision under the edito
 Preserve a named performance together with the matching script before revising direction. Offer direct comparison of earlier takes, current raw audio and committed edits with per-reading windows. Keep recall separate from activating a live scene. Switching scripts requires an exact request and verified audio. Block incompatible finishing edits. A human decision about the delivered program need not cover its component takes.
 
 ```sh
-cue compare --term Nycea
-cue compare --term lamia --delivery --at 15:h6:30100:37580 --at 16:c5:25400:28900
+cue run @builtin/compare-term --arg term=Nycea
+cue run @builtin/compare-term --arg term=lamia --arg 'at=[["15", "h6", 30100, 37580], ["16", "c5", 25400, 28900]]'
 ```
 
-Find the dialogue even without a transcript. Label each match with its speaker, scene, cue, neighboring lines, audio identity, stage and timing source. Offer estimated ranges when available. The second example supplies scene-local milliseconds for two cues in the current delivery. After a cut, use a verified time map or ask for new offsets. Never copy original times blindly. Report untimed matches alongside playable ones.
+Find the dialogue even without a transcript. Label each match with its speaker, scene, cue, neighboring lines, audio identity, stage and timing source. Offer estimated ranges when available. The second example supplies scene-local milliseconds for two cues. After a cut, use a verified time map or ask for new offsets. Never copy original times blindly. Report untimed matches alongside playable ones.
 
 Use the same ordered reel for voices, recurring sounds and alternative repairs. Offer a short comparison and a longer contextual listen. Each entry retains its label, source range, channel format and candidate or render identity. Fetch a specific range in compact mono or full stereo with `cue listen REF`. When a comparison spans several responses, expose the remaining entries and a continuation. Keep evidence cited by a decision after disposable preview handles expire.
 
@@ -441,15 +493,23 @@ The review replay tested paging, missing transcripts and identical spellings. Wh
 
 In *The Sunday Post*, sustained tones from the opening bell appeared around 13,240, 13,650, and 14,100 ms. The intervals were 410 and 450 ms. These landmarks can lag the audible attacks. Check the proposed cut by ear. The brief called for two quick strikes, a pause, then one more. A strong spoken performance made a local repair attractive.
 
-The agent files the scene, source revision, timestamps, expectation, observation, and evidence with `cue issue 01 signal.json`. It compares a local edit, a revised generation prompt, and accepting the deviation. It recommends preserving the performance and lengthening the second interval. Under delegated discretion the agent can record this remedy before making the repair.
+The agent files the scene, source revision, timestamps, expectation, observation, and evidence in a script. It compares a local edit, a revised generation prompt, and accepting the deviation. It recommends preserving the performance and lengthening the second interval. Under delegated discretion the agent can record this remedy before making the repair.
 
-```sh
-cue decide issue:signal edit --revision i_1 --reason "Preserve the delivery and avoid a retake."
+```python
+scene = project.scene("01")
+issue = scene.add_issue(
+    id="signal", audio=scene.take("performance").audio, start_ms=12700, end_ms=15900,
+    expected="Two quick strikes, a pause, then one.",
+    observed="Three strikes at nearly even intervals.",
+)
+issue.choose("edit", reason="Preserve the delivery and avoid a retake.")
 ```
+
+If the policy leaves the remedy to the producer, `cue attest decision issue:signal edit` records their choice.
 
 ### Bind the evidence to the candidate
 
-Assume the current opening edit is the uncut take. Save the script below as `pauses.star`. Run `cue run --propose pauses.star` to keep three options for a later decision. Each candidate captures an independent alternative based on the same scene. The host renders its previews from that candidate's frozen mix.
+Assume the current opening edit is the uncut take. Save the script below as `pauses.star`. Run `cue run pauses.star` to hear three options and keep each as a change. Each candidate captures an independent alternative based on the same scene. The host renders its previews from that candidate's frozen mix.
 
 ```python
 scene = project.scene("01")
@@ -467,24 +527,23 @@ def compare():
             issue="signal",
         )
         candidate.listen(12700, 15900)
-        candidate.propose()
 
 compare()
 ```
 
-`scene.candidate` freezes the current working changes plus the supplied edit, without installing the alternative in the working copy. `project.candidate(label=...)` captures an entire working copy for a batch proposal. Each proposal lists its full scope. A candidate's audio references are bound to its graph, render settings, and ranges. An unrelated `listen` result cannot be attached by matching labels.
+`scene.candidate` freezes the current working changes plus the supplied edit, without installing the alternative in the working copy. `project.candidate(label=...)` captures an entire working copy. Each change lists its full scope. A candidate's audio references are bound to its graph, render settings, and ranges. An unrelated `listen` result cannot be attached by matching labels.
 
-The following `--propose` response omits repeated metadata for readability. Running `cue run pauses.star` would return temporary listening handles without saving any candidates.
+The following response omits repeated metadata for readability.
 
 ```json
 {
   "project": "post",
   "revision": "r42",
   "audio": [{"label": "Original", "id": "a_0"}],
-  "candidates": [
-    {"id": "p_1", "label": "Add 400 ms", "previews": ["a_1"]},
-    {"id": "p_2", "label": "Add 550 ms", "previews": ["a_2"]},
-    {"id": "p_3", "label": "Add 600 ms", "previews": ["a_3"]}
+  "changes": [
+    {"id": "change_1", "label": "Add 400 ms", "previews": ["a_1"]},
+    {"id": "change_2", "label": "Add 550 ms", "previews": ["a_2"]},
+    {"id": "change_3", "label": "Add 600 ms", "previews": ["a_3"]}
   ],
   "impact": {"shared_by_all": {"review": ["scene:01", "program"], "new_requests": 0}}
 }
@@ -493,22 +552,21 @@ The following `--propose` response omits repeated metadata for readability. Runn
 Adding 550 ms predicts a second interval of 1,000 ms. The extra 40 ms of room tone pays for two 20 ms overlaps. The longest option needs 640 ms of the available 650 ms. The source timings come from the production. This proposed recipe still needs a listening test for audible seams, room noise, and neighboring speech.
 
 ```sh
-cue show p_2
-cue apply p_2 --reason "The longer pause reads clearly and preserves the delivery."
+cue apply change_2 --reason "The longer pause reads clearly and preserves the delivery."
 cue next
 ```
 
 Cue returns a commit receipt and a verification task. The agent listens to the affected range in the committed scene, checks the interval and surrounding words, and records the outcome. A successful check might look like this.
 
-```sh
-cue verify signal i_2 pass edit:e_9 12700 15900 --evidence "Third ring follows the pause. Speech remains clear."
+```python
+project.issue("signal").verify("pass", start_ms=12700, end_ms=15900, evidence="Third ring follows the pause. Speech remains clear.")
 ```
 
-A failed check reopens the issue. Later changes to the verified sound or its timing invalidate the verification. A decision to edit, a proposal selection, an agent's verification, and a producer's approval are distinct events.
+A failed check reopens the issue. Later changes to the verified sound or its timing invalidate the verification. A decision to edit, the change that was applied, an agent's verification, and a producer's approval are distinct events.
 
 ### Compare the signal across locations
 
-After verifying the repair, the agent can save the selected passage with `project.add_sound("bell", scene.edit.audio.clip(start, end))` in an authorized transaction. The start and end are verified positions in the corrected performance. Each later placement can have its own treatment.
+After verifying the repair, the agent can save the selected passage with `project.add_sound("bell", scene.edit.audio.clip(start, end))`. The start and end are verified positions in the corrected performance. Each later placement can have its own treatment.
 
 ```python
 master = project.program.render()
@@ -539,7 +597,7 @@ For example, two actors may intentionally use different vowels. If a producer la
 
 ### Inspect and change related scenes
 
-Give commands and scripts the same compact impact view. Compare the base and proposed revisions by recording request, edited performance, scene mix, and assembled program. For each layer, distinguish changed inputs, reusable artifacts, existing approvals that would lose coverage, and listening still required. A placement can change the program while leaving a dry performance intact. With no prior approvals, the count at risk is zero even when several scenes need review.
+Give every preview and receipt the same compact impact view. Compare the base and proposed revisions by recording request, edited performance, scene mix, and assembled program. For each layer, distinguish changed inputs, reusable artifacts, existing approvals that would lose coverage, and listening still required. A placement can change the program while leaving a dry performance intact. With no prior approvals, the count at risk is zero even when several scenes need review.
 
 Track planned work separately from defects. An intended bell awaiting placement is a production task. An absent bell in a mix that was supposed to include it is a possible defect. Both can generate listening tasks. Let the agent record the distinction so that a later session can tell what went wrong and what simply remained to be done.
 
@@ -579,7 +637,7 @@ soften_bells()
 report(project.impact().summary())
 ```
 
-Use `cue run --apply --key outdoor-1 --reason "Soften outdoor bells" soften.star` for an authorized routine edit. For deferred choice, append `project.candidate(label="Outdoor bells").propose()` and run `cue run --propose soften.star`. Applying the batch is atomic across scenes. If a location is unknown, stop and identify the missing metadata before committing.
+Run it once, check the impact and apply the change. The batch is atomic across scenes. If a location is unknown, stop and identify the missing metadata before committing.
 
 ## 10. State, authority, and recovery
 
@@ -601,9 +659,9 @@ Use `cue run --apply --key outdoor-1 --reason "Soften outdoor bells" soften.star
 
 SQLite records the committed production facts and revision history. Store original recordings, reusable sounds and delivered audio as immutable files identified by content digest. Keep versioned text for the brief, scripts, strategies and recipes. A decision can cite an existing asset without duplicating the audio.
 
-A working copy is one invocation's view of a committed revision plus its staged changes. Read unchanged media by reference. Stage only what the script changes. Validate the proposed result, then commit the permitted changes together or discard them. Another process can reopen the project without the previous conversation or interpreter.
+A working copy is one invocation's view of a committed revision plus its staged changes. Read unchanged media by reference. Stage only what the script changes. Validate the result and save it as a change. Applying it commits everything together. Another process can reopen the project without the previous conversation or interpreter.
 
-For the first release, let people inspect and edit readable documents through explicit export and import. For example, export the brief with `cue export brief bible.md`. After editing, run `cue import document bible.md --id brief --base r42` using the revision from the export. If that revision has changed, show the conflict and let the agent inspect the current version before trying again. Editing an exported file alone has no effect on the project. Opening a project never runs its documents as code.
+For the first release, let people inspect and edit readable documents through explicit export and a script that reads the edited file. For example, export the brief with `cue export brief bible.md`. After editing, run `cue run --file bible=bible.md -e 'project.brief.replace(files["bible"].text)'`. The export names its revision, so the script fails if the brief has changed since. Editing an exported file alone has no effect on the project. Opening a project never runs its documents as code.
 
 Defer automatic file synchronization, three-way merging and fine-grained conflict tracking. Revisit them if real productions show repeated independent file edits or unrelated work getting blocked. Storage trials support sharing immutable media. They do not require building a document version-control system.
 
@@ -612,23 +670,23 @@ Defer automatic file synchronization, three-way merging and fine-grained conflic
 | Question | Authority |
 | --- | --- |
 | Who can choose the remedy? | Editorial policy and the recorded scope of the brief |
-| Can this invocation persist the edit? | Host capability and execution mode |
+| Can this edit be committed? | `cue apply`, which checks the policy and the current project |
 | Can Cue purchase a recording? | Applicable spending grant, request identity, and available budget |
 | Who accepted the result? | A separate approval record tied to an actor and revision |
 
 **Delegated** is the default for independent work. The agent may choose reversible local corrections. Significant creative changes and additional spending require consultation. **Consultative** requires the producer to choose the remedy. **Autonomous** allows choices within the brief and existing spending authorization. Record an explicit user preference before changing modes.
 
-An agent with delegated discretion and local commit capability may run `cue run --apply --key signal-1 --reason "Correct the signal" repair.star` without an extra approval step for a permitted repair. In consultative mode the same commit requires the recorded producer choice. Recheck the applicable policy at commit. An ambiguous decision scope becomes a question for the producer. Keep agent-reported human decisions distinguishable from authenticated approvals. A successful render, preview, or verification confers no human approval.
+An agent with delegated discretion may apply a permitted repair without asking. In consultative mode the same change needs the producer's choice first, recorded with `cue attest decision change_2 choose`. Recheck the applicable policy at commit. An ambiguous decision scope becomes a question for the producer. Keep agent-reported human decisions distinguishable from authenticated approvals. A successful render, preview, or verification confers no human approval.
 
 ### Transaction and conflict rules
 
-1. **Stage privately.** Start from a consistent snapshot. Validate the proposed state and impact. Finish writing any immutable media before committing references. A failure or cancellation leaves no partial project change or proposal set.
-2. **Check for conflicts.** Initially compare the base content revision with the current one. Recheck policy, relevant decisions and caller authority at commit. A changed content revision can conservatively block a proposal even for an unrelated edit. A listening note alone leaves the content revision intact. Explain conflicts and offer a fresh preview.
-3. **Apply directly.** Commit all permitted changes, actor, reason and receipt in one SQLite transaction. Preserve enough history to restore a prior version through a new edit. A run without edits creates no content revision.
-4. **Save alternatives only with `--propose`.** Store the nominated plans together, each bound to its project, base, exact inputs, renderer, recipe version, auditioned ranges and impact. Give each plan an ID and expiration. Saving alternatives leaves the active content revision unchanged. At `cue apply ID --reason TEXT`, recheck the plan and commit the stored operations without rerunning the script. A competing selection invalidates the older alternatives.
-5. **Retry safely.** Repeating a successful proposal application returns its historical receipt, even if another edit has since replaced it. For direct edits, supply `--key ID` on the first invocation and retries. Bind the key to the project, caller, script digest and arguments. Return the original receipt on an identical retry and reject conflicting reuse.
+1. **Stage privately.** Start from a consistent snapshot. Validate the proposed state and impact. Finish writing any immutable media before committing references. A failure or cancellation leaves no partial change.
+2. **Save what was staged.** Bind each change to its project, base revision, exact inputs, script, auditioned ranges and impact. Give it an ID and an expiration. The production is untouched.
+3. **Check for conflicts.** Record what the script read and what it changed. At `cue apply`, refuse if any of that has changed since, if a relevant decision has been added or if the policy no longer permits the edit. Unrelated work, such as a recording that arrives for another scene, doesn't block it. Explain a conflict in terms of the objects involved.
+4. **Commit once.** Write all edits, decisions, actor, reason and receipt in one SQLite transaction. Preserve enough history to restore an earlier version through a new change. Applying one alternative retires the others from the same run.
+5. **Repeat safely.** Applying a change again returns its original receipt, even if later work has replaced it.
 
-Conflict detection protects the write. Approval and listening coverage follow the actual impact. A change to one placement can force a new preview while leaving every original performance approved. Retain evidence cited by decisions and active proposals. Disposable scratch data and expired handles can be reclaimed.
+Conflict detection protects the write. Approval and listening coverage follow the actual impact. A change to one placement can force a new preview while leaving every original performance approved. Retain evidence cited by decisions and saved changes. Disposable scratch data and expired handles can be reclaimed.
 
 ### Generation and external recordings
 
@@ -638,19 +696,19 @@ Defer installing and dispatching local models through Cue. The local sound test 
 
 ### Remote work
 
-Scripts can prepare local quotes. The host issues spending grants through a separate command. A trusted channel that authenticates the producer is deferred, so a grant is the agent's report of the producer's decision, and the enforceable limit is a spending cap set at the provider. A grant specifies scope, permitted provider and attachments, amount, and expiry. Submission checks the frozen request, current authority, cache, and available funds. Persist the request identity and reservation before sending. A second process cannot spend the same balance or resubmit an outstanding job.
+Scripts prepare orders. `cue grant` records permission to spend on one. A trusted channel that authenticates the producer is deferred, so a grant is the agent's report of the producer's decision, and the enforceable limit is a spending cap set at the provider. A grant specifies scope, permitted provider and attachments, amount, and expiry. Submission checks the frozen request, current authority, cache, and available funds. Persist the request identity and reservation before sending. A second process cannot spend the same balance or resubmit an outstanding job.
 
-An ambiguous timeout retains the hold and requires reconciliation. Retry safe status and billing reads. A local budget controls submissions. The final provider charge can exceed a reservation. Expose estimates, outstanding holds, confirmed charges, and overruns separately. Committing a local edit never triggers paid regeneration.
+An ambiguous timeout retains the hold and requires reconciliation. `cue sync` retries safe status and billing reads and recovers a saved response without being asked. A local budget controls submissions. The final provider charge can exceed a reservation. Expose estimates, outstanding holds, confirmed charges, and overruns separately. Committing a local edit never triggers paid regeneration.
 
 ### Failures should point to a useful next action
 
 ```json
 {
-  "error": "STALE_PLAN",
-  "proposal": "p_2",
+  "error": "STALE_CHANGE",
+  "change": "change_2",
   "changed": ["scene:01.edit"],
-  "message": "The scene changed after the audition. Preview against its current edit.",
-  "next": "cue history scene:01",
+  "message": "The scene changed after the audition. Run the script again against its current edit.",
+  "next": "cue eval 'project.scene(\"01\").history()'",
   "committed": false
 }
 ```
@@ -662,7 +720,7 @@ Script errors include the call site, symbol, and expected units. Media failures 
 ```text
                  Agent or human operator
                        /          \
-             Short commands     Starlark evaluator
+             Starlark scripts    Effect commands
                        \          /
               Typed operations and capabilities
                             |
@@ -673,11 +731,11 @@ Script errors include the call site, symbol, and expected units. Media failures 
          Render cache   SQLite + files    Cloud adapters
 ```
 
-**The production API is independent of the interpreter.** Go domain types express snapshots, edits, timing, impact, and receipts. Adapters convert their arguments and results at the boundary. No Starlark values, command-line parsing, or subprocess calls belong in the production API. An additional client can reuse the same behavior without embedding a shell. Conformance tests compare the impact and artifact identities of equivalent commands and scripts.
+**The production API is independent of the interpreter.** Go domain types express snapshots, edits, timing, impact, and receipts. Adapters convert their arguments and results at the boundary. No Starlark values, command-line parsing, or subprocess calls belong in the production API. An additional client can reuse the same behavior without embedding a shell.
 
 ### Libraries and recipes
 
-A library exports reusable functions. A recipe is a runnable workflow with a declared input schema. Both declare an API version and requested capabilities. Discover them through `cue api libraries` and `cue api recipes`. Use `cue show @project/review-bells` to inspect a recipe's source, requirements, and pinned dependencies before invoking it.
+A library exports reusable functions. A recipe is a runnable workflow with a declared input schema. Both declare an API version. Discover them through `cue help recipes`. Use `cue help @project/review-bells` to inspect a recipe's source, requirements, and pinned dependencies before invoking it.
 
 ```text
 lib/
@@ -702,39 +760,70 @@ dry = project.sound(args["sound"]).audio
 listen(review.reel([dry, through_glass(dry)]), label="Dry / behind glass")
 ```
 
-Run it with `cue run @project/review-bells --arg sound=bell`. The host validates arguments as data. Built-in, strategy, and project names have separate namespaces. The recipe registry records source digests, parameter schemas, and API requirements. A named run uses the committed version. An explicit script path runs the supplied file. Record the exact script and imported dependency digests in the receipt. Detect incompatible versions before execution.
+Run it with `cue run @project/review-bells --arg sound=bell`. The host validates arguments as data. Built-in, strategy, and project names have separate namespaces. A script registers a recipe with `project.add_recipe("review-bells", files["recipe"].text)`. The recipe registry records source digests, parameter schemas, and API requirements. A named run uses the committed version. An explicit script path runs the supplied file. Record the exact script and imported dependency digests in the receipt. Detect incompatible versions before execution.
 
 ### Access and resource limits
 
 | Origin | Execution rule |
 | --- | --- |
-| Agent-supplied file or stdin | Execute only on explicit invocation under the caller's granted capabilities. |
+| Agent-supplied file or stdin | Execute only on explicit invocation by the caller. |
 | Built-in recipe | May implement a documented shortcut. Follow identical domain checks. |
 | Project or third-party strategy | Inspect as data by default. Require explicit invocation or an authorized, version-pinned import. |
 
-A recipe can request capabilities such as `project.read`, `audio.render`, and `project.edit`. The host grants only the intersection of caller authority, execution policy, and declared scope. Preview permits private staging under the applicable capabilities. Persistence requires separate commit authority. A project cannot grant itself permission. Libraries cannot expand the caller's authority. Disallow module initialization that changes the working copy or emits output.
+A script can only read the project, compute and save a change, so recipes and libraries need no permissions of their own. Everything that needs authority is a command that the agent runs separately. Disallow module initialization that changes the working copy or emits output.
 
-Keep provider credentials, direct database access, ambient filesystem reads, process execution, and network sockets outside the interpreter. Bound interpreter steps, argument sizes, graph size, decoded frames, memory, scratch space, output media, and elapsed time. Host operations consume these budgets even when a single expression invokes them. Support cancellation between audio blocks. Run untrusted code only with isolation and enforceable hard limits. If unavailable, decline untrusted execution while retaining inspection.
+Keep provider credentials, direct database access, filesystem reads other than the named files, process execution, and network sockets outside the interpreter. Bound interpreter steps, argument sizes, graph size, decoded frames, memory, scratch space, output media, and elapsed time. Host operations consume these budgets even when a single expression invokes them. Support cancellation between audio blocks. Run untrusted code only with isolation and enforceable hard limits. If unavailable, decline untrusted execution while retaining inspection.
 
 ### What must be true and what can evolve
 
 | Required behavior | Simple first implementation | Optimization if measurements warrant it |
 | --- | --- | --- |
-| Immutable audio with repeatable results | Eager renders with provenance, reuse of the current decoder and unchanged renders within a run | Lazy evaluation, range rendering, and bounded caches shared across runs |
+| Immutable audio with repeatable results | Lazy evaluation, range rendering, and bounded caches shared across runs | Finer cache reuse and parallel rendering |
 | Private staged changes | Shared immutable media, a private set of edits, and an atomic validated commit | Incremental impact calculation and finer conflict detection |
-| Stale changes cannot overwrite new work | Conservative revision check | Track actual reads, writes, and collection membership |
+| Stale changes cannot overwrite new work | Track what each script reads and changes, including collection membership | Merge edits to different parts of one object |
 | Auditioned choice stays identifiable | Retain candidate media, input identities, and edit operations | Deduplicate graph nodes and cached intermediates |
 | Consistent help and bindings | Small typed registry with tested examples | Generate reference pages and richer introspection |
 
-A partial render must remain equivalent to the same range of a full render. Optimize only after measuring real workloads. A graph, when used, is an internal description of inputs and operations. An agent never has to construct it manually. Test repeated auditions across working copies with a cold render as the control.
+A partial render must remain equivalent to the same range of a full render. A production of 14 short scenes was already too long to audition or save when every script decoded whole programs, so ranges are part of the first implementation. A graph is an internal description of inputs and operations. An agent never has to construct it manually. Test repeated auditions across working copies with a cold render as the control.
 
 ## 12. Implementation sequence
 
 Start with a small working production and expand only where the next editorial decision requires it. Treat the full command and API lists as a target. For each milestone, implement only the operations its production test requires.
 
 1. **Make one scene reviewable.** Start from a source, record the brief and voice choices, write an addressable script and import a performance. Reopen from a nested directory, hear the scene and explain the next decision using embedded guidance alone.
-2. **Complete a correction.** Find a problem by ear, choose a remedy under policy, compare three independent previews and apply one exact choice. Also test a direct edit, an interrupted review, a failed script and a stale proposal. Verify that original recordings remain available and that playback grants no approval.
+2. **Complete a correction.** Find a problem by ear, choose a remedy under policy, compare three independent previews and apply one exact choice. Also test an interrupted review, a failed script and a stale change. Verify that original recordings remain available and that playback grants no approval.
 3. **Carry the work across scenes.** Compare recurring words and sounds, reuse a treatment, assemble a program and export a playable delivery. Hand the project to another session. It must recover what was heard, which decisions still apply, what remains unapproved and which recordings can be reused after an edit.
 4. **Connect authorized generation.** Add cloud estimates, optional audition quotes, grants, submission and reconciliation. Exercise interrupted work and competing reservations with simulated requests before using a live provider. Complete a production from fresh material and verify spending and delivery independently.
 
 **Release test.** Can a fresh agent discover a problem, construct a useful experiment, preserve a good performance and leave another agent enough evidence to continue? Use the production test to identify obstacles. Use the controlled comparison for claims about efficiency.
+
+## 13. Replacing the current interface
+
+The current release has 68 commands and a script API with several styles. Both are replaced together. The production engine, audio code, store and provider adapters stay.
+
+- Build the new interface on one branch and merge it whole, so `main` never offers two interfaces.
+- Delete the old commands, script names, JSON plan formats and their tests. Keep no aliases, conversions or hints for the old names.
+- Projects made with earlier releases don't open. Finish them with the release that made them.
+- Carry over each requirement about production behavior, such as money, authority, audio accuracy and recovery. Drop those that only describe the old surface.
+
+This table accounts for every current command. Remove it when the replacement is complete.
+
+| Today | Replacement |
+| --- | --- |
+| `next`, `context` | `cue next [REF]` |
+| `help`, `api`, `version` | `cue help`, `cue --version` |
+| `status`, `show`, `history`, `issues`, `jobs`, `proposals`, `sounds`, `strategies`, `terms` lookup | `cue eval` |
+| `eval`, `run`, `apply` | `cue eval`, `cue run`, `cue apply` |
+| `run --save` | `cue init PATH --from PROJECT` |
+| `init`, `answer`, `setup`, `import`, `register`, `sound`, `add-scene`, `retire`, `restore`, `terms` edits, `mark`, `takes`, `issue`, `verify`, `reference`, `cast-reference`, `publish` | `cue init` for the project. Everything else is a script with `--file` where needed. |
+| `decide` | `project.decide` for the agent, `cue attest decision` for the producer |
+| `probe`, `analyze`, `windows`, `reel`, `treat`, `compare`, `audition`, `mix-check`, `suggest`, `impact`, `check --lines`, `render --lines` | `review`, `audio` and `project` functions in `cue eval` or `cue run`, and built-in recipes |
+| `listen`, `review` | `cue listen`, `cue attest heard` |
+| `check`, `render`, `program`, `master` | `cue check`, `cue render` |
+| `cast`, `test-line`, `plan`, `prompts`, `estimate` | `production` functions that return prompts, estimates and orders |
+| `budget`, `grant`, `submit` | `cue budget`, `cue grant`, `cue submit` |
+| `poll`, `sync-cost`, `recover`, `prices` | `cue sync` |
+| `charge` | `cue attest charge` |
+| `export`, `compile` | `cue export` |
+| `storage`, `cache` | `cue storage` |
+| `mcp` | `cue mcp` |
