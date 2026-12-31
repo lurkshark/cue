@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: requests
-phase: impl
+phase: applied
 run: 20261231T230735-5ab9ef6990a575ee274dd36d
 set:
     depends_on:
@@ -80,6 +80,8 @@ Markup in spoken words, an acting tag that isn't allowed, or a pause that can't 
 
 - A voice's generation clip is stored as 48 kHz stereo PCM16. Storing the same bytes again always gives the same digest, so request identity stays stable.
 
+- When a clip includes WAV bytes, compute its digest from those bytes. A clip supplied for planning with no WAV carries the verified lowercase SHA-256 and positive duration.
+
 ## Notes
 
 Copy `compile_scene.go`, `drama_direction.go`, `seed_direction.go`, `seed_sound.go`, `wire_job.go`, the price calculation in `script_forecast.go` and the definitions in `strategy.go` from `packages/cue/internal/project`. The version 1 OpenRouter strategies aren't copied. Encoding the exact HTTP body stays in `providers`.
@@ -90,12 +92,15 @@ The compiler interface accepts a permitted canonical WAV or its previously verif
 
 The REQ-010 eval varies a caller's listening WAV while keeping the permitted generation WAV fixed, then verifies that each listening WAV changes the digest when explicitly permitted. The focused offline REQ-010 run built successfully and both cases failed against the compiler stub with `request compilation is unavailable`.
 
+The compiler now uses the shared spoken-reading renderer and the provider facade's reference counts. It renders and prices requests from caller-supplied values, including when a missing permitted clip, missing voice ID, or excess cast blocks a performance. The requests package tests and `fireweed verify --quick` passed with CGO disabled and both provider keys unset. Fireweed warned that the frozen REQ-014 and REQ-015 evals exceed its case-count recommendation.
+
 ## Provenance
 
 - evals 2026-12-31T23:14:43.537517508Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=74 failing=63 passing=11
 - audit 2026-12-31T23:15:11.881061758Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2026-12-31T23:17:12.143734039Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=75 failing=64 passing=11
 - audit 2026-12-31T23:17:28.511325473Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2026-12-31T23:23:13.096921141Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=92 failing=0 passing=92
 
 ## Audit
 

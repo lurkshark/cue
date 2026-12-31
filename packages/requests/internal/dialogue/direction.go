@@ -24,6 +24,14 @@ type directedLine struct {
 	instruction string
 }
 
+// PreservesSpeech reports whether two versions differ only in acting tags and
+// surrounding space, and both use well-formed tags.
+func PreservesSpeech(directed, reading string) bool {
+	projected, expected := projectSpeech(directed), projectSpeech(reading)
+	return !projected.malformed && !expected.malformed &&
+		strings.TrimSpace(projected.text) == strings.TrimSpace(expected.text)
+}
+
 func projectDirectedLine(text, delivery string) (directedLine, error) {
 	if strings.ContainsAny(text, "[]") {
 		return directedLine{}, errors.New("move acting tags out of the canonical text and into delivery")
