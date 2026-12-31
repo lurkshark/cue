@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/lurkshark/cue/packages/providers"
+	"github.com/lurkshark/cue/packages/requests"
 	"github.com/lurkshark/cue/packages/store"
 )
 
@@ -21,6 +23,7 @@ const (
 
 var (
 	ErrInvalidStrategy  = errors.New("invalid production strategy")
+	ErrStrategyMissing  = fmt.Errorf("%w: strategy was not found", ErrInvalidStrategy)
 	ErrStrategyConflict = errors.New("strategy version is already registered with different content")
 )
 
@@ -67,13 +70,37 @@ const (
 	layeredSceneID    = "layered-scene@1"
 )
 
-var builtinStrategies = []Strategy{
-	integratedPreset("integrated-scene@2", openRouter, seedModel, seedCompany),
-	layeredPreset("layered-scene@2", openRouter, seedModel, seedCompany),
-	integratedPreset("integrated-fal@1", fal, falModel, byteDance),
-	layeredPreset("layered-fal@1", fal, falModel, byteDance),
-	integratedPreset(integratedSceneID, openRouter, seedModel, byteDance),
-	layeredPreset(layeredSceneID, openRouter, seedModel, byteDance),
+var builtinStrategies = bundledStrategies()
+
+func bundledStrategies() []Strategy {
+	definitions := requests.BuiltinStrategies()
+	bundled := make([]Strategy, 0, len(definitions))
+	for _, definition := range definitions {
+		bundled = append(bundled, Strategy{
+			StrategySummary: StrategySummary{
+				Ref: StrategyPrefix + definition.ID, Layout: definition.Layout,
+				CostBasis: definition.CostBasis, ReferenceRequirements: definition.ReferenceRequirements,
+				Limitations: definition.Limitations, Guidance: definition.Guidance,
+			},
+			Version: definition.Version, Performance: *catalogRoute(&definition.Performance),
+			SFX: catalogRoute(definition.SFX), Ambience: catalogRoute(definition.Ambience),
+		})
+	}
+	return bundled
+}
+
+func catalogRoute(route *requests.Route) *strategyRoute {
+	if route == nil {
+		return nil
+	}
+	return &strategyRoute{Adapter: route.Adapter, Via: route.Provider, Model: route.Model, Supplier: route.Supplier, Template: route.Template}
+}
+
+func requestRoute(route *strategyRoute) *requests.Route {
+	if route == nil {
+		return nil
+	}
+	return &requests.Route{Adapter: route.Adapter, Provider: route.Via, Model: route.Model, Supplier: route.Supplier, Template: route.Template}
 }
 
 func (r strategyRoute) supplierWarning() string {
@@ -92,53 +119,9 @@ func (r strategyRoute) supplierWarning() string {
 	return "OpenRouter no longer accepts the bytedance supplier for Seed. Use " + replacement + " for new orders."
 }
 
-func integratedPreset(id, via, model, supplier string) Strategy {
-	references := "Use a permitted WAV generation reference for each speaking voice in cast order."
-	if via == fal {
-		references += " Supply clips of 2–30 seconds and at most 15 MB."
-	}
-	s := Strategy{
-		StrategySummary: StrategySummary{
-			Ref: StrategyPrefix + id, Layout: integratedLayout,
-			CostBasis:             "Seed audio generation through " + via + " is based on generated audio duration.",
-			ReferenceRequirements: references,
-			Limitations:           "Dialogue, effects, and ambience share one recording. Changing a sound can require a new scene performance.",
-			Guidance:              "Direct the full scene as a single performance. Use the sound cues to describe what should happen around the dialogue.",
-		},
-		Version: 1,
-		Performance: strategyRoute{
-			Adapter: seedScene, Via: via, Model: model, Supplier: supplier,
-			Template: "Cast and references:\n{{cast}}\nTimed sound cues:\n{{sounds}}\nScene direction:\n{{notes}}",
-		},
-	}
-	s.ReferenceRequirements += " " + s.Performance.voiceLimit()
-	s.Limitations = strings.TrimSpace(s.Limitations + " " + s.Performance.supplierWarning())
-	return s
-}
-
-func layeredPreset(id, via, model, supplier string) Strategy {
-	sfx := strategyRoute{Adapter: seedSound, Via: via, Model: model, Supplier: supplier,
-		Template: "Create an isolated effect lasting {{seconds}} seconds. {{description}}"}
-	ambience := sfx
-	ambience.Template = "Create a continuous ambience bed for {{seconds}} seconds. {{description}}"
-	s := Strategy{
-		StrategySummary: StrategySummary{
-			Ref: StrategyPrefix + id, Layout: layeredLayout,
-			CostBasis:             "Drama dialogue uses directed UTF-8 bytes. Seed sounds through " + via + " use generated audio duration.",
-			ReferenceRequirements: "Assign a Fish voice ID to each speaking voice. Isolated Seed sounds require no cast recordings.",
-			Limitations:           "Separate recordings require assembling the mix. Import music separately.",
-			Guidance:              "Direct separate dialogue, effects, ambience, and music layers. Use the timed cues to guide assembly of the mix.",
-		},
-		Version: 1,
-		Performance: strategyRoute{Adapter: drama, Via: openRouter, Model: dramaModel, Supplier: dramaCompany,
-			Template: "{{direction}}\n{{delivery}}\n{{reading}}"},
-		SFX: &sfx, Ambience: &ambience,
-	}
-	s.Limitations = strings.TrimSpace(s.Limitations + " " + sfx.supplierWarning())
-	return s
-}
-
 func (s Strategy) id() string { return strings.TrimPrefix(s.Ref, StrategyPrefix) }
+
+func (s Strategy) equal(other Strategy) bool { return reflect.DeepEqual(s, other) }
 
 // Layout keys preserve the identity of earlier approvals and local renders.
 func (s Strategy) layoutKey() string {
@@ -176,9 +159,13 @@ func (s Strategy) soundRoute(kind string) strategyRoute {
 
 func (s Strategy) recordingDependency(cues []Cue, job string) string {
 	layout := s.layoutKey()
-	baseline, _ := builtinStrategy(layout)
+	baseline, _ := builtinStrategy(strings.TrimSuffix(layout, "@1") + "@2")
+	historicalRoute := baseline.route(cues, job)
+	if historicalRoute.Via == openRouter && historicalRoute.Model == seedModel {
+		historicalRoute.Supplier = byteDance
+	}
 	route := s.route(cues, job)
-	if route == baseline.route(cues, job) {
+	if route == historicalRoute {
 		return layout
 	}
 	return fingerprint(layout, route)
@@ -209,7 +196,7 @@ func validStrategyID(id string) bool {
 func readStrategy(body []byte, id string) (Strategy, error) {
 	s := Strategy{StrategySummary: StrategySummary{Ref: StrategyPrefix + id}}
 	if !utf8.Valid(body) {
-		return Strategy{}, errors.New("expected UTF-8 JSON")
+		return Strategy{}, errors.New("definition must be UTF-8")
 	}
 	var performance, sfx, ambience json.RawMessage
 	err := decodeJSONFields(body, map[string]any{
@@ -221,40 +208,21 @@ func readStrategy(body []byte, id string) (Strategy, error) {
 	if err != nil {
 		return Strategy{}, err
 	}
-	if s.Version != 1 {
-		return Strategy{}, errors.New("strategy format version must be 1")
-	}
-	for _, value := range []string{s.Guidance, s.CostBasis, s.ReferenceRequirements, s.Limitations} {
-		if strings.ContainsRune(value, 0) {
-			return Strategy{}, errors.New("strategy text must not contain NUL bytes")
-		}
-	}
-	adapter := seedScene
-	switch s.Layout {
-	case integratedLayout:
-		if sfx != nil || ambience != nil {
-			return Strategy{}, errors.New("integrated strategies cannot have sfx or ambience routes")
-		}
-	case layeredLayout:
-		adapter = drama
-	default:
-		return Strategy{}, errors.New("layout must be integrated or layered")
-	}
-	route, err := readStrategyRoute(performance, adapter)
+	route, err := readStrategyRoute(performance)
 	if err != nil {
 		return Strategy{}, fmt.Errorf("performance: %w", err)
 	}
 	s.Performance = *route
-	if s.SFX, err = readStrategyRoute(sfx, seedSound); err != nil {
+	if s.SFX, err = readStrategyRoute(sfx); err != nil {
 		return Strategy{}, fmt.Errorf("sfx: %w", err)
 	}
-	if s.Ambience, err = readStrategyRoute(ambience, seedSound); err != nil {
+	if s.Ambience, err = readStrategyRoute(ambience); err != nil {
 		return Strategy{}, fmt.Errorf("ambience: %w", err)
 	}
-	return s, nil
+	return s, s.validate()
 }
 
-func readStrategyRoute(body json.RawMessage, adapter string) (*strategyRoute, error) {
+func readStrategyRoute(body json.RawMessage) (*strategyRoute, error) {
 	if body == nil {
 		return nil, nil
 	}
@@ -265,62 +233,165 @@ func readStrategyRoute(body json.RawMessage, adapter string) (*strategyRoute, er
 	}); err != nil {
 		return nil, err
 	}
-	if route.Adapter != adapter {
-		return nil, fmt.Errorf("adapter must be %s for this route", adapter)
-	}
-	var required []string
-	switch adapter {
-	case drama:
-		if route.Via != openRouter || route.Model != dramaModel || route.Supplier != dramaCompany {
-			return nil, errors.New("Drama requires the Fish Audio Drama model through OpenRouter")
-		}
-		required = []string{"direction", "delivery", "reading"}
-	case seedScene, seedSound:
-		if !(route.Via == openRouter && route.Model == seedModel && (route.Supplier == seedCompany || route.Supplier == byteDance) ||
-			route.Via == fal && route.Model == falModel && route.Supplier == byteDance) {
-			return nil, errors.New("Seed requires the ByteDance Seed model ID for its OpenRouter or fal route")
-		}
-		required = []string{"cast", "sounds", "notes"}
-		if adapter == seedSound {
-			required = []string{"seconds", "description"}
-		}
-	}
-	if err := validateStrategyTemplate(route.Template, required); err != nil {
-		return nil, err
-	}
 	return &route, nil
 }
 
-func validateStrategyTemplate(template string, fields []string) error {
-	remaining := make(map[string]bool, len(fields))
-	for _, field := range fields {
-		remaining[field] = true
+func (s Strategy) validate() error {
+	definition := requests.Strategy{
+		ID: s.id(), Version: s.Version, Layout: s.Layout,
+		Guidance: s.Guidance, CostBasis: s.CostBasis, ReferenceRequirements: s.ReferenceRequirements, Limitations: s.Limitations,
+		Performance: *requestRoute(&s.Performance), SFX: requestRoute(s.SFX), Ambience: requestRoute(s.Ambience),
 	}
-	if strings.ContainsRune(template, 0) {
-		return errors.New("template must not contain NUL bytes")
+	if err := requests.ValidateStrategy(definition); err != nil {
+		return err
 	}
-	for {
-		literal, rest, found := strings.Cut(template, "{{")
-		if strings.Contains(literal, "}}") {
-			return errors.New("unexpected closing delimiter in template")
+	// The request compiler accepts historical pinned routes, but newly
+	// registered OpenRouter Seed routes must use the available supplier.
+	for _, route := range []struct {
+		field string
+		value *strategyRoute
+	}{{"performance", &s.Performance}, {"sfx", s.SFX}, {"ambience", s.Ambience}} {
+		if route.value != nil && route.value.supplierWarning() != "" {
+			return &requests.StrategyError{Field: route.field + ".supplier", Message: "OpenRouter Seed requires the seed supplier"}
 		}
-		if !found {
-			break
-		}
-		field, tail, closed := strings.Cut(rest, "}}")
-		if !closed {
-			return errors.New("unclosed template field")
-		}
-		if !remaining[field] {
-			return fmt.Errorf("unsupported or repeated template field %q", field)
-		}
-		delete(remaining, field)
-		template = tail
 	}
-	for _, field := range fields {
-		if remaining[field] {
-			return fmt.Errorf("missing template field %q", field)
+	return nil
+}
+
+func (r strategyRoute) Summary() map[string]any {
+	return map[string]any{"adapter": r.Adapter, "via": r.Via, "model": r.Model, "supplier": r.Supplier}
+}
+
+func (v *Inspection) strategy(id string) (Strategy, error) {
+	if v.edits != nil {
+		for _, s := range v.edits.strategies {
+			if s.id() == id {
+				return s, nil
+			}
 		}
+	}
+	return v.tx.strategy(id)
+}
+
+func (v *Inspection) selectedStrategyID() (string, error) {
+	if v.edits != nil && v.edits.strategy != "" {
+		return v.edits.strategy, nil
+	}
+	return v.tx.authoringStrategy()
+}
+
+func (w *WorkingCopy) AddStrategy(id string, body []byte) (Strategy, error) {
+	if !validStrategyID(id) {
+		return Strategy{}, sceneProblem(ErrInvalidStrategy, id, "use a bare NAME@N with a positive version number")
+	}
+	if id == integratedSceneID || id == layeredSceneID {
+		return Strategy{}, sceneProblem(ErrInvalidStrategy, id, "this version was withdrawn; choose a different versioned ID")
+	}
+	definition, err := readStrategy(body, id)
+	if err != nil {
+		var invalid *requests.StrategyError
+		if errors.As(err, &invalid) {
+			return Strategy{}, sceneProblem(ErrInvalidStrategy, invalid.Field, invalid.Message)
+		}
+		return Strategy{}, sceneProblem(ErrInvalidStrategy, id, err.Error())
+	}
+	return definition, w.stageStrategyDefinition(definition)
+}
+
+func (w *WorkingCopy) stageStrategyDefinition(definition Strategy) error {
+	id := definition.id()
+	existing, err := w.strategy(id)
+	switch {
+	case errors.Is(err, ErrStrategyMissing):
+		w.edits.strategies = append(w.edits.strategies, definition)
+		return nil
+	case err != nil:
+		return err
+	case existing.equal(definition):
+		return nil
+	default:
+		return sceneProblem(ErrStrategyConflict, id, "choose a new versioned ID")
+	}
+}
+
+func (c *catalogTx) writeStrategyDefinitions(definitions []Strategy) error {
+	if len(definitions) == 0 {
+		return nil
+	}
+	if !c.hasStrategies {
+		if _, err := c.Exec(strategySchema); err != nil {
+			return err
+		}
+		c.hasStrategies = true
+	}
+	for _, definition := range definitions {
+		body, err := json.Marshal(definition)
+		if err != nil {
+			return err
+		}
+		if _, err := c.Exec(`INSERT INTO strategy_definitions (id, body) VALUES (?, ?)`, definition.id(), string(body)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *catalogTx) strategyDefinitionVersion(ref string) (string, error) {
+	id := strings.TrimPrefix(ref, StrategyPrefix)
+	if _, ok := builtinStrategy(id); ok {
+		return id, nil
+	}
+	if c == nil || !c.hasStrategies {
+		return "", nil
+	}
+	var body string
+	err := c.QueryRow(`SELECT body FROM strategy_definitions WHERE id = ?`, id).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return fingerprint(body), nil
+}
+
+func (c *catalogTx) strategyCollectionVersion() (string, error) {
+	if c == nil || !c.hasStrategies {
+		return "0", nil
+	}
+	var version string
+	err := c.QueryRow(`SELECT coalesce(max(position), 0) FROM strategy_definitions`).Scan(&version)
+	return version, err
+}
+
+func (c *catalogTx) selectedStrategyVersion() (string, error) {
+	if c != nil && c.hasStrategyChanges {
+		var revision string
+		err := c.QueryRow(`SELECT revision FROM strategy_changes ORDER BY position DESC LIMIT 1`).Scan(&revision)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return revision, err
+		}
+	}
+	return c.authoringStrategy()
+}
+
+func validateSceneStrategy(scene Scene, strategy Strategy) error {
+	if _, err := recordingJobs(scene, strategy); err != nil {
+		return err
+	}
+	if strategy.Layout != integratedLayout {
+		return nil
+	}
+	seen := make(map[string]bool)
+	voices := []string{}
+	for _, cue := range scene.Cues {
+		if cue.Kind == "dialogue" && cue.Voice != "" && !seen[cue.Voice] {
+			seen[cue.Voice] = true
+			voices = append(voices, cue.Voice)
+		}
+	}
+	if reason := strategy.Performance.voiceBlocker(voices); reason != "" {
+		return sceneProblem(ErrInvalidStrategy, scene.Ref, reason)
 	}
 	return nil
 }
@@ -351,34 +422,46 @@ func (c *catalogTx) strategy(id string) (Strategy, error) {
 			return Strategy{}, err
 		}
 	}
-	return Strategy{}, sceneProblem(ErrInvalidStrategy, id, "choose a stored strategy version or supply its definition")
+	return Strategy{}, sceneProblem(ErrStrategyMissing, id, "choose a stored strategy version or supply its definition")
 }
 
-func (c *catalogTx) strategies() ([]StrategySummary, error) {
-	summaries := make([]StrategySummary, 0, len(builtinStrategies))
+func (c *catalogTx) visitStrategies(add func(Strategy) error) error {
 	for _, s := range builtinStrategies {
-		summaries = append(summaries, s.StrategySummary)
+		if err := add(s); err != nil {
+			return err
+		}
 	}
 	if c == nil || !c.hasStrategies {
-		return summaries, nil
+		return nil
 	}
 	rows, err := c.Query(`SELECT body FROM strategy_definitions ORDER BY position`)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var body string
 		if err := rows.Scan(&body); err != nil {
-			return nil, err
+			return err
 		}
-		var summary StrategySummary
-		if err := json.Unmarshal([]byte(body), &summary); err != nil {
-			return nil, err
+		var strategy Strategy
+		if err := json.Unmarshal([]byte(body), &strategy); err != nil {
+			return err
 		}
-		summaries = append(summaries, summary)
+		if err := add(strategy); err != nil {
+			return err
+		}
 	}
-	return summaries, rows.Err()
+	return rows.Err()
+}
+
+func (c *catalogTx) strategies() ([]StrategySummary, error) {
+	summaries := []StrategySummary{}
+	err := c.visitStrategies(func(s Strategy) error {
+		summaries = append(summaries, s.StrategySummary)
+		return nil
+	})
+	return summaries, err
 }
 
 // A nil project exposes only the bundled presets.

@@ -23,7 +23,7 @@ var helpCommands = []struct {
 	name, usage, summary string
 }{
 	{"init", "cue init PATH", "Create a Cue project in a new or empty directory."},
-	{"next", "cue [--project PATH] next", "Show what the selected project needs next."},
+	{"next", "cue [--project PATH] next", "Show the next story, brief, or strategy question for the selected project."},
 	{"eval", "cue eval EXPR [--file NAME=PATH] [--arg NAME=VALUE]", "Return the JSON value of one expression without staging edits or producing reports or audio."},
 	{"run", "cue run FILE | - | -e CODE | @project/NAME | @builtin/NAME [--file NAME=PATH] [--arg NAME=VALUE]", "Preview a Starlark script or a named recipe."},
 	{"apply", "cue apply CHANGE --reason TEXT", "Commit a saved change from a preview and return its receipt."},
@@ -135,7 +135,7 @@ func topicHelp(root string, args []string, getenv func(string) string) (any, *di
 		index = append(index, helpMatch{command.name, command.summary})
 	}
 	for _, op := range operations {
-		if name == op.Name {
+		if name == op.Name || strings.HasPrefix(name, "project.brief.") && strings.TrimPrefix(name, "project.") == op.Name {
 			return op, nil
 		}
 		index = append(index, helpMatch{op.Name, op.Description})

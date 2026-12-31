@@ -65,8 +65,7 @@ func (h *host) types() map[string]script.ObjectType {
 		}), "project.base", "Inspect the committed project at the start of this script.", "project", unitless, "report(project.base.title)"),
 		"brief": document(memberProperty(func(call *script.Call) (any, error) {
 			view := call.Receiver.Data.(projectView)
-			view.ref = "brief"
-			return &script.Object{Type: "brief", Key: call.Receiver.Key, Data: view}, nil
+			return &script.Object{Type: "brief", Key: call.Receiver.Key, Data: briefView{view}}, nil
 		}), "project.brief", "Access the production brief.", "brief", unitless, "report(project.brief)"),
 		"impact": document(script.Operation{Invoke: h.impact}, "project.impact()", "Describe the impact of the edits staged so far.", "impact", unitless, "report(project.impact())"),
 		"candidate": document(stringMethod("label", true, h.candidate), "project.candidate(label)", "Stage a separate change for the current working copy.", "change", "Expiry in Unix milliseconds", `project.brief.update(title="An alternate title")
@@ -75,9 +74,7 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 		"changes": document(memberProperty(h.changes), "project.changes", "List saved changes in the order they were created.", "collection of change", "Expiry in Unix milliseconds", "report(project.changes)"),
 	}
 	h.bindAssets(projectMembers)
-	briefMembers := map[string]script.Operation{
-		"update": document(stringMethod("title", true, h.updateTitle), "brief.update(title)", "Stage a nonblank working title in the project brief.", "None", unitless, `project.brief.update(title="A new working title")`, "INVALID_TITLE"),
-	}
+	h.bindStrategies(projectMembers)
 	changeMembers := map[string]script.Operation{
 		"id":         changeProperty("id", "Read the saved change ID.", "string", unitless),
 		"label":      changeProperty("label", "Read the label attached to the change.", "string", unitless),
@@ -90,7 +87,8 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 	}
 	return map[string]script.ObjectType{
 		"project":    withSummary(projectMembers, "project", "report(project.summary())"),
-		"brief":      withSummary(briefMembers, "brief", "report(project.brief.summary())"),
+		"brief":      withSummary(h.briefMembers(), "brief", "report(project.brief.summary())"),
+		"strategy":   strategyType(),
 		"change":     withSummary(changeMembers, "change", requiring("report("+changeLookup+".summary())", savedChangeRequired)),
 		"collection": withSummary(map[string]script.Operation{}, "collection", `report(project.changes.summary(fields=["label", "state"]))`),
 		"impact":     withSummary(map[string]script.Operation{}, "impact", "report(project.impact().summary())"),
@@ -108,13 +106,6 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 		"file": withSummary(h.fileMembers(), "file", requiring(`report(files["story"].summary())`,
 			"Pass a file with --file story=PATH, replacing PATH with its path.")),
 	}
-}
-
-func (h *host) updateTitle(call *script.Call) (any, error) {
-	if call.Receiver.Data.(projectView).base {
-		return nil, fmt.Errorf("project.base is read-only")
-	}
-	return nil, h.changeRun.UpdateTitle(call.Arguments["title"].(string))
 }
 
 func (h *host) impact(call *script.Call) (any, error) {

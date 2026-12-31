@@ -203,18 +203,38 @@ func (r *ChangeRun) captureEdits() savedEdits {
 }
 
 func (e savedEdits) empty() bool {
-	return e.Title == nil && len(e.Sources) == 0 && len(e.Programs) == 0
+	return !e.intakeChanged() && len(e.Sources) == 0 && len(e.Programs) == 0
+}
+
+func (e savedEdits) intakeChanged() bool {
+	return e.Title != nil || len(e.BriefAnswers) != 0 || e.BriefText != nil ||
+		e.Strategy != "" || len(e.Strategies) != 0
 }
 
 func (e savedEdits) equal(other savedEdits) bool {
-	return (e.Title == nil && other.Title == nil || e.Title != nil && other.Title != nil && *e.Title == *other.Title) &&
+	return pointerEqual(e.Title, other.Title) && pointerEqual(e.BriefText, other.BriefText) &&
+		maps.Equal(e.BriefAnswers, other.BriefAnswers) && e.Strategy == other.Strategy &&
+		slices.EqualFunc(e.Strategies, other.Strategies, func(a, b Strategy) bool { return a.equal(b) }) &&
 		slices.Equal(e.Sources, other.Sources) && maps.Equal(e.Programs, other.Programs)
+}
+
+func pointerEqual(a, b *string) bool {
+	return a == b || a != nil && b != nil && *a == *b
 }
 
 func (e savedEdits) refs() []string {
 	var refs []string
 	if e.Title != nil {
 		refs = append(refs, "title")
+	}
+	if len(e.BriefAnswers) != 0 || e.BriefText != nil {
+		refs = append(refs, briefRef)
+	}
+	if e.Strategy != "" {
+		refs = append(refs, "strategy")
+	}
+	for _, strategy := range e.Strategies {
+		refs = append(refs, strategy.Ref)
 	}
 	for _, source := range e.Sources {
 		refs = append(refs, source.Ref)

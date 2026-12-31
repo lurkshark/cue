@@ -18,7 +18,7 @@ func (p *Project) initCatalog() error {
 		return err
 	}
 	for _, schema := range []string{
-		briefReplacementsSchema, strategyChangesSchema, strategySchema, voiceSchema,
+		briefReplacementsSchema, briefAnswerVersionsSchema, strategyChangesSchema, strategySchema, voiceSchema,
 		voiceListeningSchema, voiceGenerationSchema,
 		recordingSchema, recordingReceiptSchema, recordingSwitchSchema, performanceNamesSchema, editNamesSchema,
 		reviewObservationsSchema, transcriptSchema, decisionSchema, issueSchema, issueResolutionSchema,

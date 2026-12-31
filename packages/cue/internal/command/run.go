@@ -1,6 +1,7 @@
 package command
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -109,15 +110,33 @@ func next(root string) (any, *diagnostic) {
 		return nil, issue
 	}
 	defer p.Close()
-	id, err := p.ReadIdentity()
+	view, err := p.Inspect(context.Background())
 	if err != nil {
 		return nil, catalogDiagnostic(err)
+	}
+	defer view.Close()
+	question, err := view.Intake()
+	if err != nil {
+		return nil, catalogDiagnostic(err)
+	}
+	nextArgs := []string{"help", "brief.update"}
+	switch question.Field {
+	case "story":
+		nextArgs = []string{"help", "next"}
+	case "strategy":
+		nextArgs = []string{"eval", "project.strategies"}
+		if root != "" {
+			nextArgs = append([]string{"--project", root}, nextArgs...)
+		}
+	case "ready":
+		nextArgs = []string{"help", "workflow"}
 	}
 	return struct {
 		projectResult
 		Stage string `json:"stage"`
 		Task  string `json:"task"`
-	}{projectResult{id, []string{"help", "next"}}, "story", "This project needs a story."}, nil
+		Field string `json:"field,omitempty"`
+	}{projectResult{view.Identity, nextArgs}, question.Field, question.Question, question.Field}, nil
 }
 
 func resolveProject(root string) (*project.Project, *diagnostic) {

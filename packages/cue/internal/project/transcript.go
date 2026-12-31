@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -147,8 +149,11 @@ func decodeJSONFields(body []byte, fields, optional map[string]any) error {
 	if token, err := dec.Token(); err != nil || token != json.Delim('}') {
 		return errors.New("expected the end of the JSON object")
 	}
-	if _, err := dec.Token(); err != io.EOF || len(fields) != 0 {
-		return errors.New("supply one complete JSON object with all required fields")
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("supply one complete JSON object")
+	}
+	if len(fields) != 0 {
+		return fmt.Errorf("missing required fields %s", strings.Join(slices.Sorted(maps.Keys(fields)), ", "))
 	}
 	return nil
 }

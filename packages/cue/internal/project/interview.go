@@ -21,16 +21,18 @@ type Question struct {
 	Question string `json:"question"`
 }
 
-var interviewFields = []struct {
-	key, label, question string
-}{
+type interviewField struct{ key, label, question string }
+
+var interviewFields = []interviewField{
 	{"title", "Working title", "What working title should the audio adaptation have?"},
 	{"audience", "Audience", "Who should listen to this adaptation?"},
 	{"treatment", "Treatment", "What should the adaptation preserve or change from the story?"},
 	{"narrator", "Narrator", "Who should narrate the story, and how should they sound?"},
 	{"sound", "Sound", "What music, ambience, and sound effects should shape the adaptation?"},
-	{"strategy", "Strategy", "Which production strategy should the adaptation use?"},
+	{"strategy", "Strategy", "Should the adaptation record each scene as one performance or record dialogue, effects, and ambience separately?"},
 }
+
+var briefFields = interviewFields[:len(interviewFields)-1]
 
 type Interview struct {
 	Answers     map[string]string `json:"answers"`
@@ -66,13 +68,17 @@ func (i Interview) Remaining(source string) []Question {
 		if _, answered := i.Answers[field.key]; answered {
 			continue
 		}
-		question := field.question
-		if field.key == "title" && source != "" {
-			question = fmt.Sprintf("What working title should the audio adaptation of %s have?", source)
-		}
-		remaining = append(remaining, Question{Field: field.key, Question: question})
+		remaining = append(remaining, field.prompt(source))
 	}
 	return remaining
+}
+
+func (field interviewField) prompt(source string) Question {
+	question := field.question
+	if field.key == "title" && source != "" {
+		question = fmt.Sprintf("What working title should the audio adaptation of %s have?", source)
+	}
+	return Question{Field: field.key, Question: question}
 }
 
 type Answer struct {
