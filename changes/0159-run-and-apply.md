@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20261231T214250-8e6964b35f302c8022704946
 set:
     depends_on:
@@ -102,6 +102,7 @@ A change MUST stay usable for seven days, across restarts. `project.change(id)` 
 
 - The public apply route cannot receive an invalid staged edit by design. The title validation eval checks the applicable domain code and subject, verifies that the run saves nothing after an invalid edit, and applies a valid edit against the same project.
 - Fail-first on `f7003c9` used `CGO_ENABLED=0 go test -json ./packages/cue/evals -run '^Test_CUE_(38[4-9]|39[0-8])_' -count=1` with provider keys unset. Nineteen tests failed on observable command behavior, covering every ID from CUE-384 through CUE-398. The retry adds direct listing assertions for `eval`, `run` and `apply`. The existing help and unknown-command evals determine which of those commands are supported by invoking each against a fresh project.
+- The audit correction samples the title, selected change with its receipt, and sibling state together through `cue eval` while another process applies. It also checks stale rejection for a title setter with no title read and measures the default execution deadline with a lazy range workload. All three new evals built and failed on recovered baseline `a6c2d7f` because the public `eval` and `run` commands were unavailable. The targeted run used `CGO_ENABLED=0 go test -json ./packages/cue/evals -run '^Test_CUE_(389_ApplyPublishesOneSnapshot|393_InterveningEditMakesWriteOnlyPreviewStale|395_DefaultExecutionDeadline)$' -count=1` with provider keys unset.
 - Fireweed v0.3.2 rejects changes to approved `conditional_cases` metadata. The following evals skip while their required public routes are unavailable. Each ID also has reachable coverage in this change.
 
   | Eval | Prerequisite |
@@ -120,6 +121,7 @@ A change MUST stay usable for seven days, across restarts. `project.change(id)` 
 
 - evals 2026-12-31T21:56:19.425096896Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=98 failing=37 passing=53
 - audit 2026-12-31T21:57:13.784312228Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- evals 2026-12-31T22:02:22.621518399Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=101 failing=40 passing=53
 
 ## Audit
 
