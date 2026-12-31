@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,9 +14,15 @@ import (
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/store"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const storageDirectory = "storage"
+
+const StorageTotalsGuidance = "The logical_bytes and distinct_objects fields cover only audio enrolled by saved copies across the project family. A project can contain files even when those fields are zero. The project_bytes total covers the selected project's .cue directory and excludes saved copies and files exported elsewhere."
+
+const StorageCacheGuidance = "Use cue cache --clear to free render cache space."
 
 var (
 	ErrStorageNotListed   = errors.New("storage object is not listed")
@@ -25,10 +32,13 @@ var (
 
 type StorageReport struct {
 	Identity
-	LogicalBytes            int64           `json:"logical_bytes"`
-	DistinctObjects         int             `json:"distinct_objects"`
-	SharedRecoveryAvailable bool            `json:"shared_recovery_available"`
-	Objects                 []StorageObject `json:"objects"`
+	LogicalBytes            int64            `json:"logical_bytes"`
+	DistinctObjects         int              `json:"distinct_objects"`
+	SharedRecoveryAvailable bool             `json:"shared_recovery_available"`
+	Objects                 []StorageObject  `json:"objects"`
+	ProjectBytes            int64            `json:"project_bytes"`
+	Usage                   map[string]int64 `json:"usage"`
+	Guidance                string           `json:"guidance"`
 }
 
 type StorageObject struct {
@@ -63,8 +73,19 @@ func (p *Project) Storage(verify bool) (StorageReport, error) {
 		defer shared.Close()
 	}
 	report, err := p.storageInventory(family, shared != nil, verify)
-	if err != nil || !verify {
+	if err != nil {
 		return report, err
+	}
+	report.ProjectBytes, report.Usage, err = p.measureStorage()
+	if err != nil {
+		return StorageReport{}, err
+	}
+	report.Guidance = StorageTotalsGuidance
+	if report.Usage["render_cache"] > 0 {
+		report.Guidance += " " + StorageCacheGuidance
+	}
+	if !verify {
+		return report, nil
 	}
 	for i := range report.Objects {
 		object := &report.Objects[i]
@@ -179,15 +200,35 @@ func (p *Project) storageInventory(family *Project, shared, verify bool) (Storag
 }
 
 func (p *Project) readStorageMembers() (Identity, []storedAudio, error) {
-	tx, err := p.beginCatalog(catalogRead)
+	id, audio, err := p.readStorageCatalog(catalogProbe)
+	var sqliteErr *sqlite.Error
+	if errors.Is(err, errCatalogProbeWAL) || errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_READONLY_ROLLBACK {
+		err = p.withCatalogSnapshot(func(snapshot *Project) error {
+			var err error
+			id, audio, err = snapshot.readStorageCatalog(catalogRead)
+			return err
+		})
+	}
+	return id, audio, err
+}
+
+func (p *Project) readStorageCatalog(mode catalogMode) (Identity, []storedAudio, error) {
+	tx, err := p.beginCatalogTx(context.Background(), mode)
 	if err != nil {
 		return Identity{}, nil, err
 	}
-	if tx != nil {
-		defer tx.close()
+	if tx == nil {
+		return p.initial, nil, nil
+	}
+	defer tx.close()
+	if _, err := readCatalogVersion(tx.QueryRow(`PRAGMA user_version`)); err != nil {
+		return Identity{}, nil, err
+	}
+	if err := tx.loadSchema(); err != nil {
+		return Identity{}, nil, err
 	}
 	id, err := tx.identity(p.initial)
-	if err != nil || tx == nil {
+	if err != nil {
 		return id, nil, err
 	}
 	exists, err := tx.hasDeliveryTable("storage_members")

@@ -77,14 +77,28 @@ func (p *Project) probeCatalogVersion(ctx context.Context) (version int, found b
 // Let SQLite examine a private snapshot before allowing it to touch the real
 // journal or WAL. In particular, recovery must not rewrite a newer catalog.
 func (p *Project) probeCatalogSnapshot(ctx context.Context) (int, error) {
+	var version int
+	err := p.withCatalogSnapshot(func(snapshot *Project) error {
+		db, err := snapshot.openCatalog(ctx, catalogRead)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		version, err = readCatalogVersion(db.QueryRowContext(ctx, `PRAGMA user_version`))
+		return err
+	})
+	return version, err
+}
+
+func (p *Project) withCatalogSnapshot(read func(*Project) error) error {
 	dir, err := os.MkdirTemp("", "cue-catalog-")
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer os.RemoveAll(dir)
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer root.Close()
 	files := []string{catalogName, catalogName + "-journal", catalogName + "-wal"}
@@ -95,7 +109,7 @@ func (p *Project) probeCatalogSnapshot(ctx context.Context) (int, error) {
 			continue
 		}
 		if err != nil {
-			return 0, err
+			return err
 		}
 		stats[i], err = file.Stat()
 		if err == nil {
@@ -108,7 +122,7 @@ func (p *Project) probeCatalogSnapshot(ctx context.Context) (int, error) {
 		}
 		file.Close()
 		if err != nil {
-			return 0, err
+			return err
 		}
 	}
 	for i, name := range files {
@@ -119,16 +133,10 @@ func (p *Project) probeCatalogSnapshot(ctx context.Context) (int, error) {
 		}
 		if before == nil || err != nil || !os.SameFile(before, after) ||
 			before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
-			return 0, errCatalogChanged
+			return errCatalogChanged
 		}
 	}
-	snapshot := Project{metadata: root}
-	db, err := snapshot.openCatalog(ctx, catalogRead)
-	if err != nil {
-		return 0, err
-	}
-	defer db.Close()
-	return readCatalogVersion(db.QueryRowContext(ctx, `PRAGMA user_version`))
+	return read(&Project{initial: p.initial, metadata: root})
 }
 
 func (p *Project) upgradeCatalog(ctx context.Context) error {

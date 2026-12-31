@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/lurkshark/cue/packages/store"
 )
 
 const (
@@ -195,7 +197,7 @@ func (p *Project) openCatalog(ctx context.Context, access catalogMode) (*sql.DB,
 		query += "&_txlock=immediate"
 	case catalogProbe:
 		query += "&readonly_shm=1"
-		file, err := p.metadata.Open(catalogName)
+		file, err := store.OpenFile(p.metadata, catalogName)
 		if err != nil {
 			return nil, err
 		}

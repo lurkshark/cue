@@ -1088,6 +1088,18 @@ If there is no such mark and the take doesn't end in measurable quiet, the statu
 ### CUE-359
 A short or unclear pause MUST NOT change the job's `status`, the exit code, `next_args`, readiness, an approval, an issue or listening coverage. The comparison describes the raw take. An edit or a program that adds silence doesn't change it.
 
+### CUE-360
+`project_bytes` MUST be the total size of the files in the selected project's `.cue` directory, and the parts in `usage` MUST add up to it. Every part is present, with zero if it is empty. A file that is stored under two names on disk is counted once. The total is a measurement at that moment, and a file that disappears while it is being measured doesn't make the command fail.
+
+### CUE-361
+Each file MUST be counted in one part. `playback` holds review pages and saved auditions, `recovery` holds the shared recovery objects, and `render_cache` holds what `cache --clear` can remove. A file that Cue doesn't recognize is counted under `other` and never described as safe to delete.
+
+### CUE-362
+`guidance` MUST say that `logical_bytes` and `distinct_objects` cover only audio enrolled by saved copies, and that zero there doesn't mean the project is empty. It says that saved copies, and files exported elsewhere, aren't part of `project_bytes`. If `render_cache` isn't empty, it names `cache --clear` as the way to free that space. `cue help storage` explains the same difference.
+
+### CUE-363
+`storage` MUST NOT change, create or remove a file, follow a symbolic link, or read outside the selected project's own data to compute these totals.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -2109,3 +2121,5 @@ A short or unclear pause MUST NOT change the job's `status`, the exit code, `nex
 - final-pause: final-pause: The limit is half of the requested time because a generated performance doesn't time a pause exactly. The report gives both numbers, so a director can apply a stricter one.
 
 - final-pause: final-pause: A transcript isn't used as evidence. Its segment times are estimates, and a segment often runs past the last word.
+
+- storage-totals: storage-totals: There is no new cleanup command. The render cache is the only part that Cue can always rebuild, and it already has one.

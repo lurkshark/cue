@@ -223,7 +223,12 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 	if args[0] == "estimate" && args[1] == "--remaining" {
 		return estimateRemainingCommand(override, args[2:])
 	}
-	p, diagnostic := resolveProject(override)
+	openProject := resolveProject
+	if args[0] == "storage" && len(args) <= 2 {
+		// Reports read the catalog as it stands, without triggering upgrades.
+		openProject = resolveProjectMarker
+	}
+	p, diagnostic := openProject(override)
 	if diagnostic != nil {
 		return nil, diagnostic
 	}

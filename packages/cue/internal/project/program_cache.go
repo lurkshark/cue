@@ -619,12 +619,15 @@ func isCacheFile(name string) bool {
 	return versioned && strings.HasPrefix(key, chapterCachePrefix) && validMediaDigest(digest)
 }
 
+func isCacheCleanupFile(name string) bool {
+	temp, staged := strings.CutPrefix(name, "stage-")
+	return isCacheFile(name) || staged && isStorageToken(temp)
+}
+
 func clearProgramCache(root *os.Root, files []fs.DirEntry) error {
 	for _, file := range files {
 		name := file.Name()
-		temp, staged := strings.CutPrefix(name, "stage-")
-		staged = staged && len(temp) == 26 && strings.Trim(temp, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") == ""
-		if !isCacheFile(name) && !staged {
+		if !isCacheCleanupFile(name) {
 			return fmt.Errorf("refusing to clear unexpected cache path %q", name)
 		}
 		if err := store.CheckReplaceable(root, name); err != nil && !errors.Is(err, fs.ErrNotExist) {
