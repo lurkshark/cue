@@ -472,3 +472,44 @@ func assertFinalPause(t *testing.T, pause finalPauseView, cue string, requested 
 		t.Errorf("want %d ms available for %s, got %+v", available, cue, pause)
 	}
 }
+
+func Test_CUE_354_OnlyAudibleCuesCancelClosingPause(t *testing.T) {
+	f := newFinalPauseProject(t, "integrated-scene@1")
+	hold := finalPauseCue("hold", 3000)
+	for _, kind := range []string{"music", "ambience"} {
+		t.Run(kind, func(t *testing.T) {
+			tail := sceneCue{ID: "tail", Kind: kind, Description: "The sea rises", DurationMS: 800}
+			f.current = writeBookScene(t, f.current, kind, f.document(hold, tail))
+			take := f.importTake(t, kind, kind, finalPauseWAV(100, false, 0))
+			job := currentRecording("performance", take)
+			if kind == "ambience" {
+				f.assertNoPause(t, kind, job)
+				return
+			}
+			assertFinalPause(t, f.check(t, kind, job), hold.ID, 3000, "short", "measured", 100)
+		})
+	}
+}
+
+func Test_CUE_380_MusicPreservesLastMarkAndConsecutivePauses(t *testing.T) {
+	f := newFinalPauseProject(t, "integrated-scene@1")
+	first, last := finalPauseCue("hold", 3000), finalPauseCue("linger", 1000)
+	music := sceneCue{ID: "theme", Kind: "music", Description: "Closing theme", DurationMS: 800}
+	for _, tc := range []struct {
+		name   string
+		ending []sceneCue
+	}{
+		{"plain", []sceneCue{first, last}},
+		{"before", []sceneCue{music, first, last}},
+		{"between", []sceneCue{first, music, last}},
+		{"after", []sceneCue{first, last, music}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f.current = writeBookScene(t, f.current, tc.name, f.document(tc.ending...))
+			take := f.importTake(t, tc.name, tc.name, finalPauseWAV(3000, true, 0))
+			f.mark(t, take, "answer", finalPauseWordStart, finalPauseWordEnd)
+			pause := f.check(t, tc.name, currentRecording("performance", take))
+			assertFinalPause(t, pause, first.ID, 4000, "met", "mark", 3000)
+		})
+	}
+}

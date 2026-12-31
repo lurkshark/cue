@@ -2,6 +2,8 @@
 bases:
     CUE-354: eb06b3b7
 module: cue
+phase: audit
+run: 20261231T034403-2cb909d408e70852dcc1d861
 ---
 
 ## Motivation
@@ -12,7 +14,7 @@ module: cue
 
 ## Added
 
-### new:pause-ignores-music
+### CUE-380
 Music cues MUST NOT affect `final_pause`, wherever they are in the scene. The report is the same as for the scene without them. Pauses with only music between them count as pauses in a row, and a line followed only by music and pauses is still the last sound in the scene.
 
 ## Modified
@@ -40,3 +42,7 @@ The fixtures ask for a 3,000 ms pause and use a take with background sound, 3,00
 | Music, pause | `unclear` | `met`, from the mark |
 | Pause, music, 1,000 ms pause | `unclear`, 1,000 ms requested | `met`, 4,000 ms requested |
 | Pause, ambience | no `final_pause` | no `final_pause` |
+## Provenance
+
+- evals 2026-12-31T03:49:07.958225437Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1891 failing=6 passing=1885
+
