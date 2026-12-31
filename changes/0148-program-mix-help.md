@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261231T002624-ad401e0eae1d8bdef12c3296
 ---
 
@@ -60,7 +60,11 @@ The public CLI evals are in `packages/cue/evals/program_mix_help_test.go`. The f
 A temporary Go overlay supplied working lead-in and compact query examples to the eval fixtures. Those controls passed with the two selected synthetic performances and bell, and with an empty project, mixed scene readiness, positive unsettled holds, and both a zero and nonzero settled charge. The billing fixture used an injected offline transport. The overlay was kept outside the repository.
 
 The API help and examples are writable in `packages/cue/internal/hosted/registry.go`. The CLI topic help and walkthrough are in `packages/cue/internal/entry/help.go` and `packages/cue/internal/entry/workflow_help.go`. The JSON plan command and error conversion are in `packages/cue/internal/entry/program.go` and `packages/cue/internal/entry/run.go`. Script error conversion is in `packages/cue/internal/entry/hosted.go`. Program placement can fail in `packages/cue/internal/project/program_edit.go` during parsing or in `packages/cue/internal/project/program.go` during timeline resolution. The first-render handoff is in `packages/cue/internal/entry/resume.go`.
+## Audit
+
+No findings; checked CUE-347, CUE-348, CUE-349, CUE-350, CUE-351, CUE-352, CUE-353
 ## Provenance
 
 - evals 2026-12-31T00:37:00.001361213Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1782 failing=9 passing=1773
+- audit 2026-12-31T00:37:27.230794477Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
