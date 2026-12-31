@@ -1,0 +1,414 @@
+package project
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+const savedChangesSchema = `
+CREATE TABLE IF NOT EXISTS saved_change_runs (
+	project_id TEXT NOT NULL,
+	id TEXT NOT NULL,
+	reads BLOB NOT NULL,
+	PRIMARY KEY (project_id, id)
+) STRICT;
+CREATE TABLE IF NOT EXISTS saved_changes (
+	position INTEGER PRIMARY KEY,
+	project_id TEXT NOT NULL,
+	run_id TEXT NOT NULL,
+	id TEXT NOT NULL UNIQUE,
+	expires_at INTEGER NOT NULL,
+	preview BLOB NOT NULL,
+	edits BLOB NOT NULL,
+	writes BLOB NOT NULL,
+	retired INTEGER NOT NULL DEFAULT 0,
+	receipt BLOB,
+	FOREIGN KEY (project_id, run_id) REFERENCES saved_change_runs (project_id, id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS saved_changes_project_run ON saved_changes (project_id, run_id, position);
+CREATE INDEX IF NOT EXISTS saved_changes_project_position ON saved_changes (project_id, position);
+`
+
+var (
+	ErrChangeNotFound = errors.New("saved change was not found")
+	ErrChangeRetired  = errors.New("another change from this run was applied")
+	ErrChangeExpired  = errors.New("the saved change has expired")
+	ErrReasonRequired = errors.New("applying a change requires a nonblank reason")
+	ErrMissingCatalog = errors.New("the project catalog is missing")
+)
+
+type StaleChange struct {
+	Changed []string
+}
+
+func (e *StaleChange) Error() string { return "The project has changed since this run's preview." }
+
+type ChangePreview struct {
+	ID        string        `json:"id"`
+	Label     string        `json:"label"`
+	Impact    ImpactSummary `json:"impact"`
+	Needs     []string      `json:"needs"`
+	Previews  []string      `json:"previews"`
+	ExpiresAt int64         `json:"expires_at"`
+}
+
+type ChangeSummary struct {
+	ID        string   `json:"id"`
+	Label     string   `json:"label"`
+	State     string   `json:"state"`
+	Needs     []string `json:"needs"`
+	ExpiresAt int64    `json:"expires_at"`
+}
+
+type ChangeDetails struct {
+	ChangePreview
+	State   string         `json:"state"`
+	Receipt *ChangeReceipt `json:"receipt"`
+}
+
+func (c ChangeDetails) summary() ChangeSummary {
+	return ChangeSummary{ID: c.ID, Label: c.Label, State: c.State, Needs: c.Needs, ExpiresAt: c.ExpiresAt}
+}
+
+type ChangeReceipt struct {
+	Actor         string `json:"actor"`
+	Reason        string `json:"reason"`
+	PriorRevision string `json:"prior_revision"`
+	Revision      string `json:"revision"`
+}
+
+// savedEdits describes only the reproducible edits. Apply overlays them on the
+// current inspection, preserving unrelated edits made since the preview.
+type savedEdits struct {
+	Title *string `json:"title,omitempty"`
+}
+
+func (w *WorkingCopy) savedEdits() savedEdits {
+	var edits savedEdits
+	if w.Title != w.base.Title {
+		edits.Title = new(w.Title)
+	}
+	return edits
+}
+
+func (e savedEdits) install(work *WorkingCopy) error {
+	return work.UpdateBrief(e.Title, nil)
+}
+
+type savedCandidate struct {
+	preview ChangePreview
+	edits   savedEdits
+	writes  []changeDependency
+}
+
+func (c savedCandidate) details() ChangeDetails {
+	return ChangeDetails{ChangePreview: c.preview, State: "pending"}
+}
+
+type changeLifecycle struct {
+	retired bool
+	applied bool
+}
+
+func (e changeLifecycle) state(expiresAt, now int64) string {
+	switch {
+	case e.applied:
+		return "applied"
+	case e.retired:
+		return "retired"
+	case now >= expiresAt:
+		return "expired"
+	default:
+		return "pending"
+	}
+}
+
+func (c *catalogTx) hasSavedChanges() (bool, error) {
+	if c == nil {
+		return false, nil
+	}
+	var exists bool
+	err := c.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema
+		WHERE type = 'table' AND name = 'saved_changes')`).Scan(&exists)
+	return exists, err
+}
+
+func (c *catalogTx) changeDetails(id string, now int64) (ChangeDetails, error) {
+	exists, err := c.hasSavedChanges()
+	if err != nil {
+		return ChangeDetails{}, err
+	}
+	if !exists {
+		return ChangeDetails{}, changeNotFound(id)
+	}
+	var preview, receipt []byte
+	var lifecycle changeLifecycle
+	err = c.QueryRow(`SELECT preview, retired, receipt FROM saved_changes WHERE project_id = ? AND id = ?`,
+		c.projectID, id).Scan(&preview, &lifecycle.retired, &receipt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ChangeDetails{}, changeNotFound(id)
+	}
+	if err != nil {
+		return ChangeDetails{}, err
+	}
+	var details ChangeDetails
+	if err := json.Unmarshal(preview, &details.ChangePreview); err != nil {
+		return ChangeDetails{}, err
+	}
+	lifecycle.applied = receipt != nil
+	details.State = lifecycle.state(details.ExpiresAt, now)
+	if lifecycle.applied {
+		err = json.Unmarshal(receipt, &details.Receipt)
+	}
+	return details, err
+}
+
+// Collection membership is append-only. Its last position describes the
+// members and their order without reading or storing all of the IDs.
+func (c *catalogTx) changeCollectionVersion(excludeRun string) (int64, error) {
+	exists, err := c.hasSavedChanges()
+	if err != nil || !exists {
+		return 0, err
+	}
+	var position int64
+	err = c.QueryRow(`SELECT coalesce(max(position), 0) FROM saved_changes WHERE project_id = ? AND run_id != ?`,
+		c.projectID, excludeRun).Scan(&position)
+	return position, err
+}
+
+func (c *catalogTx) changeSummaries(now int64, add func(ChangeSummary) error) (int64, error) {
+	exists, err := c.hasSavedChanges()
+	if err != nil || !exists {
+		return 0, err
+	}
+	rows, err := c.Query(`SELECT position, id, json_extract(CAST(preview AS TEXT), '$.label'), json_extract(CAST(preview AS TEXT), '$.needs'),
+		expires_at, retired, receipt IS NOT NULL
+		FROM saved_changes WHERE project_id = ? ORDER BY position`, c.projectID)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var position int64
+	for rows.Next() {
+		var summary ChangeSummary
+		var needs []byte
+		var lifecycle changeLifecycle
+		if err := rows.Scan(&position, &summary.ID, &summary.Label, &needs, &summary.ExpiresAt, &lifecycle.retired, &lifecycle.applied); err != nil {
+			return 0, err
+		}
+		summary.State = lifecycle.state(summary.ExpiresAt, now)
+		if err := json.Unmarshal(needs, &summary.Needs); err != nil {
+			return 0, err
+		}
+		if err := add(summary); err != nil {
+			return 0, err
+		}
+	}
+	return position, rows.Err()
+}
+
+func changeNotFound(id string) error { return fmt.Errorf("%w: %q", ErrChangeNotFound, id) }
+
+type PreparedChanges struct {
+	project    *Project
+	candidates []savedCandidate
+	reads      []changeDependency
+}
+
+func (p PreparedChanges) Previews() []ChangePreview {
+	out := make([]ChangePreview, 0, len(p.candidates))
+	for _, candidate := range p.candidates {
+		out = append(out, candidate.preview)
+	}
+	return out
+}
+
+// Save publishes the complete set only after the run and result checks pass.
+func (p PreparedChanges) Save(ctx context.Context) error {
+	if len(p.candidates) == 0 {
+		return nil
+	}
+	tx, err := p.project.beginCatalogContext(ctx, catalogWrite)
+	if err != nil {
+		return err
+	}
+	if tx == nil {
+		return ErrMissingCatalog
+	}
+	defer tx.close()
+	if _, err := tx.ExecContext(ctx, savedChangesSchema); err != nil {
+		return err
+	}
+	run := "run_" + rand.Text()
+	reads, err := json.Marshal(p.reads)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO saved_change_runs (project_id, id, reads) VALUES (?, ?, ?)`,
+		tx.projectID, run, reads); err != nil {
+		return err
+	}
+	for _, candidate := range p.candidates {
+		if err := tx.saveCandidate(ctx, run, candidate); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (c *catalogTx) saveCandidate(ctx context.Context, run string, candidate savedCandidate) error {
+	preview, err := json.Marshal(candidate.preview)
+	if err != nil {
+		return err
+	}
+	edits, err := json.Marshal(candidate.edits)
+	if err != nil {
+		return err
+	}
+	writes, err := json.Marshal(candidate.writes)
+	if err != nil {
+		return err
+	}
+	_, err = c.ExecContext(ctx, `INSERT INTO saved_changes
+		(project_id, run_id, id, expires_at, preview, edits, writes) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		c.projectID, run, candidate.preview.ID, candidate.preview.ExpiresAt, preview, edits, writes)
+	return err
+}
+
+type ApplyResult struct {
+	Identity
+	Receipt ChangeReceipt `json:"receipt"`
+}
+
+func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now func() time.Time) (ApplyResult, error) {
+	if strings.TrimSpace(reason) == "" {
+		return ApplyResult{}, ErrReasonRequired
+	}
+	tx, err := p.beginCatalogContext(ctx, catalogWrite)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	if tx != nil {
+		defer tx.close()
+	}
+	exists, err := tx.hasSavedChanges()
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	if !exists {
+		return ApplyResult{}, changeNotFound(id)
+	}
+
+	var run string
+	var expiresAt int64
+	var lifecycle changeLifecycle
+	var receipt, data, reads, writes []byte
+	err = tx.QueryRow(`SELECT c.run_id, c.expires_at, c.retired, c.receipt, c.edits, r.reads, c.writes
+		FROM saved_changes c JOIN saved_change_runs r ON r.project_id = c.project_id AND r.id = c.run_id
+		WHERE c.project_id = ? AND c.id = ?`, tx.projectID, id).
+		Scan(&run, &expiresAt, &lifecycle.retired, &receipt, &data, &reads, &writes)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ApplyResult{}, changeNotFound(id)
+	}
+	if err != nil {
+		return ApplyResult{}, err
+	}
+
+	instant := now().UnixMilli()
+	lifecycle.applied = receipt != nil
+	switch lifecycle.state(expiresAt, instant) {
+	case "applied":
+		var result ApplyResult
+		result.Identity, err = tx.identity(p.initial)
+		if err == nil {
+			err = json.Unmarshal(receipt, &result.Receipt)
+		}
+		return result, err
+	case "retired":
+		return ApplyResult{}, ErrChangeRetired
+	case "expired":
+		return ApplyResult{}, ErrChangeExpired
+	}
+
+	var observed, modified []changeDependency
+	if err := json.Unmarshal(reads, &observed); err != nil {
+		return ApplyResult{}, err
+	}
+	if err := json.Unmarshal(writes, &modified); err != nil {
+		return ApplyResult{}, err
+	}
+	if err := tx.compareChangeDependencies(append(observed, modified...), run, instant); err != nil {
+		return ApplyResult{}, err
+	}
+	var edits savedEdits
+	if err := json.Unmarshal(data, &edits); err != nil {
+		return ApplyResult{}, err
+	}
+	view, err := p.inspectCatalog(tx)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	work := view.WorkingCopy()
+	if err := edits.install(work); err != nil {
+		return ApplyResult{}, err
+	}
+	prior := view.Revision
+	result := ApplyResult{Identity: view.Identity}
+	if work.documentsChanged() {
+		interview, err := tx.interview()
+		if err != nil {
+			return ApplyResult{}, err
+		}
+		if err := work.checkDocumentChoices(tx, interview.Policy().Policy); err != nil {
+			return ApplyResult{}, err
+		}
+		result.Revision = newContentRevision()
+		if err := work.writeEdits(tx, interview, result.Revision); err != nil {
+			return ApplyResult{}, err
+		}
+	}
+	result.Receipt = ChangeReceipt{Actor: "agent", Reason: reason, PriorRevision: prior, Revision: result.Revision}
+	if err := tx.publishAppliedChange(ctx, run, id, result.Receipt); err != nil {
+		return ApplyResult{}, err
+	}
+	return result, tx.Commit()
+}
+
+func (c *catalogTx) publishAppliedChange(ctx context.Context, run, id string, receipt ChangeReceipt) error {
+	data, err := json.Marshal(receipt)
+	if err != nil {
+		return err
+	}
+	if _, err := c.ExecContext(ctx, `UPDATE saved_changes SET receipt = ? WHERE project_id = ? AND id = ?`,
+		data, c.projectID, id); err != nil {
+		return err
+	}
+	_, err = c.ExecContext(ctx, `UPDATE saved_changes SET retired = 1 WHERE project_id = ? AND run_id = ? AND id != ?`,
+		c.projectID, run, id)
+	return err
+}
+
+func (c *catalogTx) compareChangeDependencies(dependencies []changeDependency, run string, now int64) error {
+	var changed []string
+	for _, expected := range dependencies {
+		current, err := c.changeVersion(expected.Ref, run, now)
+		if err != nil {
+			return err
+		}
+		if current != expected.Version {
+			changed = append(changed, expected.Ref)
+		}
+	}
+	if len(changed) != 0 {
+		slices.Sort(changed)
+		return &StaleChange{Changed: changed}
+	}
+	return nil
+}

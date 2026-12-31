@@ -37,7 +37,16 @@ func (p *Project) Inspect(ctx context.Context) (*Inspection, error) {
 	if err != nil {
 		return nil, err
 	}
+	view, err := p.inspectCatalog(tx)
+	if err != nil && tx != nil {
+		tx.close()
+	}
+	return view, err
+}
+
+func (p *Project) inspectCatalog(tx *catalogTx) (*Inspection, error) {
 	view := &Inspection{tx: tx, project: p}
+	var err error
 	view.Identity, err = tx.identity(p.initial)
 	if err == nil && tx != nil {
 		var interview Interview
@@ -45,10 +54,23 @@ func (p *Project) Inspect(ctx context.Context) (*Inspection, error) {
 		view.Title = interview.Answers["title"]
 	}
 	if err != nil {
-		view.Close()
 		return nil, err
 	}
 	return view, nil
+}
+
+// ReadInspection keeps every observation in the invocation on one catalog snapshot.
+func (p *Project) ReadInspection(read func(*Inspection) error) error {
+	return p.readCatalog(func(tx *catalogTx) error {
+		if tx == nil {
+			return ErrMissingCatalog
+		}
+		view, err := p.inspectCatalog(tx)
+		if err != nil {
+			return err
+		}
+		return read(view)
+	})
 }
 
 func (v *Inspection) Close() {

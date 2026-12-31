@@ -29,6 +29,7 @@ func (p *Project) initCatalog() error {
 		mixArtifactSchema, programRenderSchema, programEditHistorySchema, programRepairSchema, deliverySchema,
 		spendLedgerSchema, externalChargeSchema, spendSubmissionSchema, spendDeliverySchema, spendFalQueueSchema,
 		providerRecordingSchema, manualChargeSchema, unusableCostSchema, recordedDeliverySchema,
+		savedChangesSchema,
 	} {
 		if _, err := c.ExecContext(c.ctx, schema); err != nil {
 			return err

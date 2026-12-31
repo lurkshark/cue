@@ -2,6 +2,7 @@
 depends_on:
     - audio
     - providers
+    - script
     - store
 id_prefix: CUE
 name: cue
@@ -41,6 +42,51 @@ In a new project, `cue next` MUST return the `project` and `revision` that `cue 
 ### CUE-383
 A name that isn't a command MUST fail with `USAGE` and list the commands that work. A command from an earlier release gets the same answer as any other unknown name.
 
+### CUE-384
+`cue eval EXPR` MUST return one expression's value as JSON, together with `project` and `revision`. It MUST refuse anything that would stage an edit, report or play audio.
+
+### CUE-385
+`cue run` MUST accept a file, standard input or `-e CODE` with the same result. It returns `report` values in call order. A failure returns the line and the operation, and saves no change.
+
+### CUE-386
+A script MUST have no access to files, processes, the environment, credentials, the network or the database, except what the command line names. An attempt fails with an error that says so. Text in a project is never run as code.
+
+### CUE-387
+Scripts MUST have finite limits on source size, arguments, steps, result size, time and memory. Passing one returns `LIMIT_EXCEEDED` with the name of the limit and saves no change. `CUE_HOST_LIMITS` can lower each limit. `cue help limits` lists the current values.
+
+### CUE-388
+Reads in a script MUST see the edits it has already staged, while `project.base` stays as the run found it. Looping over a collection visits the members it had when the loop started.
+
+### CUE-389
+`cue apply CHANGE --reason TEXT` MUST commit exactly what the run previewed, in one transaction, and return a receipt with the actor, the reason and both revisions. It doesn't run the script again, so changing or deleting the script file after the run has no effect.
+
+### CUE-390
+Applying a change again MUST return its first receipt and commit nothing, even after later work, with another reason or from two processes at once.
+
+### CUE-391
+`project.candidate(label)` MUST save the working copy at that point as its own change. Edits made later in the script don't alter it. If the working copy at the end differs from the project and from every candidate, it is saved whole as one more change without a label.
+
+### CUE-392
+A run that stages edits MUST save them as a change with an `id`, and leave the project's content and revision as they were. If the staged edits leave the project the same as before, `changes` is empty.
+
+### CUE-393
+If anything the script read or changed has since changed, `cue apply` MUST fail with `STALE_CHANGE`, list it in `changed` and commit nothing. Reading a collection covers its membership and order. Other commits MUST NOT block the change. Heard reports, notes, spending and a new project revision never block it, even if the script read them.
+
+### CUE-394
+Applying one change MUST retire the others from the same run. Applying a retired, expired or unknown change fails with `CHANGE_RETIRED`, `CHANGE_EXPIRED` or `CHANGE_NOT_FOUND`, and a blank reason with `REASON_REQUIRED`. A change from another project counts as unknown.
+
+### CUE-395
+A script MUST have 15 seconds to finish by default. Time that Cue spends waiting for the catalog doesn't count.
+
+### CUE-396
+A change MUST stay usable for seven days, across restarts. `project.change(id)` returns its label, impact, needs, state and receipt, also after it was applied, retired or has expired.
+
+### CUE-397
+`cue run` MUST fail if the project as it is now can't accept the staged edits, with the same `error.code` and `error.subject` that applying them would give. A change that `cue run` saved can then be applied unless something changes or it lists `needs`.
+
+### CUE-398
+`project.changes` MUST list the project's saved changes, oldest first, with their label, state, needs and expiry, also in a new process.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -68,3 +114,29 @@ A name that isn't a command MUST fail with `USAGE` and list the commands that wo
 - start-over: @spec(CUE-018) Release packaging reads `usage` from `cue help` and looks for the line `cue init PATH`.
 
 - start-over: @spec(CUE-224) New projects write marker format 2 and SQLite catalog format 7. Init creates the catalog before publishing the marker.
+
+- run-and-apply: @spec(CUE-393) Cue records reads at the level of a project object, such as a scene or a voice, and of collection membership.
+
+- run-and-apply: @spec(CUE-391) A run returns its changes in the order in which the script created them, with the unlabeled one last.
+
+- run-and-apply: An edit that leaves the project's content the same keeps the current content revision.
+
+- run-and-apply: Script source is capped at 1 MiB. A script has a budget of four million steps and is canceled after 15 seconds.
+
+- run-and-apply: @spec(CUE-387) `CUE_HOST_LIMITS` is a JSON object with optional integer ceilings `program_bytes`, `argument_bytes`, `steps`, `result_bytes`, `time_ms` and `memory_bytes`. `cue help limits` returns effective ceilings under `limits`, and a failure names its ceiling in `error.limit`.
+
+- run-and-apply: @spec(CUE-384) The expression result is `value`. @spec(CUE-389) The `receipt` contains `actor`, `reason`, `prior_revision` and `revision`.
+
+- run-and-apply: @spec(CUE-393) A run reading `project.changes` depends on the saved collection's membership at the start of the run. The run's own saved changes count as part of that snapshot at apply time.
+
+- run-and-apply: @spec(CUE-394) Omitting `--reason` is equivalent to giving a blank reason. @spec(CUE-396) The lifecycle states are `pending`, `applied`, `retired` and `expired`.
+
+- run-and-apply: @spec(CUE-397) A blank or whitespace-only working title fails validation with `INVALID_TITLE` and subject `title`.
+
+- run-and-apply: @spec(CUE-387) Arguments and encoded results each have a default ceiling of 1 MiB. Inline code and expressions use the program ceiling. A result includes its JSON envelope and terminating newline.
+
+- run-and-apply: @spec(CUE-389) The receipt identifies the applying actor as `agent`. @spec(CUE-390) A repeated apply returns the original receipt with the project's current identity.
+
+- run-and-apply: @spec(CUE-391) A candidate that matches the base can be chosen when the run also saved an edited alternative. Applying it records a receipt and retires the alternatives at the current content revision.
+
+- run-and-apply: @spec(CUE-396) A pending change expires when the clock reaches `expires_at`. @spec(CUE-398) The listing uses catalog insertion order, with candidates from a run in script order.
