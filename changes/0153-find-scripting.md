@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261231T015139-96e29b934b3e8fdbc33b0342
 ---
 
@@ -55,7 +55,11 @@ Fail-first command: `env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLED=0 GOPROXY=
 - CUE-377 failed because both discovery commands returned `NO_PROJECT` during implicit discovery outside a project. Explicit missing and invalid selections, implicit invalid markers, unsupported catalogs, and valid explicit selection passed their controls.
 
 The existing CUE-147, CUE-300, and CUE-301 evals passed in the same offline run.
+## Audit
+
+No findings; checked CUE-374, CUE-375, CUE-376, CUE-377
 ## Provenance
 
 - evals 2026-12-31T01:58:54.746321535Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1880 failing=8 passing=1872
+- audit 2026-12-31T01:59:19.063965556Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
