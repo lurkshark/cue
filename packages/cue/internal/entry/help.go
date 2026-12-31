@@ -3,6 +3,8 @@ package entry
 import (
 	"fmt"
 	"strings"
+
+	"github.com/lurkshark/cue/packages/cue/internal/hosted"
 )
 
 const (
@@ -88,8 +90,8 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"status", []string{"cue [--project DIR] status [SCENE]"},
-		"List imported sources and voices, active scenes in playback order, and retired scenes. See each active review target's approval state, blockers, and current decision token. Project status includes saved delivery playback, listening coverage, and billing activity, including charges for retired scenes. Supply a scene ID or scene:ID to focus on its readiness, reviews, and decisions.",
-		[]string{"cue status", "cue status 01"},
+		"List imported sources and voices, active scenes in playback order, and retired scenes. See each active review target's approval state, blockers, and current decision token. Project status includes saved delivery playback, listening coverage, and billing activity, including charges for retired scenes. Supply a scene ID or scene:ID to focus on its readiness, reviews, and decisions. The cue eval example returns unrecorded active scene refs, the budget, and job refs with unsettled charges.",
+		[]string{"cue status", "cue status 01", "cue eval '" + hosted.CompactStatusQuery + "'"},
 	},
 	{
 		"eval", []string{"cue [--project DIR] eval EXPR"},
@@ -226,8 +228,8 @@ var helpEntries = []helpEntry{
 	},
 	{
 		"program", []string{"cue [--project DIR] program [--check] [PLAN]"},
-		"Assemble verified active scene mixes using the saved program edit. See cue help assemble for a walkthrough from a scene cut to an exported master. Use cue api Program to learn how to reorder chapters, pin timed overrides, overlap transitions, and place program sounds. Use --check to return the WAV digest, peak, loudness, duration, and half-open chapter frame ranges without saving a render. Use cue check program to specify a master gain, sample peak ceiling, or loudness target. An optional caller-relative or absolute JSON plan sets gap_ms between chapters and gap_before_ms overrides keyed by bare scene ID. Gaps use nonnegative whole milliseconds. A gap-only plan defaults to zero, and only a chapter override inserts silence before the first chapter. Render to keep exportable 48 kHz stereo WAVs for the program and each chapter. Checks and renders report dry cache activity and reused and recomputed frame ranges. Set CUE_NO_CACHE=1 to bypass the render cache. Use cue show program to recall the latest render, its saved input revision, and whether its assembly inputs have changed.",
-		[]string{"cue program --check", "cue program transitions.json", `Plan JSON {"gap_ms": 160, "gap_before_ms": {"01": 50, "02": 0}}`},
+		"Assemble verified active scene mixes using the saved program edit. A caller-relative or absolute JSON plan sets only chapter gaps. Use a script for scene levels, fades, music, and a closing sound. See cue help assemble for a walkthrough. Use cue api Program to learn how to reorder chapters, pin timed overrides, overlap transitions, and place program sounds. Use --check to return the WAV digest, peak, loudness, duration, and half-open chapter frame ranges without saving a render. Use cue check program to specify a master gain, sample peak ceiling, or loudness target. Set gap_ms between chapters and gap_before_ms overrides keyed by bare scene ID. Gaps use nonnegative whole milliseconds. A gap-only plan defaults to zero, and only a chapter override inserts silence before the first chapter. Render to keep exportable 48 kHz stereo WAVs for the program and each chapter. Checks and renders report dry cache activity and reused and recomputed frame ranges. Set CUE_NO_CACHE=1 to bypass the render cache. Use cue show program to recall the latest render, its saved input revision, and whether its assembly inputs have changed.",
+		[]string{"cue program --check", "cue program gap-plan.json", `Plan JSON {"gap_ms": 160, "gap_before_ms": {"01": 50, "02": 0}}`},
 	},
 	{
 		"cache", []string{"cue [--project DIR] cache [--verify|--clear]"},

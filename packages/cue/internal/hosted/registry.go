@@ -72,7 +72,7 @@ var families = []family{
 			`project.restore_scene("01", "Resume rehearsal.")`, "Retire scene 01.", projectRestoreScene),
 		runMember("base", "base", "project", "The immutable starting snapshot.",
 			"report(project.base.revision)", "", projectBase),
-		queryMember("status", "Return ordered readiness, coverage, and approval tokens.", statusQuery),
+		projectStatusMember(),
 		queryMember("history", "Return chronological decisions or the evidence history for a target.", historyQuery),
 		queryMember("issues", "Return ordered issue reports and verification evidence.", issuesQuery),
 		queryMember("proposals", "Return saved comparison summaries or detail for a proposal ID.", proposalsQuery),
@@ -293,9 +293,7 @@ report(i.verify("pass", r["ref"], r["start_ms"], r["end_ms"], version=i.issue_ve
 		programEditMember(),
 		programHistoryMember(),
 		programAtMember(),
-		runMember("set_edit", "set_edit(edit: dict)", "None",
-			`Stage a copy of a complete program edit. Pin chapters used by gap overrides, transitions, or relative placements with their current dry_digest. A placement can use at_ms for an absolute time or chapter and a signed offset_ms for a chapter-relative time. The anchor defaults to "start". To play a closing sound 950 ms after the last scene, add {"id": "closing", "sound_id": "bell", "chapter": "02", "anchor": "finish", "offset_ms": 950} to placements, using the last chapter's ID.`,
-			"p = project.program\np.set_edit(p.edit())", programPrerequisite, setProgramEdit),
+		programSetEditMember(),
 
 		withPrerequisite(audioOperation("render", "render(*, gap_ms: int = 0, gap_before_ms: dict = {})",
 			"Return the active stereo program as immutable audio. With gap keywords, assemble a separate gap-only plan in scene order.",
@@ -353,6 +351,12 @@ func queryMember(name, description string, read func(*object, string, string) (a
 		description, "project."+name+"()", "", editorialQuery(name, read))
 }
 
+func projectStatusMember() member {
+	m := queryMember("status", "Return ordered readiness, coverage, and approval tokens. The compact example returns unrecorded active scene refs, the budget, and job refs with unsettled charges.", statusQuery)
+	m.Examples = []Example{{Args: []string{"eval", CompactStatusQuery}}}
+	return m
+}
+
 func billingMember(name, returns, description, units string, read func(*object) (any, error)) member {
 	call := name + "()"
 	m := property(name, returns, description, "project."+call, units, billingQuery(name, read))
@@ -380,6 +384,21 @@ func programEditMember() member {
 		"project.program.edit()", "whole milliseconds", programEdit)
 	m.Signature = "edit()"
 	return m
+}
+
+func programSetEditMember() member {
+	return withUnits(runMember("set_edit", "set_edit(edit: dict)", "None",
+		`Stage a copy of a complete program edit. Start with project.program.edit().
+
+Each placement requires id (a unique bare placement ID) and sound_id (a bare library sound ID). Supply either at_ms for an absolute time from program start or chapter (a bare chapter ID) with signed offset_ms from the chapter's start. For chapter-relative placements, optional anchor defaults to "start" and can be "finish" to count from the chapter's end. Negative offset_ms starts the sound before the anchor.
+
+Optional trim_start_ms and trim_end_ms cut from the sound's edges. Optional fade_in_ms and fade_out_ms fade its trimmed edges. Optional gain_db sets its level in dB and pan sets its unitless position from -1 (left) to 1 (right). These six settings default to zero. Optional acoustics holds room settings. Use highpass_hz and lowpass_hz in Hz, width as a unitless ratio, end_pan on the pan scale, and reflections as a list of taps. Each reflection requires delay_ms and gain_db and optionally takes pan and lowpass_hz. See cue help treat for ranges and defaults.
+
+To place a closing sound after the last scene, use its chapter ID, set anchor to "finish", and supply a positive offset_ms.
+
+Each transition requires from and to (bare IDs of adjacent chapters in program order) and overlap_ms (a positive duration). Pin chapters used by gap overrides, transitions, or relative placements in dry_pins. Each dry pin is that chapter's dry_digest from cue program --check. Apply any scene edit first, then run that check to read the new digest.`,
+		programLeadInExample, "Use a fresh integrated project with ready scenes 01 and 02 in order and a selected synthetic performance WAV at least three seconds long in each. Use recordings with headroom. Import a 320 ms synthetic bell with cue sound bell bell.wav.", setProgramEdit),
+		"Whole milliseconds for every _ms field, decibels for gain_db, hertz for _hz fields.")
 }
 
 func programHistoryMember() member {

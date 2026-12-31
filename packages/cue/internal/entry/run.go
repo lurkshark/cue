@@ -1147,6 +1147,7 @@ func scopedArgs(override string, args ...string) []string {
 
 func projectError(err error) *commandError {
 	var wire *project.WireReferenceError
+	var programPlacement *project.ProgramPlacementError
 	message := err.Error()
 	switch {
 	case errors.Is(err, project.ErrCatalogTooNew):
@@ -1204,6 +1205,8 @@ func projectError(err error) *commandError {
 		return &commandError{Code: "INVALID_GAIN_ENVELOPE", Message: message, Hint: "Use Scene.set_envelopes with the dry master digest, nonoverlapping in-bounds intervals, and valid targets and fades."}
 	case errors.Is(err, project.ErrStaleDryTiming):
 		return &commandError{Code: "STALE_DRY_TIMING", Message: message, Hint: "Audition the current dry master, recheck the affected timing, then bind the intervals or recreate the replacement."}
+	case errors.As(err, &programPlacement):
+		return &commandError{Code: "INVALID_PLACEMENT", Message: message, Hint: "Use a unique placement ID, a library sound ID, and valid program timing and treatment settings. See cue api Program.set_edit."}
 	case errors.Is(err, project.ErrInvalidPlacement):
 		return &commandError{Code: "INVALID_PLACEMENT", Message: message, Hint: "Use a unique placement ID, whole dry library audio and valid timeline and treatment settings. See cue api Scene.place."}
 	case errors.Is(err, project.ErrPlacementMixMissing):

@@ -45,7 +45,11 @@ Run cue api examples.assembly and save the decoded stdin string from its example
 
 Applying replaces the two scene edits and program placements. Check and render at -16 LUFS with a -1 dBTP ceiling. Replace <render-ref> with the ref from render and <output.wav> with a fresh path. Compare the preview's master digest with the check, render and exported file. The cold audit rebuilds the saved master independently. This walkthrough does not publish the program or record the producer's acceptance. Those are separate decisions.
 
-To add a closing bell 950 ms after the last scene, read the current program edit with p = project.program and edit = p.edit() in a new script. Set edit["dry_pins"]["02"] to scene 02's dry_digest from cue check program. Append {"id": "closing-bell", "sound_id": "bell", "chapter": "02", "anchor": "finish", "offset_ms": 950} to edit["placements"] and call p.set_edit(edit).`,
+For scene levels and fades in an integrated scene, stage the current dry edit with s.set_edit(s.edit.audio.gain(-2).fade(0, 150)) in a script, where s is the scene. Apply those scene edits first, then run cue program --check to read the updated chapter dry_digest values.
+
+To play music under a scene change, import an audible music file with cue sound bridge bridge.wav. In a new script, read the current program edit with p = project.program and edit = p.edit(). Set edit["dry_pins"]["02"] to the dry_digest for the incoming chapter 02. Append {"id": "bridge-music", "sound_id": "bridge", "chapter": "02", "offset_ms": -100} to edit["placements"] and call p.set_edit(edit). The music starts 100 ms before scene 02. Use a file long enough to carry across the change.
+
+To add a closing sound that extends the program past the last scene, pin the last chapter and add a finish-relative placement. When scene 02 is last and pinned, append {"id": "closing-bell", "sound_id": "bell", "chapter": "02", "anchor": "finish", "offset_ms": 950} to edit["placements"] and call p.set_edit(edit). For a silent tail, import and use a closing sound file that ends in silence. Leave that silence in the placement.`,
 	Examples: []string{
 		"cue api examples.assembly",
 		"cue run assembly.star",

@@ -260,7 +260,7 @@ func (v *Inspection) resolveProgramPlacements(plan ProgramPlan, timeline *progra
 			if p.OffsetMS != nil {
 				const maxMS = media.MaxStereoWAVFrames / (media.StereoRate / 1000)
 				if *p.OffsetMS > maxMS || *p.OffsetMS < -maxMS {
-					return InvalidPlacement(p.ID, "resolve the offset within the program WAV clock")
+					return invalidProgramPlacement(p.ID, "resolve the offset within the program WAV clock")
 				}
 				start += *p.OffsetMS * (media.StereoRate / 1000)
 			}

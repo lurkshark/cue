@@ -1049,6 +1049,27 @@ Another value for `anchor`, or `anchor` together with `at_ms`, MUST fail with `I
 ### CUE-346
 `cue api Program` and `cue help assemble` MUST explain how to place a closing sound after the last scene with `anchor: "finish"`.
 
+### CUE-347
+`cue api Program.set_edit` MUST list every field that a program placement and a transition accept, with units, and say which are required. It says that `at_ms` is an absolute time and that `chapter` with a signed `offset_ms` counts from the chapter's start. Its example places one sound that leads into a chapter and is runnable in a project with the documented recordings.
+
+### CUE-348
+The same help MUST say that a dry pin is the chapter's `dry_digest` from `cue program --check`, and that a scene edit has to be applied before its new digest can be read there.
+
+### CUE-349
+`cue help program` MUST say that a JSON plan sets only the gaps, and that scene levels, fades, music and a closing sound go into a script. It names `cue help assemble` in the same place.
+
+### CUE-350
+When a JSON plan contains a key that only a script can set, or an unknown key, the hint of `INVALID_PROGRAM_PLAN` MUST name the plan's two fields and `cue help assemble`. When a placement in a program edit is rejected, the hint of `INVALID_PLACEMENT` names `cue api Program.set_edit`. A rejected scene placement still names `cue api Scene.place`.
+
+### CUE-351
+`cue help assemble` MUST mention music under a scene change, a closing sound that extends the program past the last scene, and a silent tail, and say how each is done. For a silent tail, the closing sound's file ends in silence.
+
+### CUE-352
+When `next` leads to the first program render, its `task` MUST say to add any scene levels, fades and music first, and `learn` includes `assemble`. `next_args` stays the same.
+
+### CUE-353
+`cue help status` and `cue api project.status` MUST each give one `cue eval` example that returns the scenes that aren't recorded yet, the budget and the jobs whose charge is unsettled. It works as written in any project, returns empty lists when there is nothing to report, and its output doesn't grow with finished scenes or settled jobs.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -2062,3 +2083,7 @@ Another value for `anchor`, or `anchor` together with `at_ms`, MUST fail with `I
 - anchor-to-finish: anchor-to-finish: The value is `finish` because layered drafts already use `start` and `finish`.
 
 - anchor-to-finish: anchor-to-finish: The mix plan file proposed in #51 is left out. Scripts already set scene gain, fades, gaps, placements and the loudness target, and a second format would have to repeat their rules.
+
+- program-mix-help: program-mix-help: The JSON plan stays limited to gaps. One place for the rest of the mix keeps its preview, history and undo the same for every edit.
+
+- program-mix-help: program-mix-help: There is no compact mode for `status`. A script query returns only what the caller asks for, and a new mode would need its own rules for what to leave out.
