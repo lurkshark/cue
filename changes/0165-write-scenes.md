@@ -69,7 +69,7 @@ An unknown voice, a malformed line, a duplicate ID or an invalid duration in a s
 `project.set_script(text)` MUST accept several scenes in one text. It adds the new ones in the order given and updates the others. Scenes that the text doesn't mention stay as they are. A new scene uses the project's only source. If there are several, it stays a draft until `set_source`.
 
 ### new:unrelated-work
-A saved change to one scene MUST stay applicable after another scene, voice or source is added or edited. A change whose script looped over `project.scenes` is refused with `STALE_CHANGE` after a scene is added or retired. Calling `project.impact()` doesn't count as reading the project.
+A saved change to one scene MUST stay applicable after an unrelated scene or voice is added or edited, a source is added, or another scene’s source citation is changed. A change whose script looped over `project.scenes` is refused with `STALE_CHANGE` after a scene is added or retired. Calling `project.impact()` doesn't count as reading the project.
 
 ## Modified
 
