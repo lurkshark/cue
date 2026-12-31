@@ -133,12 +133,12 @@ cue eval --file rough=take3.wav 'review.analyze(files["rough"].audio)'
 ```sh
 cue attest heard a_12 --note "Opening line is clear."
 cue attest decision delivery:d_3 approve --reason "The producer accepted the final mix."
-cue attest charge job:j_28 41200 --reason "From the provider's invoice."
+cue attest charge part:p_28 41200 --reason "From the provider's invoice."
 ```
 
-A script records the agent's own decisions and `cue attest decision` records the producer's. The two can't be confused, so neither takes an actor flag.
+A script records the agent's own decisions and `cue attest decision` records the producer's. The two can't be confused, so neither takes an actor flag. `--revision` names the version the producer reviewed, and Cue refuses if it has changed since.
 
-**Orders.** A script prepares an order with any number of recordings. One grant covers it. `cue submit` sends the parts that are still needed, a few at a time, and reports progress. Running it again continues after an interruption. It never resends a request that a provider may already have accepted. `cue sync` only reads from providers.
+**Orders.** A script prepares an order with any number of recordings. One grant covers it, and each recording has its own hold within that grant. `cue submit` sends the parts that are still needed, a few at a time, and reports progress. Running it again continues after an interruption. It never resends a request that a provider may already have accepted. `cue sync` only reads from providers.
 
 ### Project discovery
 
@@ -241,6 +241,7 @@ The same words do the same thing on a scene, a program and a voice.
 - **Find.** `project.scenes` is a collection and `project.scene("01")` is one member. The same goes for voices, sources, sounds, takes, issues, renders and orders.
 - **Edit.** A method on an object changes that object. `add_`, `set_` and `remove` mean what they say. No edit is a dictionary that the script takes apart, changes and hands back.
 - **Place.** `scene.place(...)` and `program.place(...)` take the same arguments and return the same placement.
+- **Order.** `project.scenes` is the playback order. The program has no order of its own.
 - **Time.** A plain number is milliseconds. `frames(n)` gives an exact position anywhere a time is accepted, so no method needs a second version for frames.
 - **Pin.** Cue remembers which performance a timed edit was made for. If that performance changes, the edit is flagged until the agent accepts or changes its timing. Scripts never handle digests.
 
@@ -358,7 +359,7 @@ Cue IDs survive wording changes. An unknown speaker ID, malformed directive, dup
 
 Build the glossary as each batch of scenes is adapted. Include people, places, organizations, named objects, coined words, abbreviations and ordinary words with an unusual reading. Suggest likely terms from the text and allow additions with any capitalization. Preserve the script spelling. Record the intended sound and any spoken spelling the chosen model needs.
 
-1. **Find the uses.** Show every matching scene, cue, speaker and surrounding phrase. Include known aliases and inflections. Let the agent distinguish different meanings or intentional variants before changing a global reading.
+1. **Find the uses.** Show every matching scene, cue, speaker and surrounding phrase. Pass known aliases and inflections to `find(term, also=[...])`. Let the agent distinguish different meanings or intentional variants before changing a global reading.
 2. **Offer a check at estimate time.** For a new term or speaker, surface relevant casting samples, prior checks and recorded performances. Distinguish available audio from a listener’s observations. If another sample would help, quote a short contextual excerpt in the selected voice. Show the actual prompt and separate price. Keep optional tests out of the scene total. The agent can proceed without buying a test.
 3. **Compare the performances.** Once another speaker records the term, offer a [labeled comparison](#compare-performances). A shared prompt or transcript spelling gives no assurance that the vowels agree. Check the edited result when the words change.
 4. **Keep the decision in context.** Record the intended reading, any accepted exception, who chose it and which performances it covers. A later correction can supersede that exception. Show the affected lines and smallest replacement jobs before requesting a retake. An integrated recording may require a whole new scene. Prefer a reversible repair when it preserves the performance and survives listening.
@@ -392,7 +393,7 @@ After listening and obtaining permission to use a clip for generation, the agent
 
 ```python
 iris = project.voice("iris")
-iris.set_reference(project.take("t_12"), purpose="generation")
+iris.set_reference(project.take("t_12"))
 report(project.impact().summary())
 ```
 
@@ -410,7 +411,7 @@ For offline work, `scene.add_take("performance", files["take"].audio, id="local-
 | `scene.edit.audio` | The corrected performance after source edits. In a layered scene, address each track's edit explicitly. |
 | `scene.mix.render()` | Scene timeline including placements, envelopes, and treatments |
 | `project.program.render()` | Assembled scenes with transitions and chapter positions |
-| `project.program.master()` | Delivery processing with the program's loudness, peak and format settings |
+| `project.program.master()` | Delivery processing with the program's loudness and peak settings |
 
 Each rendered value carries its input revisions and a timing map. An effect treatment acts on the supplied signal. Filtering a mixed performance affects the entire mix. Independent control of embedded sources would require separate recordings or additional processing outside the first release.
 
@@ -428,7 +429,7 @@ scene.place(bell, id="shop-bell", after=scene.line("iris-04"), offset_ms=250)
 
 | Anchor | Meaning | After a 400 ms deletion earlier in the scene |
 | --- | --- | --- |
-| `at_ms=15480, anchor="timeline"` | Absolute scene time | Remains at 15,480 ms |
+| `at_ms=15480` | Absolute scene time | Remains at 15,480 ms |
 | `after=scene.line("iris-04"), offset_ms=250` | End of that line plus a delay | Moves 400 ms earlier if the line moves intact |
 | `at=take.marker("door-opens")` | A point in a specific source recording | Follows that source frame through the edit map |
 
@@ -504,6 +505,8 @@ issue = scene.add_issue(
 )
 issue.choose("edit", reason="Preserve the delivery and avoid a retake.")
 ```
+
+The choice has to be applied before a change that carries it out, so a repair never picks its own remedy.
 
 If the policy leaves the remedy to the producer, `cue attest decision issue:signal edit` records their choice.
 
@@ -704,12 +707,13 @@ An ambiguous timeout retains the hold and requires reconciliation. `cue sync` re
 
 ```json
 {
-  "error": "STALE_CHANGE",
-  "change": "change_2",
-  "changed": ["scene:01.edit"],
-  "message": "The scene changed after the audition. Run the script again against its current edit.",
-  "next": "cue eval 'project.scene(\"01\").history()'",
-  "committed": false
+  "error": {
+    "code": "STALE_CHANGE",
+    "subject": "change_2",
+    "changed": ["scene:01"],
+    "message": "The scene changed after the audition.",
+    "hint": "Run the script again against its current edit."
+  }
 }
 ```
 
@@ -732,6 +736,20 @@ Script errors include the call site, symbol, and expected units. Media failures 
 ```
 
 **The production API is independent of the interpreter.** Go domain types express snapshots, edits, timing, impact, and receipts. Adapters convert their arguments and results at the boundary. No Starlark values, command-line parsing, or subprocess calls belong in the production API. An additional client can reuse the same behavior without embedding a shell.
+
+### Modules
+
+Each part that works without a project is a module with its own evals, so its rules are tested directly and not through whole commands.
+
+| Module | Responsibility | Depends on |
+| --- | --- | --- |
+| `cue` | Commands, script API, project state, authority and money | All others |
+| `script` | Runs a script within limits, with only the operations it is given | |
+| `mix` | Audio values, cuts, treatments, mixes, mastering and analysis, decoded only where they are read | `audio` |
+| `requests` | Turns a scene, a cast and a strategy into exact, priced recording requests | `providers` |
+| `providers` | Exchanges with recording services | |
+| `audio` | Resampling, loudness and peak limiting | |
+| `store` | Files that are written once and checked by digest | |
 
 ### Libraries and recipes
 
@@ -803,6 +821,7 @@ The current release has 68 commands and a script API with several styles. Both a
 
 - Build the new interface on one branch and merge it whole, so `main` never offers two interfaces.
 - Delete the old commands, script names, JSON plan formats and their tests. Keep no aliases, conversions or hints for the old names.
+- Clear the old interface away first, then build on the engine that is left. Nothing new has to work next to the old commands.
 - Projects made with earlier releases don't open. Finish them with the release that made them.
 - Carry over each requirement about production behavior, such as money, authority, audio accuracy and recovery. Drop those that only describe the old surface.
 

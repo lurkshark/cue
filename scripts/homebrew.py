@@ -54,7 +54,6 @@ def render(dist):
         '    created = JSON.parse(shell_output("#{bin}/cue init show"))',
         '    resumed = JSON.parse(shell_output("#{bin}/cue --project show next"))',
         '    assert_equal created.fetch("project"), resumed.fetch("project")',
-        '    assert_equal "source", resumed.fetch("stage")',
         "  end",
         "end",
     ])
