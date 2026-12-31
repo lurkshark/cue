@@ -357,3 +357,63 @@ func assertRuntimeNumber(t *testing.T, fields map[string]json.RawMessage, key st
 		t.Errorf("%s = %s, want %d", key, raw, *want)
 	}
 }
+
+func runtimeWithBell(t *testing.T) *stagePerformanceFixture {
+	t.Helper()
+	f := newScriptForecast(t, forecastIntegrated)
+	f.current = writeBookScene(t, f.current, forecastSecond, f.directed, "--base", f.current.Revision)
+	f.directed.Draft = false
+	f.current = writeBookScene(t, f.current, "01", f.directed, "--base", f.current.Revision)
+	host := &stagePerformanceFixture{immutableClipFixture: immutableClipFixture{root: f.root, current: f.current, playbackFixture: newClipPlayback(t)}}
+	importPlacementSound(t, host, "bell", slices.Repeat([]int16{3000, 2000}, 200*48))
+	return host
+}
+
+func assertRuntimeWithBell(t *testing.T, f *stagePerformanceFixture, recorded *int) {
+	t.Helper()
+	result := estimateScriptRuntime(t, f.root, f.current)
+	want := runtimeTotals{estimated: runtimeMS(9606), current: runtimeMS(9606), estimatedScenes: 2, draftScenes: 1}
+	if recorded != nil {
+		want.current = runtimeMS(4803 + *recorded)
+		want.recordedScenes, want.estimatedScenes = 1, 1
+	}
+	assertRuntimeTotals(t, result, want)
+	assertSceneRuntime(t, result, "scene:01", runtimeMS(4803), recorded)
+}
+
+func importRuntimeTake(t *testing.T, f *stagePerformanceFixture, name string, ms int) recordingView {
+	t.Helper()
+	path := programWAV(t, slices.Repeat([]int16{4100, 3100}, ms*48))
+	current, take := importRecording(t, f.current, path, "01", "performance", name)
+	f.current = current
+	return take
+}
+
+func Test_CUE_378_SoundAloneIsNotARecording(t *testing.T) {
+	f := runtimeWithBell(t)
+	f.commit(t, "place-first", stagedScene+placementSound+fixedHit)
+	assertRuntimeWithBell(t, f, nil)
+}
+
+func Test_CUE_365_TakeExtendsEarlierSoundMix(t *testing.T) {
+	f := runtimeWithBell(t)
+	f.commit(t, "place-first", stagedScene+placementSound+fixedHit)
+	importRuntimeTake(t, f, "first", 2000)
+	assertRuntimeWithBell(t, f, runtimeMS(2000))
+}
+
+func Test_CUE_379_RuntimeResolvesPlacementsAgainstSelectedTake(t *testing.T) {
+	f := runtimeWithBell(t)
+	first := importRuntimeTake(t, f, "first", 2000)
+	markAnchor(t, f, first, "reply", 1400, 1800)
+	const hit = `scene.place(bell, id="hit", after=scene.line("reply"), offset_ms=1000)`
+	f.commit(t, "place-bells", stagedScene+placementSound+fixedHit+hit)
+	assertRuntimeWithBell(t, f, runtimeMS(3000))
+	next := importRuntimeTake(t, f, "next", 600)
+	f.current = assertSceneWrite(t, f.current, f.call(t, selectionArgs("01", next.Ref, f.current.Revision, "Prefer the quicker reading.")...))
+	// The timeline bell still extends the take. The old line anchor cannot.
+	assertRuntimeWithBell(t, f, runtimeMS(1000))
+	markAnchor(t, f, next, "reply", 300, 500)
+	f.commit(t, "replace-hit", stagedScene+placementSound+"scene.placement(\"hit\").remove()\n"+hit)
+	assertRuntimeWithBell(t, f, runtimeMS(1700))
+}

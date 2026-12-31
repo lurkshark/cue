@@ -160,31 +160,46 @@ func summarizeScriptRuntime(program ProgramPlan, scenes []scriptForecastScene) s
 	return runtime
 }
 
-func (c *catalogTx) recordedSceneMS(id, selectedTake string, layout string) (*int64, error) {
-	mix, err := c.placementMix("scene_id", id)
-	if err != nil {
-		return nil, err
-	}
-	if mix != nil {
-		ms := media.DurationMS(mix.frames, media.StereoRate)
-		return &ms, nil
-	}
-	if layout == layeredLayout || selectedTake == "" {
+func (v *Inspection) recordedSceneMS(id, selectedTake, layout string) (*int64, error) {
+	if selectedTake == "" {
 		return nil, nil
 	}
-	take, err := c.take(selectedTake)
+	settings, err := v.placementSettings(id)
 	if err != nil {
 		return nil, err
 	}
-	edit, err := c.currentEdit(take)
-	if err != nil {
-		return nil, err
-	}
-	if edit != nil {
-		ms := media.DurationMS(edit.Frames, media.StereoRate)
+	if layout == layeredLayout {
+		if settings.Layered == nil {
+			return nil, nil
+		}
+		ms := media.DurationMS(settings.Layered.Manifest.Frames, media.StereoRate)
 		return &ms, nil
 	}
-	return &take.DurationMS, nil
+
+	// A saved integrated mix can predate the current take selection.
+	take, err := v.tx.take(selectedTake)
+	if err != nil {
+		return nil, err
+	}
+	edit, err := v.tx.currentEdit(take)
+	if err != nil {
+		return nil, err
+	}
+	frames := media.StereoFrames(take.Frames, take.SampleRate)
+	if edit != nil {
+		frames = edit.Frames
+	}
+	placements, err := v.ResolvedPlacements(id, settings.Placements)
+	if err != nil {
+		return nil, err
+	}
+	for _, placement := range placements {
+		if placement.UnresolvedReason == "" {
+			frames = max(frames, placement.EndFrame)
+		}
+	}
+	ms := media.DurationMS(frames, media.StereoRate)
+	return &ms, nil
 }
 
 func (scene Scene) speakingVoices() []string {
@@ -226,7 +241,7 @@ func (v *Inspection) forecastScene(report *ScriptForecast, scene Scene, strategy
 	if err != nil {
 		return err
 	}
-	row.RecordedMS, err = v.tx.recordedSceneMS(strings.TrimPrefix(scene.Ref, ScenePrefix), selectedTake, strategy.Layout)
+	row.RecordedMS, err = v.recordedSceneMS(strings.TrimPrefix(scene.Ref, ScenePrefix), selectedTake, strategy.Layout)
 	if err != nil {
 		return err
 	}
