@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261230T235641-1a176f99af0064e7414402ea
 ---
 
@@ -64,7 +64,11 @@ The public CLI evals in `packages/cue/evals/plan_remaining_test.go` cover all si
 Fail-first command: `env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLED=0 GOPROXY=off GOSUMDB=off go test -mod=readonly ./packages/cue/evals -run '^Test_CUE_(336|337|338|339|340|341)_' -count=1 -v`. The tests compiled and reached the public CLI. Each ID failed because `estimate --remaining` returned `USAGE`. The corresponding single-scene calls returned `SCENE_NOT_FOUND` and `SCENE_RETIRED` for the bad selectors.
 
 Implementation-writable paths are under `packages/cue/internal/entry` and `packages/cue/internal/project`. CLI dispatch, help and result shaping can use `entry/run.go`, `entry/help.go` and `entry/recording_quotes.go`. Shared job evaluation can use `project/recording_quotes.go`, `project/request_reuse.go` and `project/provider_submission.go`. The catalog snapshot and budget paths are in `project/program_inspection.go`, `project/inspection.go` and `project/spend_budget.go`.
+## Audit
+
+No findings; checked CUE-336, CUE-337, CUE-338, CUE-339, CUE-340, CUE-341
 ## Provenance
 
 - evals 2026-12-31T00:04:32.411657185Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1758 failing=16 passing=1742
+- audit 2026-12-31T00:04:58.028326149Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
