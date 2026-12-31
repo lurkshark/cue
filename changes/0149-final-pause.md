@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261231T004403-d671e1667daf556e738ccdd7
 ---
 
@@ -63,4 +63,8 @@ The implementation can change `packages/cue/internal/project/recording_check.go`
 ## Provenance
 
 - evals 2026-12-31T00:52:15.184924933Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1813 failing=26 passing=1787
+- audit 2026-12-31T00:52:43.243013927Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-354, CUE-355, CUE-356, CUE-357, CUE-358, CUE-359
