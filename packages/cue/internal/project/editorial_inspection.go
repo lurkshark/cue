@@ -13,7 +13,7 @@ func (v *Inspection) ScopedScenes(ref string) ([]InspectionScene, error) {
 	id := strings.TrimPrefix(ref, ScenePrefix)
 	scene, err := v.Scene(id)
 	if err != nil {
-		return nil, sceneProblem(err, id, "choose a scene from cue status")
+		return nil, sceneProblem(err, id, "choose an active scene")
 	}
 	return []InspectionScene{scene}, nil
 }
@@ -203,7 +203,7 @@ func (v *Inspection) Proposals(scene, target string, now time.Time) ([]ProposalS
 		summaries = append(summaries, record.ProposalSummary)
 	}
 	if target != "" {
-		return nil, nil, sceneProblem(ErrProposalMissing, target, "choose an ID from cue proposals")
+		return nil, nil, sceneProblem(ErrProposalMissing, target, "choose a proposal ID from this project")
 	}
 	return summaries, nil, nil
 }

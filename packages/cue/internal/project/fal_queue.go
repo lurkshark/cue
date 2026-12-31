@@ -92,7 +92,7 @@ func (p *Project) PrepareFalPoll(ref string) (ProviderSubmission, error) {
 	}
 	if attempt.Provider != fal || !providers.ValidFalRequestID(attempt.RequestID) ||
 		(attempt.Status != "queued" && attempt.Status != "ready" && attempt.Status != "failed") {
-		return ProviderSubmission{}, sceneProblem(ErrFalJobNotPollable, ref, "inspect the retained attempt with cue show "+ref)
+		return ProviderSubmission{}, sceneProblem(ErrFalJobNotPollable, ref, "inspect the retained attempt "+ref)
 	}
 	identity, err := tx.identity(p.initial)
 	if err != nil {
@@ -106,7 +106,7 @@ func (p *Project) PrepareFalPoll(ref string) (ProviderSubmission, error) {
 	}
 	if attempt.Status == "failed" {
 		if attempt.FailureCode == "" || attempt.HTTPStatus == nil {
-			return ProviderSubmission{}, sceneProblem(ErrFalJobNotPollable, ref, "inspect the retained attempt with cue show "+ref)
+			return ProviderSubmission{}, sceneProblem(ErrFalJobNotPollable, ref, "inspect the retained attempt "+ref)
 		}
 		return sub, nil
 	}
@@ -131,7 +131,7 @@ func (p *Project) RecordFalResultFailure(sub ProviderSubmission, code string, st
 		return Identity{}, SpendAttempt{}, err
 	}
 	if attempt.Provider != fal || attempt.RequestID != sub.RequestID {
-		return Identity{}, SpendAttempt{}, sceneProblem(ErrFalJobNotPollable, sub.Ref, "inspect the retained attempt with cue show "+sub.Ref)
+		return Identity{}, SpendAttempt{}, sceneProblem(ErrFalJobNotPollable, sub.Ref, "inspect the retained attempt "+sub.Ref)
 	}
 	identity, err := tx.identity(p.initial)
 	if err != nil {

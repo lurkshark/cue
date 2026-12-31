@@ -126,7 +126,7 @@ func (p *Project) SavePronunciationNote(note PronunciationNote) (Identity, Pronu
 		}
 	}
 	if len(affected) == 0 {
-		return Identity{}, note, nil, invalid("choose a speaker with an active occurrence from cue terms --find TERM")
+		return Identity{}, note, nil, invalid("choose a speaker with an active occurrence of the term")
 	}
 	variants, err := tx.termVariants(note.Term)
 	if err != nil {
@@ -140,7 +140,7 @@ func (p *Project) SavePronunciationNote(note PronunciationNote) (Identity, Pronu
 		}
 	}
 	if current != note.Supersedes {
-		return Identity{}, note, nil, invalid("use --supersedes with the current note for this speaker and term from cue terms --find TERM")
+		return Identity{}, note, nil, invalid("supply the current note for this speaker and term as the note to supersede")
 	}
 	take, err := tx.requireTake(note.Evidence)
 	if err != nil {

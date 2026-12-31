@@ -64,7 +64,7 @@ func (v *Inspection) compileWireQuote(id string, options CompileOptions) (Compil
 			return CompiledRequest{}, err
 		}
 		if ref.Digest != pinned.Digest {
-			return CompiledRequest{}, sceneProblem(ErrInvalidGenerationReference, pinned.Voice, "the current generation reference differs from the frozen quote; run cue test-line again")
+			return CompiledRequest{}, sceneProblem(ErrInvalidGenerationReference, pinned.Voice, "the generation reference has changed since the quote. Prepare a new pronunciation test quote.")
 		}
 		request.References[i] = ref
 	}

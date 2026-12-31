@@ -373,7 +373,7 @@ func (p *Project) CompareDeliveryTerm(term string, selectors []ComparisonSelecto
 		return result, err
 	}
 	if saved.Ref == "" {
-		return result, sceneProblem(ErrProgramMissing, "program", "save a master with cue render program before comparing delivery terms")
+		return result, sceneProblem(ErrProgramMissing, "program", "save a program master before comparing delivery terms")
 	}
 	source := saved.delivery(tx.projectID).reviewSource()
 	result.Source = source

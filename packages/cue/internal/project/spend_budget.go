@@ -257,7 +257,7 @@ func (p *Project) ShowSpendAttempt(ref string) (Identity, SpendAttempt, error) {
 }
 
 func (tx *catalogTx) spendAttempt(ref string) (SpendAttempt, error) {
-	missing := sceneProblem(ErrJobMissing, ref, "use a job reference from cue jobs")
+	missing := sceneProblem(ErrJobMissing, ref, "use a recording job reference from this project")
 	if tx == nil || !tx.hasSpendLedger {
 		return SpendAttempt{}, missing
 	}

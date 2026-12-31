@@ -2,7 +2,6 @@ package project
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"slices"
@@ -12,12 +11,12 @@ import (
 )
 
 var (
-	ErrInvalidMixDraft = errors.New("invalid mix draft")
-	ErrInvalidMixJoin  = errors.New("invalid mix join")
-	ErrMixDraftSource  = errors.New("draft digest differs from the selected performance")
-	ErrMixOverload     = errors.New("the mix exceeds full scale")
-	ErrMixSelection    = errors.New("the scene has no selected performance")
-	ErrMixStrategy     = errors.New("scene finishing settings do not match the scene strategy")
+	ErrInvalidLayeredMix = errors.New("invalid layered mix")
+	ErrInvalidMixJoin    = errors.New("invalid mix join")
+	ErrMixSource         = errors.New("mix source digest differs from the selected recording")
+	ErrMixOverload       = errors.New("the mix exceeds full scale")
+	ErrMixSelection      = errors.New("the scene has no selected performance")
+	ErrMixStrategy       = errors.New("scene finishing settings do not match the scene strategy")
 )
 
 type MixSource struct {
@@ -48,17 +47,16 @@ type MixReport struct {
 type SceneMix struct {
 	Identity
 	MixSource
-	mix          media.Mix
-	edit         *PerformanceEdit
-	layered      *layeredMix
-	mixRef       string
-	cues         []Cue
-	refinedDraft json.RawMessage
-	writeStems   func(map[string]io.Writer) (MixReport, error)
+	mix        media.Mix
+	edit       *PerformanceEdit
+	layered    *layeredMix
+	mixRef     string
+	cues       []Cue
+	writeStems func(map[string]io.Writer) (MixReport, error)
 }
 
 // CheckSceneMix meters the active finishing settings without writing media.
-func (p *Project) CheckSceneMix(ref, draftPath string) (Identity, MixReport, error) {
+func (p *Project) CheckSceneMix(ref string) (Identity, MixReport, error) {
 	view, err := p.Inspect(context.Background())
 	if err != nil {
 		return Identity{}, MixReport{}, err
@@ -69,23 +67,21 @@ func (p *Project) CheckSceneMix(ref, draftPath string) (Identity, MixReport, err
 	if !catalogID.MatchString(id) {
 		return Identity{}, MixReport{}, invalidSceneID(ref)
 	}
-	if draftPath == "" {
-		settings, err := view.placementSettings(id)
-		if err != nil {
-			return Identity{}, MixReport{}, err
-		}
-		if settings.hasAutomation() {
-			report, err := view.checkPlacementMix(id, settings)
-			return view.Identity, report, err
-		}
+	settings, err := view.placementSettings(id)
+	if err != nil {
+		return Identity{}, MixReport{}, err
+	}
+	if settings.hasAutomation() {
+		report, err := view.checkPlacementMix(id, settings)
+		return view.Identity, report, err
 	}
 
-	mix, err := p.prepareSceneMix(view.tx, ref, draftPath, false, false, AuditionRefinement{})
+	mix, err := p.prepareSceneMix(view.tx, ref, false, false)
 	if err != nil {
 		return Identity{}, MixReport{}, err
 	}
 	report, err := mix.Render(nil)
-	if err == nil && draftPath == "" && mix.layered == nil {
+	if err == nil && mix.layered == nil {
 		report.MasterSHA256, err = mix.mix.SourceWAVDigest(view.tx.ctx.Err)
 	}
 	return view.Identity, report, err
@@ -146,7 +142,7 @@ func (v *Inspection) checkPlacementMix(id string, settings placementSettings) (M
 	return report, err
 }
 
-func (p *Project) PrepareSceneMix(ref, draftPath string, stems bool, refinement AuditionRefinement) (SceneMix, error) {
+func (p *Project) PrepareSceneMix(ref string, stems bool) (SceneMix, error) {
 	tx, err := p.beginCatalog(catalogRead)
 	if err != nil {
 		return SceneMix{}, err
@@ -154,10 +150,10 @@ func (p *Project) PrepareSceneMix(ref, draftPath string, stems bool, refinement 
 	if tx != nil {
 		defer tx.close()
 	}
-	return p.prepareSceneMix(tx, ref, draftPath, draftPath == "", stems, refinement)
+	return p.prepareSceneMix(tx, ref, true, stems)
 }
 
-func (p *Project) prepareSceneMix(tx *catalogTx, ref, draftPath string, final, stems bool, refinement AuditionRefinement) (SceneMix, error) {
+func (p *Project) prepareSceneMix(tx *catalogTx, ref string, final, stems bool) (SceneMix, error) {
 	id := strings.TrimPrefix(ref, ScenePrefix)
 	if !catalogID.MatchString(id) {
 		return SceneMix{}, invalidSceneID(ref)
@@ -174,47 +170,25 @@ func (p *Project) prepareSceneMix(tx *catalogTx, ref, draftPath string, final, s
 		return SceneMix{}, err
 	}
 	if stems && strategy.Layout != layeredLayout {
-		return SceneMix{}, sceneProblem(ErrMixStrategy, scene.Ref, "use --stems with a layered scene and draft")
+		return SceneMix{}, sceneProblem(ErrMixStrategy, scene.Ref, "stems require a layered scene")
 	}
 	if strategy.Layout == layeredLayout {
-		return p.prepareLayeredScene(tx, scene, id, selections[id], draftPath, stems, refinement)
+		return p.prepareLayeredScene(tx, scene, id, selections[id], stems)
 	}
 	if strategy.Layout != integratedLayout {
 		return SceneMix{}, sceneProblem(ErrMixStrategy, scene.Ref, "choose an integrated or layered scene")
 	}
-	if refinement.Requested() {
-		return SceneMix{}, sceneProblem(ErrInvalidMixDraft, draftPath, "audition refinements require a layered draft")
-	}
-	identity, take, edit, err := p.mixSelection(tx, id, selections[id][performanceJob], draftPath == "", final)
+	identity, take, edit, err := p.mixSelection(tx, id, selections[id][performanceJob], true, final)
 	if err != nil {
 		return SceneMix{}, err
-	}
-	var draft mixDraft
-	if draftPath != "" {
-		draft, err = readMixDraft(draftPath)
-		if err != nil {
-			return SceneMix{}, err
-		}
-		if draft.digest != take.Digest {
-			return SceneMix{}, sceneProblem(ErrMixDraftSource, take.Ref, "audio_sha256 must identify the selected take")
-		}
 	}
 	source, err := p.readMixPerformance(take, edit, tx.ctx.Err)
 	if err != nil {
 		return SceneMix{}, err
 	}
-	var mix media.Mix
-	if draftPath == "" {
-		mix, err = media.UncutMix(source, performanceJob)
-	} else {
-		mix, err = media.CompileMix(source, draft.cuts, draft.tailMS)
-	}
+	mix, err := media.UncutMix(source, performanceJob)
 	if err != nil {
-		var problem *media.MixProblem
-		if errors.As(err, &problem) && problem.Cut != "" {
-			draftPath = problem.Cut
-		}
-		return SceneMix{}, sceneProblem(ErrInvalidMixDraft, draftPath, err.Error())
+		return SceneMix{}, err
 	}
 	return SceneMix{Identity: identity, mix: mix, edit: edit, MixSource: mixSource(take, scene.revision)}, nil
 }

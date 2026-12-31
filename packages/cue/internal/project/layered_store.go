@@ -1,8 +1,6 @@
 package project
 
 import (
-	"bytes"
-	"encoding/json"
 	"io"
 	"maps"
 	"reflect"
@@ -13,22 +11,14 @@ import (
 
 // Layered and placement mixes share the scene's review history and repair links.
 type layeredMixSettings struct {
-	Draft    json.RawMessage `json:"draft"`
+	Settings LayeredSettings `json:"settings"`
 	Manifest MixReport       `json:"manifest"`
 }
 
 type MixAudioLoader func(ref string, info media.ProbeResult, read func() (media.Audio, error)) (media.Audio, error)
 
-func InvalidLayeredDraft(id, detail string) error {
-	return sceneProblem(ErrInvalidMixDraft, ScenePrefix+id, detail)
-}
-
-func (w *WorkingCopy) SetLayers(id string, body []byte, load MixAudioLoader, reserve func(int64) error, check func() error) error {
+func (w *WorkingCopy) SetLayers(id string, layers LayeredSettings, load MixAudioLoader, reserve func(int64) error, check func() error) error {
 	scene, view, err := w.layeredMixScene(id)
-	if err != nil {
-		return err
-	}
-	draft, err := parseLayeredDraft(body, scene.Ref)
 	if err != nil {
 		return err
 	}
@@ -37,7 +27,7 @@ func (w *WorkingCopy) SetLayers(id string, body []byte, load MixAudioLoader, res
 		return err
 	}
 	if len(settings.current.Placements) != 0 || settings.current.hasAutomation() {
-		return sceneProblem(ErrInvalidMixDraft, scene.Ref, "clear placements and gain envelopes before setting a layered draft")
+		return sceneProblem(ErrInvalidLayeredMix, scene.Ref, "clear placements and gain envelopes before setting a layered mix")
 	}
 	selected := view.selections[id]
 	if selected[performanceJob] == "" {
@@ -57,24 +47,20 @@ func (w *WorkingCopy) SetLayers(id string, body []byte, load MixAudioLoader, res
 		})
 	}
 	options := layeredRenderOptions{stems: true, reserve: reserve, check: check, load: read}
-	mix, err := compileLayeredMix(w.tx, scene.Scene, take, selected, draft, scene.Ref, options)
+	mix, err := compileLayeredMix(w.tx, scene.Scene, take, selected, layers, options)
 	if err != nil {
 		return err
 	}
 	report := mix.mixReport(mixSource(take, scene.Revision))
 	if saved := settings.before.Layered; saved != nil {
-		prior, err := parseLayeredDraft(saved.Draft, scene.Ref)
-		if err != nil {
-			return err
-		}
-		if reflect.DeepEqual(prior, draft) && fingerprint(saved.Manifest) == fingerprint(report) {
+		if reflect.DeepEqual(saved.Settings, layers) && fingerprint(saved.Manifest) == fingerprint(report) {
 			delete(w.edits.placements, id)
 			delete(w.edits.placementMixes, id)
 			w.approval = nil
 			return nil
 		}
 	}
-	settings.current.Layered = &layeredMixSettings{Draft: bytes.Clone(body), Manifest: report}
+	settings.current.Layered = &layeredMixSettings{Settings: layers, Manifest: report}
 	w.keepPlacementSettings(id, settings)
 	w.edits.placementMixes[id] = stagedPlacementMix{
 		audio: mix.audio, take: take, frames: mix.audio.Frames(), placements: settings,
@@ -95,7 +81,7 @@ func (v *Inspection) layeredMixScene(id string) (InspectionScene, *approvalView,
 		return scene, nil, err
 	}
 	if view.strategy.Layout != layeredLayout {
-		return scene, nil, sceneProblem(ErrMixStrategy, scene.Ref, "choose a layered scene for this draft")
+		return scene, nil, sceneProblem(ErrMixStrategy, scene.Ref, "choose a layered scene for this mix")
 	}
 	return scene, view, nil
 }
@@ -105,14 +91,14 @@ func (v *Inspection) layeredMixScene(id string) (InspectionScene, *approvalView,
 func (p *Project) verifyLayeredInputs(tx *catalogTx, scene Scene, selected map[string]string, report MixReport, check func() error) error {
 	verify := func(job, subject, digest, ref string) error {
 		if selected[job] == "" {
-			return sceneProblem(ErrMixSelection, subject, "select the recording bound to this layered draft")
+			return sceneProblem(ErrMixSelection, subject, "select the recording bound to this layered mix")
 		}
 		take, err := tx.take(selected[job])
 		if err != nil {
 			return err
 		}
 		if take.Digest != digest || ref != "" && take.Ref != ref {
-			return sceneProblem(ErrMixDraftSource, subject, "recheck and set the layered draft for the current recording")
+			return sceneProblem(ErrMixSource, subject, "recheck and set the layered mix for the current recording")
 		}
 		if err := p.verifyOriginalWith(take, func(r io.Reader) (string, error) {
 			return media.DigestChecked(r, check)
@@ -131,7 +117,7 @@ func (p *Project) verifyLayeredInputs(tx *catalogTx, scene Scene, selected map[s
 	for _, id := range slices.Sorted(maps.Keys(report.Layers)) {
 		layer := report.Layers[id]
 		if stems[id] != layer.Stem {
-			return sceneProblem(ErrInvalidMixDraft, id, "recheck the layered draft against the current scene cues")
+			return sceneProblem(ErrInvalidLayeredMix, id, "recheck the layered mix against the current scene cues")
 		}
 		if err := verify(id, id, layer.SourceDigest, layer.Take); err != nil {
 			return err

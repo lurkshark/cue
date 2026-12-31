@@ -16,12 +16,13 @@ import (
 const (
 	metadataDir   = ".cue"
 	markerName    = "project.json"
-	markerVersion = 1
+	markerVersion = 2
 )
 
 var (
 	ErrExists  = errors.New("project destination is occupied")
 	ErrMissing = errors.New("project marker not found")
+	ErrFormat  = errors.New("Unsupported project format.")
 )
 
 type Identity struct {
@@ -62,7 +63,15 @@ func Init(path string) (Identity, error) {
 		return Identity{}, occupied(path)
 	}
 
-	root, err := os.OpenRoot(path)
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return Identity{}, err
+	}
+	resolved, err = filepath.Abs(resolved)
+	if err != nil {
+		return Identity{}, err
+	}
+	root, err := os.OpenRoot(resolved)
 	if err != nil {
 		return Identity{}, err
 	}
@@ -88,7 +97,22 @@ func Init(path string) (Identity, error) {
 		return Identity{}, err
 	}
 	id := Identity{Project: "project_" + rand.Text(), Revision: "revision_" + rand.Text()}
-	if err := publishMarker(root, marker{Version: markerVersion, Identity: id}); err != nil {
+	metadata, err := root.OpenRoot(metadataDir)
+	if err != nil {
+		root.Remove(metadataDir)
+		return Identity{}, err
+	}
+	defer metadata.Close()
+	p := Project{initial: id, metadata: metadata}
+	err = p.initCatalog()
+	if err == nil {
+		err = publishMarker(metadata, marker{Version: markerVersion, Identity: id})
+	}
+	if err != nil {
+		for _, name := range catalogFiles {
+			metadata.Remove(name)
+		}
+		metadata.Close()
 		root.Remove(metadataDir)
 		return Identity{}, err
 	}
@@ -99,17 +123,11 @@ func occupied(path string) error {
 	return fmt.Errorf("%w at %q", ErrExists, path)
 }
 
-func publishMarker(root *os.Root, value marker) error {
+func publishMarker(metadata *os.Root, value marker) error {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
-	metadata, err := root.OpenRoot(metadataDir)
-	if err != nil {
-		return err
-	}
-	defer metadata.Close()
-
 	const tempName = "project.json.tmp"
 	temp, err := metadata.OpenFile(tempName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
@@ -228,16 +246,26 @@ func readMarker(metadata *os.Root) (Identity, error) {
 	if err != nil {
 		return Identity{}, err
 	}
-	var value marker
+	var value struct {
+		Version *int `json:"version"`
+		Identity
+	}
 	if !utf8.Valid(data) || json.Unmarshal(data, &value) != nil {
 		return Identity{}, fmt.Errorf("project marker %q contains malformed JSON", path)
 	}
-	if value.Version != markerVersion {
-		return Identity{}, fmt.Errorf("project marker %q requires format version %d", path, markerVersion)
+	if value.Version == nil {
+		return Identity{}, fmt.Errorf("project marker %q requires a format version", path)
+	}
+	if *value.Version != markerVersion {
+		return Identity{}, formatError("The project marker", *value.Version, markerVersion)
 	}
 	id := value.Identity
 	if strings.TrimSpace(id.Project) == "" || strings.TrimSpace(id.Revision) == "" || id.Project == id.Revision {
 		return Identity{}, fmt.Errorf("project marker %q requires distinct project and revision identities", path)
 	}
 	return id, nil
+}
+
+func formatError(component string, found, supported int) error {
+	return fmt.Errorf("%w %s uses format version %d. This version of Cue supports format version %d.", ErrFormat, component, found, supported)
 }

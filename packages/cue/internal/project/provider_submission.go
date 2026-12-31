@@ -209,7 +209,7 @@ func (v *Inspection) replaySubmission(quote RecordingQuote, grantID string) (Spe
 		return SpendAttempt{}, err
 	}
 	if err != nil || take.ProviderJob != attempt.Ref || take.Provider != attempt.Provider || v.project.verifyOriginal(take) != nil {
-		return SpendAttempt{}, sceneProblem(ErrSubmissionRecovery, attempt.Ref, "restore the original bytes for "+attempt.Take+" and run cue recover "+attempt.Ref)
+		return SpendAttempt{}, sceneProblem(ErrSubmissionRecovery, attempt.Ref, "restore the original bytes for "+attempt.Take+" before continuing submission "+attempt.Ref)
 	}
 	return attempt, nil
 }
@@ -281,7 +281,7 @@ func (v *Inspection) checkSubmissionReuse(quote RecordingQuote) error {
 		return err
 	}
 	if reuse.RequestStatus == requestMatched {
-		return sceneProblem(ErrSubmissionReuse, reuse.RequestTake, "play the matching recording with cue listen "+reuse.RequestTake)
+		return sceneProblem(ErrSubmissionReuse, reuse.RequestTake, "listen to the matching recording "+reuse.RequestTake)
 	}
 	if reuse.RequestStatus == requestInvalid {
 		return sceneProblem(ErrSubmissionRecovery, quote.summary.Quote, "restore the original bytes and receipt for the matching recording")

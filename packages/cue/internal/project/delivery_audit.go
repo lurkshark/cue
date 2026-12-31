@@ -292,7 +292,7 @@ func (a *DeliveryAudit) decisions(v *Inspection, delivery Delivery, masterErr er
 	for _, status := range append(statuses, master) {
 		a.Approvals = append(a.Approvals, auditApproval{status, latest[status.Target]})
 		if status.State == ApprovalStale {
-			a.finding("STALE_APPROVAL", status.Target, "Review the changed inputs, then use cue decide with the current token.")
+			a.finding("STALE_APPROVAL", status.Target, "Review the changed inputs before deciding with the current token.")
 		}
 	}
 	issues, err := v.tx.issues("", true)
@@ -342,9 +342,9 @@ func (a *DeliveryAudit) bills(v *Inspection) error {
 		}
 		a.Billing.Jobs = append(a.Billing.Jobs, auditJob{job, state})
 		if !job.Archived && job.ChargeMicros == nil && job.HoldMicros != nil && *job.HoldMicros > 0 {
-			hint := "Verify the provider cost and use cue charge with the confirmed micros and supporting evidence."
+			hint := "Verify the provider cost and report the confirmed micros and supporting evidence."
 			if job.BillingGenerationID() != "" && !job.NoUsableCost {
-				hint = "Use cue sync-cost to reconcile the hold against the provider receipt."
+				hint = "Reconcile the hold against the provider receipt."
 			}
 			a.finding("OUTSTANDING_HOLD", job.Ref, hint)
 		}

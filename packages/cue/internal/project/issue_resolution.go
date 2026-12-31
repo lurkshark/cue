@@ -118,7 +118,7 @@ func (p *Project) prepareIssueResolution(tx *catalogTx, issue Issue, resolution 
 	}
 	index := slices.IndexFunc(issue.Remedies, func(remedy IssueRemedy) bool { return remedy.Action == resolution.Action })
 	if index < 0 {
-		return IssueResolution{}, sceneProblem(ErrIssueRemedy, target, "choose one of the remedies in cue issues "+issue.ID)
+		return IssueResolution{}, sceneProblem(ErrIssueRemedy, target, "choose a recorded remedy for issue "+issue.ID)
 	}
 	if resolution.Actor == "agent" && issue.Remedies[index].RequiresProducer(policy) {
 		return IssueResolution{}, sceneProblem(ErrIssueAuthority, target, "the "+policy+" policy leaves the issue open for the producer's decision")

@@ -132,19 +132,19 @@ func (p *Project) settleSpendAttempt(ref string, micros int64, generationID, rea
 			}
 		}
 		if *attempt.ChargeMicros != micros || manual && savedReason != reason {
-			return Identity{}, SpendAttempt{}, false, sceneProblem(ErrChargeConflict, ref, "inspect the confirmed charge with cue show "+ref)
+			return Identity{}, SpendAttempt{}, false, sceneProblem(ErrChargeConflict, ref, "inspect the confirmed charge for "+ref)
 		}
 		return identity, attempt, false, nil
 	}
 	if manual && attempt.BillingGenerationID() != "" && !attempt.NoUsableCost {
-		return Identity{}, SpendAttempt{}, false, sceneProblem(ErrChargeUseLookup, ref, "use cue sync-cost "+ref)
+		return Identity{}, SpendAttempt{}, false, sceneProblem(ErrChargeUseLookup, ref, "reconcile the provider charge for "+ref)
 	}
 	budget, err := tx.spendBudget()
 	if err != nil {
 		return Identity{}, SpendAttempt{}, false, err
 	}
 	if micros > math.MaxInt64-budget.ConfirmedMicros {
-		return Identity{}, SpendAttempt{}, false, sceneProblem(ErrChargeRange, ref, "check the total confirmed amount with cue budget")
+		return Identity{}, SpendAttempt{}, false, sceneProblem(ErrChargeRange, ref, "check the total confirmed amount in the project budget")
 	}
 	if _, err := tx.Exec(`UPDATE spend_attempts SET charge_micros = ? WHERE project_id = ? AND ref = ?`,
 		micros, identity.Project, ref); err != nil {
