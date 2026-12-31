@@ -1,6 +1,6 @@
 ---
 module: script
-phase: audit
+phase: impl
 run: 20261231T212844-840d0c0d8fc451acbad7dedf
 ---
 
@@ -70,4 +70,8 @@ Fail-first: `CGO_ENABLED=0 go test ./packages/script/evals -count=1` compiled an
 ## Provenance
 
 - evals 2026-12-31T21:32:53.142517141Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=31 failing=31 passing=0
+- audit 2026-12-31T21:33:09.653880789Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked SCR-001, SCR-002, SCR-003, SCR-004, SCR-005, SCR-006, SCR-007, SCR-008, SCR-009
