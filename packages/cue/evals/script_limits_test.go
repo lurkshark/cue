@@ -103,3 +103,31 @@ func Test_CUE_395_DefaultScriptTimeAndCatalogWaitAreIndependent(t *testing.T) {
 		t.Errorf("script must finish after the catalog wait, got %s", result.body)
 	}
 }
+
+func Test_CUE_395_DefaultExecutionDeadline(t *testing.T) {
+	root := t.TempDir()
+	initial := initProject(t, root)
+	// all consumes a lazy range of positive values, with few script steps and
+	// no large result. Repeating it keeps work available until the deadline.
+	code := titleEdit("Must not escape the timed-out preview") + "\nproject.candidate(\"Before timeout\")\n" +
+		"for i in range(100):\n    all(range(1, 2147483647))"
+	process := newScriptProcess(t, root, previewTime, "run", "-e", code)
+	start := time.Now()
+	requireOK(t, process.command.Start())
+	const deadline = 15 * time.Second
+	watchdog := time.AfterFunc(deadline+10*time.Second, func() { _ = process.command.Process.Kill() })
+	defer watchdog.Stop()
+	result := process.result(t)
+	elapsed := time.Since(start)
+	diagnostic := scriptFailure(t, result, "LIMIT_EXCEEDED")
+	if diagnostic.Limit != "time_ms" {
+		t.Errorf("expected the default time limit, got %s", result.body)
+	}
+	if elapsed < deadline-100*time.Millisecond || elapsed > deadline+time.Second {
+		t.Errorf("default time limit ended the run after %v, want about %v", elapsed, deadline)
+	}
+	if changes := evalAt[[]savedChange](t, root, previewTime, "project.changes"); len(changes) != 0 {
+		t.Errorf("time limit saved partial changes: %+v", changes)
+	}
+	assertIntake(t, runCommand(t, "--project", root, "next"), initial)
+}

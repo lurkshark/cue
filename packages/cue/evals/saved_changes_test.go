@@ -88,6 +88,79 @@ func callInNewProcess(t *testing.T, root string, now time.Time, args ...string) 
 	return process.result(t)
 }
 
+func Test_CUE_389_ApplyPublishesOneSnapshot(t *testing.T) {
+	root := t.TempDir()
+	initial := initProject(t, root)
+	originalTitle := evalAt[string](t, root, previewTime, "project.title")
+	const title = "Selected title"
+	const reason = "Publish the selected candidate"
+	code := titleEdit(title) + "\nproject.candidate(\"Selected\")\n" + titleEdit("Alternate title")
+	_, output := preview(t, root, previewTime, code)
+	if len(output.Changes) != 2 {
+		t.Fatalf("expected two alternatives, got %+v", output.Changes)
+	}
+	chosen, sibling := output.Changes[0].ID, output.Changes[1].ID
+	expr := fmt.Sprintf(`{"title": project.title, "chosen": %s, "sibling": %s}`, changeExpr(chosen), changeExpr(sibling))
+	sample := func() (commandResult, json.RawMessage) {
+		t.Helper()
+		result := callScript(t, root, "", previewTime, "", "eval", expr)
+		value := evalValue[struct {
+			Title   string
+			Chosen  savedChange
+			Sibling savedChange
+		}](t, result)
+		if len(value.Sibling.Receipt) != 0 && !bytes.Equal(value.Sibling.Receipt, []byte("null")) {
+			t.Errorf("an unselected sibling has a receipt in snapshot %s", result.body)
+		}
+		if result.projectIdentity == initial {
+			if value.Title != originalTitle || value.Chosen.State != "pending" || value.Sibling.State != "pending" ||
+				(len(value.Chosen.Receipt) != 0 && !bytes.Equal(value.Chosen.Receipt, []byte("null"))) {
+				t.Errorf("initial revision exposes part of an apply: %s", result.body)
+			}
+			return result, value.Chosen.Receipt
+		}
+		var receipt applyReceipt
+		if len(value.Chosen.Receipt) != 0 {
+			requireOK(t, json.Unmarshal(value.Chosen.Receipt, &receipt))
+		}
+		if result.Project != initial.Project || result.Revision == "" || value.Title != title ||
+			value.Chosen.State != "applied" || value.Sibling.State != "retired" || strings.TrimSpace(receipt.Actor) == "" ||
+			receipt.Reason != reason || receipt.PriorRevision != initial.Revision || receipt.Revision != result.Revision {
+			t.Errorf("new revision exposes part of an apply: %s", result.body)
+		}
+		return result, value.Chosen.Receipt
+	}
+
+	if before, _ := sample(); before.projectIdentity != initial {
+		t.Fatalf("preview changed the initial revision: %s", before.body)
+	}
+	readEnd, writeEnd, err := os.Pipe()
+	requireOK(t, err)
+	defer readEnd.Close()
+	defer writeEnd.Close()
+	process := newScriptProcess(t, root, previewTime, "apply", chosen, "--reason", reason)
+	process.command.Stdin = readEnd
+	requireOK(t, process.command.Start())
+	observing, observerDone := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(observerDone)
+		close(observing)
+		for t.Context().Err() == nil {
+			sample()
+		}
+	}()
+	t.Cleanup(func() { <-observerDone })
+	<-observing
+	requireOK(t, writeEnd.Close())
+	applied := process.result(t)
+	_, appliedReceipt := receiptOf(t, applied)
+	after, observedReceipt := sample()
+	if after.projectIdentity == initial || after.projectIdentity != applied.projectIdentity {
+		t.Fatalf("completed apply did not publish its new revision: %s", after.body)
+	}
+	assertEqualJSON(t, observedReceipt, appliedReceipt)
+}
+
 func Test_CUE_390_ConcurrentAndLaterAppliesReturnFirstReceipt(t *testing.T) {
 	root := t.TempDir()
 	initial := initProject(t, root)

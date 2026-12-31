@@ -493,14 +493,35 @@ func Test_CUE_393_ConcurrentTitleCommitMakesPreviewStale(t *testing.T) {
 	newer := previewTitle(t, root, previewTime.Add(time.Second), "Current title")
 	applied := applyAt(t, root, previewTime.Add(2*time.Second), newer.ID, "Publish a concurrent title")
 	receiptOf(t, applied)
-	result := applyAt(t, root, previewTime.Add(3*time.Second), stale.ID, "Try a stale title")
+	assertStaleTitle(t, applyAt(t, root, previewTime.Add(3*time.Second), stale.ID, "Try a stale title"))
+	evalTitle(t, root, previewTime, "Current title", applied.projectIdentity)
+}
+
+func Test_CUE_393_InterveningEditMakesWriteOnlyPreviewStale(t *testing.T) {
+	root := t.TempDir()
+	initProject(t, root)
+	stale := previewTitle(t, root, previewTime, "Write-only title")
+	newer := previewTitle(t, root, previewTime.Add(time.Second), "Intervening title")
+	applied := applyAt(t, root, previewTime.Add(2*time.Second), newer.ID, "Commit an intervening title")
+	receiptOf(t, applied)
+	now := previewTime.Add(3 * time.Second)
+	before := evalAt[[]savedChange](t, root, now, "project.changes")
+	assertStaleTitle(t, applyAt(t, root, now, stale.ID, "Try a write-only preview"))
+	evalTitle(t, root, now, "Intervening title", applied.projectIdentity)
+	if after := evalAt[[]savedChange](t, root, now, "project.changes"); !reflect.DeepEqual(after, before) {
+		t.Errorf("stale apply changed saved changes, before %+v, after %+v", before, after)
+	}
+}
+
+func assertStaleTitle(t *testing.T, result commandResult) {
+	t.Helper()
 	diagnostic := scriptFailure(t, result, "STALE_CHANGE")
+	titleRef := regexp.MustCompile(`(?i)\b(?:title|brief)\b`)
 	if !slices.ContainsFunc(diagnostic.Changed, func(ref json.RawMessage) bool {
-		return regexp.MustCompile(`(?i)\b(?:title|brief)\b`).Match(ref)
+		return titleRef.Match(ref)
 	}) {
 		t.Errorf("stale failure must name the changed title or brief reference, got %s", result.body)
 	}
-	evalTitle(t, root, previewTime, "Current title", applied.projectIdentity)
 }
 
 func Test_CUE_397_InvalidEditUsesDomainDiagnosticAndSavesNothing(t *testing.T) {
