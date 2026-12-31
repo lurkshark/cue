@@ -1,5 +1,7 @@
 ---
 module: script
+phase: audit
+run: 20261231T212844-840d0c0d8fc451acbad7dedf
 ---
 
 ## Motivation
@@ -19,31 +21,31 @@ It returns the value of an expression, or an error that holds the line, the oper
 
 ## Added
 
-### new:supplied-names
+### SCR-001
 A script MUST reach only the values and operations that the caller supplies. It can't read files, the environment, the clock or the network, or load a library that the caller doesn't return.
 
-### new:script-errors
+### SCR-002
 A failure MUST report the line in the named source, the operation and a message. An error that the caller's operation returned can still be recognized by the caller. A failure inside a library names the library.
 
-### new:limit-errors
+### SCR-003
 Passing a limit on source size, steps, time or memory MUST stop the script with an error that names the limit. Canceling the run stops it too. The process never crashes, and the next run starts clean.
 
-### new:memory-in-use
+### SCR-004
 Everything a script holds MUST count toward its memory limit, including temporary copies, slices and comprehensions. Memory it no longer uses doesn't count, so a loop that builds and drops a large value succeeds if each value fits.
 
-### new:one-huge-operation
+### SCR-005
 One operation that asks for more memory than the limit, such as repeating a list, expanding a range or replacing text, MUST fail before it allocates. Joining an empty value or repeating a value once adds nothing when no copy is made.
 
-### new:paused-clock
+### SCR-006
 Time while the caller has paused the clock MUST NOT count toward the time limit.
 
-### new:fast-loops
+### SCR-007
 A script MUST be able to finish 50,000 passes of a loop within 15 seconds and default limits, where each pass looks up a dictionary value, compares it with the loop counter and adds two whole numbers.
 
-### new:effects-refused
+### SCR-008
 When the caller evaluates an expression, an operation that is declared to have an effect MUST be refused before it runs, also when a function in the expression calls it.
 
-### new:closest-names
+### SCR-009
 An unknown attribute, operation or argument name MUST fail with the closest declared names of the same kind. A missing, repeated or wrongly typed argument names the operation and the argument.
 
 ## Modified
@@ -54,6 +56,18 @@ An unknown attribute, operation or argument name MUST fail with the closest decl
 
 - Collections visit the members they had when a loop started. A list that a script changes during its own loop fails, as Starlark requires.
 
+- Default limits are 1 MiB of source, four million steps, 15 seconds, and 512 MiB of memory. Each zero-valued limit uses its default.
+
+- Operations declare argument types in terms of script types or caller-declared object types. A missing optional argument is absent from the callback arguments. Object properties are declared operations with no arguments.
+
+- Object identity uses type and a caller-supplied nonempty key, or pointer identity for objects without keys. Data remains opaque to the script.
+
 ## Notes
 
 Copy from `packages/cue/internal/hosted`: `memory*.go`, `limits.go`, `deadline.go`, `eval_policy.go` and the general parts of `object.go`, `registry.go`, `recipe.go` and `execute.go`. The change before this one deletes them there, so take them from the history (`git show`).
+
+Fail-first: `CGO_ENABLED=0 go test ./packages/script/evals -count=1` compiled and failed for SCR-001 through SCR-009 with the unimplemented internal sandbox. The disposable implementation entry points are in `packages/script/internal/sandbox/sandbox.go`.
+## Provenance
+
+- evals 2026-12-31T21:32:53.142517141Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=31 failing=31 passing=0
+
