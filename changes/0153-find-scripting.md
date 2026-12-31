@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20261231T015139-96e29b934b3e8fdbc33b0342
 ---
 
 ## Motivation
@@ -13,19 +15,19 @@ A director finished a whole production without finding Cue's scripting, and wrot
 
 ## Added
 
-### new:workflows-scripting
+### CUE-374
 
 `cue help workflows` MUST say that a task covering many scenes, or one that will be repeated, can be a script. It names `cue eval` for questions, `cue run` for previews and edits, and `cue api` for the operations. It says that a script can't place an order, grant spending or permission, or approve work.
 
-### new:joins-in-help
+### CUE-375
 
 `cue help review` and `cue help listen` MUST each name `cue run @builtin/review-joins --arg scene=01` as the way to hear every join in a scene's saved edit. They say that it needs a scene with a saved edit, and that it plays nothing when that edit has no joins.
 
-### new:list-builtin-recipes
+### CUE-376
 
 `cue api recipes` MUST list every built-in recipe in `builtin`, inside and outside a project. `recipes` still holds only the recipes that the project has registered.
 
-### new:recipe-lists-without-project
+### CUE-377
 
 When no project is found and `--project` isn't given, `cue api recipes` and `cue api libraries` MUST succeed with an empty `recipes` or `libraries` list. `guidance` says that these belong to a project and how to list them for one. With `--project`, or in a project that can't be opened, both fail as they do now.
 
@@ -42,3 +44,18 @@ When no project is found and `--project` isn't given, `cue api recipes` and `cue
 The rest of issue #27, apart from its table of tasks, modes and limits. `cue api` already lists the operations.
 
 Help is in `entry/help.go`. `recipeCommand` in `entry/recipes.go` returns the lists, and `strategyCommand` in `entry/strategy.go` already handles a missing project this way. The description of `review-joins` is in the header of its source in `entry/builtin_recipes.go`. Read it from there, so that the two can't differ.
+
+The public evals are in `packages/cue/evals/find_scripting_test.go`. Implementation can update `packages/cue/internal/entry/workflow_help.go` for CUE-374, `packages/cue/internal/entry/help.go` for CUE-375, and `packages/cue/internal/entry/recipes.go` and `packages/cue/internal/entry/builtin_recipes.go` for CUE-376 and CUE-377. These files are in the implementation-writable zone.
+
+Fail-first command: `env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLED=0 GOPROXY=off go test -mod=readonly -count=1 -v ./packages/cue/evals -run '^Test_CUE_(147|30[01]|37[4-7])_'`.
+
+- CUE-374 failed because workflow help lacked the scripting use cases, command roles, and authority limits.
+- CUE-375 failed because both help topics omitted the join example and empty-join behavior. The saved single-clip and two-join fixtures passed, including retrieval of both join auditions.
+- CUE-376 failed because the project catalog omitted `builtin` both before and after registering a competing project recipe. Outside a project, the command returned `NO_PROJECT`.
+- CUE-377 failed because both discovery commands returned `NO_PROJECT` during implicit discovery outside a project. Explicit missing and invalid selections, implicit invalid markers, unsupported catalogs, and valid explicit selection passed their controls.
+
+The existing CUE-147, CUE-300, and CUE-301 evals passed in the same offline run.
+## Provenance
+
+- evals 2026-12-31T01:58:54.746321535Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1880 failing=8 passing=1872
+
