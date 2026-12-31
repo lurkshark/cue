@@ -2,6 +2,8 @@
 
 Cue is a command-line tool that lets an agent produce radio drama: multi-speaker dialogue, sound effects, ambience and music. The agent imports a story, casts voices, orders authorized recordings, listens, fixes, mixes and delivers. The [design](cue-design.md) describes the experience and [SYSTEM.md](SYSTEM.md) is the product contract.
 
+> **The interface is being rebuilt.** This page describes the new one: 17 commands, with the work itself done in scripts. The approved [changes](changes/) build it step by step. Until the last one is finished, a release or a build of `main` can still have the old commands. `cue help` lists the ones your version has.
+
 ## Install with Homebrew
 
 Install Cue on macOS or Linux (Intel or ARM64) with the full formula name.
@@ -22,33 +24,61 @@ Cue needs Go 1.26. It has no Python or FFmpeg dependency.
 ```sh
 export CGO_ENABLED=0
 go build -o bin/cue .
-bin/cue help workflows
+bin/cue help
 bin/cue init my-play
 bin/cue --project my-play next
 ```
 
-Every command prints one JSON object. `next` reports the most useful next step, and `next_args` gives the arguments for a follow-up command. `cue help TOPIC` and `cue COMMAND --help` work without a project.
+Every command prints one JSON object. `next` reports the most useful next step and why it matters, with a script or a command that takes it. `cue help` teaches the workflow and explains every script operation, and it works without a project.
 
-## Automating a production
+## Working with scripts
 
-Cue has a built-in scripting language, Starlark, that reads like Python. Try it before you write a program around the commands. One script can query every scene, take and approval, compare edits and audition the results together.
+A production is written and edited in Starlark, a small language that reads like Python. This script adds a story and drafts a scene.
 
-```sh
-bin/cue api
-bin/cue api examples
-bin/cue --project my-play eval '[s.id for s in project.scenes]'
-echo 'report(project.scenes, fields=["id", "title"])' | bin/cue --project my-play run -
+```python
+story = project.add_source("story", files["story"].text)
+project.brief.update(title="The Sunday Post", audience="Adults")
+project.set_strategy("integrated-scene@2")
+iris = project.add_voice("iris", name="Iris", direction="Warm, dry Yorkshire delivery.")
+scene = project.add_scene("01", title="Sorting Office", source=story)
+scene.say(iris, "Dad had a particular way of ringing the bell.", id="iris-01")
+report(project.impact().summary())
 ```
 
-`eval` only reads. `run` shows a preview by default, and `--apply` with a key and a reason commits the edits. A script cannot place an order, grant spending or permission, or approve work. `cue help run` lists the options, and `cue run @builtin/review-joins --arg scene=01` is a ready-made script that plays the joins in an edited scene.
+Run it to see what it would do, then apply the change that it saved.
 
-To point an agent at this, add a line such as the following to its instructions: "Before writing a script around Cue, read `cue api` and `cue api examples`, and use `cue eval` or `cue run` when they cover the task."
+```sh
+cd my-play
+cue run --file story=../story.txt opening.star
+cue apply change_1 --reason "Draft the opening"
+cue eval '[s.id for s in project.scenes]'
+```
+
+- `cue run` previews. It returns reports, audio to hear and a saved change, and leaves the project as it was.
+- `cue apply` commits exactly what was previewed. If something the script used has changed since, it refuses and says what.
+- `cue eval` returns the value of one expression and can't change anything.
+- A script reads only the files named with `--file`.
+
+A script can prepare an order. It can't spend money, permit the use of a voice or record a producer's decision. `cue grant`, `cue apply --permit-generation` and `cue attest` do that. `cue help policy` explains who decides what.
+
+`cue listen` plays or fetches audio, `cue check` and `cue render` measure and produce the finished program, and `cue export` writes a copy. An agent that accepts audio can use `cue mcp` and hear a preview with its result.
+
+To point an agent at Cue, add a line such as the following to its instructions: "Read `cue help`, start each session with `cue next`, and use `cue run` and `cue eval` for all work on the production."
 
 ## Spending
 
-Only `cue submit` places a paid order. It needs `OPENROUTER_API_KEY` or `FAL_KEY`, a project budget, a quote and a grant. `cue prices`, `cue poll` and `cue sync-cost` also contact a provider, without ordering anything.
+Only `cue submit` places a paid order. It needs a key (`OPENROUTER_API_KEY` or `FAL_KEY`), a project budget, and a grant for that exact order.
 
-The agent running Cue can set the budget and issue the grant itself, and Cue cannot check that a producer agreed. **Set a spending cap on the provider account before you give an agent a key.** Cue's budget guards against accidents. The provider's cap is the limit that holds.
+```sh
+cue budget 5000000
+cue grant order_19 --reserve 60000 --reason "The producer approved the auditions."
+cue submit order_19
+cue sync
+```
+
+Amounts are in millionths of a US dollar, so the budget here is $5. Running `submit` again continues an interrupted order and never sends the same recording request twice. `cue sync` collects results, charges and prices from the providers without ordering anything.
+
+The agent running Cue can set the budget and issue the grant itself, and Cue can't check that a producer agreed. **Set a spending cap on the provider account before you give an agent a key.** Cue's budget guards against accidents. The provider's cap is the limit that holds.
 
 ## Verify a checkout
 
@@ -70,13 +100,13 @@ Use `lurkshark/cue` on `main` with full history at `/workspace/cue`. Set the **I
 
 Use the following **Start skill** for each task.
 
-> Work in `/workspace/cue` and read `AGENTS.md`. Cue is a CLI with no background service. Export `PATH="$HOME/.local/bin:$PATH"` and `CGO_ENABLED=0`, and unset `OPENROUTER_API_KEY` and `FAL_KEY`. Check `fireweed version` and `fireweed worker-mode` before claiming work. Expect delegated workers and trusted audits. Run `go build -mod=readonly -o bin/cue .` and `bin/cue probe testdata/radio/relay.mp3` to verify stereo audio at 48 kHz. Keep checks offline.
+> Work in `/workspace/cue` and read `AGENTS.md`. Cue is a CLI with no background service. Export `PATH="$HOME/.local/bin:$PATH"` and `CGO_ENABLED=0`, and unset `OPENROUTER_API_KEY` and `FAL_KEY`. Check `fireweed version` and `fireweed worker-mode` before claiming work. Expect delegated workers and trusted audits. Run `go build -mod=readonly -o bin/cue .`, `bin/cue help` and `go test ./packages/audio/...` to verify the build and audio processing. Keep checks offline.
 
 ## Change behavior
 
-Cue is built with [Fireweed](https://github.com/lurkshark/fireweed). The requirements are in [packages/cue/SPEC.md](packages/cue/SPEC.md), and each change to them is a file in [changes](changes/). Finished changes move to `changes/archive`.
+Cue is built with [Fireweed](https://github.com/lurkshark/fireweed). The requirements are in the `SPEC.md` of each folder in [packages](packages/), and each change to them is a file in [changes](changes/). Finished changes move to `changes/archive`.
 
-1. Read the output of `fireweed playbook author-change`, then create a file with `fireweed new-change cue SLUG`.
+1. Read the output of `fireweed playbook author-change`, then create a file with `fireweed new-change MODULE SLUG`.
 2. Run `fireweed stamp SLUG` if the change modifies or removes a requirement, then run `fireweed check`.
 3. Review the change file and merge it to `main`. Merging approves it.
 4. On a branch from the updated `main`, run `fireweed worker-mode` and follow the workflow below. Run one controller at a time. Fireweed commits each phase.
