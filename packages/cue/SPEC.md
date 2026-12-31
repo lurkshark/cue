@@ -1016,6 +1016,24 @@ A playable role audition MUST work with `cast-reference` and `reference` under t
 ### CUE-335
 A saved copy of a project MUST keep its role auditions, with their audio, receipts and charges, as it keeps scene auditions.
 
+### CUE-336
+`estimate --remaining` MUST list each recording job of the covered scenes once, with the action that `estimate SCENE` gives it: `record`, `reuse`, `duplicate`, `pending`, `blocked` or `unpriced`. The one difference is that an exact request which an earlier scene in the list will record is a `duplicate`. Drafts are covered as `blocked`. Retired scenes are left out.
+
+### CUE-337
+`new_estimate_micros` and `new_reserve_micros` MUST count only the jobs whose action is `record`. `unpriced_jobs` counts jobs that would be new work but have no price, so that the totals aren't taken for the full cost. `fits_budget` is true only if there are no unpriced jobs, no unsettled costs without a hold, and `new_reserve_micros` is within the available budget.
+
+### CUE-338
+Jobs stopped for the same reason MUST appear under one entry in `blockers`, in program order. A missing generation reference for one voice is one entry, however many scenes use that voice. Different voices are different reasons.
+
+### CUE-339
+The command MUST NOT issue a quote, reserve money, contact a provider, or change the project. It needs no credentials. While it checks retained audio, other commands can read and change the project without waiting for it, and its result describes the revision it reports.
+
+### CUE-340
+`next_args` MUST lead to `estimate` for the first scene with a job to record. If there is none, it leads to the first pending job, and otherwise to `next`.
+
+### CUE-341
+An unknown scene MUST fail with the same error as in `estimate SCENE`, and so must a retired one. A scene given twice is covered once. No failure returns a partial plan.
+
 ## Decisions
 
 - production-root: `init` accepts an existing empty directory and creates missing parent directories. Marker format version 1 stores opaque project and revision IDs.
@@ -2019,3 +2037,9 @@ A saved copy of a project MUST keep its role auditions, with their audio, receip
 - cast-for-role: cast-for-role: There is no new comparison command. Attach the candidates with `reference take:ID --voice ID --purpose listening`, then run `compare ID --level-match`.
 
 - cast-for-role: cast-for-role: The list leaves out quotes that were never ordered. They expire after an hour and hold no audio.
+
+- plan-remaining: plan-remaining: The plan issues no quotes. A quote lasts an hour, and a long production takes longer than that to authorize and record.
+
+- plan-remaining: plan-remaining: Ordering several scenes with one command is a separate change. It would spend money, and a plan used on a real production will show what it has to handle.
+
+- plan-remaining: Before setup, a covered draft has a blocked performance job. Sound jobs enter the plan once setup freezes the strategy that defines their routes.

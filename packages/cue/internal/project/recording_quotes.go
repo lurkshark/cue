@@ -38,31 +38,107 @@ type RecordingQuoteSummary struct {
 }
 
 type RecordingEstimate struct {
-	Scene             string                  `json:"scene"`
-	RatePreset        string                  `json:"rate_preset"`
-	Jobs              []RecordingQuoteSummary `json:"jobs"`
-	NewEstimateMicros int64                   `json:"new_estimate_micros"`
-	NewReserveMicros  int64                   `json:"new_reserve_micros"`
+	Scene      string                  `json:"scene"`
+	RatePreset string                  `json:"rate_preset"`
+	Jobs       []RecordingQuoteSummary `json:"jobs"`
+	recordingCost
+}
+
+type recordingCost struct {
+	NewEstimateMicros int64 `json:"new_estimate_micros"`
+	NewReserveMicros  int64 `json:"new_reserve_micros"`
+}
+
+func (cost *recordingCost) add(row RecordingQuoteSummary) bool {
+	if *row.EstimateMicros > math.MaxInt64-cost.NewEstimateMicros || *row.ReserveMicros > math.MaxInt64-cost.NewReserveMicros {
+		return false
+	}
+	cost.NewEstimateMicros += *row.EstimateMicros
+	cost.NewReserveMicros += *row.ReserveMicros
+	return true
+}
+
+func (v *Inspection) sceneForEstimate(id string) (InspectionScene, error) {
+	scene, err := v.Scene(id)
+	if err != nil {
+		return InspectionScene{}, err
+	}
+	if scene.Retired {
+		return InspectionScene{}, sceneProblem(ErrSceneRetired, id, "restore the scene before estimating recordings")
+	}
+	return scene, nil
 }
 
 func (v *Inspection) EstimateRecordings(id string, now time.Time, unknownRate bool) (RecordingEstimate, []RecordingQuote, error) {
-	scene, err := v.Scene(id)
+	scene, err := v.sceneForEstimate(id)
 	if err != nil {
 		return RecordingEstimate{}, nil, err
 	}
-	if scene.Retired {
-		return RecordingEstimate{}, nil, sceneProblem(ErrSceneRetired, id, "restore the scene before estimating recordings")
+	estimator, err := v.recordingEstimator(CompileOptions{})
+	if err != nil {
+		return RecordingEstimate{}, nil, err
 	}
+	estimate := RecordingEstimate{Scene: scene.Ref, RatePreset: historicalRatePreset}
+	var quotes []RecordingQuote
+	err = estimator.visitScene(scene, func(job estimatedRecordingJob) error {
+		row := job.summary
+		if row.Action == "record" {
+			if unknownRate {
+				row.UnknownRate = true
+				row.EstimateMicros, row.ReserveMicros = nil, nil
+				row.Reason = "No usable provider rate was supplied."
+			} else if !estimate.recordingCost.add(row) {
+				return sceneProblem(ErrScriptForecastRange, id, "shorten the new recording jobs to bring the scene subtotal into range")
+			}
+			quote, err := v.freezeRecordingQuote(id, job.request, row, now)
+			if err != nil {
+				return err
+			}
+			quotes = append(quotes, quote)
+			row = quote.Summary()
+		}
+		estimate.Jobs = append(estimate.Jobs, row)
+		return nil
+	})
+	if err != nil {
+		return RecordingEstimate{}, nil, err
+	}
+	return estimate, quotes, nil
+}
+
+type recordingEstimator struct {
+	view       *Inspection
+	strategy   Strategy
+	readings   readingMatcher
+	options    CompileOptions
+	selections map[string]map[string]string
+	integrity  map[string]string
+}
+
+func (v *Inspection) recordingEstimator(options CompileOptions) (*recordingEstimator, error) {
 	strategy, err := v.compileStrategy()
 	if err != nil {
-		return RecordingEstimate{}, nil, err
+		return nil, err
 	}
 	entries, err := v.tx.pronunciations()
 	if err != nil {
-		return RecordingEstimate{}, nil, err
+		return nil, err
 	}
-	readings := compileReadings(entries)
+	return &recordingEstimator{
+		view: v, strategy: strategy, readings: compileReadings(entries), options: options,
+		integrity: make(map[string]string),
+	}, nil
+}
 
+type estimatedRecordingJob struct {
+	summary RecordingQuoteSummary
+	request CompiledRequest
+	blocker recordingBlocker
+}
+
+func (e *recordingEstimator) visitScene(scene InspectionScene, visit func(estimatedRecordingJob) error) error {
+	id := strings.TrimPrefix(scene.Ref, ScenePrefix)
+	strategy := e.strategy
 	performance := RecordingQuoteSummary{
 		Job: performanceJob, Model: strategy.Performance.Model, Provider: strategy.Performance.Via,
 		References: []ReferenceSummary{},
@@ -72,21 +148,29 @@ func (v *Inspection) EstimateRecordings(id string, now time.Time, unknownRate bo
 	if scene.Draft {
 		blocker = sceneProblem(ErrSceneDraft, id, "finish adaptation and mark the scene ready")
 	} else {
-		requests, blocker = v.compileRequests(scene.Scene, strategy, readings, CompileOptions{})
+		requests, blocker = e.view.compileRequests(scene.Scene, strategy, e.readings, e.options)
 		if blocker != nil && !isCompileBlocker(blocker) {
-			return RecordingEstimate{}, nil, blocker
+			return blocker
 		}
 	}
-	estimate := RecordingEstimate{Scene: scene.Ref, RatePreset: historicalRatePreset}
+	var blockedBy recordingBlocker
 	if blocker != nil {
+		blockedBy = identifyRecordingBlocker(blocker)
+		performanceBlocker := blockedBy
 		performance.Guidance = strategy.Performance.supplierWarning()
+		if strategy.Layout == "" {
+			performance.Guidance = "Complete setup to select a recording strategy."
+		}
 		performance.Action, performance.Reason = "blocked", blocker.Error()
 		if reason := strategy.Performance.voiceBlocker(scene.Scene.speakingVoices()); reason != "" {
 			performance.Reason = reason
+			performanceBlocker = voiceLimitBlocker(strategy.Performance)
 		}
-		price, priceErr := v.forecastPerformance(scene.Scene, strategy.Performance, readings)
+		price, priceErr := e.view.forecastPerformance(scene.Scene, strategy.Performance, e.readings)
 		performance.setPrice(price, priceErr)
-		estimate.Jobs = append(estimate.Jobs, performance)
+		if err := visit(estimatedRecordingJob{summary: performance, blocker: performanceBlocker}); err != nil {
+			return err
+		}
 	}
 	if scene.Draft {
 		for _, cue := range scene.Cues {
@@ -100,18 +184,21 @@ func (v *Inspection) EstimateRecordings(id string, now time.Time, unknownRate bo
 			}
 			price, priceErr := forecastSeedDuration(cue.ID, cue.DurationMS)
 			row.setPrice(price, priceErr)
-			estimate.Jobs = append(estimate.Jobs, row)
+			if err := visit(estimatedRecordingJob{summary: row, blocker: blockedBy}); err != nil {
+				return err
+			}
 		}
-		return estimate, nil, nil
+		return nil
 	}
 
-	selections, err := v.tx.rawSelections()
-	if err != nil {
-		return RecordingEstimate{}, nil, err
+	if e.selections == nil {
+		selections, err := e.view.tx.rawSelections()
+		if err != nil {
+			return err
+		}
+		e.selections = selections
 	}
-	integrity := make(map[string]string)
 	seen := make(map[string]string, len(requests))
-	var quotes []RecordingQuote
 	for _, request := range requests {
 		row := summarizeQuote(request)
 		if pending, duplicate := seen[request.RequestDigest]; pending != "" {
@@ -120,37 +207,24 @@ func (v *Inspection) EstimateRecordings(id string, now time.Time, unknownRate bo
 			row.Action = "duplicate"
 		} else {
 			if row.Action == "record" {
-				if err := v.checkQuoteReuse(id, request, selections[id], integrity, &row, CompileOptions{}); err != nil {
-					return RecordingEstimate{}, nil, err
+				if err := e.view.checkQuoteReuse(id, request, e.selections[id], e.integrity, &row, e.options); err != nil {
+					return err
 				}
 			}
-			if err := v.checkOrderAvailability(request, &row); err != nil {
-				return RecordingEstimate{}, nil, err
-			}
-			if row.Action == "record" {
-				if unknownRate {
-					row.UnknownRate = true
-					row.EstimateMicros, row.ReserveMicros = nil, nil
-					row.Reason = "No usable provider rate was supplied."
-				} else if *row.EstimateMicros > math.MaxInt64-estimate.NewEstimateMicros ||
-					*row.ReserveMicros > math.MaxInt64-estimate.NewReserveMicros {
-					return RecordingEstimate{}, nil, sceneProblem(ErrScriptForecastRange, id, "shorten the new recording jobs to bring the scene subtotal into range")
-				} else {
-					estimate.NewEstimateMicros += *row.EstimateMicros
-					estimate.NewReserveMicros += *row.ReserveMicros
-				}
-				quote, err := v.freezeRecordingQuote(id, request, row, now)
-				if err != nil {
-					return RecordingEstimate{}, nil, err
-				}
-				quotes = append(quotes, quote)
-				row = quote.Summary()
+			if err := e.view.checkOrderAvailability(request, &row); err != nil {
+				return err
 			}
 		}
 		seen[request.RequestDigest] = row.Attempt
-		estimate.Jobs = append(estimate.Jobs, row)
+		job := estimatedRecordingJob{summary: row, request: request}
+		if row.Action == "blocked" {
+			job.blocker = voiceLimitBlocker(request.route)
+		}
+		if err := visit(job); err != nil {
+			return err
+		}
 	}
-	return estimate, quotes, nil
+	return nil
 }
 
 // PrepareRecordingQuote compares an immutable hosted request with the starting

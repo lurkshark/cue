@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261230T235641-1a176f99af0064e7414402ea
 ---
 
@@ -48,6 +48,7 @@ An unknown scene MUST fail with the same error as in `estimate SCENE`, and so mu
 
 - plan-remaining: The plan issues no quotes. A quote lasts an hour, and a long production takes longer than that to authorize and record.
 - plan-remaining: Ordering several scenes with one command is a separate change. It would spend money, and a plan used on a real production will show what it has to handle.
+- Before setup, a covered draft has a blocked performance job. Sound jobs enter the plan once setup freezes the strategy that defines their routes.
 
 ## Notes
 
@@ -71,4 +72,5 @@ No findings; checked CUE-336, CUE-337, CUE-338, CUE-339, CUE-340, CUE-341
 
 - evals 2026-12-31T00:04:32.411657185Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1758 failing=16 passing=1742
 - audit 2026-12-31T00:04:58.028326149Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2026-12-31T00:13:41.966421472Z agent=manual fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1758 failing=0 passing=1758
 

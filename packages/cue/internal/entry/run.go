@@ -220,6 +220,9 @@ func dispatch(args []string, in io.Reader, handles audioHandles, transport http.
 		}
 		return nil, usageError()
 	}
+	if args[0] == "estimate" && args[1] == "--remaining" {
+		return estimateRemainingCommand(override, args[2:])
+	}
 	p, diagnostic := resolveProject(override)
 	if diagnostic != nil {
 		return nil, diagnostic
@@ -407,6 +410,11 @@ func validProjectArgs(args []string) bool {
 	case "plan", "prompts":
 		return len(args) == 2 && args[1] != "" && !strings.HasPrefix(args[1], "--")
 	case "estimate":
+		if len(args) >= 2 && args[1] == "--remaining" {
+			return !slices.ContainsFunc(args[2:], func(ref string) bool {
+				return ref == "" || strings.HasPrefix(ref, "--")
+			})
+		}
 		if len(args) == 2 && args[1] == "--script" {
 			return true
 		}

@@ -9,6 +9,45 @@ import (
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
+func estimateRemainingCommand(override string, refs []string) (any, *commandError) {
+	// Plan on a private snapshot even when the live catalog needs an upgrade.
+	p, diagnostic := resolveProjectMarker(override)
+	if diagnostic != nil {
+		return nil, diagnostic
+	}
+	defer p.Close()
+	identity, plan, err := p.PlanRemainingRecordings(context.Background(), refs)
+	if err != nil {
+		diagnostic := projectCommandError(err)
+		if errors.Is(err, project.ErrScriptForecastRange) {
+			diagnostic.Hint = "Shorten the priced recording jobs or select fewer scenes for cue estimate --remaining."
+		}
+		return nil, diagnostic
+	}
+	return struct {
+		projectResult
+		project.RemainingRecordingPlan
+	}{projectResult{identity, nextRemainingRecording(p.RootPath(), plan)}, plan}, nil
+}
+
+func nextRemainingRecording(root string, plan project.RemainingRecordingPlan) []string {
+	var pending string
+	for _, scene := range plan.Scenes {
+		for _, row := range scene.Jobs {
+			if row.Action == "record" {
+				return scopedArgs(root, "estimate", scene.Scene)
+			}
+			if row.Action == "pending" && pending == "" {
+				pending = row.Attempt
+			}
+		}
+	}
+	if pending != "" {
+		return scopedArgs(root, "show", pending)
+	}
+	return scopedArgs(root, "next")
+}
+
 func estimateRecordingsCommand(p *project.Project, override, ref string, now time.Time, unknownRate bool) (any, *commandError) {
 	ctx := context.Background()
 	view, err := p.Inspect(ctx)
