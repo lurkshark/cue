@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20261231T012221-2059326b0d19468b9d6a09ad
 ---
 
@@ -55,7 +55,11 @@ The forecast in that production was 5,785,000 micros, which is 2,314 seconds at 
 The focused fail-first command was `env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_36[4-8]_' -count=1 -v`. All seven cases in `packages/cue/evals/script_runtime_test.go` reached their assertions and failed on missing runtime fields or missing estimate help. The fixtures verified the selected 24 kHz take, committed edit and mixes, competing previews, saved program gaps and overlap, and the decode failure from truncated retained audio. The existing CUE-128 and CUE-174 through CUE-176 evals passed with the same offline environment.
 
 Runtime reporting can be implemented in the writable `packages/cue/internal/project/script_forecast.go`, using the catalog metadata in `recording.go`, `performance_edit.go`, and `placement_store.go` and the saved plan in `program_edit.go` in that directory. The command and help are in `packages/cue/internal/entry/script_forecast.go` and `packages/cue/internal/entry/help.go`.
+## Audit
+
+No findings; checked CUE-364, CUE-365, CUE-366, CUE-367, CUE-368
 ## Provenance
 
 - evals 2026-12-31T01:30:25.652658755Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1858 failing=18 passing=1840
+- audit 2026-12-31T01:30:54.343818525Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
