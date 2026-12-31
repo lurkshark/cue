@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20261231T035415-394f4227a53fd8f4c4c7a8f9
 ---
 
@@ -32,6 +32,7 @@ To reproduce it, one process created and removed `program-stage-*` directories i
 
 - evals 2026-12-31T03:59:15.642582283Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1892 failing=1 passing=1891
 - audit 2026-12-31T03:59:22.304350366Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2026-12-31T04:04:03.743083775Z agent=manual fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1892 failing=0 passing=1892
 
 ## Audit
 

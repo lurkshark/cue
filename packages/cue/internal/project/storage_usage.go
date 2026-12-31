@@ -74,6 +74,10 @@ func (p *Project) measureStorage(originals *StorageOriginals) (int64, map[string
 
 func walkStorageUsage(dir *os.File, path string, damaged map[string]bool, visit func(string, fs.FileInfo)) error {
 	files, err := dir.Readdir(-1)
+	// A render can remove its staging directory after we open it.
+	if path != "" && errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
