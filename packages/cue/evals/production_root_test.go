@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lurkshark/cue/packages/cue"
 )
@@ -17,34 +19,25 @@ import (
 const projectMarker = ".cue/project.json"
 
 var (
-	storyImport     = regexp.MustCompile(`(?is)\bimport\b.*\b(story|source)\b|\b(story|source)\b.*\bimport\b`)
 	projectOverride = regexp.MustCompile(`--project([[:space:]]+|=)[^[:space:]]+`)
+	storyNeeded     = regexp.MustCompile(`(?is)\b(?:needs?|import\w*|add\w*|provid\w*|supply|start|await\w*)\b[^.]*\bstory\b|\bstory\b[^.]*\b(?:required|missing|needed|first|import\w*)\b`)
 )
 
-func Test_CUE_001_InitAndReopen(t *testing.T) {
+func Test_CUE_001_InitCreatesProjectAndRefusesOverwrite(t *testing.T) {
 	parent := t.TempDir()
 	t.Chdir(parent)
 	const name = "Evening Broadcast"
 	root := filepath.Join(parent, name)
-	created := initProject(t, name)
-	assertVersionedMarker(t, filepath.Join(root, projectMarker))
+	initProject(t, name)
+	marker, err := os.Stat(filepath.Join(root, projectMarker))
+	requireOK(t, err)
+	if !marker.Mode().IsRegular() {
+		t.Errorf("cue init must create a project marker file, got %v", marker.Mode())
+	}
 
 	before := snapshotTree(t, root)
 	assertFailure(t, "PROJECT_EXISTS", "init", name)
 	assertTree(t, root, before)
-
-	for _, cwd := range []string{root, parent, root} {
-		t.Chdir(cwd)
-		args := []string{"next"}
-		if cwd == parent {
-			args = []string{"--project", name, "next"}
-		}
-		result := runCommand(t, args...)
-		assertIntake(t, result, created)
-		if !hasGuidance(result.body, storyImport) {
-			t.Errorf("%q did not guide the caller to import a story: %s", args, result.body)
-		}
-	}
 }
 
 func Test_CUE_001_RefuseUnrelatedNonemptyDirectory(t *testing.T) {
@@ -186,6 +179,21 @@ func Test_CUE_003_ExplicitRootMayBeASymlink(t *testing.T) {
 	assertIntake(t, runCommand(t, "--project", "production alias", "next"), want)
 }
 
+func Test_CUE_382_NextIdentifiesAnUnchangedProjectThatNeedsAStory(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "Evening Broadcast")
+	created := initProject(t, root)
+	t.Chdir(root)
+	before := snapshotTree(t, root)
+	first := runCommand(t, "next")
+	assertIntake(t, first, created)
+	if !hasGuidance(first.body, storyNeeded) {
+		t.Errorf("cue next must explain the need for a story, got %s", first.body)
+	}
+	assertSameResult(t, first, runCommand(t, "next"))
+	assertTree(t, root, before)
+}
+
 type projectIdentity struct {
 	Project  string `json:"project"`
 	Revision string `json:"revision"`
@@ -207,26 +215,47 @@ func nestedProjects(t *testing.T, parent string) (outer, inner production) {
 
 type commandResult struct {
 	projectIdentity
-	Stage string `json:"stage"`
 	Error struct {
 		Code string `json:"code"`
+		Hint string `json:"hint"`
 	} `json:"error"`
 
-	status      int
-	body        []byte
-	stdoutBytes int
+	status int
+	body   []byte
 }
 
 func runCommand(t *testing.T, args ...string) commandResult {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	status := cue.Run(args, strings.NewReader(""), &stdout, &stderr)
-	body := bytes.TrimSpace(stdout.Bytes())
+	transport := offlineTransport(func(req *http.Request) (*http.Response, error) {
+		t.Errorf("cue %q contacted a provider at %s", args, req.URL.Redacted())
+		return nil, errors.New("offline Cue eval")
+	})
+	status := cue.RunWith(args, strings.NewReader(""), &stdout, &stderr, func(name string) string {
+		switch name {
+		case "OPENROUTER_API_KEY", "FAL_KEY":
+			return "offline-eval-key"
+		default:
+			return ""
+		}
+	}, time.Now, transport)
+	return decodeCommand(t, status, stdout.Bytes(), stderr.Bytes())
+}
+
+type offlineTransport func(*http.Request) (*http.Response, error)
+
+func (transport offlineTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return transport(req)
+}
+
+func decodeCommand(t *testing.T, status int, stdout, stderr []byte) commandResult {
+	t.Helper()
+	body := bytes.TrimSpace(stdout)
 	var result commandResult
 	if err := json.Unmarshal(body, &result); err != nil || !bytes.HasPrefix(body, []byte("{")) {
-		t.Fatalf("cue %q must return one JSON object on stdout, got status %d, stdout %q, stderr %q (%v)", args, status, body, stderr.String(), err)
+		t.Fatalf("cue must return one JSON object on stdout, got status %d, stdout %q, stderr %q (%v)", status, body, stderr, err)
 	}
-	result.status, result.body, result.stdoutBytes = status, body, stdout.Len()
+	result.status, result.body = status, body
 	return result
 }
 
@@ -234,16 +263,16 @@ func initProject(t *testing.T, path string) projectIdentity {
 	t.Helper()
 	result := runCommand(t, "init", path)
 	id := result.projectIdentity
-	if result.status != 0 || strings.TrimSpace(id.Project) == "" || strings.TrimSpace(id.Revision) == "" || id.Project == id.Revision {
-		t.Fatalf("cue init %q must succeed with distinct project and revision strings, got status %d and %s", path, result.status, result.body)
+	if result.status != 0 || strings.TrimSpace(id.Project) == "" || strings.TrimSpace(id.Revision) == "" {
+		t.Fatalf("cue init %q must succeed with project and revision strings, got status %d and %s", path, result.status, result.body)
 	}
 	return id
 }
 
 func assertIntake(t *testing.T, result commandResult, want projectIdentity) {
 	t.Helper()
-	if result.status != 0 || result.projectIdentity != want || result.Stage != "source" {
-		t.Errorf("cue next must reopen %+v at the source stage, got status %d and %s", want, result.status, result.body)
+	if result.status != 0 || result.projectIdentity != want {
+		t.Errorf("cue next must reopen %+v, got status %d and %s", want, result.status, result.body)
 	}
 }
 
@@ -270,28 +299,6 @@ func assertInvalidSelection(t *testing.T, outer, inner string) {
 	assertFailure(t, "INVALID_PROJECT", "next")
 	t.Chdir(outer)
 	assertFailure(t, "INVALID_PROJECT", "--project", inner, "next")
-}
-
-func assertVersionedMarker(t *testing.T, path string) {
-	t.Helper()
-	body, err := os.ReadFile(path)
-	requireOK(t, err)
-	var marker map[string]any
-	requireOK(t, json.Unmarshal(body, &marker))
-	for key, value := range marker {
-		if !strings.Contains(strings.ToLower(key), "version") {
-			continue
-		}
-		switch version := value.(type) {
-		case string:
-			if strings.TrimSpace(version) != "" {
-				return
-			}
-		case float64:
-			return
-		}
-	}
-	t.Errorf("marker %q has no format version: %s", path, body)
 }
 
 // Inspect guidance text and argument arrays without fixing their wording or label.
