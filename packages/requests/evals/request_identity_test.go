@@ -1,6 +1,7 @@
 package evals_test
 
 import (
+	"bytes"
 	"encoding/hex"
 	"os"
 	"path/filepath"
@@ -123,6 +124,48 @@ func Test_REQ_010_DigestUsesOnlyModelInputAndRoute(t *testing.T) {
 			t.Errorf("unrelated scene changed digest from %s to %s", baseline.Digest, got.Digest)
 		}
 	})
+}
+
+func Test_REQ_010_ListeningSampleDoesNotChangeRequestDigest(t *testing.T) {
+	scene, strategy := spokenScene("mara"), integratedStrategy("openrouter")
+	// The caller retains the listening sample separately from the permitted clip.
+	caller := struct {
+		voice     requests.Voice
+		listening requests.Clip
+	}{voice: cast("mara")[0]}
+	compileVoice := func(voice requests.Voice) requests.Request {
+		t.Helper()
+		job := onlyJob(t, scene, []requests.Voice{voice}, requests.Readings{}, strategy)
+		requireReady(t, job)
+		requireDigest(t, job)
+		if len(job.References) != 1 {
+			t.Fatalf("got %d references, want one permitted clip", len(job.References))
+		}
+		ref := job.References[0]
+		if ref.Voice != voice.ID || !bytes.Equal(ref.WAV, voice.Generation.WAV) {
+			t.Errorf("request did not attach the permitted WAV for %q", voice.ID)
+		}
+		return job
+	}
+
+	caller.listening = requests.Clip{WAV: wav(610), Duration: caller.voice.Generation.Duration}
+	before := compileVoice(caller.voice)
+	firstListening := caller.listening
+	caller.listening.WAV = wav(940)
+	after := compileVoice(caller.voice)
+	if after.Digest != before.Digest {
+		t.Errorf("changing the listening sample changed the digest from %s to %s", before.Digest, after.Digest)
+	}
+
+	// Both WAVs can affect identity when the caller permits them for generation.
+	permitted := caller.voice
+	permitted.Generation = &firstListening
+	firstPermitted := compileVoice(permitted)
+	permitted.Generation = &caller.listening
+	secondPermitted := compileVoice(permitted)
+	if firstPermitted.Digest == before.Digest || secondPermitted.Digest == before.Digest || firstPermitted.Digest == secondPermitted.Digest {
+		t.Errorf("three distinct permitted WAVs should give three distinct digests, got %s, %s, %s", before.Digest, firstPermitted.Digest, secondPermitted.Digest)
+	}
 }
 
 func Test_REQ_011_OnlyJobsWithChangedModelInputGetNewDigests(t *testing.T) {

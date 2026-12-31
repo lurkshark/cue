@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: requests
-phase: evals
+phase: audit
 run: 20261231T230735-5ab9ef6990a575ee274dd36d
 set:
     depends_on:
@@ -87,10 +87,14 @@ Copy `compile_scene.go`, `drama_direction.go`, `seed_direction.go`, `seed_sound.
 Public request evals cover REQ-006 through REQ-015 using caller-supplied values and synthetic PCM fixtures. The focused Go run compiled and executed all ten IDs with CGO disabled and both provider keys unset. Every ID failed against the disposable baseline in `packages/requests/internal/recording/stub.go`. The implementation can replace that stub and organize the compiler under `packages/requests/internal/recording`.
 
 The compiler interface accepts a permitted canonical WAV or its previously verified digest and duration for planning. Only the permitted clip reaches compilation. Source paths and listening samples stay with the caller.
+
+The REQ-010 eval varies a caller's listening WAV while keeping the permitted generation WAV fixed, then verifies that each listening WAV changes the digest when explicitly permitted. The focused offline REQ-010 run built successfully and both cases failed against the compiler stub with `request compilation is unavailable`.
+
 ## Provenance
 
 - evals 2026-12-31T23:14:43.537517508Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=74 failing=63 passing=11
 - audit 2026-12-31T23:15:11.881061758Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- evals 2026-12-31T23:17:12.143734039Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=75 failing=64 passing=11
 
 ## Audit
 
