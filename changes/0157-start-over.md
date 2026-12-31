@@ -391,7 +391,7 @@ bases:
     CUE-380: e5422622
     CUE-381: 6a2f09d8
 module: cue
-phase: evals
+phase: audit
 run: 20261231T210857-b8ab551b4bf45287b274e8ca
 ---
 
@@ -1843,11 +1843,14 @@ Some files to delete share code with parts that stay. `api.go` keeps its two fun
 
 Fail-first verification used `CGO_ENABLED=0` with provider keys unset. The baseline advertises removed commands in `help` (CUE-018), accepts or misdiagnoses unsupported project and catalog formats (CUE-224), and omits the available commands from unknown-command diagnostics (CUE-383). The catalog lock evals use an exclusive SQLite lock and passed on the baseline, including the 20-second timeout and retry hint (CUE-215).
 
+The CUE-383 audit correction compares the diagnostics for removed commands to the diagnostic for an unknown name, allowing the response to echo the supplied name. The targeted eval failed on the baseline with `CGO_ENABLED=0` and provider keys unset. For example, `run` and the unknown name both returned `USAGE` with different messages and hints.
+
 The public functions keep their signatures. They call the disposable `internal/command/run.go` forwarding stub during eval verification. Implementation can replace the stub when it removes the old command package.
 ## Provenance
 
 - evals 2026-12-31T21:15:29.832260992Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=49 failing=22 passing=27
 - audit 2026-12-31T21:16:13.732376188Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- evals 2026-12-31T21:18:23.161046184Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=49 failing=22 passing=27
 
 ## Audit
 
