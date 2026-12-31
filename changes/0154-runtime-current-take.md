@@ -2,6 +2,8 @@
 bases:
     CUE-365: 48660b46
 module: cue
+phase: audit
+run: 20261231T032919-d4901a736fe62a762902a553
 ---
 
 ## Motivation
@@ -14,10 +16,10 @@ A producer uses `estimate --script` to see how long the program will run before 
 
 ## Added
 
-### new:sounds-need-take
+### CUE-378
 An integrated scene with no selected take MUST have no `recorded_ms`, even if sounds are placed in it. It isn't counted in `recorded_scenes`, and `runtime.current_ms` uses its `estimated_ms`.
 
-### new:runtime-follows-take
+### CUE-379
 When another take is selected for an integrated scene, `recorded_ms` MUST follow that take. The length of a mix made with the earlier take doesn't count. A sound that is anchored to the earlier take isn't counted until it is placed again, and `estimate --script` still succeeds.
 
 ## Modified
@@ -44,3 +46,7 @@ Found in the review of pull request #66, which implements the changes up to 0153
 | 2,700 ms mix, then a 4,000 ms take is selected | 4,000 | 2,700 | 4,000 |
 | 2,000 ms take, and a sound that ends at 2,700 ms | 2,700 | 2,700 | 2,700 |
 | Sound anchored to a line in the earlier take, then a 4,000 ms take is selected | `UNRESOLVED_PLACEMENT_ANCHOR` | 2,800 | 4,000 |
+## Provenance
+
+- evals 2026-12-31T03:38:35.581603494Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1883 failing=3 passing=1880
+
