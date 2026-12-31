@@ -1071,7 +1071,7 @@ When `next` leads to the first program render, its `task` MUST say to add any sc
 `cue help status` and `cue api project.status` MUST each give one `cue eval` example that returns the scenes that aren't recorded yet, the budget and the jobs whose charge is unsettled. It works as written in any project, returns empty lists when there is nothing to report, and its output doesn't grow with finished scenes or settled jobs.
 
 ### CUE-354
-For a usable selected take, `check SCENE` MUST compare the pause that ends the scene with the sound left after the last audible event in the take. A scene ends in a pause if no dialogue or effect cue follows its last pause. Pauses in a row are added together, and `cue` names the first. Layered scenes, other scenes, and missing or damaged takes have no `final_pause`.
+For a usable selected take, `check SCENE` MUST compare the pause that ends the scene with the sound left after the last audible event in the take. A scene ends in a pause if no dialogue, effect or ambience cue follows its last pause. Pauses in a row are added together, and `cue` names the first. Layered scenes, other scenes, and missing or damaged takes have no `final_pause`.
 
 ### CUE-355
 The status MUST be `short` if less than half of the requested time is available, and `met` otherwise. A take whose last word is followed by 100 ms is `short` for a request of 3,000 ms, and one followed by 3,000 ms is `met`.
@@ -1156,6 +1156,9 @@ An integrated scene with no selected take MUST have no `recorded_ms`, even if so
 
 ### CUE-379
 When another take is selected for an integrated scene, `recorded_ms` MUST follow that take. The length of a mix made with the earlier take doesn't count. A sound that is anchored to the earlier take isn't counted until it is placed again, and `estimate --script` still succeeds.
+
+### CUE-380
+Music cues MUST NOT affect `final_pause`, wherever they are in the scene. The report is the same as for the scene without them. Pauses with only music between them count as pauses in a row, and a line followed only by music and pauses is still the last sound in the scene.
 
 ## Decisions
 
@@ -2188,3 +2191,5 @@ When another take is selected for an integrated scene, `recorded_ms` MUST follow
 - find-scripting: find-scripting: Built-in recipes have their own field, so a script that reads `recipes` still gets only the project's own.
 
 - runtime-current-take: @spec(CUE-365) The length comes from the current take, edit and placements, as in the program, because a saved mix isn't rebuilt when another take is selected.
+
+- pause-ignores-music: @spec(CUE-354) An ambience cue after the pause still cancels it, because an integrated recording includes ambience.
