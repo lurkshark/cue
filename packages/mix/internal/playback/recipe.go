@@ -23,10 +23,12 @@ type sampleReader interface {
 // First walk the requested ranges to check every source and reserve the entire
 // decode cost. The same recipe is then streamed using those verified readers.
 type readSession struct {
-	sources  map[*mediaSource]SourceReader
-	peaks    map[*normalizeShape]float64
-	cost     int64
-	peakCost int64
+	sources    map[*mediaSource]SourceReader
+	peaks      map[*normalizeShape]float64
+	cost       int64
+	peakCost   int64
+	check      func() error
+	verifyOnly bool
 }
 
 func (s *readSession) close() {
@@ -37,11 +39,14 @@ func (s *readSession) close() {
 
 func (s *readSession) add(source *mediaSource, cost int64) error {
 	if s.sources[source] == nil {
-		input, err := source.reopen()
+		input, err := source.reopen(s.check)
 		if err != nil {
 			return err
 		}
 		s.sources[source] = input
+	}
+	if s.verifyOnly {
+		return nil
 	}
 	if cost > math.MaxInt64-s.cost {
 		return fmt.Errorf("%w: decode frame count exceeds %d", ErrInvalidRange, int64(math.MaxInt64))
@@ -54,18 +59,21 @@ func (v Value) prepareRead(selected frameRange, options ReadOptions, passes int6
 	s := &readSession{sources: make(map[*mediaSource]SourceReader)}
 	err := v.scan(s, selected)
 	if err == nil {
-		streamCost := s.cost - s.peakCost
-		if streamCost > (math.MaxInt64-s.peakCost)/passes {
-			err = fmt.Errorf("%w: decode frame count exceeds %d", ErrInvalidRange, int64(math.MaxInt64))
-		} else {
-			err = reserve(options.BeforeDecode, s.peakCost+streamCost*passes)
-		}
+		err = s.reserve(options, passes)
 	}
 	if err != nil {
 		s.close()
 		return nil, err
 	}
 	return s, nil
+}
+
+func (s *readSession) reserve(options ReadOptions, passes int64) error {
+	streamCost := s.cost - s.peakCost
+	if streamCost > (math.MaxInt64-s.peakCost)/passes {
+		return fmt.Errorf("%w: decode frame count exceeds %d", ErrInvalidRange, int64(math.MaxInt64))
+	}
+	return reserve(options.BeforeDecode, s.peakCost+streamCost*passes)
 }
 
 func (v Value) scan(s *readSession, selected frameRange) error {
@@ -87,6 +95,10 @@ func (v Value) openSamples(s *readSession, selected frameRange) sampleReader {
 		return v.shape.open(s, selected)
 	}
 	return &sourceSamples{value: v, source: s.sources[v.media], remaining: selected}
+}
+
+func (v Value) openPreview(session *readSession, selected frameRange) *previewReader {
+	return &previewReader{input: v.openSamples(session, selected), at: selected.start, strict: v.strictMixPCM()}
 }
 
 type sourceSamples struct {

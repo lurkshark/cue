@@ -1,6 +1,6 @@
 ---
 module: mix
-phase: impl
+phase: applied
 run: 20270101T012144-1c5692b26c1c217aca37458e
 ---
 
@@ -66,6 +66,8 @@ Analyzing a range MUST decode only that range and its margin.
 
 - Sound search ranks absolute normalized waveform correlations in the target sample clock, using the stronger sample channel and the best correlation across target channels. It offers scores of at least 0.35, marks scores below 0.80 and constant templates uncertain, and suppresses lower-scoring peaks within half the sample length or 1 ms, whichever is longer.
 
+- An empty in-bounds measurement or analysis interval has zero linear levels, no loudness or true peak, and no activity spans.
+
 ## Notes
 
 Copy from `program_master.go`, `program_loudness.go` in `packages/cue/internal/project` and `master.go` in `internal/media`. The loudness meter and limiter stay in `audio`.
@@ -75,10 +77,15 @@ Copy from `analysis*.go`, `listening_spans.go` and `sound_search.go` in `package
 Limiting is slow: one minute of audio with constant peaks took about 1.5 seconds for each pass. For evals of an hour, use quiet audio that needs no limiting. Use at most two minutes of audio to test limiting.
 
 Fail-first: With CGO disabled and provider keys unset, the focused public Go evals compiled and failed for every ID from MIX-028 through MIX-037. The missing behavior is stubbed in `packages/mix/internal/playback/master_eval_stub.go` and `packages/mix/internal/playback/analysis_eval_stub.go`.
+
+The implementation measures finished PCM in blocks. Gain-only masters remain lazy. Peak-limited masters retain their exact PCM in a private seekable spool so reads need no limiter replay and process memory stays bounded. Reads continue to verify the original sources.
+
+The focused MIX-028 through MIX-037 Go evals passed with CGO disabled and provider keys unset, including the one-hour streaming and in-flight cancellation cases.
 ## Provenance
 
 - evals 2027-01-01T01:30:56.278080098Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=200 failing=34 passing=166
 - audit 2027-01-01T01:31:19.132462979Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T01:39:53.746567057Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=200 failing=0 passing=200
 
 ## Audit
 

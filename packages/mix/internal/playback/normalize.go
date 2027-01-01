@@ -24,6 +24,9 @@ func (v Value) normalize(target float64) (Value, error) {
 }
 
 func (s *normalizeShape) scan(session *readSession, selected frameRange) error {
+	if session.verifyOnly {
+		return s.input.scan(session, frameRange{0, s.input.frames})
+	}
 	if session.peaks == nil {
 		session.peaks = make(map[*normalizeShape]float64)
 	}
@@ -56,7 +59,12 @@ func (r *normalizeReader) next() (stereoSample, error) {
 		peak := r.session.peaks[r.shape]
 		if peak == 0 {
 			dry := r.shape.input.openSamples(r.session, frameRange{0, r.shape.input.frames})
-			for range r.shape.input.frames {
+			for at := range r.shape.input.frames {
+				if r.session.check != nil && at%blockFrames == 0 {
+					if err := r.session.check(); err != nil {
+						return stereoSample{}, err
+					}
+				}
 				frame, err := dry.next()
 				if err != nil {
 					return stereoSample{}, err
