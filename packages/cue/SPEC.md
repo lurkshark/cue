@@ -1296,3 +1296,5 @@ A failed command MUST return a tool error with the same JSON that the command pr
 - mcp: Tool schemas require `expr` for `eval`, `script` for `run` and `ref` for `listen`. `eval` and `run` accept optional string maps `args` and `files`, and `listen` accepts `page`, `start`, `end`, `stereo`, `scene` and `stem` with the CLI meanings.
 
 - mcp: An embedding Go host can use `cue.RunWithMCPAudioLimit` to lower the cap in decoded WAV bytes. A nonpositive value uses the default of 10,000,000 bytes. When the ordered attachments reach that cap, the text from the command stays intact and a text notice following the attachments identifies the omitted audio by ID.
+
+- guide-draft-casting: When the cast is empty, preview the new voice and the draft's first spoken line together. Ask separately for the voice's delivery direction and the line's acting direction.

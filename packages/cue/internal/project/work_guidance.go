@@ -112,13 +112,21 @@ func (r *ChangeRun) WorkGuidance(s WorkStatus) (WorkStep, int, []WorkStrategyCho
 	} else if len(s.scenes) == 0 && s.scope.kind == "" {
 		steps = append(steps, writeSceneWorkStep(s))
 	}
+	hasCast := s.voice != ""
+	if s.scope.kind == "scene" {
+		voices, err := r.Voices(true, false)
+		if err != nil {
+			return WorkStep{}, 0, nil, err
+		}
+		hasCast = len(voices) != 0
+	}
 	if s.question.Field == "" || len(s.scenes) != 0 {
 		for _, scene := range s.scenes {
 			if s.scope.kind == "issue" || s.scope.kind == "change" {
 				break
 			}
 			if len(scene.blockers) != 0 {
-				steps = append(steps, draftWorkStep(scene))
+				steps = append(steps, draftWorkStep(scene, hasCast))
 			} else if len(scene.missing) != 0 && !scene.recovering || len(scene.jobs) == 0 && s.question.Field == "" {
 				step, err := r.recordingWorkStep(scene, s)
 				if err != nil {
@@ -192,7 +200,7 @@ func writeSceneWorkStep(s WorkStatus) WorkStep {
 	return scriptStep("Write the first scene.", "The story, brief, and strategy are ready to adapt.", "agent", "project.add_scene", code, fill...)
 }
 
-func draftWorkStep(scene workScene) WorkStep {
+func draftWorkStep(scene workScene, hasCast bool) WorkStep {
 	expr := sceneWorkExpr(scene.Ref)
 	field := scene.blockers[0]
 	reason := "The draft needs " + field + " before recording."
@@ -205,6 +213,12 @@ func draftWorkStep(scene workScene) WorkStep {
 		suffix = `.set_source(project.source(args["source_id"]))`
 		return scriptStep("Cite the story for "+scene.Ref+".", reason, "agent", "scene.set_source", expr+suffix, "source_id")
 	case "spoken line":
+		if !hasCast {
+			code := `voice = project.add_voice(args["voice_id"], args["voice_name"], direction=args["voice_direction"])` + "\n" +
+				expr + `.say(voice, args["line"], id=args["cue_id"], direction=args["direction"])`
+			return scriptStep("Cast a voice and write dialogue for "+scene.Ref+".", reason, "agent", "project.add_voice", code,
+				"voice_id", "voice_name", "voice_direction", "line", "cue_id", "direction")
+		}
 		return scriptStep("Write dialogue for "+scene.Ref+".", reason, "agent", "scene.say",
 			expr+`.say(project.voice(args["voice_id"]), args["line"], id=args["cue_id"], direction=args["direction"])`,
 			"voice_id", "line", "cue_id", "direction")
