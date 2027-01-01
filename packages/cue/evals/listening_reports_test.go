@@ -84,9 +84,11 @@ listen(review.reel([second, first, second.clip(5, 17)], labels=["Second", "First
 func Test_CUE_458_ScriptAudioReplaysWithoutApplyingItsChange(t *testing.T) {
 	listeningCache(t)
 	root := recordingProject(t, "integrated-scene@2", "")
-	path := writeListeningSignal(t, t.TempDir(), "uncommitted.wav", 48000, 2, 48*200,
-		func(frame, channel int) int16 { return int16(700 + frame%123 + channel*87) })
-	other, _ := recordingWAV(t, t.TempDir(), "other.wav", 2, 48*30, 1800)
+	dir := t.TempDir()
+	stagedSample := func(frame, channel int) int16 { return int16(700 + frame/2 + channel*87) }
+	otherSample := func(frame, channel int) int16 { return int16(-1900 + frame + channel*59) }
+	path := writeListeningSignal(t, dir, "uncommitted.wav", 48000, 2, 48*200, stagedSample)
+	other := writeListeningSignal(t, dir, "other.wav", 48000, 2, 48*30, otherSample)
 	initial := callScript(t, root, "", previewTime, "", "next").projectIdentity
 	result, entries, changes := listenScript(t, root, `input = files["source"].audio
 staged = project.scene("07").add_take("performance", input, id="uncommitted")
@@ -99,7 +101,8 @@ listen(files["other"].audio.clip(5, 14), label="Named opening")`, "source="+path
 	for i, want := range []struct {
 		label    string
 		from, to int
-	}{{"Staged middle", 83, 111}, {"Named opening", 5, 14}} {
+		sample   func(frame, channel int) int16
+	}{{"Staged middle", 83, 111, stagedSample}, {"Named opening", 5, 14, otherSample}} {
 		entry := entries[i]
 		assertListeningEntry(t, entry, clipRange(want.from, want.to), "")
 		if entry.Label != want.label {
@@ -107,6 +110,11 @@ listen(files["other"].audio.clip(5, 14), label="Named opening")`, "source="+path
 		}
 		original := playbackWAV(t, entry)
 		assertWAVShape(t, original, 16000, 1, 16*(want.to-want.from))
+		// Convert an independently cropped fixture in the same default playback format.
+		excerpt := writeListeningSignal(t, dir, fmt.Sprintf("excerpt-%d.wav", i), 48000, 2, 48*(want.to-want.from),
+			func(frame, channel int) int16 { return want.sample(48*want.from+frame, channel) })
+		expected := playbackWAV(t, listenAt(t, root, previewTime, excerpt).Audio)
+		assertSamples(t, original.PCM, expected.PCM)
 		if i == 0 {
 			requireOK(t, os.Remove(path))
 		}

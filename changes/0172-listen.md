@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20270101T020801-33eb3045e2559f33cf465c0d
 ---
 
@@ -96,10 +96,13 @@ Public command evals compiled with CGO disabled and provider keys unset. Each of
 The audio evals generate synthetic PCM and read the returned WAV files. Paging compares against one conversion of the selected source frames and compares overlap samples directly. The storage and handle evals inject time through the facade and reopen playback in a new process. They isolate cache and temporary paths. The writable command, script host and project implementation zones can provide the missing behavior through the existing public facade.
 
 The render observation probe is gated on `edit-performances`. The decision-preservation and decision-on-change playback probes are gated on `policy-and-decisions`. The issue-preservation and issue evidence playback probes are gated on `issues`. Each requirement also has reachable baseline evals. The decision probe uses the approved decision target of a change containing the exact preview because the queued decision interface has no direct audio ID target.
+
+The CUE-458 correction compares each script result sample for sample with default playback of a synthetic WAV cropped independently to the requested source interval. The focused CUE-458 eval compiled with CGO disabled and provider keys unset, then failed on the baseline because the script has no `listen` operation.
 ## Provenance
 
 - evals 2027-01-01T02:19:42.949882709Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=450 failing=35 passing=401
 - audit 2027-01-01T02:20:22.576936063Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- evals 2027-01-01T02:22:44.722768848Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=450 failing=35 passing=401
 
 ## Audit
 
