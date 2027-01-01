@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20270101T063309-17e1ceaa9f91e6d02308c8a2
 ---
 
@@ -59,10 +59,13 @@ A loudness target together with a gain, or a value outside its range, MUST fail 
 - With `CGO_ENABLED=0` and provider credentials unset, the focused command `go test ./packages/cue/evals -run 'Test_CUE_(532_DeliveredChapter|54[5-9]|55[01])' -count=1 -v` compiled and failed for each new ID. CUE-545 and CUE-547 reached the missing program command, CUE-546 reached the missing program check or settings method, CUE-548 and CUE-549 reached the missing settings method, CUE-550 reached the missing program and stem listening routes, and CUE-551 reached the missing mastering method. The preceding CUE-532 case skipped at its existing `program.master` help gate. A separate offline meter control put the reachable fixture at -16.178 LUFS and -6.013 dBTP and the steady-tone maximum at -9.0 LUFS.
 - The public fixture verifies intact audio despite stale approvals and both missing and altered unselected takes. Use the first public billing-hold fixture in `submit-orders` to show that an open hold does not block check, then retain that coverage with the explicit open-hold reporting in `sync-charges`. The hold cannot be created through a public command in this phase.
 - Keep the implementation in the disposable `packages/cue/internal/command`, `packages/cue/internal/project` and `packages/cue/internal/scripthost` files. The command routes, program and retained audio, and script bindings can be added without changing `api.go`.
+- The audit correction requires both `check program` and `render program` to identify the missing and altered takes in one response. The invalid gain diagnostic must state the finite linear multiplier requirement. The loudness and gain conflict must report that gain requirement and the loudness bounds of -40 to -5 LUFS.
+- With `CGO_ENABLED=0` and provider credentials unset, `go test ./packages/cue/evals -run 'Test_CUE_(545_AFailedCheckReportsAllAffectedInputs|549_InvalidDeliveryFailsInsideTheScriptWithItsAllowedRange)$' -count=1 -v` compiled and failed on the pre-implementation baseline. Both CUE-545 command routes returned `USAGE` because program targets were absent. All CUE-549 cases reached the missing `program.set_delivery` method.
 ## Provenance
 
 - evals 2027-01-01T06:43:19.584204357Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=748 failing=29 passing=714
 - audit 2027-01-01T06:43:55.544077344Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- evals 2027-01-01T06:48:21.457065492Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=750 failing=31 passing=714
 
 ## Audit
 

@@ -156,36 +156,40 @@ func Test_CUE_548_UnreachableTargetReportsAReachableMaximum(t *testing.T) {
 
 func Test_CUE_549_InvalidDeliveryFailsInsideTheScriptWithItsAllowedRange(t *testing.T) {
 	root := recordedProgram(t, 1)
-	number := regexp.MustCompile(`-?\d+(?:\.\d+)?`)
+	number := regexp.MustCompile(`[+-]?\d+(?:\.\d+)?`)
+	finiteMultiplier := regexp.MustCompile(`\b(?:finite|representable)\b[^.!?]*\b(?:multiplier|factor|linear gain)\b|\b(?:multiplier|factor|linear gain)\b[^.!?]*\b(?:finite|representable)\b`)
 	for _, test := range []struct {
-		args         string
-		rangeNumbers []string
+		args        string
+		rangeBounds []float64
+		gainRange   bool
 	}{
-		{"loudness=-16, gain_db=0", nil},
-		{"loudness=-40.1, true_peak=-1", []string{"-40", "-5"}},
-		{"loudness=-4.9, true_peak=-1", []string{"-40", "-5"}},
-		{"loudness=-16, true_peak=-9.1", []string{"-9", "0"}},
-		{"loudness=-16, true_peak=0.1", []string{"-9", "0"}},
-		{"gain_db=-6, peak=0.1", []string{"0"}},
-		{"gain_db=10000, peak=0", nil},
+		{"loudness=-16, gain_db=0", []float64{-40, -5}, true},
+		{"loudness=-40.1, true_peak=-1", []float64{-40, -5}, false},
+		{"loudness=-4.9, true_peak=-1", []float64{-40, -5}, false},
+		{"loudness=-16, true_peak=-9.1", []float64{-9, 0}, false},
+		{"loudness=-16, true_peak=0.1", []float64{-9, 0}, false},
+		{"gain_db=-6, peak=0.1", []float64{0}, false},
+		{"gain_db=10000, peak=0", nil, true},
 	} {
 		t.Run(test.args, func(t *testing.T) {
 			result := runRecordingScript(t, root, "", titleEdit("A failed delivery script cannot keep this title")+"\n"+
 				programScript+"program.set_delivery("+test.args+")")
 			diagnostic := scriptFailure(t, result, "INVALID_DELIVERY")
-			detail := diagnostic.Message + " " + diagnostic.Hint
-			if len(test.rangeNumbers) == 0 {
-				if !strings.Contains(detail, "loudness") && !strings.Contains(detail, "gain") {
-					t.Errorf("diagnostic must name the incompatible or invalid setting, got %s", result.body)
-				}
+			detail := strings.ToLower(diagnostic.Message + " " + diagnostic.Hint)
+			if test.gainRange && (!strings.Contains(detail, "gain") || !finiteMultiplier.MatchString(detail)) {
+				t.Errorf("diagnostic must explain that the allowed gain produces a finite linear multiplier, got %s", result.body)
 			}
-			for _, bound := range test.rangeNumbers {
+			if test.gainRange && len(test.rangeBounds) != 0 && !strings.Contains(detail, "loudness") {
+				t.Errorf("diagnostic must name loudness along with gain for the conflicting settings, got %s", result.body)
+			}
+			for _, bound := range test.rangeBounds {
 				found := false
-				for _, value := range number.FindAllString(detail, -1) {
-					found = found || value == bound
+				for _, token := range number.FindAllString(detail, -1) {
+					value, err := strconv.ParseFloat(token, 64)
+					found = found || err == nil && value == bound
 				}
 				if !found {
-					t.Errorf("diagnostic must give the allowed bound %s, got %s", bound, result.body)
+					t.Errorf("diagnostic must give the allowed bound %g, got %s", bound, result.body)
 				}
 			}
 			assertResultOmits(t, result.body, []string{"changes"})

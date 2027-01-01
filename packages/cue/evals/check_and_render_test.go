@@ -275,27 +275,30 @@ func Test_CUE_545_IntactSelectedAudioSurvivesStaleApprovalAndUnusedDamage(t *tes
 
 func Test_CUE_545_AFailedCheckReportsAllAffectedInputs(t *testing.T) {
 	root := programFixture(t, 3)
-	lost := takeForDelivery(t, root, "07", "required-lost", 650, 4000)
-	altered := takeForDelivery(t, root, "08", "required-altered", 690, 5000)
+	lost := takeForDelivery(t, root, "07", "required-opening", 650, 4000)
+	altered := takeForDelivery(t, root, "08", "required-middle", 690, 5000)
 	takeForDelivery(t, root, "09", "still-intact", 750, 6000)
 	damageDeliveryOriginals(t, lost, true)
 	damageDeliveryOriginals(t, altered, false)
-	result := checkProgram(t, root)
-	failure := scriptFailure(t, result, "")
-	if failure.Code == "USAGE" {
-		t.Fatalf("checking a program is valid even with unusable inputs, got %s", result.body)
+	for _, command := range []string{"check", "render"} {
+		t.Run(command, func(t *testing.T) {
+			result := callScript(t, root, "", previewTime, "", command, "program")
+			failure := scriptFailure(t, result, "")
+			if failure.Code == "USAGE" {
+				t.Fatalf("%s program is valid even with unusable inputs, got %s", command, result.body)
+			}
+			detail := strings.ToLower(string(result.body))
+			if !containsExactValue(result.body, "take:required-opening") || !containsExactValue(result.body, "take:required-middle") ||
+				!strings.Contains(detail, "missing") || !strings.Contains(detail, "damaged") && !strings.Contains(detail, "altered") {
+				t.Errorf("one %s must identify both the missing and altered takes, got %s", command, result.body)
+			}
+			if command == "check" && !containsExactValue(result.body, "scene:09") && !containsExactValue(result.body, "take:still-intact") {
+				t.Errorf("the failed check must also report the intact scene it found, got %s", result.body)
+			}
+		})
 	}
-	if !containsExactValue(result.body, "take:required-lost") || !containsExactValue(result.body, "take:required-altered") ||
-		!strings.Contains(strings.ToLower(string(result.body)), "missing") ||
-		!strings.Contains(strings.ToLower(string(result.body)), "damaged") && !strings.Contains(strings.ToLower(string(result.body)), "altered") {
-		t.Errorf("one check must identify both the missing and altered takes, got %s", result.body)
-	}
-	if !containsExactValue(result.body, "scene:09") && !containsExactValue(result.body, "take:still-intact") {
-		t.Errorf("the failed check must also report the intact scene it found, got %s", result.body)
-	}
-	scriptFailure(t, renderProgram(t, root), "")
 	if renders := evalAt[[]json.RawMessage](t, root, previewTime, "project.renders"); len(renders) != 0 {
-		t.Errorf("a failed check stored renders: %s", renders)
+		t.Errorf("a failed delivery stored renders: %s", renders)
 	}
 }
 
