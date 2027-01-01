@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20270101T073649-dba7a4c0d25fe4d978279fb5
 ---
 
@@ -75,4 +75,8 @@ The implementation can edit the delivery command and dispatch in `packages/cue/i
 ## Provenance
 
 - evals 2027-01-01T07:51:21.364961437Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=787 failing=26 passing=755
+- audit 2027-01-01T07:51:51.349937775Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-552, CUE-553, CUE-554, CUE-555, CUE-556, CUE-557, CUE-558, CUE-559
