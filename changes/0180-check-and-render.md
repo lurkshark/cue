@@ -1,6 +1,7 @@
 ---
+audit_rounds: 1
 module: cue
-phase: audit
+phase: evals
 run: 20270101T063309-17e1ceaa9f91e6d02308c8a2
 ---
 
@@ -61,4 +62,9 @@ A loudness target together with a gain, or a value outside its range, MUST fail 
 ## Provenance
 
 - evals 2027-01-01T06:43:19.584204357Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=748 failing=29 passing=714
+- audit 2027-01-01T06:43:55.544077344Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+- CUE-545: "`cue render program` returns the same values for the same project, and keeps the master and each scene." — The comparison omits problems. When a check reports both a missing take and an altered take, the eval only asserts that rendering fails. It never asserts that rendering reports both problems too.
+- CUE-549: "A loudness target together with a gain, or a value outside its range, MUST fail in the script with `INVALID_DELIVERY` and the allowed range." — For a loudness target combined with gain and for an out-of-range gain, the eval accepts a diagnostic that merely names loudness or gain. Neither case asserts that the diagnostic gives the allowed range.
