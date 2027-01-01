@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: audit
+phase: impl
 run: 20270101T152132-b2561177d05241758562b349
 ---
 
@@ -72,11 +72,8 @@ Linux evals use inotify to detect opens and reads of outside sentinel paths. The
 - evals 2027-01-01T15:37:14.338376507Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1111 failing=18 passing=1093
 - audit 2027-01-01T15:38:14.453476105Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2027-01-01T15:51:23.161874979Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1112 failing=19 passing=1093
+- audit 2027-01-01T15:51:59.99905251Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
 ## Audit
 
-- CUE-653: "If the original has unsettled parts, the result lists them as staying there." — The eval looks for order and change IDs anywhere in the result. It never asserts that the result identifies the unsettled part or says it stays with the original.
-- CUE-654: "`cue storage` MUST report the project's total size and its parts, which add up to it, and the size of Cue's playback files next to it." — The eval checks that the parts sum to the reported total but never checks that total against the project's actual byte count. Omitting stored bytes from both figures would pass.
-- CUE-656: "Without `--clear` or `--backup`, `cue storage` MUST NOT create, change or remove anything, follow a link, or read outside the project's data and Cue's own playback directory." — The eval checks for changes and for outside files counted or accepted through links. It never asserts that outside files remain unread when their contents are discarded.
-- CUE-657: "`--verify` MUST check every stored recording, sound, reference, render and piece of evidence against its digest, including unselected takes and retired scenes." — The eval removes the reference, render and retired scene recording. It never asserts that verification detects changed bytes in those files when they still exist.
-- CUE-660: "A backup MUST be a complete project that opens with `--project` where it is, with its identity, budget, holds, charges, orders and recordings, checked against the digests while it is written." — The eval checks rejection of a recording damaged before backup starts. It never asserts that the bytes actually written are checked against the digests, so a preliminary check followed by an unchecked copy would pass.
+No findings; checked CUE-651, CUE-652, CUE-653, CUE-654, CUE-655, CUE-656, CUE-657, CUE-658, CUE-659, CUE-660
