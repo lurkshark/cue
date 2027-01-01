@@ -1,8 +1,10 @@
 ---
-module: cue
 fixes:
-  - CUE-401
-  - CUE-405
+    - CUE-401
+    - CUE-405
+module: cue
+phase: audit
+run: 20270101T232133-245a5ca6145ab8922a46d146
 ---
 
 ## Motivation
@@ -34,3 +36,14 @@ Reproduced at `395386e`. File issue `signal` against `take:duplicate` and prepar
 | `project.orders[0].parts` | `[null, null]` |
 
 The default issue includes `audio_sha256`. The default order includes `request_digest` and the attachment digest. Compare single objects and collection rows across a restart. Use the returned references in the relevant lookups and verify that `part.request.digest` and `part.request.references` still expose the frozen values.
+
+Fail-first at `2771ca4` with `env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLED=0 go test ./packages/cue/evals -run 'Test_CUE_(401_(Saved|Unsaved)|405_(IssueSummaryRefs|OrderAndPartSummaryRefs))' -count=1 -v`.
+
+- CUE-401 failed on the issue's evidence ref in place of its own ref, missing order and part refs, and digests in issue and order summaries. The estimate without an ID stayed unaddressable.
+- CUE-405 failed on issue rows containing `["take:keeper", null]`, order rows with a null ref, and part rows with two nulls. The evals compare `summary()`, selected columns, `report`, and direct evaluation across processes. The `next` and charge fixtures succeeded separately with known catalog refs.
+
+The missing result behavior can be implemented in the existing disposable `packages/cue/internal/scripthost/issues.go` and `packages/cue/internal/scripthost/orders.go` files.
+## Provenance
+
+- evals 2027-01-01T23:28:13.799762744Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1187 failing=12 passing=1175
+

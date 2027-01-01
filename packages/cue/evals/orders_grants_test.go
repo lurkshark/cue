@@ -25,6 +25,7 @@ type orderEstimate struct {
 type partEstimate struct {
 	ID, Ref, Job, State string
 	Estimate            *int64 `json:"estimate_micros"`
+	Reserve             *int64 `json:"reserve_micros"`
 	Hold                *int64 `json:"hold_micros"`
 	Charge              *int64 `json:"charge_micros"`
 }
