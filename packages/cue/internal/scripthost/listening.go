@@ -40,7 +40,11 @@ func (h *host) listenAudio(call *script.Call, audio project.ScriptAudio, label, 
 		return err
 	}
 	defer h.pauseAudioClock(call)()
-	entry, prepared, err := project.PrepareScriptPlayback(h.playbackStore, audio, label, h.audioReadOptions(call, audio))
+	var capture func(string, []byte)
+	if candidate == "" {
+		capture = h.captureAudio
+	}
+	entry, prepared, err := project.PrepareScriptPlayback(h.playbackStore, audio, label, h.audioReadOptions(call, audio), capture)
 	if err != nil {
 		return err
 	}

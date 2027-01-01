@@ -875,6 +875,18 @@ Each problem MUST give the file's path, whether it is missing or damaged, and ev
 ### CUE-660
 A backup MUST be a complete project that opens with `--project` where it is, with its identity, budget, holds, charges, orders and recordings, checked against the digests while it is written. Its orders and grants can't send anything. Buying from a backup MUST need a new order and a new grant made there. An existing path fails. An interrupted backup leaves nothing that looks complete.
 
+### CUE-661
+`cue mcp` MUST complete initialization, list the three tools with their schemas and answer calls until its input closes. Stdout has only protocol messages. A failed call leaves the server ready for the next one.
+
+### CUE-662
+A result MUST be the text that the command prints, followed by one `audio/wav` item for each audio entry, in order, up to 10 MB in total. Entries beyond that keep their ID and say so.
+
+### CUE-663
+The server MUST NOT offer anything that commits, spends or reports. A `run` through it saves a change as the command does, and applying it needs `cue apply`.
+
+### CUE-664
+A failed command MUST return a tool error with the same JSON that the command prints. A tool's `project` argument selects the project, with the server's working directory as the default.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -1278,3 +1290,9 @@ A backup MUST be a complete project that opens with `--project` where it is, wit
 - copies-and-storage: Storage verification covers the full expected inventory even after it finds damage. It distinguishes missing files from files whose bytes don't match their recorded digest.
 
 - copies-and-storage: Copy results list orders, unsettled provider parts, and unapplied changes under `left_with_original`, in `orders`, `parts`, and `changes` arrays of references.
+
+- mcp: The audio server attaches only audio produced by the current call. It never follows file addresses found in project data.
+
+- mcp: Tool schemas require `expr` for `eval`, `script` for `run` and `ref` for `listen`. `eval` and `run` accept optional string maps `args` and `files`, and `listen` accepts `page`, `start`, `end`, `stereo`, `scene` and `stem` with the CLI meanings.
+
+- mcp: An embedding Go host can use `cue.RunWithMCPAudioLimit` to lower the cap in decoded WAV bytes. A nonpositive value uses the default of 10,000,000 bytes. When the ordered attachments reach that cap, the text from the command stays intact and a text notice following the attachments identifies the omitted audio by ID.

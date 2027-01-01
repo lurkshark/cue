@@ -155,7 +155,7 @@ func MakePlaybackReel(clips []ScriptAudio, labels []string, gains []*float64) (S
 
 func snapshotName(wav []byte) string { return "script-" + byteDigest(wav) + ".wav" }
 
-func PrepareScriptPlayback(store PlaybackStore, audio ScriptAudio, label string, options mix.ReadOptions) (PlaybackEntry, PreparedPlayback, error) {
+func PrepareScriptPlayback(store PlaybackStore, audio ScriptAudio, label string, options mix.ReadOptions, captureAudio func(string, []byte)) (PlaybackEntry, PreparedPlayback, error) {
 	source := audio.playbackSource()
 	frames := audio.Value.Frames()
 	if frames <= 0 {
@@ -198,6 +198,9 @@ func PrepareScriptPlayback(store PlaybackStore, audio ScriptAudio, label string,
 		return PlaybackEntry{}, PreparedPlayback{}, err
 	}
 	h.URL, err = store.publish(data)
+	if err == nil && captureAudio != nil {
+		captureAudio(h.ID, data)
+	}
 	h.Mix = method
 	if pages > 1 {
 		h.MoreArgs = playbackPageArgs(h.ID, 2, PlaybackOptions{})

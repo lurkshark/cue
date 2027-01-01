@@ -14,7 +14,7 @@ const listenUsage = "cue listen REF|ID [--page N] [--start MS --end MS] [--stere
 const decisionUsage = "cue attest decision TARGET VERDICT --reason TEXT [--revision REV]"
 const attestUsage = "cue attest heard ID --note TEXT | cue attest heard REPORT --withdraw --reason TEXT | " + decisionUsage + " | " + chargeUsage
 
-func listeningCommand(root string, args []string, getenv func(string) string, now time.Time) (any, *diagnostic) {
+func listeningCommand(ctx context.Context, root string, args []string, getenv func(string) string, now time.Time, captureAudio func(string, []byte)) (any, *diagnostic) {
 	if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "--") {
 		return nil, usage("Use " + listenUsage + ".")
 	}
@@ -78,7 +78,7 @@ func listeningCommand(root string, args []string, getenv func(string) string, no
 	if p != nil {
 		defer p.Close()
 	}
-	page, err := p.Listen(context.Background(), project.NewPlaybackStore(getenv, now), ref, options)
+	page, err := p.Listen(ctx, project.NewPlaybackStore(getenv, now), ref, options, captureAudio)
 	if err != nil {
 		return nil, scriptDiagnostic(err)
 	}
