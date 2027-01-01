@@ -28,3 +28,9 @@ func RunWith(args []string, in io.Reader, out, errOut io.Writer, getenv func(str
 func RunWithRates(args []string, in io.Reader, out, errOut io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper, historicalRateAvailable func(provider, model string) bool) int {
 	return command.RunWithRates(args, in, out, errOut, getenv, now, transport, historicalRateAvailable)
 }
+
+// RunWithMCPAudioLimit lets an embedding host lower the MCP attachment budget
+// in decoded WAV bytes. A nonpositive limit uses the normal 10 MB cap.
+func RunWithMCPAudioLimit(args []string, in io.Reader, out, errOut io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper, audioByteLimit int64) int {
+	return command.RunWithMCPAudioLimit(args, in, out, errOut, getenv, now, transport, audioByteLimit)
+}

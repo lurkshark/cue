@@ -22,6 +22,9 @@ const processFlag = "--cue-script-process="
 
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
+		if os.Args[1] == mcpProcessFlag {
+			os.Exit(runMCPProcess())
+		}
 		if clock, child := strings.CutPrefix(os.Args[1], processFlag); child {
 			os.Exit(runScriptProcess(clock, os.Args[2:]))
 		}

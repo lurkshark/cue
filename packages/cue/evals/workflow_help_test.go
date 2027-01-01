@@ -63,6 +63,9 @@ func supportedCommands(t *testing.T) []string {
 	if result := storageAt(t, root, previewTime); result.status == 0 {
 		commands = append(commands, "storage")
 	}
+	if probeMCP(t, root) {
+		commands = append(commands, "mcp")
+	}
 	return commands
 }
 
@@ -108,7 +111,10 @@ func Test_CUE_018_UnknownHelpTopicSuggestsClosestCommand(t *testing.T) {
 func Test_CUE_383_UnknownAndRemovedCommandsListSupportedCommands(t *testing.T) {
 	const unknownName = "quux"
 	commands := supportedCommands(t)
-	unknownNames := []string{unknownName, "status", "version", "cache", "mcp", "api"}
+	unknownNames := []string{unknownName, "status", "version", "cache", "api"}
+	if !slices.Contains(commands, "mcp") {
+		unknownNames = append(unknownNames, "mcp")
+	}
 	if !slices.Contains(commands, "run") {
 		unknownNames = append(unknownNames, "run")
 	}
