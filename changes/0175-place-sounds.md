@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20270101T040216-96437f79856f282118685050
 ---
 
@@ -73,10 +73,12 @@ From #72: a timed edit remembers the digest of the performance it was made again
 - The prior attempt also found that `recordingWAV` generates `level + i%103` for nonzero levels. The old CUE-499 positive fixture left a residual against the constant -2000 tap, so changing both gains changed the PCM. The corrected fixture writes constant +2000 into every frame of both channels. It retains the exact sample comparison and the assertions for review identity and impact.
 - An independent offline probe on the 0174 base verified all samples of a 6400 ms stereo clip reconstructed from three pages by audio ID. It also verified that every sample of the generated positive clip is +2000 and that every sample of the imported tap is its exact inverse.
 - The public command facade exercises the change as written. The implementation can use the writable `internal/scripthost` bindings, `internal/project` staging, timing, playback and review state, `internal/media` audio operations, and `internal/command` check and render handlers.
+- The CUE-497 audit correction stages and applies the overloading placement with an effective one-frame audio budget and audio statistics enabled. Both commands must report zero decoded frames and validation passes. The existing check and render assertions still require the applied mix to report overload. The focused offline eval compiled on the 0174 base and failed at the first `scene.place` call because that operation is absent.
 ## Provenance
 
 - evals 2027-01-01T04:06:36.054968144Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=540 failing=21 passing=503
 - audit 2027-01-01T04:07:09.003186251Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- evals 2027-01-01T04:09:34.004958735Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=540 failing=21 passing=503
 
 ## Audit
 

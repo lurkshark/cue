@@ -29,7 +29,16 @@ func Test_CUE_497_OverloadMeasuresTheSumAndReportsTheRequiredReduction(t *testin
 	root := placementFixture(t, "integrated-scene@2", 19000, 11000)
 	commitIntake(t, root, editScene+`scene.place(project.sound("bell").audio, id="first", at_ms=90)`, "Place the first sound under full scale")
 	successJSON[json.RawMessage](t, callScript(t, root, "", previewTime, "", "check"))
-	commitIntake(t, root, editScene+`scene.place(project.sound("bell").audio, id="second", at_ms=120)`, "Save two individually safe placements before checking their sum")
+
+	assertLowDecodeLimit(t, root)
+	staged := callWithAudioStats(t, root, noDecodedFrames, "run", "-e",
+		editScene+`scene.place(project.sound("bell").audio, id="second", at_ms=120)`)
+	change := onlyChange(t, decodePreview(t, staged))
+	assertAudioWork(t, staged, audioWork{})
+	applied := callWithAudioStats(t, root, noDecodedFrames, "apply", change.ID,
+		"--reason", "Save two individually safe placements before checking their sum")
+	receiptOf(t, applied)
+	assertAudioWork(t, applied, audioWork{})
 
 	// Each individual dry-plus-sound section has a peak of 30000.
 	// The overlap from 120 through 149 ms peaks at 41000 before encoding.
