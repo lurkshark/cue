@@ -1,6 +1,7 @@
 package project
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -24,6 +25,7 @@ type WorkStatus struct {
 	scope           workScope
 	issueDetails    []Issue
 	changes         []ChangeDetails
+	readyChange     bool
 	verdicts        []ApprovalStatus
 	playable        *WorkDelivery
 	currentRender   string
@@ -485,38 +487,8 @@ func (r *ChangeRun) readWorkEditorial(out *WorkStatus, base bool, options mix.Re
 	if err := r.readWorkChecks(out, base, options); err != nil {
 		return err
 	}
-	var candidates []string
-	if err := r.Changes(base, func(change ChangeSummary) error {
-		if change.State == "pending" && len(change.Needs) != 0 && (out.scope.kind != "change" || out.scope.ref == change.ID) {
-			candidates = append(candidates, change.ID)
-		}
-		return nil
-	}); err != nil {
+	if err := r.readWorkChanges(out, base); err != nil {
 		return err
-	}
-	if out.scope.kind != "order" && out.scope.kind != "issue" {
-		for _, id := range candidates {
-			change, err := r.Change(id, base)
-			if err != nil {
-				return err
-			}
-			if !out.scope.change(change) {
-				continue
-			}
-			out.changes = append(out.changes, change)
-			needs := change.Needs
-			if out.scope.kind != "" && out.scope.kind != "change" {
-				needs = nil
-				for _, need := range change.Needs {
-					if strings.HasPrefix(need, "Producer choice") {
-						needs = append(needs, "producer choice")
-					} else if out.scope.kind == "voice" && out.scope.ref == need {
-						needs = append(needs, need)
-					}
-				}
-			}
-			out.Editorial.Items = append(out.Editorial.Items, WorkItem{Kind: "waiting_change", Ref: id, Needs: needs})
-		}
 	}
 	for _, state := range []string{"verify", "open", "chosen"} {
 		for _, issue := range out.issueDetails {
@@ -551,4 +523,143 @@ func (r *ChangeRun) readWorkEditorial(out *WorkStatus, base bool, options mix.Re
 		}
 	}
 	return nil
+}
+
+func (r *ChangeRun) readWorkChanges(out *WorkStatus, base bool) error {
+	scope := out.scope
+	if scope.kind == "order" || scope.kind == "issue" {
+		return nil
+	}
+	consultative := out.Policy.Policy == "consultative"
+	ownScope := scope.kind == "change"
+	var candidates []string
+	if err := r.Changes(base, func(change ChangeSummary) error {
+		if change.State == "pending" && (!ownScope || scope.ref == change.ID) && (ownScope || consultative || len(change.Needs) != 0) {
+			candidates = append(candidates, change.ID)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	for _, id := range candidates {
+		change, err := r.Change(id, base)
+		if err != nil {
+			return err
+		}
+		if !scope.change(change) {
+			continue
+		}
+		needs, ready, err := r.workChangeNeeds(change, out.Policy.Policy, base, ownScope)
+		if err != nil {
+			return err
+		}
+		if len(needs) == 0 {
+			out.readyChange = ready
+			continue
+		}
+		change.Needs = needs
+		out.changes = append(out.changes, change)
+		if scope.kind != "" && !ownScope {
+			needs = nil
+			for _, need := range change.Needs {
+				if strings.HasPrefix(need, "Producer choice") {
+					needs = append(needs, "producer choice")
+				} else if scope.kind == "voice" && scope.ref == need {
+					needs = append(needs, need)
+				}
+			}
+		}
+		out.Editorial.Items = append(out.Editorial.Items, WorkItem{Kind: "waiting_change", Ref: id, Needs: needs})
+	}
+	return nil
+}
+
+func (r *ChangeRun) workChangeNeeds(change ChangeDetails, policy string, base, ownScope bool) ([]string, bool, error) {
+	var needs []string
+	for _, need := range change.Needs {
+		if !strings.HasPrefix(need, "Producer choice") {
+			needs = append(needs, need)
+		}
+	}
+	checkReady := ownScope && len(needs) == 0
+	if policy != "consultative" && !checkReady {
+		return needs, false, nil
+	}
+	edits, staged, err := r.workChangeEdits(change.ID, base)
+	if err != nil {
+		return nil, false, err
+	}
+	tx := r.base.tx
+	scope, err := r.base.project.editorialScope(tx, edits, change.Impact.SpokenChanges)
+	if err != nil {
+		return nil, false, err
+	}
+	if policy == "consultative" && len(scope.choices) != 0 || checkReady {
+		plan, err := tx.checkSoundIssues(edits)
+		if errors.Is(err, ErrIssueOverlap) || errors.Is(err, ErrVerificationResult) {
+			checkReady = false
+		} else if err != nil {
+			return nil, false, err
+		}
+		scope.applyIssueCoverage(edits, plan.covered)
+	}
+	if policy == "consultative" && len(scope.choices) != 0 {
+		if err := r.observe(decisionReadPrefix + change.ID); err != nil {
+			return nil, false, err
+		}
+		for scene, targets := range scope.choices {
+			if err := r.observe(decisionReadPrefix + scene); err != nil {
+				return nil, false, err
+			}
+			for _, target := range targets {
+				if err := r.observe(decisionReadPrefix + target); err != nil {
+					return nil, false, err
+				}
+			}
+		}
+	}
+	used, missing, err := tx.editorialChoices(scope, policy, change.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(missing) != 0 {
+		return append(needs, choiceGuidance(change.ID, change.BaseRevision, missing)), false, nil
+	}
+	if !checkReady || staged {
+		return needs, false, nil
+	}
+	var run string
+	var reads, writes []byte
+	if err := tx.QueryRow(`SELECT c.run_id, r.reads, c.writes
+		FROM saved_changes c JOIN saved_change_runs r ON r.project_id = c.project_id AND r.id = c.run_id
+		WHERE c.project_id = ? AND c.id = ?`, tx.projectID, change.ID).Scan(&run, &reads, &writes); err != nil {
+		return nil, false, err
+	}
+	err = tx.compareSavedChangeDependencies(reads, writes, run, r.startedAt.UnixMilli())
+	if err == nil {
+		err = tx.checkLaterDecisions(scope, edits, used)
+	}
+	var stale *StaleChange
+	if errors.As(err, &stale) {
+		return needs, false, nil
+	}
+	return needs, err == nil, err
+}
+
+func (r *ChangeRun) workChangeEdits(id string, base bool) (savedEdits, bool, error) {
+	if !base {
+		for _, candidate := range r.candidates {
+			if candidate.preview.ID == id {
+				return candidate.edits, true, nil
+			}
+		}
+	}
+	var data []byte
+	tx := r.base.tx
+	if err := tx.QueryRow(`SELECT edits FROM saved_changes WHERE project_id = ? AND id = ?`, tx.projectID, id).Scan(&data); err != nil {
+		return savedEdits{}, false, err
+	}
+	var edits savedEdits
+	err := json.Unmarshal(data, &edits)
+	return edits, false, err
 }

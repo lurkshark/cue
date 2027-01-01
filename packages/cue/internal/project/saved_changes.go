@@ -571,14 +571,7 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, permi
 		return ApplyResult{}, ErrChangeExpired
 	}
 
-	var observed, modified []changeDependency
-	if err := json.Unmarshal(reads, &observed); err != nil {
-		return ApplyResult{}, err
-	}
-	if err := json.Unmarshal(writes, &modified); err != nil {
-		return ApplyResult{}, err
-	}
-	if err := tx.compareChangeDependencies(append(observed, modified...), run, instant); err != nil {
+	if err := tx.compareSavedChangeDependencies(reads, writes, run, instant); err != nil {
 		return ApplyResult{}, err
 	}
 	var edits savedEdits
@@ -749,6 +742,17 @@ func (c *catalogTx) publishAppliedChange(ctx context.Context, run, id string, re
 	_, err = c.ExecContext(ctx, `UPDATE saved_changes SET retired = 1 WHERE project_id = ? AND run_id = ? AND id != ?`,
 		c.projectID, run, id)
 	return err
+}
+
+func (c *catalogTx) compareSavedChangeDependencies(reads, writes []byte, run string, now int64) error {
+	var observed, modified []changeDependency
+	if err := json.Unmarshal(reads, &observed); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(writes, &modified); err != nil {
+		return err
+	}
+	return c.compareChangeDependencies(append(observed, modified...), run, now)
 }
 
 func (c *catalogTx) compareChangeDependencies(dependencies []changeDependency, run string, now int64) error {

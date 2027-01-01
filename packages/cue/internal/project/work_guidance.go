@@ -412,6 +412,10 @@ func (s WorkStatus) finishedWorkStep() WorkStep {
 		return inspectWork("Review "+ref+".", "Read the order's current parts and spending requirements.", "project.order",
 			"project.order("+scriptQuote(ref)+")")
 	}
+	if s.readyChange {
+		return withFill(workStep("Apply "+ref+".", "This saved change is ready to apply.", "agent", "apply",
+			"apply", ref, "--reason", "<reason>"), "reason")
+	}
 	if ref == "" && s.playable != nil {
 		return workStep("Play the latest delivery.", "There is no outstanding production work.", "agent", "listen", s.playable.PlayArgs...)
 	}
