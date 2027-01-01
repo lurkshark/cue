@@ -2,7 +2,7 @@
 
 Cue is a command-line tool that lets an agent produce radio drama: multi-speaker dialogue, sound effects, ambience and music. The agent imports a story, casts voices, orders authorized recordings, listens, fixes, mixes and delivers. The [design](cue-design.md) describes the experience and [SYSTEM.md](SYSTEM.md) is the product contract.
 
-> **The interface is being rebuilt.** This page describes the new one: 17 commands, with the work itself done in scripts. The approved [changes](changes/) build it step by step. Until the last one is finished, a release or a build of `main` can still have the old commands. `cue help` lists the ones your version has.
+Cue has 17 commands plus `--version`. Write and inspect the production in Starlark. Use commands to apply changes, grant spending authority, fetch audio and deliver the result. Run `cue help` to see which commands your installed version offers. Projects from an earlier format need the release that created them.
 
 ## Install with Homebrew
 
@@ -29,11 +29,11 @@ bin/cue init my-play
 bin/cue --project my-play next
 ```
 
-Every command prints one JSON object. `next` reports the most useful next step and why it matters, with a script or a command that takes it. `cue help` teaches the workflow and explains every script operation, and it works without a project.
+Commands print one JSON object on stdout. The `cue mcp` server speaks the Model Context Protocol over stdin and stdout. `next` reports the most useful next step and why it matters, with a script or a command that takes it. `cue help` teaches the workflow and explains every script operation, and it works without a project.
 
 ## Working with scripts
 
-A production is written and edited in Starlark, a small language that reads like Python. This script adds a story and drafts a scene.
+A production is written and edited in Starlark, a small language that reads like Python. Start with the empty `my-play` project created above. Save this script as `opening.star` in the directory where you built Cue, alongside `my-play`.
 
 ```python
 story = project.add_source("story", files["story"].text)
@@ -45,29 +45,54 @@ scene.say(iris, "Dad had a particular way of ringing the bell.", id="iris-01")
 report(project.impact().summary())
 ```
 
-Run it to see what it would do, then apply the change that it saved.
+Preview the scene, inspect the result, then use the ID in `changes[0].id` to apply it. This shell example uses [jq](https://jqlang.org/) to read the ID.
 
 ```sh
-cd my-play
-cue run --file story=../story.txt opening.star
-cue apply change_1 --reason "Draft the opening"
-cue eval '[s.id for s in project.scenes]'
+printf '%s\n' 'Dad had a particular way of ringing the bell.' > story.txt
+bin/cue --project my-play run --file story=story.txt opening.star > preview.json
+cat preview.json
+change=$(jq -er '.changes[0].id' preview.json)
+bin/cue --project my-play apply "$change" --reason "Draft the opening"
+bin/cue --project my-play eval '[s.id for s in project.scenes]'
+bin/cue --project my-play next
 ```
 
-- `cue run` previews. It returns reports, audio to hear and a saved change, and leaves the project as it was.
+- `cue run` previews. It returns reports, audio to hear and any changes it saved. Production edits wait for `cue apply`. Preparing an order saves it when the run succeeds and takes no funds.
 - `cue apply` commits exactly what was previewed. If something the script used has changed since, it refuses and says what.
 - `cue eval` returns the value of one expression and can't change anything.
 - A script reads only the files named with `--file`.
 
-A script can prepare an order. It can't spend money, permit the use of a voice or record a producer's decision. `cue grant`, `cue apply --permit-generation` and `cue attest` do that. `cue help policy` explains who decides what.
+To correct a story, stage `project.source("story").set_text(files["story"].text)` in a new run with the revised file. Existing scenes keep the exact source revision they cited. To update just the opening citation, stage `project.scene("01").set_source(project.source("story"))`. That leaves its dialogue intact.
 
-`cue listen` plays or fetches audio, `cue check` and `cue render` measure and produce the finished program, and `cue export` writes a copy. An agent that accepts audio can use `cue mcp` and hear a preview with its result.
+A script can’t spend money, permit the use of a voice or record a producer’s decision. Use `cue apply --permit-generation` for voice permissions and `cue attest` to report a producer’s decision. Spending requires a separate grant and submission. `cue help policy` explains who decides what.
 
-To point an agent at Cue, add a line such as the following to its instructions: "Read `cue help`, start each session with `cue next`, and use `cue run` and `cue eval` for all work on the production."
+`cue listen` fetches a page of audio, `cue check` and `cue render` measure and produce the finished program, and `cue export` writes a copy. Fetching audio does not mark it heard. Use `cue attest heard` only for audio you actually played and heard.
+
+Run `cue next` from the project directory at the start of each session. Explore the work with `cue eval 'project.status()'`. Run `cue help adapt` for writing examples, `cue help cast` for auditions and `cue help assemble` for the final mix.
+
+## Connect an MCP client
+
+Start `cue mcp` from a project directory as a stdio server. It offers three tools. Pass an expression as `expr` to `eval`, Starlark text as `script` to `run`, or an audio reference as `ref` to `listen`. Use the optional `project` argument to select another project. An MCP preview returns the same saved change ID you can use with `cue apply` in the CLI.
+
+The first result item contains the command’s JSON text. A failed call returns a tool error and leaves the server ready for the next call. WAV attachments from the current call follow in playback order up to a total of 10 MB. If an attachment does not fit, the response identifies the omitted audio by ID.
+
+## Copies and backups
+
+From the directory containing `my-play`, run `cue init alternate --from my-play` to try a different direction. This independent project keeps committed production material and starts with a zero budget. Pending changes, orders and spending stay in the original.
+
+Use `cue --project my-play storage --verify` to check stored media. To preserve the whole project including its ledger, run `cue --project my-play storage --backup my-backup`. Both copies share one project identity. **Continue ordering in only one copy** because each has its own record of spending. Using the backup for purchases requires a new order and grant.
 
 ## Spending
 
-Only `cue submit` places a paid order. It needs a key (`OPENROUTER_API_KEY` or `FAL_KEY`), a project budget, and a grant for that exact order.
+After applying the opening, prepare an audition for Iris from the directory containing `my-play`. This saves an order without contacting a provider or placing a hold.
+
+```sh
+bin/cue --project my-play run -e 'line = project.scene("01").line("iris-01")
+request = production.audition(project.voice("iris"), line)
+report(production.order([request], label="Iris audition"))'
+```
+
+Inspect the order in `reports[0]`. Only `cue submit` places a paid order. It needs a key (`OPENROUTER_API_KEY` or `FAL_KEY`), a project budget, and a grant for that exact order. From inside the project, substitute your own order ID and authorized amounts in the example below. **Submitting can incur real charges.**
 
 ```sh
 cue budget 5000000
@@ -76,7 +101,7 @@ cue submit order_19
 cue sync
 ```
 
-Amounts are in millionths of a US dollar, so the budget here is $5. Running `submit` again continues an interrupted order and never sends the same recording request twice. `cue sync` collects results, charges and prices from the providers without ordering anything.
+Amounts are in millionths of a US dollar, so the budget here is $5. Running `submit` again continues an interrupted order and never resends a part for which it already stored a hold. `cue sync` collects results, charges and prices from the providers without ordering anything.
 
 The agent running Cue can set the budget and issue the grant itself, and Cue can't check that a producer agreed. **Set a spending cap on the provider account before you give an agent a key.** Cue's budget guards against accidents. The provider's cap is the limit that holds.
 

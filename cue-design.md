@@ -815,34 +815,10 @@ Start with a small working production and expand only where the next editorial d
 
 **Release test.** Can a fresh agent discover a problem, construct a useful experiment, preserve a good performance and leave another agent enough evidence to continue? Use the production test to identify obstacles. Use the controlled comparison for claims about efficiency.
 
-## 13. Replacing the current interface
+## 13. Shipping the script interface
 
-The current release has 68 commands and a script API with several styles. Both are replaced together. The production engine, audio code, store and provider adapters stay.
+The 17 commands and the Starlark API replace the previous interface together. The production engine, audio code, store and provider adapters remain in use. Integrate the changes as one branch so that `main` always offers a single interface.
 
-- Build the new interface on one branch and merge it whole, so `main` never offers two interfaces.
-- Delete the old commands, script names, JSON plan formats and their tests. Keep no aliases, conversions or hints for the old names.
-- Clear the old interface away first, then build on the engine that is left. Nothing new has to work next to the old commands.
-- Projects made with earlier releases don't open. Finish them with the release that made them.
-- Carry over each requirement about production behavior, such as money, authority, audio accuracy and recovery. Drop those that only describe the old surface.
-
-This table accounts for every current command. Remove it when the replacement is complete.
-
-| Today | Replacement |
-| --- | --- |
-| `next`, `context` | `cue next [REF]` |
-| `help`, `api`, `version` | `cue help`, `cue --version` |
-| `status`, `show`, `history`, `issues`, `jobs`, `proposals`, `sounds`, `strategies`, `terms` lookup | `cue eval` |
-| `eval`, `run`, `apply` | `cue eval`, `cue run`, `cue apply` |
-| `run --save` | `cue init PATH --from PROJECT` |
-| `init`, `answer`, `setup`, `import`, `register`, `sound`, `add-scene`, `retire`, `restore`, `terms` edits, `mark`, `takes`, `issue`, `verify`, `reference`, `cast-reference`, `publish` | `cue init` for the project. Everything else is a script with `--file` where needed. |
-| `decide` | `project.decide` for the agent, `cue attest decision` for the producer |
-| `probe`, `analyze`, `windows`, `reel`, `treat`, `compare`, `audition`, `mix-check`, `suggest`, `impact`, `check --lines`, `render --lines` | `review`, `audio` and `project` functions in `cue eval` or `cue run`, and built-in recipes |
-| `listen`, `review` | `cue listen`, `cue attest heard` |
-| `check`, `render`, `program`, `master` | `cue check`, `cue render` |
-| `cast`, `test-line`, `plan`, `prompts`, `estimate` | `production` functions that return prompts, estimates and orders |
-| `budget`, `grant`, `submit` | `cue budget`, `cue grant`, `cue submit` |
-| `poll`, `sync-cost`, `recover`, `prices` | `cue sync` |
-| `charge` | `cue attest charge` |
-| `export`, `compile` | `cue export` |
-| `storage`, `cache` | `cue storage` |
-| `mcp` | `cue mcp` |
+- Use `cue help` for the command list and script operations. The walkthrough starts at `cue help adapt`.
+- The former commands, script names and JSON plan formats have no aliases or conversions. Finish projects in an older format with the release that created them.
+- Keep the requirements for spending authority, audio accuracy, review and recovery in the package specs. The archived changes record how each requirement was verified.
