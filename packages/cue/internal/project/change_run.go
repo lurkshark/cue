@@ -12,7 +12,10 @@ import (
 	"time"
 )
 
-const changeLifetime = 7 * 24 * time.Hour
+const (
+	changeLifetime        = 7 * 24 * time.Hour
+	sceneMembershipPrefix = "scene-membership:"
+)
 
 type changeDependency struct {
 	Ref     string `json:"ref"`
@@ -22,17 +25,18 @@ type changeDependency struct {
 // ChangeRun stages choices on one inspection. It owns the read set shared by
 // the choices. Each choice has its own immutable edits and write set.
 type ChangeRun struct {
-	base       *Inspection
-	work       *WorkingCopy
-	startedAt  time.Time
-	candidates []savedCandidate
-	reads      map[string]string
-	sources    []stagedSource
-	programs   map[string]scriptProgram
+	base          *Inspection
+	work          *WorkingCopy
+	startedAt     time.Time
+	candidates    []savedCandidate
+	reads         map[string]string
+	sources       []stagedSource
+	sourceHistory map[string]stagedSource
+	programs      map[string]scriptProgram
 }
 
 func NewChangeRun(base *Inspection, now time.Time) *ChangeRun {
-	return &ChangeRun{base: base, work: base.WorkingCopy(), startedAt: now, reads: make(map[string]string), programs: make(map[string]scriptProgram)}
+	return &ChangeRun{base: base, work: base.WorkingCopy(), startedAt: now, reads: make(map[string]string), programs: make(map[string]scriptProgram), sourceHistory: make(map[string]stagedSource)}
 }
 
 func (r *ChangeRun) Title(base bool) (string, error) {
@@ -148,7 +152,9 @@ func (r *ChangeRun) SetStrategy(id string) error {
 		return err
 	}
 	for _, scene := range scenes {
-		r.reads[scene.Ref] = scene.revision
+		if err := r.observe(scene.Ref); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -157,7 +163,7 @@ func (r *ChangeRun) Impact(base bool) (ImpactSummary, error) {
 	if base {
 		return r.base.WorkingCopy().Impact()
 	}
-	return r.work.Impact()
+	return r.authoringImpact()
 }
 
 func (r *ChangeRun) observe(ref string) error {
@@ -249,11 +255,11 @@ func (r *ChangeRun) Candidate(label string) (ChangeDetails, error) {
 }
 
 func (r *ChangeRun) capture(label string, edits savedEdits) (savedCandidate, error) {
-	impact, err := r.work.Impact()
+	impact, err := r.authoringImpact()
 	if err != nil {
 		return savedCandidate{}, err
 	}
-	if edits.intakeChanged() {
+	if edits.intakeChanged() || edits.authoringChanged() {
 		interview, err := r.base.tx.interview()
 		if err != nil {
 			return savedCandidate{}, err
@@ -316,6 +322,10 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 		return c.selectedStrategyVersion()
 	case "strategies":
 		return c.strategyCollectionVersion()
+	case "voices":
+		var count int64
+		err := c.QueryRow(`SELECT count(DISTINCT id) FROM voices`).Scan(&count)
+		return strconv.FormatInt(count, 10), err
 	case "scenes":
 		if c == nil || !c.hasSceneBook {
 			return "", nil
@@ -337,7 +347,21 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 			if errors.Is(err, ErrSceneMissing) {
 				return "", nil
 			}
-			return scene.revision, err
+			if err != nil {
+				return "", err
+			}
+			membership, err := c.sceneMembershipVersion(strings.TrimPrefix(ref, ScenePrefix))
+			return scene.revision + ":" + membership, err
+		}
+		if strings.HasPrefix(ref, sceneMembershipPrefix) {
+			return c.sceneMembershipVersion(strings.TrimPrefix(ref, sceneMembershipPrefix))
+		}
+		if strings.HasPrefix(ref, VoicePrefix) {
+			voice, err := c.voice(strings.TrimPrefix(ref, VoicePrefix))
+			if errors.Is(err, sql.ErrNoRows) {
+				return "", nil
+			}
+			return voice.VoiceRevision, err
 		}
 		if strings.HasPrefix(ref, "change_") {
 			details, err := c.changeDetails(ref, now)
@@ -351,6 +375,20 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 		}
 		return "", fmt.Errorf("unknown saved change dependency %q", ref)
 	}
+}
+
+func (c *catalogTx) sceneMembershipVersion(id string) (string, error) {
+	if c == nil || !c.hasSceneBook {
+		return "", nil
+	}
+	var version string
+	err := c.QueryRow(`SELECT COALESCE((SELECT revision FROM scene_membership
+		WHERE scene_id = ? ORDER BY position DESC LIMIT 1), 'active')
+		FROM scene_book WHERE id = ?`, id, id).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return version, err
 }
 
 func (c *catalogTx) titleVersion() (string, error) {

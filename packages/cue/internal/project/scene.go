@@ -47,13 +47,14 @@ type SceneSummary struct {
 }
 
 type SceneScript struct {
-	Title    string `json:"title"`
-	Beat     string `json:"beat"`
-	Notes    string `json:"notes"`
-	Location string `json:"location"`
-	Exterior *bool  `json:"exterior,omitempty"`
-	Cues     []Cue  `json:"cues,omitempty"`
-	Turns    []Turn `json:"turns,omitempty"`
+	SourceRevision string `json:"source_revision,omitempty"`
+	Title          string `json:"title"`
+	Beat           string `json:"beat"`
+	Notes          string `json:"notes"`
+	Location       string `json:"location"`
+	Exterior       *bool  `json:"exterior,omitempty"`
+	Cues           []Cue  `json:"cues,omitempty"`
+	Turns          []Turn `json:"turns,omitempty"`
 }
 
 type Cue struct {

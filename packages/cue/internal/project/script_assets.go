@@ -11,77 +11,152 @@ import (
 )
 
 type stagedSource struct {
-	Ref  string `json:"ref"`
-	Text string `json:"text"`
+	Ref      string `json:"ref"`
+	Text     string `json:"text"`
+	Revision string `json:"revision"`
+	New      bool   `json:"new,omitempty"`
+}
+
+const sourceRevisionSchema = `CREATE TABLE IF NOT EXISTS source_revisions (
+	position INTEGER PRIMARY KEY,
+	source_id TEXT NOT NULL REFERENCES sources(id),
+	revision TEXT NOT NULL,
+	body BLOB NOT NULL,
+	UNIQUE (source_id, revision)
+) STRICT`
+
+func validateSourceText(ref, text string) error {
+	if text == "" {
+		return sceneProblem(ErrSourceEmpty, ref, "supply nonempty text")
+	}
+	if !utf8.ValidString(text) {
+		return sceneProblem(ErrSourceEncoding, ref, "source text must be UTF-8")
+	}
+	return nil
 }
 
 func (r *ChangeRun) AddSource(id, text string) (string, error) {
 	if !catalogID.MatchString(id) {
 		return "", sceneProblem(ErrSourceID, id, "use a letter or digit followed by letters, digits, underscores or hyphens")
 	}
-	if text == "" {
-		return "", sceneProblem(ErrSourceEmpty, id, "supply nonempty text")
-	}
-	if !utf8.ValidString(text) {
-		return "", sceneProblem(ErrSourceEncoding, id, "source text must be UTF-8")
-	}
-
 	ref := sourcePrefix + id
-	// Compare existing bytes before staging. There is no change for an exact retry.
-	existing, err := r.sourceText(ref, false, int64(len(text)))
+	if err := validateSourceText(ref, text); err != nil {
+		return "", err
+	}
+	revision, err := r.SourceRevision(ref, false)
 	switch {
 	case errors.Is(err, ErrSourceMissing):
-		r.sources = append(r.sources, stagedSource{Ref: ref, Text: text})
-	case errors.Is(err, ErrSourceSize), err == nil && existing != text:
-		return "", sceneProblem(ErrSourceConflict, ref, "the existing source has different text")
+		r.stageSource(ref, text, true)
 	case err != nil:
 		return "", err
+	default:
+		existing, err := r.PinnedSourceText(ref, revision, int64(len(text)))
+		if errors.Is(err, ErrSourceSize) || err == nil && existing != text {
+			return "", sceneProblem(ErrSourceConflict, ref, "the existing source has different text")
+		}
+		if err != nil {
+			return "", err
+		}
 	}
 	return ref, nil
 }
 
-func (r *ChangeRun) SourceRef(id string, base bool) (string, error) {
-	id = strings.TrimPrefix(id, sourcePrefix)
-	ref := sourcePrefix + id
-	if !base && slices.ContainsFunc(r.sources, func(source stagedSource) bool { return source.Ref == ref }) {
-		return ref, nil
+func (r *ChangeRun) stageSource(ref, text string, added bool) {
+	source := stagedSource{Ref: ref, Text: text, Revision: newContentRevision(), New: added}
+	r.sourceHistory[source.Revision] = source
+	i := slices.IndexFunc(r.sources, func(s stagedSource) bool { return s.Ref == ref })
+	if i < 0 {
+		r.sources = append(r.sources, source)
+	} else {
+		r.sources[i] = source
 	}
-	if !catalogID.MatchString(id) {
+}
+
+func (r *ChangeRun) SetSourceText(ref, text string) error {
+	if err := validateSourceText(ref, text); err != nil {
+		return err
+	}
+	revision, err := r.SourceRevision(ref, false)
+	if err != nil {
+		return err
+	}
+	current, err := r.PinnedSourceText(ref, revision, int64(len(text)))
+	if err == nil && current == text {
+		return nil
+	}
+	if err != nil && !errors.Is(err, ErrSourceSize) {
+		return err
+	}
+	if committed := r.reads[ref]; committed != "" {
+		original, err := r.PinnedSourceText(ref, committed, int64(len(text)))
+		if err == nil && original == text {
+			r.sources = slices.DeleteFunc(r.sources, func(source stagedSource) bool { return source.Ref == ref })
+			return nil
+		}
+		if err != nil && !errors.Is(err, ErrSourceSize) {
+			return err
+		}
+	}
+	r.stageSource(ref, text, r.reads[ref] == "")
+	return nil
+}
+
+func (r *ChangeRun) SourceRef(id string, base bool) (string, error) {
+	ref := sourcePrefix + strings.TrimPrefix(id, sourcePrefix)
+	_, err := r.SourceRevision(ref, base)
+	return ref, err
+}
+
+func (r *ChangeRun) SourceRevision(ref string, base bool) (string, error) {
+	if !base {
+		for _, source := range r.sources {
+			if source.Ref == ref {
+				return source.Revision, nil
+			}
+		}
+	}
+	if !catalogID.MatchString(strings.TrimPrefix(ref, sourcePrefix)) {
 		return "", sceneProblem(ErrSourceMissing, ref, "use a source ID from project.sources")
 	}
 	if err := r.observe(ref); err != nil {
 		return "", err
 	}
-	if r.reads[ref] == "" {
-		return "", sceneProblem(ErrSourceMissing, ref, "use a source ID from project.sources")
+	if revision := r.reads[ref]; revision != "" {
+		return revision, nil
 	}
-	return ref, nil
+	return "", sceneProblem(ErrSourceMissing, ref, "use a source ID from project.sources")
 }
 
 func (r *ChangeRun) SourceText(ref string, base bool, maxBytes int64) (string, error) {
-	if _, err := r.SourceRef(ref, base); err != nil {
+	revision, err := r.SourceRevision(ref, base)
+	if err != nil {
 		return "", err
 	}
-	return r.sourceText(ref, base, maxBytes)
+	return r.PinnedSourceText(ref, revision, maxBytes)
 }
 
-func (r *ChangeRun) sourceText(ref string, base bool, maxBytes int64) (string, error) {
-	if !base {
-		for _, source := range r.sources {
-			if source.Ref == ref {
-				if int64(len(source.Text)) > maxBytes {
-					return "", ErrSourceSize
-				}
-				return source.Text, nil
-			}
+func (r *ChangeRun) PinnedSourceText(ref, revision string, maxBytes int64) (string, error) {
+	if source, exists := r.sourceHistory[revision]; exists && source.Ref == ref {
+		if int64(len(source.Text)) > maxBytes {
+			return "", ErrSourceSize
 		}
+		return source.Text, nil
 	}
+	return r.base.tx.sourceRevisionText(ref, revision, maxBytes)
+}
+
+func (c *catalogTx) sourceRevisionText(ref, revision string, maxBytes int64) (string, error) {
 	var size int64
 	var text []byte
-	err := r.base.tx.QueryRow(`SELECT length(body), CASE WHEN length(body) <= ? THEN body END
-		FROM sources WHERE id = ?`, maxBytes, strings.TrimPrefix(ref, sourcePrefix)).Scan(&size, &text)
+	id := strings.TrimPrefix(ref, sourcePrefix)
+	query := `SELECT length(body), CASE WHEN length(body) <= ? THEN body END FROM sources WHERE id = ? AND revision = ?`
+	err := c.QueryRow(query, maxBytes, id, revision).Scan(&size, &text)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrSourceMissing
+		query = `SELECT length(body), CASE WHEN length(body) <= ? THEN body END FROM source_revisions WHERE source_id = ? AND revision = ?`
+		err = c.QueryRow(query, maxBytes, id, revision).Scan(&size, &text)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", sceneProblem(ErrSourceMissing, ref, "no text for this source revision")
 	}
 	if err != nil {
 		return "", err
@@ -90,6 +165,22 @@ func (r *ChangeRun) sourceText(ref string, base bool, maxBytes int64) (string, e
 		return "", ErrSourceSize
 	}
 	return string(text), nil
+}
+
+func (c *catalogTx) originalSourceRevision(ref string) (string, error) {
+	var table bool
+	if err := c.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'source_revisions')`).Scan(&table); err != nil {
+		return "", err
+	}
+	if table {
+		var revision string
+		err := c.QueryRow(`SELECT revision FROM source_revisions WHERE source_id = ? ORDER BY position LIMIT 1`,
+			strings.TrimPrefix(ref, sourcePrefix)).Scan(&revision)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return revision, err
+		}
+	}
+	return c.scriptAssetVersion(ref)
 }
 
 func (r *ChangeRun) SourceRefs(base, observe bool, add func(string) error) error {
@@ -117,8 +208,10 @@ func (r *ChangeRun) SourceRefs(base, observe bool, add func(string) error) error
 	}
 	if !base {
 		for _, source := range r.sources {
-			if err := add(source.Ref); err != nil {
-				return err
+			if source.New {
+				if err := add(source.Ref); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -198,12 +291,23 @@ func (r *ChangeRun) ReadProgram(ref string, maxBytes int64) (text, digest string
 func (r *ChangeRun) captureEdits() savedEdits {
 	edits := r.work.savedEdits()
 	edits.Sources = slices.Clone(r.sources)
+	current := make(map[string]bool, len(r.sources))
+	for _, source := range r.sources {
+		current[source.Revision] = true
+	}
+	for _, id := range slices.Sorted(maps.Keys(edits.Scenes)) {
+		revision := edits.Scenes[id].SourceRevision
+		if source, staged := r.sourceHistory[revision]; staged && !current[revision] {
+			edits.SourceHistory = append(edits.SourceHistory, source)
+			current[revision] = true
+		}
+	}
 	edits.Programs = maps.Clone(r.programs)
 	return edits
 }
 
 func (e savedEdits) empty() bool {
-	return !e.intakeChanged() && len(e.Sources) == 0 && len(e.Programs) == 0
+	return !e.intakeChanged() && !e.authoringChanged() && len(e.Sources) == 0 && len(e.SourceHistory) == 0 && len(e.Programs) == 0
 }
 
 func (e savedEdits) intakeChanged() bool {
@@ -215,7 +319,8 @@ func (e savedEdits) equal(other savedEdits) bool {
 	return pointerEqual(e.Title, other.Title) && pointerEqual(e.BriefText, other.BriefText) &&
 		maps.Equal(e.BriefAnswers, other.BriefAnswers) && e.Strategy == other.Strategy &&
 		slices.EqualFunc(e.Strategies, other.Strategies, func(a, b Strategy) bool { return a.equal(b) }) &&
-		slices.Equal(e.Sources, other.Sources) && maps.Equal(e.Programs, other.Programs)
+		slices.Equal(e.Sources, other.Sources) && slices.Equal(e.SourceHistory, other.SourceHistory) &&
+		maps.Equal(e.Programs, other.Programs) && e.equalAuthoring(other)
 }
 
 func pointerEqual(a, b *string) bool {
@@ -239,14 +344,36 @@ func (e savedEdits) refs() []string {
 	for _, source := range e.Sources {
 		refs = append(refs, source.Ref)
 	}
+	refs = append(refs, e.authoringRefs()...)
 	return append(refs, slices.Sorted(maps.Keys(e.Programs))...)
 }
 
 func (e savedEdits) writeAssets(tx *catalogTx, revision string) error {
+	if len(e.Sources)+len(e.SourceHistory) != 0 {
+		if _, err := tx.Exec(sourceRevisionSchema); err != nil {
+			return err
+		}
+	}
 	for _, source := range e.Sources {
 		id := strings.TrimPrefix(source.Ref, sourcePrefix)
-		if _, err := tx.Exec(`INSERT INTO sources (id, revision, digest, body) VALUES (?, ?, ?, ?)`,
-			id, revision, RecipeDigest(source.Text), []byte(source.Text)); err != nil {
+		// Retain the previous current text before replacing it.
+		if _, err := tx.Exec(`INSERT INTO source_revisions (source_id, revision, body)
+			SELECT id, revision, body FROM sources WHERE id = ? ON CONFLICT DO NOTHING`, id); err != nil {
+			return err
+		}
+		version := source.Revision
+		if version == "" {
+			version = revision
+		}
+		if _, err := tx.Exec(`INSERT INTO sources (id, revision, digest, body) VALUES (?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, digest = excluded.digest, body = excluded.body`,
+			id, version, RecipeDigest(source.Text), []byte(source.Text)); err != nil {
+			return err
+		}
+	}
+	for _, source := range e.SourceHistory {
+		if _, err := tx.Exec(`INSERT INTO source_revisions (source_id, revision, body) VALUES (?, ?, ?)`,
+			strings.TrimPrefix(source.Ref, sourcePrefix), source.Revision, []byte(source.Text)); err != nil {
 			return err
 		}
 	}

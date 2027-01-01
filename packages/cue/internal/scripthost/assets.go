@@ -44,21 +44,51 @@ func (h *host) bindAssets(members map[string]script.Operation) {
 }
 
 type sourceView struct {
-	ref, revision string
-	base          bool
+	run         *project.ChangeRun
+	ref, pinned string
+	base        bool
+}
+
+func (s sourceView) revision() (string, error) {
+	if s.pinned != "" {
+		return s.pinned, nil
+	}
+	return s.run.SourceRevision(s.ref, s.base)
 }
 
 func (s sourceView) result() (any, error) {
-	return map[string]any{"ref": s.ref, "revision": s.revision}, nil
+	revision, err := s.revision()
+	return map[string]any{"ref": s.ref, "revision": revision}, err
 }
 
 func (h *host) sourceObject(ref string, base bool) *script.Object {
-	return &script.Object{Type: "source", Key: ref, Data: sourceView{ref, h.id.Revision, base}}
+	return &script.Object{Type: "source", Key: ref, Data: sourceView{run: h.changeRun, ref: ref, base: base}}
+}
+
+func (h *host) citedSourceObject(ref, revision string) *script.Object {
+	return &script.Object{Type: "source", Key: ref + "@" + revision, Data: sourceView{run: h.changeRun, ref: ref, pinned: revision}}
+}
+
+func (h *host) sourceMembers() map[string]script.Operation {
+	return map[string]script.Operation{
+		"text": document(memberProperty(h.sourceText), "source.text", "Read a source's exact text.", "string", unitless,
+			sourceExample+"\nreport(story.text)"),
+		"revision": document(memberProperty(func(call *script.Call) (any, error) {
+			return call.Receiver.Data.(sourceView).revision()
+		}), "source.revision", "Read the current or cited source revision.", "string", unitless, sourceExample+"\nreport(story.revision)"),
+		"set_text": document(stringMethod("text", true, h.setSourceText), "source.set_text(text)",
+			"Stage a new revision of the working source's exact text.", "None", unitless,
+			sourceExample+"\nstory.set_text(\"The lantern lit again.\")", "SOURCE_EMPTY", "SOURCE_ENCODING"),
+	}
 }
 
 func (h *host) sourceText(call *script.Call) (any, error) {
 	source := call.Receiver.Data.(sourceView)
-	text, err := h.changeRun.SourceText(source.ref, source.base, h.limits.MemoryBytes/3)
+	revision, err := source.revision()
+	if err != nil {
+		return nil, err
+	}
+	text, err := source.run.PinnedSourceText(source.ref, revision, h.limits.MemoryBytes/3)
 	if errors.Is(err, project.ErrSourceSize) {
 		return nil, script.MemoryLimit
 	}
@@ -69,6 +99,18 @@ func (h *host) sourceText(call *script.Call) (any, error) {
 		return nil, err
 	}
 	return text, nil
+}
+
+func (h *host) setSourceText(call *script.Call) (any, error) {
+	source := call.Receiver.Data.(sourceView)
+	if source.base || source.pinned != "" {
+		return nil, fmt.Errorf("use project.source(id) to edit the current revision")
+	}
+	text := call.Arguments["text"].(string)
+	if _, err := call.ReserveMemory(int64(len(text)) + 128); err != nil {
+		return nil, err
+	}
+	return nil, source.run.SetSourceText(source.ref, text)
 }
 
 func (h *host) addSource(call *script.Call) (any, error) {

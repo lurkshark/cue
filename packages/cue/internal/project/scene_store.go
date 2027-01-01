@@ -68,6 +68,23 @@ func (c *catalogTx) appendScene(id, revision, source string, draft bool, script 
 	return c.saveSceneDocument(id, revision, source, draft, script)
 }
 
+func (c *catalogTx) moveNewSceneAfter(id, after string) error {
+	var position int64
+	if err := c.QueryRow(`SELECT position FROM scene_book WHERE id = ?`, after).Scan(&position); err != nil {
+		return err
+	}
+	// Keep one order. Move positions through unused negative values to avoid
+	// conflicts with the primary key while opening an insertion slot.
+	if _, err := c.Exec(`UPDATE scene_book SET position = -position WHERE position > ?`, position); err != nil {
+		return err
+	}
+	if _, err := c.Exec(`UPDATE scene_book SET position = 1 - position WHERE position < 0 AND id != ?`, id); err != nil {
+		return err
+	}
+	_, err := c.Exec(`UPDATE scene_book SET position = ? WHERE id = ?`, position+1, id)
+	return err
+}
+
 func (c *catalogTx) saveSceneDocument(id, revision, source string, draft bool, script *string) error {
 	_, err := c.Exec(`INSERT INTO scene_documents (scene_id, revision, source_id, draft, script)
 		VALUES (?, ?, NULLIF(?, ''), ?, ?)`, id, revision, strings.TrimPrefix(source, sourcePrefix), draft, script)

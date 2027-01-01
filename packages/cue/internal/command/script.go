@@ -157,6 +157,7 @@ func hostLimits(getenv func(string) string) (scripthost.Limits, *diagnostic) {
 func scriptDiagnostic(err error) *diagnostic {
 	var failure *script.Error
 	var domain *project.SceneProblem
+	var screenplay *project.ScreenplayError
 	var input *scripthost.InputError
 	var stale *project.StaleChange
 	var limit scripthost.Limit
@@ -235,6 +236,32 @@ func scriptDiagnostic(err error) *diagnostic {
 		result = problem("INVALID_STRATEGY", err.Error(), hint)
 	case errors.Is(err, project.ErrStrategyConflict):
 		result = problem("STRATEGY_EXISTS", err.Error(), "Use a new versioned ID for a different definition.")
+	case errors.As(err, &screenplay):
+		result = problem("INVALID_SCRIPT", screenplay.Error(), "Correct the indicated screenplay lines and run the script again.")
+	case errors.Is(err, project.ErrSceneMissing):
+		result = objectLookupProblem("SCENE_NOT_FOUND", err, "Use project.scenes to find active scenes.")
+	case errors.Is(err, project.ErrVoiceMissing):
+		result = objectLookupProblem("VOICE_NOT_FOUND", err, "Use project.voices to find the available voices.")
+	case errors.Is(err, project.ErrCueMissing):
+		result = objectLookupProblem("CUE_NOT_FOUND", err, "Use scene.script to find the available cues.")
+	case errors.Is(err, project.ErrSceneID):
+		result = problem("SCENE_ID", err.Error(), "Use a bare scene ID.")
+	case errors.Is(err, project.ErrSceneConflict):
+		result = problem("SCENE_EXISTS", err.Error(), "Choose an unused scene ID.")
+	case errors.Is(err, project.ErrSceneRetired):
+		result = problem("SCENE_RETIRED", err.Error(), "Restore the scene before editing it.")
+	case errors.Is(err, project.ErrSceneActive):
+		result = problem("SCENE_ACTIVE", err.Error(), "Only retired scenes can be restored.")
+	case errors.Is(err, project.ErrSceneReason):
+		result = problem("SCENE_REASON", err.Error(), "Supply a nonblank membership reason.")
+	case errors.Is(err, project.ErrVoiceConflict):
+		result = problem("VOICE_EXISTS", err.Error(), "Choose an unused voice ID.")
+	case errors.Is(err, project.ErrVoiceID):
+		result = problem("VOICE_ID", err.Error(), "Use a bare voice ID.")
+	case errors.Is(err, project.ErrInvalidVoice):
+		result = problem("INVALID_VOICE", err.Error(), "Supply a nonblank UTF-8 name and direction.")
+	case errors.Is(err, project.ErrInvalidScene):
+		result = problem("INVALID_SCENE", err.Error(), "Check the indicated scene or cue field.")
 	case errors.Is(err, project.ErrRecordingJob):
 		result = problem("INVALID_RECORDING_JOB", err.Error(), "Correct the cue or choose a compatible strategy.")
 	case errors.Is(err, project.ErrRunAuthority):
@@ -259,6 +286,14 @@ func scriptDiagnostic(err error) *diagnostic {
 		}
 	}
 	return result
+}
+
+func objectLookupProblem(code string, err error, hint string) *diagnostic {
+	var suggestions interface{ Suggestions() []string }
+	if errors.As(err, &suggestions) && len(suggestions.Suggestions()) > 0 {
+		hint = "Did you mean " + strings.Join(suggestions.Suggestions(), ", ") + "? " + hint
+	}
+	return problem(code, err.Error(), hint)
 }
 
 func limitDiagnostic(name string) *diagnostic {

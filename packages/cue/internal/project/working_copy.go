@@ -31,6 +31,7 @@ func (w *WorkingCopy) snapshot() *WorkingCopy {
 	edits.references = slices.Clone(edits.references)
 	edits.membership = maps.Clone(edits.membership)
 	edits.newScenes = slices.Clone(edits.newScenes)
+	edits.sceneAfter = maps.Clone(edits.sceneAfter)
 	edits.newVoices = slices.Clone(edits.newVoices)
 	edits.briefAnswers = maps.Clone(edits.briefAnswers)
 	edits.strategies = slices.Clone(edits.strategies)
@@ -54,6 +55,7 @@ type workingEdits struct {
 	voices         map[string]Voice
 	membership     map[string]SceneEvent
 	newScenes      []string
+	sceneAfter     map[string]string
 	newVoices      []string
 	bible          *string
 	briefAnswers   map[string]string
@@ -73,6 +75,7 @@ func (v *Inspection) WorkingCopy() *WorkingCopy {
 	view := *v
 	view.edits = &workingEdits{
 		scenes:         make(map[string]InspectionScene),
+		sceneAfter:     make(map[string]string),
 		voices:         make(map[string]Voice),
 		membership:     make(map[string]SceneEvent),
 		performance:    make(map[string]stagedPerformance),
@@ -120,28 +123,7 @@ func (w *WorkingCopy) SetLineText(sceneID, cueID, text string) error {
 }
 
 func (w *WorkingCopy) SetVoiceDirection(id, direction string) error {
-	voice, err := w.Voice(id)
-	if err != nil {
-		return err
-	}
-	if err := validateDirection(voice, direction); err != nil {
-		return err
-	}
-	if voice.Direction == direction {
-		return nil
-	}
-	original, err := w.base.Voice(id)
-	if err != nil && !errors.Is(err, ErrVoiceMissing) {
-		return err
-	}
-	if err == nil && original.Direction == direction {
-		delete(w.edits.voices, id)
-		w.approval = nil
-	} else {
-		voice.Direction = direction
-		w.stageVoice(id, voice, false)
-	}
-	return nil
+	return w.setVoiceField(id, "direction", direction)
 }
 
 func (w *WorkingCopy) stageVoice(id string, voice Voice, added bool) {

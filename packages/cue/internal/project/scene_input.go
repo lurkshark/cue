@@ -58,7 +58,7 @@ func (doc sceneInput) validateWithVoices(c *catalogTx, ref string, imported bool
 
 	cueIDs := make(map[string]bool, len(doc.Cues))
 	spoken := make(map[string]bool)
-	voices := make(map[string]bool)
+	voices := make(map[string]Voice)
 	for _, cue := range doc.Cues {
 		if cueIDs[cue.ID] {
 			return sceneProblem(ErrInvalidScene, cue.ID, "duplicate cue ID")
@@ -69,11 +69,16 @@ func (doc sceneInput) validateWithVoices(c *catalogTx, ref string, imported bool
 		}
 		if cue.Kind == "dialogue" {
 			spoken[cue.ID] = true
-			if _, added := staged[cue.Voice]; !added && cue.Voice != "" && !voices[cue.Voice] {
-				if _, err := c.sceneVoice(cue.Voice); err != nil {
-					return err
+			if _, known := voices[cue.Voice]; !known && cue.Voice != "" {
+				voice, staged := staged[cue.Voice]
+				if !staged {
+					var err error
+					voice, err = c.sceneVoice(cue.Voice)
+					if err != nil {
+						return err
+					}
 				}
-				voices[cue.Voice] = true
+				voices[cue.Voice] = voice
 			}
 		}
 	}
@@ -83,9 +88,6 @@ func (doc sceneInput) validateWithVoices(c *catalogTx, ref string, imported bool
 		if !spoken[turn.Cue] || turns[turn.Cue] {
 			return sceneProblem(ErrInvalidScene, turn.Cue, "each turn must refer to a different dialogue cue")
 		}
-		if !doc.Draft && strings.TrimSpace(turn.Delivery) == "" {
-			return sceneProblem(ErrInvalidScene, turn.Cue, "the dialogue cue needs delivery direction")
-		}
 		turns[turn.Cue] = true
 	}
 	if doc.Draft {
@@ -94,9 +96,10 @@ func (doc sceneInput) validateWithVoices(c *catalogTx, ref string, imported bool
 	if len(spoken) == 0 {
 		return sceneProblem(ErrInvalidScene, ref, "a ready scene needs at least one dialogue cue")
 	}
+	deliveries := doc.deliveries()
 	for _, cue := range doc.Cues {
-		if cue.Kind == "dialogue" && !turns[cue.ID] {
-			return sceneProblem(ErrInvalidScene, cue.ID, "add a turn with delivery direction for this dialogue cue")
+		if cue.Kind == "dialogue" && strings.TrimSpace(deliveries[cue.ID]) == "" && strings.TrimSpace(voices[cue.Voice].Direction) == "" {
+			return sceneProblem(ErrInvalidScene, cue.ID, "supply direction on the line or its voice")
 		}
 	}
 	return nil

@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: impl
+phase: applied
 run: 20270101T000856-5c08f5b181c42c14edb0d66d
 ---
 
@@ -92,6 +92,9 @@ Applying a saved change that read or edited the current version of a source MUST
 
 ## Decisions
 
+- In screenplay output, sound descriptions with no ending punctuation are displayed as sentences. Setting the generated screenplay back on the same cue preserves the original description, including its exact punctuation.
+- Cue IDs assigned by the screenplay parser use the next available `cue-N` in that scene. The parser reserves the IDs already in the scene and any explicit IDs in the replacement text.
+
 ## Notes
 
 - Offline fail-first on `467c8a6` compiled the eval binary and reported 21 failing top-level CLI cases, with a failure for every ID from CUE-422 through CUE-438. The targeted command was `CGO_ENABLED=0 go test -json ./packages/cue/evals -run '^Test_CUE_(42[2-9]|43[0-8]|388_SceneLoop|393_OtherScene|401_DefaultScene|405_SceneAndScene|420_StrategyChange)' -count=1` with `OPENROUTER_API_KEY` and `FAL_KEY` unset.
@@ -110,12 +113,15 @@ Applying a saved change that read or edited the current version of a source MUST
 - CUE-429 reads both voice names and directions and the scene citation in new processes. CUE-435 now exercises a committed edit to another source through `set_text`. The source tests check that exact text from three revisions survives restarts, that scene citations retain their history through retirement and restoration, and that stale applies name the current source they used.
 - Public voice creation requires a direction. The readiness eval checks both inherited and local direction through public authoring.
 - The existing Go facade exposes the CLI used by these evals. The disposable `packages/cue/internal/scripthost` and `packages/cue/internal/command` trees can supply authoring bindings, help and diagnostics. Source history, scene and voice storage, playback order, impact, script parsing and stale checks can live in `packages/cue/internal/project`.
+- The offline targeted eval run passed 26 top-level cases, including all five earlier evals gated on scene authoring. The six evals gated on later changes still skipped.
+
 ## Provenance
 
 - evals 2027-01-01T00:15:26.911455519Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=296 failing=33 passing=245
 - audit 2027-01-01T00:16:05.847259688Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2027-01-01T00:17:49.148092939Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=296 failing=33 passing=245
 - audit 2027-01-01T00:18:12.366633226Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T00:31:21.40091529Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=330 failing=0 passing=317
 
 ## Audit
 

@@ -1,0 +1,174 @@
+package project
+
+import (
+	"errors"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+)
+
+func (e savedEdits) authoringChanged() bool {
+	return len(e.Scenes)+len(e.Membership)+len(e.Voices) != 0
+}
+
+func (e savedEdits) equalAuthoring(other savedEdits) bool {
+	return maps.EqualFunc(e.Scenes, other.Scenes, func(a, b InspectionScene) bool { return reflect.DeepEqual(a, b) }) &&
+		slices.Equal(e.NewScenes, other.NewScenes) && maps.Equal(e.SceneAfter, other.SceneAfter) &&
+		maps.Equal(e.Membership, other.Membership) && maps.Equal(e.Voices, other.Voices) &&
+		slices.Equal(e.NewVoices, other.NewVoices)
+}
+
+func (e savedEdits) authoringRefs() []string {
+	refs := make(map[string]bool)
+	for id := range e.Scenes {
+		refs[ScenePrefix+id] = true
+	}
+	for id := range e.Membership {
+		refs[ScenePrefix+id] = true
+	}
+	for id := range e.Voices {
+		refs[VoicePrefix+id] = true
+	}
+	return slices.Sorted(maps.Keys(refs))
+}
+
+func (r *ChangeRun) authoringImpact() (ImpactSummary, error) {
+	summary := EmptyImpact()
+	fields, affected := make(map[string]bool), make(map[string]bool)
+	w := r.work
+	if w.Title != w.base.Title {
+		fields["title"] = true
+	}
+	for key := range w.edits.briefAnswers {
+		fields[key] = true
+	}
+	if w.edits.bible != nil {
+		fields["bible"] = true
+	}
+	if w.edits.strategy != "" {
+		fields["strategy"] = true
+	}
+	if len(w.edits.strategies) != 0 {
+		fields["strategies"] = true
+	}
+	for _, source := range r.sources {
+		fields["text"] = true
+		if source.New {
+			fields["sources"] = true
+		}
+	}
+	if len(r.programs) != 0 {
+		for ref := range r.programs {
+			if strings.HasPrefix(ref, RecipeLibraryPrefix) {
+				fields["libraries"] = true
+			} else {
+				fields["recipes"] = true
+			}
+		}
+	}
+	for id, scene := range w.edits.scenes {
+		original, err := w.base.Scene(id)
+		if errors.Is(err, ErrSceneMissing) {
+			fields["scenes"] = true
+		} else if err != nil {
+			return summary, err
+		}
+		affected[scene.Ref] = true
+		addSceneFields(fields, original.Scene, scene.Scene)
+	}
+	for id := range w.edits.membership {
+		fields["membership"] = true
+		affected[ScenePrefix+id] = true
+	}
+	for id, voice := range w.edits.voices {
+		original, err := w.base.Voice(id)
+		if errors.Is(err, ErrVoiceMissing) {
+			fields["voices"] = true
+		} else if err != nil {
+			return summary, err
+		}
+		if original.Name != voice.Name {
+			fields["name"] = true
+		}
+		if original.Direction != voice.Direction {
+			fields["direction"] = true
+		}
+		if original.Character != voice.Character {
+			fields["character"] = true
+		}
+		if original.FishID != voice.FishID {
+			fields["provider_voice"] = true
+		}
+	}
+	if len(w.edits.voices) != 0 || w.edits.strategy != "" {
+		scenes, err := w.Scenes()
+		if err != nil {
+			return summary, err
+		}
+		for _, scene := range scenes {
+			if w.edits.strategy != "" || slices.ContainsFunc(scene.Cues, func(cue Cue) bool {
+				_, changed := w.edits.voices[cue.Voice]
+				return cue.Kind == "dialogue" && changed
+			}) {
+				affected[scene.Ref] = true
+			}
+		}
+	}
+	summary.ChangedFields = append(summary.ChangedFields, slices.Sorted(maps.Keys(fields))...)
+	// Scene references are stable even when their playback position changes.
+	summary.AffectedScenes = append(summary.AffectedScenes, slices.Sorted(maps.Keys(affected))...)
+	return summary, nil
+}
+
+func addSceneFields(fields map[string]bool, original, scene Scene) {
+	if original.Title != scene.Title {
+		fields["title"] = true
+	}
+	if original.Beat != scene.Beat {
+		fields["beat"] = true
+	}
+	if original.Source != scene.Source || original.SourceRevision != scene.SourceRevision {
+		fields["source"] = true
+	}
+	if original.Location != scene.Location || !reflect.DeepEqual(original.Exterior, scene.Exterior) {
+		fields["location"] = true
+	}
+	if original.Notes != scene.Notes {
+		fields["notes"] = true
+	}
+	old := make(map[string]Cue, len(original.Cues))
+	for _, cue := range original.Cues {
+		old[cue.ID] = cue
+	}
+	for i, cue := range scene.Cues {
+		prior, exists := old[cue.ID]
+		if !exists || i >= len(original.Cues) || original.Cues[i].ID != cue.ID || prior.Kind != cue.Kind {
+			fields["cues"] = true
+		}
+		if prior.Voice != cue.Voice {
+			fields["voice"] = true
+		}
+		if prior.Text != cue.Text {
+			fields["text"] = true
+		}
+		if prior.Description != cue.Description {
+			fields["description"] = true
+		}
+		if prior.Sound != cue.Sound {
+			fields["name"] = true
+		}
+		if prior.DurationMS != cue.DurationMS {
+			fields["duration_ms"] = true
+		}
+		if !reflect.DeepEqual(prior.StartMS, cue.StartMS) {
+			fields["at_ms"] = true
+		}
+	}
+	if len(original.Cues) != len(scene.Cues) {
+		fields["cues"] = true
+	}
+	if !maps.Equal(original.deliveries(), scene.deliveries()) {
+		fields["direction"] = true
+	}
+}
