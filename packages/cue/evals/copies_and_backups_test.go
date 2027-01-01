@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -171,6 +172,24 @@ func Test_CUE_653_CopyLeavesPriorSpendingAndPendingChangesWithOriginal(t *testin
 			t.Errorf("copy result must say unsettled %s stays with the original: %s", subject, result.body)
 		}
 	}
+	left := successJSON[struct {
+		LeftWithOriginal struct {
+			Orders  []string `json:"orders"`
+			Parts   []string `json:"parts"`
+			Changes []string `json:"changes"`
+		} `json:"left_with_original"`
+	}](t, result).LeftWithOriginal
+	for _, order := range []string{f.held.ID, f.open.ID} {
+		if !slices.Contains(left.Orders, order) {
+			t.Errorf("the result must list order %q as left with the original: %s", order, result.body)
+		}
+	}
+	if part := f.held.Parts[0].reference(); part == "" || !slices.Contains(left.Parts, part) {
+		t.Errorf("the result must list unsettled part %q as left with the original: %s", part, result.body)
+	}
+	if !slices.Contains(left.Changes, f.pending.ID) {
+		t.Errorf("the result must list unapplied change %q as left with the original: %s", f.pending.ID, result.body)
+	}
 	assertOrderBudget(t, readOrderBudget(t, target, previewTime), 0, 0, 0, 0, 0)
 	for _, order := range []orderEstimate{f.open, f.held} {
 		scriptFailure(t, submitAt(t, target, order, previewTime, rejectSubmitTraffic(t)), "ORDER_NOT_FOUND")
@@ -268,7 +287,7 @@ func Test_CUE_660_BackupRefusesExistingDestinationAndDamagedOriginal(t *testing.
 	if !hasGuidance(failure.body, regexp.MustCompile(`\btake:keeper\b`)) {
 		t.Errorf("backup failure must identify the damaged recording: %s", failure.body)
 	}
-	assertNoProject(t, "--project", target, "next")
+	assertNoBackupPublished(t, parent, target)
 }
 
 func Test_CUE_660_KilledBackupNeverPublishesAnOpenableProject(t *testing.T) {
@@ -318,13 +337,18 @@ func Test_CUE_660_KilledBackupNeverPublishesAnOpenableProject(t *testing.T) {
 		case <-ticker.C:
 		}
 	}
+	assertNoBackupPublished(t, parent, target)
+}
+
+func assertNoBackupPublished(t *testing.T, parent, target string) {
+	t.Helper()
 	assertNoProject(t, "--project", target, "next")
 	entries, err := os.ReadDir(parent)
 	requireOK(t, err)
 	for _, entry := range entries {
 		path := filepath.Join(parent, entry.Name())
 		if entry.IsDir() && runCommand(t, "--project", path, "next").status == 0 {
-			t.Errorf("killed backup left an openable project at %s", path)
+			t.Errorf("incomplete backup left an openable project at %s", path)
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -58,9 +59,34 @@ func fileSize(t *testing.T, path string) int64 {
 	return info.Size()
 }
 
+func projectDataBytes(t *testing.T, root string) int64 {
+	t.Helper()
+	var files []fs.FileInfo
+	var total int64
+	requireOK(t, filepath.WalkDir(filepath.Join(root, ".cue"), func(_ string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.Type().IsRegular() {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(files, func(seen fs.FileInfo) bool { return os.SameFile(seen, info) }) {
+			files = append(files, info)
+			total += info.Size()
+		}
+		return nil
+	}))
+	return total
+}
+
 func Test_CUE_654_StorageCountsHardLinksOnceAndPlaybackSeparately(t *testing.T) {
 	root, loose := performanceEditProject(t)
+	wantFirst := projectDataBytes(t, root)
 	first := readStorageUsage(t, storageAt(t, root, previewTime))
+	if *first.ProjectBytes != wantFirst {
+		t.Errorf("initial project total is %d bytes, want %d bytes on disk", *first.ProjectBytes, wantFirst)
+	}
 	path := writeScriptInput(t, filepath.Join(root, ".cue"), "notes.extra", bytes.Repeat([]byte("unclassified"), 81))
 	requireOK(t, os.Link(path, filepath.Join(root, ".cue", "notes.alias")))
 	data, err := os.ReadFile(loose)
@@ -70,7 +96,11 @@ func Test_CUE_654_StorageCountsHardLinksOnceAndPlaybackSeparately(t *testing.T) 
 	page := listenAt(t, root, previewTime, "take:keeper", "--start", "15", "--end", "37")
 	playback := playbackPath(t, page.Audio)
 	writeScriptInput(t, filepath.Dir(playback), "notes.txt", []byte("caller-owned, never returned for playback"))
+	wantNext := projectDataBytes(t, root)
 	next := readStorageUsage(t, storageAt(t, root, previewTime))
+	if *next.ProjectBytes != wantNext {
+		t.Errorf("project total with aliases is %d bytes, want %d distinct bytes on disk", *next.ProjectBytes, wantNext)
+	}
 	if got := next.Usage["other"] - first.Usage["other"]; got != fileSize(t, path) {
 		t.Errorf("one file with two names added %d other bytes, want %d", got, fileSize(t, path))
 	}
@@ -187,11 +217,14 @@ func Test_CUE_656_StorageAndVerificationAreReadOnlyAndDoNotFollowLinks(t *testin
 	}
 	externalBaseline := snapshotTree(t, outside)
 	cacheBaseline := snapshotTree(t, cacheParent)
+	assertOutsideUnread := watchOutsideStorageAccess(t, outside, external, unrelated)
 	usage := readStorageUsage(t, storageAt(t, root, previewTime))
+	assertOutsideUnread()
 	if *usage.ProjectBytes > *initial.ProjectBytes || usage.Usage["other"] != initial.Usage["other"] {
 		t.Errorf("storage counted bytes by following links: before %+v, after %+v", initial.Usage, usage.Usage)
 	}
 	result := storageAt(t, root, previewTime, "--verify")
+	assertOutsideUnread()
 	for _, path := range paths {
 		assertStorageProblem(t, result, root, path, "damaged", "take:keeper")
 	}
@@ -218,9 +251,16 @@ func Test_CUE_656_StorageAndVerificationAreReadOnlyAndDoNotFollowLinks(t *testin
 	requireOK(t, os.Symlink(externalPlayback, playbackDir))
 	before := snapshotTree(t, playbackRoot)
 	externalBaseline = snapshotTree(t, outside)
+	assertPlaybackUnread := watchOutsideStorageAccess(t, externalPlayback, filepath.Join(externalPlayback, filepath.Base(cached)))
 	report := readStorageUsage(t, storageAt(t, root, previewTime))
+	assertPlaybackUnread()
 	if *report.PlaybackBytes != 0 {
 		t.Errorf("storage followed a linked playback directory and counted %d bytes", *report.PlaybackBytes)
+	}
+	verification := storageAt(t, root, previewTime, "--verify")
+	assertPlaybackUnread()
+	for _, path := range paths {
+		assertStorageProblem(t, verification, root, path, "damaged", "take:keeper")
 	}
 	assertTree(t, playbackRoot, before)
 	assertTree(t, outside, externalBaseline)
@@ -337,7 +377,16 @@ func Test_CUE_657_VerificationChecksEveryStoredOriginalInMovedProduction(t *test
 	}
 
 	for _, original := range originals {
-		damageDeliveryOriginals(t, original.paths, original.status == "missing")
+		damageDeliveryOriginals(t, original.paths, false)
+	}
+	damaged := storageAt(t, root, previewTime, "--verify")
+	for _, original := range originals {
+		for _, path := range original.paths {
+			assertStorageProblem(t, damaged, root, path, "damaged", original.uses[0])
+		}
+		if original.status == "missing" {
+			damageDeliveryOriginals(t, original.paths, true)
+		}
 	}
 	result := storageAt(t, root, previewTime, "--verify")
 	for _, original := range originals {

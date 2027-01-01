@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20270101T152132-b2561177d05241758562b349
 ---
 
@@ -55,16 +55,23 @@ A backup MUST be a complete project that opens with `--project` where it is, wit
 ## Decisions
 
 - Storage verification covers the full expected inventory even after it finds damage. It distinguishes missing files from files whose bytes don't match their recorded digest.
+- Copy results list orders, unsettled provider parts, and unapplied changes under `left_with_original`, in `orders`, `parts`, and `changes` arrays of references.
 
 ## Notes
 
 A backup and its original share one identity. Only one of them should go on ordering recordings, because neither sees what the other spends. Help says so.
 
 Fail-first on the pre-implementation build. With CGO disabled and provider keys unset, `go test ./packages/cue/evals -run 'Test_CUE_(018|383|65[1-9]|660)_' -count=1 -v` built and exercised the public command boundary. Every added ID failed. The baseline rejected `init --from` with `USAGE` and had no `storage` command or help topic. The CUE-018 and CUE-383 help and unknown-command probes passed.
+
+Audit correction fail-first used the same command with CGO disabled, provider keys unset, and Go module downloads disabled. All ten added IDs still failed at the missing public command boundary, including the new in-flight backup case after its four recordings were committed. All three help and unknown-command probes for CUE-018 and CUE-383 passed.
+
+Linux evals use inotify to detect opens and reads of outside sentinel paths. The backup eval pauses the child after staging recording bytes and checks that staging is still incomplete before it changes retained recording tails. A separate unchecked-copy timing probe stopped while writing and published corrupted bytes in all 20 runs, with 65,536 to 24,555,608 of 39,936,176 recording bytes staged before mutation.
+
 ## Provenance
 
 - evals 2027-01-01T15:37:14.338376507Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1111 failing=18 passing=1093
 - audit 2027-01-01T15:38:14.453476105Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- evals 2027-01-01T15:51:23.161874979Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1112 failing=19 passing=1093
 
 ## Audit
 
