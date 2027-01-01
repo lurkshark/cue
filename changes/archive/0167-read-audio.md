@@ -1,6 +1,6 @@
 ---
 module: mix
-phase: impl
+phase: applied
 run: 20261231T235237-7b77433f6d33bc66c48957aa
 set:
     depends_on:
@@ -77,6 +77,8 @@ Writing a value MUST produce a stereo PCM16 WAV at 48 kHz with the same samples 
 
 - A saved MP3 index is reusable for the same source bytes. A stale or invalid index may be ignored and rebuilt.
 
+- When cancellation requires choosing one stereo channel and both have the same peak, listening uses the left channel.
+
 ## Notes
 
 Copy `probe.go`, `mp3.go`, `wav.go`, `reference.go` and the conversion in `audio_value.go` from `packages/cue/internal/media`. Those hold a decoded buffer. The new value holds a source and an operation list instead. PCM WAV ranges can be read directly.
@@ -86,10 +88,14 @@ Don't use the MP3 decoder's own `Seek`. It decodes only one earlier frame, which
 The public value has an immutable identity, a source-position query and a caller-owned PCM16 range buffer. Callers provide a reopenable random-access source. The implementation can replace the temporary entry points and value methods in `packages/mix/internal/playback/stub.go` and retain the declarations in `packages/mix/internal/playback/types.go`. Future edit and mix operations can extend the same value without opening project files.
 
 Targeted fail-first verification ran `CGO_ENABLED=0 go test ./packages/mix/evals -count=1 -run '^Test_MIX_'` with provider keys unset. The suite compiled and reported behavioral failures for each of MIX-001 through MIX-009 against the playback stub.
+
+Implementation verification passed the focused MIX evals and `fireweed verify --quick` with CGO disabled and provider keys unset. Additional range checks matched whole reads for active MPEG-1 and MPEG-2 files, including when a saved index was corrupted, and for WAV conversions using multiple blocks and wide filters.
+
 ## Provenance
 
 - evals 2027-01-01T00:00:23.727749792Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=43 failing=40 passing=3
 - audit 2027-01-01T00:00:46.772817163Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T00:08:29.435768329Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=43 failing=0 passing=43
 
 ## Audit
 

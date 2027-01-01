@@ -1,7 +1,8 @@
 ---
-name: mix
+depends_on:
+    - audio
 id_prefix: MIX
-depends_on: []
+name: mix
 ---
 
 # mix
@@ -10,6 +11,53 @@ Audio as a description that is decoded only where it is read: sources, cuts, tre
 
 ## Specs
 
-When naming Go eval tests, a letter immediately before a spec prefix prevents ID matching. Test_GRT_001_Name matches GRT-001; TestGRT001 does not match GRT-001.
+### MIX-001
+Opening a source MUST report its rate, channels, frames, duration rounded up to a millisecond, byte digest, and peaks for each channel and for the mono mix when asked. Extra WAV chunks and odd padding are accepted. Nearly canceled stereo is told apart from silence.
+
+### MIX-002
+Opening a missing, unsupported or truncated source, or one that ends in a partial frame, MUST fail with a recognizably different error for each, and never with partial facts. Opening reads the structure of the file and decodes no audio unless peaks are asked for. Audio that can't be decoded MUST fail when it is read, and a full check finds it anywhere in the source.
+
+### MIX-003
+When an MP3 states its encoder delay and padding, both MUST be left out, so that frame zero is the first frame given to the encoder. When it doesn't, or the values don't fit, the whole file is decoded and the trim is reported as unknown.
+
+### MIX-004
+A value MUST present every source as 48 kHz stereo. Mono goes to both channels at the same level, and 48 kHz stereo PCM16 keeps its exact samples. A sample that conversion pushes out of range takes the nearest value in range.
+
+### MIX-005
+Reading a range MUST give exactly the samples that the same range has when the whole value is read, for any source rate, format, split into ranges and order of reading.
+
+### MIX-006
+Reading a range MUST decode no more than that range plus a fixed margin of one second. Creating a value, clipping it or asking for its length decodes nothing.
+
+### MIX-007
+If the source's bytes no longer have the digest that the value was made from, reading MUST fail with an error that names the source and never returns other audio.
+
+### MIX-008
+Before decoding, the package MUST tell the caller how many frames it needs. If the caller refuses, the read fails with the caller's error. Memory held for reading stays below 64 MiB however long the source is.
+
+### MIX-009
+Writing a value MUST produce a stereo PCM16 WAV at 48 kHz with the same samples for the same recipe on every run. A mono 16 kHz form for listening uses the stronger channel, and says so, where the mix would cancel.
 
 ## Decisions
+
+- read-audio: An MP3 can't be entered at any point without earlier frames. The package keeps an index of frame positions so that a late range doesn't decode the start of the file. The caller can store the index and pass it back.
+
+- read-audio: A mono MP3 counts as one source channel, even when the decoder expands it to two.
+
+- read-audio: Peaks are linear amplitudes relative to full scale, with PCM16 samples scaled by 32768. The stereo downmix peak is taken after averaging each frame's signed samples with equal weights.
+
+- read-audio: A WAV with fewer PCM bytes than it declares is truncated. A complete data chunk that ends mid-frame is a separate failure, a partial final frame.
+
+- read-audio: Recognize WAV and MP3 by content, never by file extension. Refuse an MP3 stream that changes sample rate or channel count.
+
+- read-audio: Mono playback averages the two channels. If the average is within half a PCM16 sample of silence while the stereo signal is active, play the channel with the stronger peak in that range instead.
+
+- read-audio: Clip bounds are relative to the audio being clipped. A source length that falls between working frames rounds up.
+
+- read-audio: Decode budgets count native source frames, including any decoded margin. A refused decode or a changed source leaves the caller's range buffer untouched.
+
+- read-audio: An origin uses the native presentation clock after valid MP3 trim. At a fractional position it gives the source frame at or immediately before the corresponding working-frame timestamp. MP3 trim facts report the declared encoder delay and padding.
+
+- read-audio: A saved MP3 index is reusable for the same source bytes. A stale or invalid index may be ignored and rebuilt.
+
+- read-audio: When cancellation requires choosing one stereo channel and both have the same peak, listening uses the left channel.
