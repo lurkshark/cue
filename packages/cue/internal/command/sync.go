@@ -28,10 +28,13 @@ type syncCommandResult struct {
 }
 
 type syncPartResult struct {
-	ID      string      `json:"id"`
-	Attempt string      `json:"attempt"`
-	Take    string      `json:"take,omitempty"`
-	Error   *diagnostic `json:"error,omitempty"`
+	ID         string      `json:"id"`
+	Attempt    string      `json:"attempt"`
+	RequestID  string      `json:"request_id,omitempty"`
+	State      string      `json:"state,omitempty"`
+	Take       string      `json:"take,omitempty"`
+	HTTPStatus *int        `json:"http_status,omitempty"`
+	Error      *diagnostic `json:"error,omitempty"`
 }
 
 type syncChargeResult struct {
@@ -40,16 +43,9 @@ type syncChargeResult struct {
 }
 
 func syncCommand(root string, args []string, getenv func(string) string, now func() time.Time, transport http.RoundTripper, rateAvailable func(string, string) bool) (any, *diagnostic) {
-	var wait time.Duration
-	if len(args) != 0 {
-		if len(args) != 2 || args[0] != "--wait" {
-			return nil, usage("Use " + syncUsage + ".")
-		}
-		seconds, err := strconv.ParseInt(args[1], 10, 64)
-		if err != nil || seconds < 0 || seconds > math.MaxInt64/int64(time.Second) {
-			return nil, usage("--wait requires a nonnegative whole number of seconds within the supported duration range.")
-		}
-		wait = time.Duration(seconds) * time.Second
+	wait, issue := parseWait(args, syncUsage)
+	if issue != nil {
+		return nil, issue
 	}
 	p, issue := resolveProject(root)
 	if issue != nil {
@@ -65,8 +61,12 @@ func syncCommand(root string, args []string, getenv func(string) string, now fun
 		Open: []syncChargeResult{}, Prices: []syncProviderPrices{},
 	}
 	failedRecovery := map[string]bool{}
+	recovered := make(map[string]int, len(recoveries))
 	for _, recovery := range recoveries {
-		part := syncPartResult{ID: recovery.Part, Attempt: recovery.Attempt, Take: recovery.Take}
+		part := syncPartResult{ID: recovery.Part, Attempt: recovery.Attempt, Take: recovery.Take, RequestID: recovery.RequestID}
+		if part.Take != "" && part.RequestID != "" {
+			part.State = "recorded"
+		}
 		if recovery.Err != nil {
 			failedRecovery[part.ID] = true
 			part.Error = recoveryDiagnostic(recovery.Err)
@@ -74,16 +74,39 @@ func syncCommand(root string, args []string, getenv func(string) string, now fun
 				issue = part.Error
 			}
 		}
+		recovered[part.ID] = len(result.Parts)
 		result.Parts = append(result.Parts, part)
 	}
-	if transport != nil {
-		transport = syncReadTransport{transport}
-	}
+	transport = interruptibleTransport(transport)
 	router := providers.NewClient("openrouter", getenv("OPENROUTER_API_KEY"), transport)
 	fal := providers.NewClient("fal", getenv("FAL_KEY"), transport)
+	_, submitted, _, err := p.OrderCharges(now())
+	if err != nil && issue == nil {
+		issue = catalogDiagnostic(err)
+	}
+	var polls []falPoll
+	for _, part := range submitted {
+		if part.Provider == "fal" && part.State == "pending" && part.RequestID != "" && !failedRecovery[part.ID] {
+			polls = append(polls, falPoll{id: part.ID, ref: part.Attempt, requestID: part.RequestID})
+		}
+	}
+	collections := make(chan []falCollection, 1)
+	go func() { collections <- collectFalParts(p, fal, polls, wait) }()
 	settled, lookupErrors, err := syncCharges(p, router, now, wait, failedRecovery)
 	if err != nil && issue == nil {
 		issue = catalogDiagnostic(err)
+	}
+	for _, collection := range <-collections {
+		part := syncPartResult{ID: collection.id, Attempt: collection.ref, RequestID: collection.requestID,
+			State: collection.state(), Take: collection.attempt.Take, HTTPStatus: collection.attempt.HTTPStatus, Error: collection.issue}
+		if i, ok := recovered[part.ID]; ok {
+			result.Parts[i] = part
+		} else {
+			result.Parts = append(result.Parts, part)
+		}
+		if issue == nil && part.Error != nil {
+			issue = part.Error
+		}
 	}
 	models, err := p.BillingModels()
 	if err == nil {
@@ -105,6 +128,20 @@ func syncCommand(root string, args []string, getenv func(string) string, now fun
 		}
 	}
 	return result, issue
+}
+
+func parseWait(args []string, syntax string) (time.Duration, *diagnostic) {
+	if len(args) == 0 {
+		return 0, nil
+	}
+	if len(args) != 2 || args[0] != "--wait" {
+		return 0, usage("Use " + syntax + ".")
+	}
+	seconds, err := strconv.ParseInt(args[1], 10, 64)
+	if err != nil || seconds < 0 || seconds > math.MaxInt64/int64(time.Second) {
+		return 0, usage("--wait requires a nonnegative whole number of seconds within the supported duration range.")
+	}
+	return time.Duration(seconds) * time.Second, nil
 }
 
 func syncCharges(p *project.Project, client *providers.Client, now func() time.Time, wait time.Duration, failedRecovery map[string]bool) (map[string]bool, map[string]*diagnostic, error) {
@@ -167,6 +204,13 @@ func syncCharges(p *project.Project, client *providers.Client, now func() time.T
 }
 
 type syncReadTransport struct{ http.RoundTripper }
+
+func interruptibleTransport(transport http.RoundTripper) http.RoundTripper {
+	if transport == nil {
+		return nil
+	}
+	return syncReadTransport{transport}
+}
 
 func (t syncReadTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	response, err := t.RoundTripper.RoundTrip(req)

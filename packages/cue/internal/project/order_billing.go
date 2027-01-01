@@ -14,6 +14,7 @@ type OrderChargePart struct {
 	Provider      string  `json:"provider"`
 	Take          string  `json:"take,omitempty"`
 	GenerationID  *string `json:"generation_id,omitempty"`
+	RequestID     string  `json:"request_id,omitempty"`
 	State         string  `json:"state"`
 	HoldMicros    *int64  `json:"hold_micros,omitempty"`
 	ChargeMicros  *int64  `json:"charge_micros,omitempty"`
@@ -26,7 +27,7 @@ func (part OrderChargePart) BillingGenerationID() string {
 
 func orderChargePart(id string, attempt SpendAttempt, state string) OrderChargePart {
 	part := OrderChargePart{ID: id, Attempt: attempt.Ref, Provider: attempt.Provider,
-		Take: attempt.Take, GenerationID: attempt.GenerationID, State: state,
+		Take: attempt.Take, GenerationID: attempt.GenerationID, RequestID: attempt.RequestID, State: state,
 		ChargeMicros: attempt.ChargeMicros, OverrunMicros: attempt.OverrunMicros}
 	if attempt.ChargeMicros == nil {
 		part.HoldMicros = attempt.HoldMicros
@@ -105,6 +106,8 @@ func (tx *catalogTx) chargePartState(id string, attempt SpendAttempt, now int64)
 	switch state {
 	case "ready":
 		state = "recorded"
+	case "queued":
+		state = "pending"
 	case "reserved":
 		var err error
 		state, err = tx.orderReservationState(id, now)

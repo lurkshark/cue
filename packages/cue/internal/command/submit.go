@@ -14,7 +14,7 @@ import (
 	"github.com/lurkshark/cue/packages/providers"
 )
 
-const submitUsage = "cue submit ORDER"
+const submitUsage = "cue submit ORDER [--wait SECONDS]"
 const submitConcurrency = 4
 
 type submitCommandResult struct {
@@ -31,8 +31,12 @@ type submitPartResult struct {
 }
 
 func submitCommand(root string, args []string, stderr io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper) (any, *diagnostic) {
-	if len(args) != 1 || args[0] == "" || strings.HasPrefix(args[0], "-") {
+	if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "-") {
 		return nil, usage("Use " + submitUsage + ".")
+	}
+	wait, issue := parseWait(args[1:], submitUsage)
+	if issue != nil {
+		return nil, issue
 	}
 	p, issue := resolveProject(root)
 	if issue != nil {
@@ -43,20 +47,26 @@ func submitCommand(root string, args []string, stderr io.Writer, getenv func(str
 	if err != nil {
 		return nil, scriptDiagnostic(err)
 	}
-	key := getenv("OPENROUTER_API_KEY")
+	type route struct{ key, env, name, prefix string }
+	routes := map[string]route{
+		"openrouter": {getenv("OPENROUTER_API_KEY"), "OPENROUTER_API_KEY", "OpenRouter", "OPENROUTER"},
+		"fal":        {getenv("FAL_KEY"), "FAL_KEY", "fal", "FAL"},
+	}
 	checkTransport := func(provider string) error {
+		route, ok := routes[provider]
 		switch {
-		case provider != "openrouter":
+		case !ok:
 			return project.ErrSubmissionRoute
-		case key == "" || strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r >= 127 }):
-			return &providers.Failure{Code: "OPENROUTER_AUTH_REQUIRED", Message: "OpenRouter requires a valid OPENROUTER_API_KEY."}
+		case route.key == "" || strings.ContainsFunc(route.key, func(r rune) bool { return r <= ' ' || r >= 127 }):
+			return &providers.Failure{Code: route.prefix + "_AUTH_REQUIRED", Message: route.name + " requires a valid " + route.env + "."}
 		case transport == nil:
-			return &providers.Failure{Code: "OPENROUTER_UNAVAILABLE", Message: "OpenRouter requires an HTTP transport."}
+			return &providers.Failure{Code: route.prefix + "_UNAVAILABLE", Message: route.name + " requires an HTTP transport."}
 		default:
 			return nil
 		}
 	}
-	client := providers.NewClient("openrouter", key, transport)
+	router := providers.NewClient("openrouter", routes["openrouter"].key, transport)
+	fal := providers.NewClient("fal", routes["fal"].key, interruptibleTransport(transport))
 	result := submitCommandResult{Identity: identity, Order: order.ID, Parts: make([]submitPartResult, len(order.Parts))}
 	type finishedPart struct {
 		index int
@@ -80,11 +90,7 @@ func submitCommand(root string, args []string, stderr io.Writer, getenv func(str
 		case submission.Recover:
 			_, attempt, err := p.RecoverProviderDelivery(submission.Part.Attempt)
 			if err == nil {
-				state := "recorded"
-				if attempt.Status == "queued" {
-					state = "queued"
-				}
-				submission.Part.SetOrderAttempt(attempt, state)
+				submission.Part.SetOrderAttempt(attempt, attempt.Status)
 			}
 			result.Parts[i] = finishSubmitPart(submission.Part, err)
 		case len(submission.Send.Body) != 0:
@@ -93,7 +99,11 @@ func submitCommand(root string, args []string, stderr io.Writer, getenv func(str
 			}
 			active++
 			go func() {
-				finished <- finishedPart{i, sendOrderPart(p, client, submission)}
+				if submission.Send.Provider == "fal" {
+					finished <- finishedPart{i, enqueueOrderPart(p, fal, submission)}
+					return
+				}
+				finished <- finishedPart{i, sendOrderPart(p, router, submission)}
 			}()
 		default:
 			result.Parts[i] = finishSubmitPart(submission.Part, nil)
@@ -112,6 +122,21 @@ func submitCommand(root string, args []string, stderr io.Writer, getenv func(str
 	}
 	for active != 0 {
 		collect()
+	}
+	if len(args) > 1 {
+		polls := make([]falPoll, 0, len(result.Parts))
+		for i, part := range result.Parts {
+			if part.State == "pending" && part.RequestID != "" && part.Error == nil {
+				polls = append(polls, falPoll{index: i, ref: part.Attempt})
+			}
+		}
+		for _, poll := range collectFalParts(p, fal, polls, wait) {
+			part := &result.Parts[poll.index]
+			if poll.attempt.Ref != "" {
+				part.SetOrderAttempt(poll.attempt, poll.state())
+			}
+			part.Error = poll.issue
+		}
 	}
 	// Deliveries and concurrent editorial changes may have advanced the project.
 	updated, err := p.ReadIdentity()
@@ -132,6 +157,8 @@ func submitCommand(root string, args []string, stderr io.Writer, getenv func(str
 			switch {
 			case part.Error != nil && part.Error.Code == "BUDGET_UNAVAILABLE":
 				part.NextArgs = orderNextArgs(root, "budget")
+			case part.State == "pending" && part.RequestID != "":
+				part.NextArgs = orderNextArgs(root, "sync")
 			case part.State == "pending" || part.Error != nil && part.Error.Code == "CATALOG_BUSY":
 				part.NextArgs = orderNextArgs(root, "submit", order.ID)
 			default:
@@ -140,6 +167,24 @@ func submitCommand(root string, args []string, stderr io.Writer, getenv func(str
 		}
 	}
 	return result, issue
+}
+
+func enqueueOrderPart(p *project.Project, client *providers.Client, submission project.OrderPartSubmission) submitPartResult {
+	send, part := submission.Send, submission.Part
+	id, failure := client.EnqueueFal(context.Background(), send.Endpoint, send.Body)
+	if failure != nil {
+		return recordOrderFailure(p, submission, failure)
+	}
+	send.RequestID = id
+	part.SetOrderAttempt(send.SpendAttempt, "queued")
+	if err := p.KeepFalAcknowledgment(send); err != nil {
+		return finishSubmitPart(part, err)
+	}
+	_, attempt, err := p.RecoverProviderDelivery(send.Ref)
+	if err == nil {
+		part.SetOrderAttempt(attempt, attempt.Status)
+	}
+	return finishSubmitPart(part, err)
 }
 
 func sendOrderPart(p *project.Project, client *providers.Client, submission project.OrderPartSubmission) submitPartResult {
@@ -157,6 +202,11 @@ func sendOrderPart(p *project.Project, client *providers.Client, submission proj
 		}
 		failure = &providers.Failure{Code: "OPENROUTER_INVALID_AUDIO", Message: err.Error(), GenerationID: id}
 	}
+	return recordOrderFailure(p, submission, failure)
+}
+
+func recordOrderFailure(p *project.Project, submission project.OrderPartSubmission, failure *providers.Failure) submitPartResult {
+	send, part := submission.Send, submission.Part
 	attempt := send.SpendAttempt
 	attempt.FailureCode, attempt.FailureReason = failure.Code, failure.Reason
 	attempt.GenerationID = generationID(failure.GenerationID)
@@ -197,7 +247,7 @@ func finishSubmitPart(part project.OrderPart, err error) submitPartResult {
 	case errors.Is(err, project.ErrOrderRequestBlocked):
 		result.Error = problem("REQUEST_ALREADY_ORDERED", err.Error(), "Review the original order part before purchasing this recording.")
 	case errors.Is(err, project.ErrSubmissionRoute):
-		result.Error = problem("SUBMISSION_ROUTE_UNAVAILABLE", "This provider route is unavailable for cue submit.", "Use an OpenRouter order.")
+		result.Error = problem("SUBMISSION_ROUTE_UNAVAILABLE", "This provider route is unavailable for cue submit.", "Use a supported OpenRouter or fal route.")
 	case errors.Is(err, project.ErrSubmissionRecovery):
 		result.Error = recoveryDiagnostic(err)
 	default:

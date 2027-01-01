@@ -58,6 +58,7 @@ type OrderPart struct {
 	State          string             `json:"state"`
 	Take           string             `json:"take,omitempty"`
 	GenerationID   *string            `json:"generation_id,omitempty"`
+	RequestID      string             `json:"request_id,omitempty"`
 	Guidance       string             `json:"guidance,omitempty"`
 	Attempt        string             `json:"attempt,omitempty"`
 	FailureCode    string             `json:"failure_code,omitempty"`

@@ -255,25 +255,21 @@ func (v *Inspection) blocksNewSubmission(attempt SpendAttempt) (bool, error) {
 		// a complete response. The retained response checks below still apply.
 	case "queued":
 		// A settled fal result failure is still pollable, but no longer blocks a new order.
-		if attempt.Provider != fal || attempt.FailureCode == "" || attempt.HTTPStatus == nil {
+		if attempt.Provider != fal || attempt.FailureCode == "" {
 			return true, nil
 		}
 	default:
 		return true, nil
 	}
-	// A recorded fal request ID supersedes its kept acknowledgment, even if
-	// the process stopped before removing the file.
-	if attempt.Provider != fal || attempt.RequestID == "" {
-		kept, err := v.project.hasKeptDelivery(attempt.Ref)
-		if err != nil || kept {
-			return kept, err
-		}
+	kept, err := v.project.hasKeptDelivery(attempt)
+	if err != nil || kept {
+		return kept, err
 	}
 	if !v.tx.hasSpendDelivery {
 		return false, nil
 	}
 	var receipt bool
-	err := v.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM spend_delivery_receipts WHERE ref = ?)`, attempt.Ref).Scan(&receipt)
+	err = v.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM spend_delivery_receipts WHERE ref = ?)`, attempt.Ref).Scan(&receipt)
 	return receipt, err
 }
 

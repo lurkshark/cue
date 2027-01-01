@@ -83,6 +83,7 @@ func (h *host) bindOrders(projectMembers map[string]script.Operation, types map[
 	for _, field := range []struct{ name, kind, units string }{
 		{"id", "string or None", unitless}, {"job", "string", unitless}, {"scene", "string", unitless},
 		{"state", "string", unitless}, {"take", "string or None", unitless}, {"generation_id", "string or None", unitless},
+		{"request_id", "string or None", unitless},
 		{"estimate_micros", "integer or None", "USD micros"}, {"reserve_micros", "integer or None", "USD micros"},
 		{"hold_micros", "integer or None", "USD micros"}, {"charge_micros", "integer or None", "USD micros"},
 	} {
