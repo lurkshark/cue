@@ -168,7 +168,16 @@ func (r *ChangeRun) authoringImpact() (ImpactSummary, error) {
 			delete(affected, scene)
 		}
 	}
-	if len(w.edits.voices) != 0 || w.edits.strategy != "" {
+	mediaVoices := make(map[string]bool)
+	for _, sample := range r.voiceSamples {
+		fields["samples"] = true
+		mediaVoices[sample.Voice] = true
+	}
+	for voice := range r.voiceGeneration {
+		fields["generation_ref"] = true
+		mediaVoices[voice] = true
+	}
+	if len(w.edits.voices)+len(mediaVoices) != 0 || w.edits.strategy != "" {
 		scenes, err := w.Scenes()
 		if err != nil {
 			return summary, err
@@ -176,7 +185,7 @@ func (r *ChangeRun) authoringImpact() (ImpactSummary, error) {
 		for _, scene := range scenes {
 			if w.edits.strategy != "" || slices.ContainsFunc(scene.Cues, func(cue Cue) bool {
 				_, changed := w.edits.voices[cue.Voice]
-				return cue.Kind == "dialogue" && changed
+				return cue.Kind == "dialogue" && (changed || mediaVoices[cue.Voice])
 			}) {
 				affected[scene.Ref] = true
 			}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 	"github.com/lurkshark/cue/packages/cue/internal/scripthost"
@@ -117,19 +118,36 @@ func readBoundedFile(path string, limit int64) ([]byte, error) {
 }
 
 func apply(root string, args []string, getenv func(string) string, now func() time.Time) (any, *diagnostic) {
-	if len(args) != 1 && (len(args) != 3 || args[1] != "--reason") {
-		return nil, usage("Use cue apply CHANGE --reason TEXT to commit a saved change.")
+	if len(args) == 0 || strings.HasPrefix(args[0], "--") || len(args)%2 == 0 {
+		return nil, usage("Use cue apply CHANGE --reason TEXT [--permit-generation VOICE].")
 	}
 	var reason string
-	if len(args) == 3 {
-		reason = args[2]
+	var reasonGiven bool
+	permissions := make(map[string]bool)
+	for i := 1; i < len(args); i += 2 {
+		value := args[i+1]
+		switch args[i] {
+		case "--reason":
+			if reasonGiven {
+				return nil, usage("Supply --reason once.")
+			}
+			reason, reasonGiven = value, true
+		case "--permit-generation":
+			voice := strings.TrimPrefix(value, project.VoicePrefix)
+			if voice == "" || permissions[voice] || strings.HasPrefix(voice, "--") || !utf8.ValidString(voice) {
+				return nil, usage("Supply --permit-generation once for each voice named in needs.")
+			}
+			permissions[voice] = true
+		default:
+			return nil, usage("Use cue apply CHANGE --reason TEXT [--permit-generation VOICE].")
+		}
 	}
 	p, issue := resolveProject(root)
 	if issue != nil {
 		return nil, issue
 	}
 	defer p.Close()
-	result, err := p.ApplySavedChange(context.Background(), args[0], reason, now)
+	result, err := p.ApplySavedChange(context.Background(), args[0], reason, permissions, now)
 	if err != nil {
 		return nil, scriptDiagnostic(err)
 	}
@@ -243,6 +261,20 @@ func scriptDiagnostic(err error) *diagnostic {
 		result = problem("TRANSCRIPT_NOT_FOUND", err.Error(), "Add a transcript to the take and export it again.")
 	case errors.Is(err, project.ErrStaleAudio), errors.Is(err, project.ErrReviewSource):
 		result = problem("STALE_AUDIO_SOURCE", err.Error(), "Restore the exact retained audio or make a new preview.")
+	case errors.Is(err, project.ErrGenerationPermission):
+		result = problem("GENERATION_PERMISSION_REQUIRED", err.Error(), "Pass --permit-generation VOICE for every voice that needs permission.")
+	case errors.Is(err, project.ErrUnusedGenerationPermission):
+		result = problem("USAGE", err.Error(), "Permit only the voices named in the saved change's needs.")
+	case errors.Is(err, project.ErrReferenceDuration):
+		result = problem("REFERENCE_DURATION", err.Error(), "Choose a whole recording from 2 to 30 seconds.")
+	case errors.Is(err, project.ErrInvalidGenerationReference):
+		result = problem("INVALID_GENERATION_REFERENCE", err.Error(), "Choose an intact whole WAV or MP3 recording.")
+	case errors.Is(err, project.ErrNoGenerationBinding):
+		result = problem("GENERATION_REFERENCE_REQUIRED", err.Error(), "Choose a voice with an active generation reference.")
+	case errors.Is(err, project.ErrReferenceReason):
+		result = problem("REASON_REQUIRED", err.Error(), "State why you are withdrawing permission.")
+	case errors.Is(err, project.ErrVoiceSampleLabel):
+		result = problem("INVALID_SAMPLE_LABEL", err.Error(), "Supply a nonblank UTF-8 label for the sample.")
 	case errors.Is(err, project.ErrSilentAudio):
 		result = problem("SILENT_AUDIO", err.Error(), "Supply audio containing a signal.")
 	case errors.Is(err, project.ErrTakeMissing):

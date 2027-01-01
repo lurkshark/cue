@@ -146,6 +146,9 @@ type savedEdits struct {
 	GlossaryNotes    []PronunciationNote             `json:"glossary_notes,omitempty"`
 	Programs         map[string]scriptProgram        `json:"programs,omitempty"`
 
+	VoiceSamples    []stagedVoiceSample             `json:"voice_samples,omitempty"`
+	VoiceGeneration map[string]stagedGenerationEdit `json:"voice_generation,omitempty"`
+
 	TakeMarks       []TakeMark         `json:"take_marks,omitempty"`
 	TakeTranscripts []stagedTranscript `json:"take_transcripts,omitempty"`
 }
@@ -514,7 +517,7 @@ type ApplyResult struct {
 	AudioWork *AudioWork    `json:"audio_work,omitempty"`
 }
 
-func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now func() time.Time) (ApplyResult, error) {
+func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, permissions map[string]bool, now func() time.Time) (ApplyResult, error) {
 	if strings.TrimSpace(reason) == "" {
 		return ApplyResult{}, ErrReasonRequired
 	}
@@ -576,6 +579,9 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 	}
 	var edits savedEdits
 	if err := json.Unmarshal(data, &edits); err != nil {
+		return ApplyResult{}, err
+	}
+	if err := edits.checkGenerationPermissions(permissions); err != nil {
 		return ApplyResult{}, err
 	}
 	verified := make(map[string]bool)
@@ -653,6 +659,9 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 			return ApplyResult{}, err
 		}
 		if err := edits.writeScriptMixes(tx, result.Revision); err != nil {
+			return ApplyResult{}, err
+		}
+		if err := edits.writeVoiceAudio(tx, result.Revision, reason); err != nil {
 			return ApplyResult{}, err
 		}
 		if err := edits.writeTimingEvidence(tx); err != nil {
@@ -749,6 +758,10 @@ func (c *catalogTx) compareChangeDependencies(dependencies []changeDependency, r
 			ref := expected.Ref
 			if id, ok := strings.CutPrefix(ref, sceneMembershipPrefix); ok {
 				ref = ScenePrefix + id
+			} else if id, ok := strings.CutPrefix(ref, voiceSamplePrefix); ok {
+				ref = VoicePrefix + id
+			} else if id, ok := strings.CutPrefix(ref, voiceReferencePrefix); ok {
+				ref = VoicePrefix + id
 			}
 			ref = strings.TrimPrefix(ref, decisionReadPrefix)
 			if ref == "" {

@@ -134,7 +134,7 @@ func (r *ChangeRun) AddTake(ctx context.Context, sceneID, job, id string, audio 
 		}
 		return stored, nil
 	}
-	facts, stage, err := r.materializeAudio(ctx, ref, audio, true, work)
+	facts, stage, err := r.materializeAudio(ctx, ref, audio, true, true, work)
 	if err != nil {
 		return Take{}, err
 	}
@@ -205,7 +205,7 @@ func (r *ChangeRun) AddSound(ctx context.Context, id string, audio ScriptAudio, 
 	if !errors.Is(err, ErrSoundMissing) {
 		return Sound{}, err
 	}
-	facts, stage, err := r.materializeAudio(ctx, ref, audio, false, work)
+	facts, stage, err := r.materializeAudio(ctx, ref, audio, false, true, work)
 	if err != nil {
 		return Sound{}, err
 	}
@@ -400,6 +400,16 @@ func (e savedEdits) newAudioAssets() []audioAsset {
 	}
 	for _, sound := range e.Sounds {
 		assets = append(assets, assetForSound(sound))
+	}
+	for _, sample := range e.VoiceSamples {
+		if !sample.Existing {
+			assets = append(assets, sample.Asset)
+		}
+	}
+	for _, voice := range slices.Sorted(maps.Keys(e.VoiceGeneration)) {
+		if ref := e.VoiceGeneration[voice].Grant; ref.Digest != "" {
+			assets = append(assets, voiceSampleAsset(voice, ref.SourceDigest, ref.SourceFormat), generationAsset(voice, ref))
+		}
 	}
 	return assets
 }

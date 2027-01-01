@@ -30,6 +30,7 @@ type GenerationReference struct {
 	DurationMS   int64  `json:"duration_ms"`
 	SourceTake   string `json:"source_take,omitempty"`
 	SourceJob    string `json:"source_job,omitempty"`
+	SourceFormat string `json:"source_format,omitempty"`
 }
 
 func (r GenerationReference) filename() string { return "voice-generation-" + r.Digest + ".wav" }
@@ -89,6 +90,12 @@ func (v *Inspection) compileReference(voice, slot string, options CompileOptions
 	}
 	if !validMediaDigest(binding.Digest) {
 		return CompiledReference{}, sceneProblem(ErrInvalidGenerationReference, voice, "the active binding has an invalid WAV digest")
+	}
+	if binding.SourceFormat != "" {
+		original := voiceSampleAsset(voice, binding.SourceDigest, binding.SourceFormat)
+		if err := original.verify(v.project); err != nil {
+			return CompiledReference{}, sceneProblem(ErrInvalidGenerationReference, voice, "restore the exact original generation recording")
+		}
 	}
 	key := filename + ":" + binding.Digest
 	summary := ReferenceSummary{Slot: slot, Voice: voice, Digest: binding.Digest}
@@ -272,16 +279,17 @@ func (c *catalogTx) activeGenerationReference(id string) (*GenerationReference, 
 }
 
 func (c *catalogTx) activeGenerationPermission(id string) (*GenerationReference, string, error) {
-	if !c.hasVoiceSamples {
+	if c == nil || !c.hasVoiceSamples {
 		return nil, "", nil
 	}
 	var ref GenerationReference
 	var path []byte
 	var revision, reason string
+	var position int64
 	// A withdrawal is the latest event until the producer explicitly grants permission again.
-	err := c.QueryRow(`SELECT revision, source_path, source_digest, digest, duration_ms, withdrawal_reason, source_take, source_job
+	err := c.QueryRow(`SELECT position, revision, source_path, source_digest, digest, duration_ms, withdrawal_reason, source_take, source_job
 		FROM voice_generation_events WHERE voice_id = ? ORDER BY position DESC LIMIT 1`, id).
-		Scan(&revision, &path, &ref.SourceDigest, &ref.Digest, &ref.DurationMS, &reason, &ref.SourceTake, &ref.SourceJob)
+		Scan(&position, &revision, &path, &ref.SourceDigest, &ref.Digest, &ref.DurationMS, &reason, &ref.SourceTake, &ref.SourceJob)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, "", nil
 	}
@@ -289,6 +297,14 @@ func (c *catalogTx) activeGenerationPermission(id string) (*GenerationReference,
 		return nil, "", err
 	}
 	ref.SourcePath = string(path)
+	if exists, err := c.hasTable("voice_generation_details"); err != nil {
+		return nil, "", err
+	} else if exists {
+		err = c.QueryRow(`SELECT source_format FROM voice_generation_details WHERE event = ?`, position).Scan(&ref.SourceFormat)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, "", err
+		}
+	}
 	return &ref, revision, nil
 }
 

@@ -25,20 +25,22 @@ type changeDependency struct {
 // ChangeRun stages choices on one inspection. It owns the read set shared by
 // the choices. Each choice has its own immutable edits and write set.
 type ChangeRun struct {
-	base          *Inspection
-	work          *WorkingCopy
-	startedAt     time.Time
-	candidates    []savedCandidate
-	decisions     []DecisionPreview
-	publications  []publication
-	reads         map[string]string
-	sources       []stagedSource
-	sourceHistory map[string]stagedSource
-	programs      map[string]scriptProgram
-	storage       *Project
-	audioReads    map[string]audioAsset
-	audioStages   map[string]string
-	soundChanges  []soundChange
+	base            *Inspection
+	work            *WorkingCopy
+	startedAt       time.Time
+	candidates      []savedCandidate
+	decisions       []DecisionPreview
+	publications    []publication
+	reads           map[string]string
+	sources         []stagedSource
+	sourceHistory   map[string]stagedSource
+	programs        map[string]scriptProgram
+	storage         *Project
+	audioReads      map[string]audioAsset
+	audioStages     map[string]string
+	voiceSamples    []stagedVoiceSample
+	voiceGeneration map[string]stagedGenerationEdit
+	soundChanges    []soundChange
 
 	programOperations []scriptProgramOperation
 }
@@ -345,6 +347,9 @@ func (r *ChangeRun) capture(label string, edits savedEdits) (savedCandidate, err
 		return savedCandidate{}, err
 	}
 	needs := []string{}
+	for _, voice := range edits.permissionVoices() {
+		needs = append(needs, VoicePrefix+voice)
+	}
 	if len(missing) != 0 {
 		needs = append(needs, choiceGuidance(id, r.base.Revision, missing))
 	}
@@ -464,6 +469,9 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 		position, err := c.changeCollectionVersion(ownRun)
 		return strconv.FormatInt(position, 10), err
 	default:
+		if strings.HasPrefix(ref, voiceSamplePrefix) || strings.HasPrefix(ref, voiceReferencePrefix) {
+			return c.voiceMediaVersion(ref)
+		}
 		if id, ok := strings.CutPrefix(ref, IssuePrefix); ok {
 			return c.issueVersion(id)
 		}
