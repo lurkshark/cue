@@ -112,7 +112,7 @@ func (w *WorkingCopy) checkSavedGlossaryImpact(preview ImpactSummary) error {
 		slices.Sort(changed)
 		return &StaleChange{Changed: slices.Compact(changed)}
 	}
-	return w.project.checkReadingChoices(w.tx, current.SpokenChanges)
+	return nil
 }
 
 func differentGlossaryScenes(preview, current ImpactSummary) []string {

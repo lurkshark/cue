@@ -28,7 +28,7 @@ var helpCommands = []struct {
 	{"run", "cue run FILE | - | -e CODE | @project/NAME | @builtin/NAME [--file NAME=PATH] [--arg NAME=VALUE]", "Preview a Starlark script or a named recipe."},
 	{"apply", "cue apply CHANGE --reason TEXT", "Commit a saved change from a preview and return its receipt."},
 	{"listen", listenUsage, "Fetch one WAV page with an audio ID, exact range and source. In a run, use listen(audio, label=TEXT) to return an excerpt."},
-	{"attest", attestUsage, "Record or withdraw the agent’s report of hearing an exact audio range."},
+	{"attest", attestUsage, "Report the producer's editorial decision or record or withdraw a report of hearing an exact audio range."},
 	{"check", "cue check [scene:ID]", "Verify selected recordings and measure the performance edit or scene mix, including overloads."},
 	{"render", "cue render scene:ID [--stems]", "Keep the finished scene as a retained WAV. Use --stems to retain dialogue, effects, ambience, music, unscored and master for a layered scene."},
 	{"help", "cue help [NAME | WORDS]", "Describe a command, workflow topic, namespace or script operation, or search the available help."},
@@ -83,6 +83,10 @@ func scriptNamespaces(operations []scripthost.OperationHelp) []string {
 }
 
 func findHelp(name string) (helpPage, bool) {
+	if name == "attest decision" {
+		return helpPage{Topic: name, Usage: []string{decisionUsage}, Summary: "Report the producer's approval, revision request, or note. Use choose on a saved change, or set policy to delegated, consultative, or autonomous.",
+			Example: "cue attest decision scene:01 approve --reason TEXT --revision REV"}, true
+	}
 	for _, command := range helpCommands {
 		if command.name == name {
 			return helpPage{Topic: name, Usage: []string{command.usage}, Summary: command.summary}, true

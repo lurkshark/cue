@@ -307,6 +307,10 @@ func (r *ChangeRun) captureEdits() savedEdits {
 }
 
 func (e savedEdits) empty() bool {
+	return len(e.Decisions) == 0 && e.contentUnchanged()
+}
+
+func (e savedEdits) contentUnchanged() bool {
 	return len(e.Mixes) == 0 && !e.intakeChanged() && !e.authoringChanged() && len(e.Sources) == 0 && len(e.SourceHistory) == 0 && len(e.Programs) == 0 &&
 		len(e.Readings) == 0 && len(e.GlossaryNotes) == 0 && len(e.Takes) == 0 && len(e.Sounds) == 0 && len(e.TakeSelections) == 0 &&
 		len(e.TakeMarks) == 0 && len(e.TakeTranscripts) == 0 && len(e.PerformanceEdits) == 0
@@ -318,7 +322,9 @@ func (e savedEdits) intakeChanged() bool {
 }
 
 func (e savedEdits) equal(other savedEdits) bool {
-	return maps.EqualFunc(e.Mixes, other.Mixes, func(a, b scriptMixRecord) bool {
+	return slices.EqualFunc(e.Decisions, other.Decisions, func(a, b DecisionPreview) bool {
+		return a.Target == b.Target && a.Version == b.Version && a.Verdict == b.Verdict && a.Reason == b.Reason
+	}) && maps.EqualFunc(e.Mixes, other.Mixes, func(a, b scriptMixRecord) bool {
 		return a.sameSettings(b)
 	}) && maps.EqualFunc(e.PerformanceEdits, other.PerformanceEdits, func(a, b savedPerformanceEdit) bool {
 		return a.Take == b.Take && a.Digest == b.Digest && a.Frames == b.Frames

@@ -35,9 +35,10 @@ var interviewFields = []interviewField{
 var briefFields = interviewFields[:len(interviewFields)-1]
 
 type Interview struct {
-	Answers     map[string]string `json:"answers"`
-	PriorPolicy string            `json:"prior_policy,omitempty"`
-	Reason      string            `json:"reason,omitempty"`
+	attestedPolicy string
+	Answers        map[string]string `json:"answers"`
+	PriorPolicy    string            `json:"prior_policy,omitempty"`
+	Reason         string            `json:"reason,omitempty"`
 }
 
 type EditorialPolicy struct {
@@ -48,7 +49,10 @@ type EditorialPolicy struct {
 }
 
 func (i Interview) Policy() EditorialPolicy {
-	mode := i.Answers[policyField]
+	mode := i.attestedPolicy
+	if mode == "" {
+		mode = i.Answers[policyField]
+	}
 	var authority string
 	switch mode {
 	case "consultative":
@@ -188,6 +192,15 @@ func (p *Project) Answer(answers []Answer, reason string) (Production, error) {
 
 func (c *catalogTx) interview() (Interview, error) {
 	i := Interview{Answers: map[string]string{}}
+	if c == nil {
+		return i, nil
+	}
+	if c.hasDecisions {
+		err := c.QueryRow(`SELECT action FROM review_decisions WHERE target = ? ORDER BY position DESC LIMIT 1`, policyTarget).Scan(&i.attestedPolicy)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return i, err
+		}
+	}
 	if !c.versioned {
 		return i, nil
 	}

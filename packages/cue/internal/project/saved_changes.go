@@ -54,12 +54,14 @@ type StaleChange struct {
 func (e *StaleChange) Error() string { return "The project has changed since this run's preview." }
 
 type ChangePreview struct {
-	ID        string        `json:"id"`
-	Label     string        `json:"label"`
-	Impact    ImpactSummary `json:"impact"`
-	Needs     []string      `json:"needs"`
-	Previews  []string      `json:"previews"`
-	ExpiresAt int64         `json:"expires_at"`
+	BaseRevision string            `json:"base_revision,omitempty"`
+	ID           string            `json:"id"`
+	Label        string            `json:"label"`
+	Impact       ImpactSummary     `json:"impact"`
+	Needs        []string          `json:"needs"`
+	Previews     []string          `json:"previews"`
+	ExpiresAt    int64             `json:"expires_at"`
+	Decisions    []DecisionPreview `json:"decisions,omitempty"`
 }
 
 type ChangeSummary struct {
@@ -72,8 +74,9 @@ type ChangeSummary struct {
 
 type ChangeDetails struct {
 	ChangePreview
-	State   string         `json:"state"`
-	Receipt *ChangeReceipt `json:"receipt"`
+	State        string         `json:"state"`
+	Receipt      *ChangeReceipt `json:"receipt"`
+	appliedAfter int64
 }
 
 func (c ChangeDetails) summary() ChangeSummary {
@@ -99,10 +102,21 @@ type ChangeReceipt struct {
 	Revision      string           `json:"revision"`
 }
 
+type changeReceiptRecord struct {
+	ChangeReceipt
+	DecisionPosition int64 `json:"decision_position"`
+}
+
 // savedEdits describes only the reproducible edits. Apply overlays them on the
 // current inspection, preserving unrelated edits made since the preview.
 type savedEdits struct {
+	EditorialCaptured bool              `json:"editorial_captured,omitempty"`
+	Decisions         []DecisionPreview `json:"decisions,omitempty"`
+	DecisionPosition  int64             `json:"decision_position,omitempty"`
+	RemedyPosition    int64             `json:"remedy_position,omitempty"`
+
 	Mixes            map[string]scriptMixRecord      `json:"scene_mixes,omitempty"`
+	MixSettingsEdits []string                        `json:"mix_settings_edits,omitempty"`
 	PerformanceEdits map[string]savedPerformanceEdit `json:"performance_edits,omitempty"`
 	Takes            []Take                          `json:"takes,omitempty"`
 	Sounds           []Sound                         `json:"sounds,omitempty"`
@@ -262,7 +276,9 @@ func (c *catalogTx) changeDetails(id string, now int64) (ChangeDetails, error) {
 	lifecycle.applied = receipt != nil
 	details.State = lifecycle.state(details.ExpiresAt, now)
 	if lifecycle.applied {
-		err = json.Unmarshal(receipt, &details.Receipt)
+		var record changeReceiptRecord
+		err = json.Unmarshal(receipt, &record)
+		details.Receipt, details.appliedAfter = &record.ChangeReceipt, record.DecisionPosition
 	}
 	return details, err
 }
@@ -548,27 +564,36 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 	if err := edits.install(work); err != nil {
 		return ApplyResult{}, err
 	}
+	var saved ChangePreview
+	if err := json.Unmarshal(preview, &saved); err != nil {
+		return ApplyResult{}, err
+	}
 	if len(edits.Readings) > 0 {
-		var saved ChangePreview
-		if err := json.Unmarshal(preview, &saved); err != nil {
-			return ApplyResult{}, err
-		}
 		if err := work.checkSavedGlossaryImpact(saved.Impact); err != nil {
 			return ApplyResult{}, err
 		}
 	}
+	scope, err := p.editorialScope(tx, edits, saved.Impact.SpokenChanges)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	interview, err := tx.interview()
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	used, missing, err := tx.editorialChoices(scope, interview.Policy().Policy, id)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	if err := tx.checkLaterDecisions(scope, edits, used); err != nil {
+		return ApplyResult{}, err
+	}
+	if len(missing) != 0 {
+		return ApplyResult{}, sceneProblem(ErrRunAuthority, missing[0], choiceGuidance(id, view.Revision, missing))
+	}
 	prior := view.Revision
 	result := ApplyResult{Identity: view.Identity}
-	if !edits.empty() {
-		interview, err := tx.interview()
-		if err != nil {
-			return ApplyResult{}, err
-		}
-		if work.documentsChanged() {
-			if err := work.checkDocumentChoices(tx, interview.Policy().Policy); err != nil {
-				return ApplyResult{}, err
-			}
-		}
+	if !edits.contentUnchanged() {
 		result.Revision = newContentRevision()
 		if err := edits.writeAssets(tx, result.Revision); err != nil {
 			return ApplyResult{}, err
@@ -592,6 +617,15 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 		if err := edits.writeTimingEvidence(tx); err != nil {
 			return ApplyResult{}, err
 		}
+		if err := tx.recordEditorialEdits(scope, result.Revision); err != nil {
+			return ApplyResult{}, err
+		}
+	}
+	if err := tx.commitAgentDecisions(p, result.Identity, edits.Decisions, time.UnixMilli(instant)); err != nil {
+		return ApplyResult{}, err
+	}
+	if err := tx.consumeRevisionRequests(scope); err != nil {
+		return ApplyResult{}, err
 	}
 	result.Receipt = ChangeReceipt{Actor: "agent", Reason: reason, PriorRevision: prior, Revision: result.Revision}
 	var program ProgramVersions
@@ -601,20 +635,30 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 	if program.Digest != "" || len(program.Libraries) != 0 {
 		result.Receipt.Program = &program
 	}
-	if err := tx.publishAppliedChange(ctx, run, id, result.Receipt); err != nil {
+	if err := tx.publishAppliedChange(ctx, run, id, result.Receipt, prior != result.Revision); err != nil {
 		return ApplyResult{}, err
 	}
 	return result, tx.Commit()
 }
 
-func (c *catalogTx) publishAppliedChange(ctx context.Context, run, id string, receipt ChangeReceipt) error {
-	data, err := json.Marshal(receipt)
+func (c *catalogTx) publishAppliedChange(ctx context.Context, run, id string, receipt ChangeReceipt, contentChanged bool) error {
+	position, err := c.decisionPosition("", true)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(changeReceiptRecord{receipt, position})
 	if err != nil {
 		return err
 	}
 	if _, err := c.ExecContext(ctx, `UPDATE saved_changes SET receipt = ? WHERE project_id = ? AND id = ?`,
 		data, c.projectID, id); err != nil {
 		return err
+	}
+	if contentChanged {
+		if _, err := c.ExecContext(ctx, `INSERT INTO editorial_content_changes (target, revision)
+			SELECT id, ? FROM saved_changes WHERE project_id = ? AND run_id = ?`, receipt.Revision, c.projectID, run); err != nil {
+			return err
+		}
 	}
 	_, err = c.ExecContext(ctx, `UPDATE saved_changes SET retired = 1 WHERE project_id = ? AND run_id = ? AND id != ?`,
 		c.projectID, run, id)
@@ -632,6 +676,10 @@ func (c *catalogTx) compareChangeDependencies(dependencies []changeDependency, r
 			ref := expected.Ref
 			if id, ok := strings.CutPrefix(ref, sceneMembershipPrefix); ok {
 				ref = ScenePrefix + id
+			}
+			ref = strings.TrimPrefix(ref, decisionReadPrefix)
+			if ref == "" {
+				ref = "decisions"
 			}
 			changed = append(changed, ref)
 		}

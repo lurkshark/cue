@@ -162,6 +162,10 @@ func next(root string) (any, *diagnostic) {
 	if err != nil {
 		return nil, catalogDiagnostic(err)
 	}
+	policy, err := view.EditorialPolicy()
+	if err != nil {
+		return nil, catalogDiagnostic(err)
+	}
 	nextArgs := []string{"help", "brief.update"}
 	switch question.Field {
 	case "story":
@@ -176,10 +180,11 @@ func next(root string) (any, *diagnostic) {
 	}
 	return struct {
 		projectResult
-		Stage string `json:"stage"`
-		Task  string `json:"task"`
-		Field string `json:"field,omitempty"`
-	}{projectResult{view.Identity, nextArgs}, question.Field, question.Question, question.Field}, nil
+		Stage  string `json:"stage"`
+		Task   string `json:"task"`
+		Field  string `json:"field,omitempty"`
+		Policy string `json:"policy"`
+	}{projectResult{view.Identity, nextArgs}, question.Field, question.Question, question.Field, policy.Policy}, nil
 }
 
 func resolveProject(root string) (*project.Project, *diagnostic) {
