@@ -54,6 +54,9 @@ func supportedCommands(t *testing.T) []string {
 	if result := callScript(t, root, "", previewTime, "", "grant", "order_missing", "--reserve", "1", "--reason", "Probe command availability"); result.status != 0 && result.Error.Code == "ORDER_NOT_FOUND" {
 		commands = append(commands, "grant")
 	}
+	if result := callScript(t, root, "", previewTime, "", "submit", "order_missing"); result.status != 0 && result.Error.Code == "ORDER_NOT_FOUND" {
+		commands = append(commands, "submit")
+	}
 	return commands
 }
 
