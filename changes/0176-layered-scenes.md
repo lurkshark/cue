@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20270101T041246-5525df1ff21fe6f8d126c97b
 ---
 
@@ -67,10 +67,14 @@ In a layered scene, `scene.edit` MUST mean the dialogue performance. `scene.trac
 - The cue evals exercise all nine assigned IDs through the public command interface with generated stereo PCM and an offline transport. `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_50[0-8]_' -count=1` compiled and reached behavioral failures for CUE-500 through CUE-508 with provider credentials unset. The baseline lacks the gap, track, and suggestion operations, and its check accepts a layered placement that starts beyond the dry dialogue.
 
 - Implementation can extend the script operations in `packages/cue/internal/scripthost/scene_mix.go` and `edits.go`, mix preparation and storage in `packages/cue/internal/project/script_mix.go`, `layered_mix.go`, and `layered_store.go`, the dialogue timeline in `packages/cue/internal/media/dialogue_mix.go`, and render argument handling in `packages/cue/internal/command/run.go`. The declared Go facade needs no changes.
+
+- The CUE-506 audit correction checks the staged sound reference for each of the six recorded cues, including `air` and `music`. With provider credentials unset, `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_506_' -count=1` compiled and both CUE-506 cases failed because the baseline has no `scene.suggest_mix` operation.
+
 ## Provenance
 
 - evals 2027-01-01T04:24:04.782967943Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=565 failing=22 passing=530
 - audit 2027-01-01T04:24:35.444342721Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- evals 2027-01-01T04:27:18.785537871Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=565 failing=22 passing=530
 
 ## Audit
 

@@ -521,7 +521,8 @@ scene.music("Music", description="A low chord", id="music", duration_ms=45)`, 18
 		}
 		return [2]int16{1000, -1300}[channel]
 	})
-	for i, cue := range []string{"marked", "inferred", "ambiguous", "late", "air", "music"} {
+	recordedCues := []string{"marked", "inferred", "ambiguous", "late", "air", "music"}
+	for i, cue := range recordedCues {
 		level := int16(710 + 100*i)
 		layeredTake(t, root, cue, cue+"-take", 23, layeredStereo(level, -level))
 	}
@@ -560,26 +561,26 @@ report(scene.take("performance").marks)`)
 
 	type suggestedPlacement struct {
 		ID               string
+		Sound            string `json:"sound"`
 		StartMS          *int   `json:"start_ms"`
 		EndMS            *int   `json:"end_ms"`
 		UnresolvedReason string `json:"unresolved_reason"`
 	}
-	rawPlacements := passageReport[[]json.RawMessage](t, suggested, 1)
-	if len(rawPlacements) != 6 {
+	placements := passageReport[[]suggestedPlacement](t, suggested, 1)
+	if len(placements) != len(recordedCues) {
 		t.Fatalf("suggestion should stage a placement for each of the six recorded cues, got %s", suggested.Reports[1])
 	}
-	stagedEffects := make(map[string]suggestedPlacement)
-	for _, raw := range rawPlacements {
-		var p suggestedPlacement
-		requireOK(t, json.Unmarshal(raw, &p))
-		for _, cue := range []string{"marked", "inferred", "ambiguous", "late"} {
-			if containsExactValue(raw, cue) || strings.Contains(p.ID, cue) || strings.Contains(string(raw), ":"+cue+`"`) {
-				stagedEffects[cue] = p
-			}
+	stagedBySound := make(map[string]suggestedPlacement, len(placements))
+	for _, p := range placements {
+		stagedBySound[p.Sound] = p
+	}
+	for _, cue := range recordedCues {
+		if _, found := stagedBySound["sound:"+cue]; !found {
+			t.Errorf("suggestion must stage a placement for recorded cue %q, got %s", cue, suggested.Reports[1])
 		}
 	}
 	for _, cue := range []string{"ambiguous", "late"} {
-		p, found := stagedEffects[cue]
+		p, found := stagedBySound["sound:"+cue]
 		if !found || p.UnresolvedReason == "" || p.StartMS != nil {
 			t.Errorf("%q must remain unplaced in time, got %s", cue, suggested.Reports[1])
 		}
@@ -588,7 +589,7 @@ report(scene.take("performance").marks)`)
 		cue      string
 		min, max int
 	}{{"marked", 155, 155}, {"inferred", 270 + 23, 424 + 23}} {
-		p, found := stagedEffects[want.cue]
+		p, found := stagedBySound["sound:"+want.cue]
 		if !found || p.StartMS == nil || p.EndMS == nil || *p.StartMS < want.min || *p.StartMS > want.max ||
 			*p.EndMS-*p.StartMS != 23 || p.UnresolvedReason != "" {
 			t.Errorf("%q should be placed in [%d,%d] with its recorded duration, got %s", want.cue, want.min, want.max, suggested.Reports[1])
@@ -598,7 +599,7 @@ report(scene.take("performance").marks)`)
 	receiptOf(t, applyAt(t, root, previewTime, onlyChange(t, suggested).ID, "Keep the suggested mix for further editing"))
 	assertEqualJSON(t, evalAt[json.RawMessage](t, root, previewTime, selectedPerformance+".marks"), marks)
 	for _, cue := range []string{"ambiguous", "late"} {
-		id := stagedEffects[cue].ID
+		id := stagedBySound["sound:"+cue].ID
 		if id == "" {
 			continue
 		}
@@ -609,7 +610,7 @@ report(scene.take("performance").marks)`)
 	}
 	existing := evalAt[json.RawMessage](t, root, previewTime, authoringScene+".placements")
 	// A manual level change makes a second suggestion observably different if it overwrites.
-	id := stagedEffects["marked"].ID
+	id := stagedBySound["sound:marked"].ID
 	commitIntake(t, root, editScene+fmt.Sprintf(`scene.placement(%q).set_gain(-8)`, id), "Set a manual level on the marked sound")
 	manuallyEdited := evalAt[json.RawMessage](t, root, previewTime, authoringScene+".placements")
 	if string(existing) == string(manuallyEdited) {
