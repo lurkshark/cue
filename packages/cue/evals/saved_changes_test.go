@@ -58,7 +58,11 @@ func newScriptProcess(t *testing.T, root string, now time.Time, args ...string) 
 	t.Helper()
 	exe, err := os.Executable()
 	requireOK(t, err)
-	argv := append([]string{processFlag + strconv.FormatInt(now.UnixMilli(), 10), "--project", root}, args...)
+	argv := []string{processFlag + strconv.FormatInt(now.UnixMilli(), 10)}
+	if root != "" {
+		argv = append(argv, "--project", root)
+	}
+	argv = append(argv, args...)
 	process := &scriptProcess{command: exec.CommandContext(t.Context(), exe, argv...)}
 	process.command.Stdout = &process.stdout
 	process.command.Stderr = &process.stderr
