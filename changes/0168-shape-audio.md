@@ -1,5 +1,7 @@
 ---
 module: mix
+phase: audit
+run: 20270101T004655-983af40de8b73d959bdfc1f8
 ---
 
 ## Motivation
@@ -12,34 +14,34 @@ Operations on a value return a new value and leave the old one unchanged: `Clip`
 
 ## Added
 
-### new:values-never-change
+### MIX-010
 Every operation MUST return a new value and decode nothing. Using one value in two alternatives leaves both independent.
 
-### new:exact-joins
+### MIX-011
 Joins without a crossfade MUST keep every frame of both sides. A crossfade uses the overlap once, with equal power unless asked otherwise, and shortens the result by the overlap.
 
-### new:insert-length
+### MIX-012
 An insertion MUST add the length of the material minus twice its crossfade, and leave every frame outside the two joins as it was. `Remove` and `Replace` close exactly the given range.
 
-### new:invalid-shapes
+### MIX-013
 A range outside the value, an overlap or fade longer than its material, or a number that isn't finite MUST fail with the argument and the allowed range, before anything is decoded.
 
-### new:source-map
+### MIX-014
 A result MUST map each of its frames to the source frames it came from, including repeated material, both sides of a crossfade, and silence that has no source.
 
-### new:treatments
+### MIX-015
 Filters and stereo width MUST affect only the returned value, on both channels. Cutoffs run from 20 Hz to 20 kHz. Width runs from 0 to 2 and keeps the middle. Pan runs from -1 to 1, lowers the opposite channel and can move in a straight line to an end position.
 
-### new:reflections
+### MIX-016
 Up to twelve reflections MUST sound at their exact delays of 1 to 500 ms, each with its own level, pan and low-pass, without delaying the direct sound. The result includes the last tail.
 
-### new:envelopes
+### MIX-017
 An envelope MUST change the level only inside its interval, with straight ramps in amplitude at each end. Muting reaches exact zero. Overlapping intervals and ramps longer than the interval fail.
 
-### new:loud-cuts
+### MIX-018
 A value MUST report each hard cut that falls in sound that isn't quiet, with its position and a quieter boundary nearby if there is one. It measures only the audio around the cut.
 
-### new:late-ranges
+### MIX-019
 Reading a late range of a treated value MUST equal the same range of the whole, and decode only the range and the earlier audio that can still be heard in it. For each treatment that is never more than two seconds.
 
 ## Modified
@@ -64,6 +66,24 @@ Reading a late range of a treated value MUST equal the same range of the whole, 
 
 - Scene volume fades are linear and reach both endpoints within their fade frames. The fade-in and fade-out together must fit inside the interval.
 
+- A nonempty gap records a hard join at each boundary with adjacent material. Joins and warnings use the returned value's frame coordinates. A warning has no suggested frame when all nearby boundaries are equally loud or louder.
+
+- Crossfades also support an explicit linear curve. Both sides of a crossfade are retained as origins across the entire overlap, including its endpoints. Explicit silence returns an empty origin list.
+
+- Gain and reflection levels use decibels, and envelopes use a nonnegative linear target with zero for mute. A reflection uses the source's equal-weight stereo average before its own filter, level and pan.
+
+- Removing the entire range produces a zero-frame value. A repeat count gives the number of copies, with any specified overlap applied between copies.
+
 ## Notes
 
 Copy the calculations from `audio_splice.go`, `audio_joins.go`, `treatment.go` and `envelopes` handling in `packages/cue/internal/media`. Filters have memory. To read a late range, start early enough that the filter's state is bit-equal, or start every read at the same fixed block boundaries. Starting where the state differs by less than one step of PCM16 isn't enough. In a trial that changed 394 samples with a cutoff of 20 Hz. The states were bit-equal after 0.28 seconds.
+
+The retained facade delegates to `packages/mix/internal/playback`. Shape stubs and declarations are in the disposable `shape.go`. Implementation can extend the existing value and WAV paths in `value.go` and `write.go`. The `ReadWithClipping` callback exposes the value-clock position, channel and unclamped sample for the preview, including future mix overloads.
+
+Targeted fail-first verification ran `CGO_ENABLED=0 go test ./packages/mix/evals -count=1 -run '^Test_MIX_01[0-9]_'` with provider keys unset. The evals compiled and each of MIX-010 through MIX-019 reported behavioral failures on the pre-implementation checkout.
+
+`fireweed verify shape-audio` passed with CGO disabled and provider keys unset after moving clipping reports to `ReadWithClipping`. Fireweed reported advisory case-count warnings for MIX-010 and MIX-013.
+## Provenance
+
+- evals 2027-01-01T00:54:55.580306886Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=122 failing=72 passing=50
+

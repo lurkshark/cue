@@ -51,7 +51,36 @@ type Origin = playback.Origin
 
 // Value is immutable audio on the working clock. Frame ranges are half-open.
 // Its frame count, recipe digest, origins and clips are available without decoding.
+// ReadWithClipping reads preview samples and reports samples outside the PCM16 range.
 type Value = playback.Value
+
+// CrossfadeCurve selects the amplitude weights in an overlap.
+type CrossfadeCurve = playback.CrossfadeCurve
+
+const (
+	CrossfadeEqualPower = playback.CrossfadeEqualPower
+	CrossfadeLinear     = playback.CrossfadeLinear
+)
+
+// JoinPart places Value after Gap silent frames or Overlap crossfade frames.
+// A zero Curve selects an equal-power crossfade.
+type JoinPart = playback.JoinPart
+
+// Join identifies a hard cut (Start == End) or crossfade on the value's clock.
+type Join = playback.Join
+
+// CutWarning identifies an audible hard cut and an optional quieter boundary.
+type CutWarning = playback.CutWarning
+
+// Reflection is a delayed mono return with its own level, pan and optional low-pass.
+type Reflection = playback.Reflection
+
+// EnvelopeInterval sets a linear amplitude multiplier in a half-open frame range.
+// FadeIn and FadeOut are lengths in frames. A Target of zero mutes the interval.
+type EnvelopeInterval = playback.EnvelopeInterval
+
+// ClippedSample identifies a channel sample outside the PCM16 range during ReadWithClipping.
+type ClippedSample = playback.ClippedSample
 
 // ListeningChannel identifies the signal used in a mono listening file.
 type ListeningChannel = playback.ListeningChannel
@@ -82,6 +111,16 @@ func Open(source Source, options OpenOptions) (Facts, Value, error) {
 // Check decodes the full source once and distinguishes silence from damage.
 func Check(source Source, options ReadOptions) (CheckResult, error) {
 	return playback.Check(source, options)
+}
+
+// Silence describes frames of stereo silence without a source.
+func Silence(frames int64) (Value, error) {
+	return playback.Silence(frames)
+}
+
+// Concat describes an ordered sequence with optional gaps and crossfades.
+func Concat(parts []JoinPart) (Value, error) {
+	return playback.Concat(parts)
 }
 
 // WriteWAV writes the value as stereo PCM16 at WorkingRate.
