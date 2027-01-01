@@ -20,6 +20,7 @@ type scriptProgramPlan struct {
 	Gaps       map[string]int64
 	Joins      map[string]int64
 	Placements []ScriptProgramPlacement
+	Delivery   *MasterProfile `json:",omitempty"`
 }
 
 type ScriptProgramPosition struct {
@@ -52,6 +53,8 @@ type ScriptProgramScene struct {
 	ID, Title            string
 	StartFrame, EndFrame int64
 	Mix                  scriptMixRecord
+	Revision             string `json:",omitempty"`
+	Draft                bool   `json:",omitempty"`
 }
 
 type ScriptProgram struct {
@@ -111,7 +114,7 @@ func (r *ChangeRun) Program(base bool) (ScriptProgram, error) {
 		if err != nil {
 			return p, err
 		}
-		p.Scenes = append(p.Scenes, ScriptProgramScene{ID: id, Title: scene.Title, Mix: record})
+		p.Scenes = append(p.Scenes, ScriptProgramScene{ID: id, Title: scene.Title, Mix: record, Revision: scene.Revision, Draft: scene.Draft})
 	}
 	if !base {
 		p.committed, err = r.programIsCommitted(p)
@@ -370,7 +373,8 @@ func (r *ChangeRun) changeProgram(issue string, edit func(ScriptProgram, *script
 	if err != nil {
 		return err
 	}
-	plan := scriptProgramPlan{DefaultGap: before.Plan.DefaultGap, Gaps: maps.Clone(before.Plan.Gaps), Joins: maps.Clone(before.Plan.Joins), Placements: slices.Clone(before.Plan.Placements)}
+	plan := before.Plan
+	plan.Gaps, plan.Joins, plan.Placements = maps.Clone(plan.Gaps), maps.Clone(plan.Joins), slices.Clone(plan.Placements)
 	if plan.Gaps == nil {
 		plan.Gaps = make(map[string]int64)
 	}
@@ -405,6 +409,7 @@ func (r *ChangeRun) changeProgram(issue string, edit func(ScriptProgram, *script
 
 func equalProgramPlans(a, b scriptProgramPlan) bool {
 	return a.DefaultGap == b.DefaultGap && maps.Equal(a.Gaps, b.Gaps) && maps.Equal(a.Joins, b.Joins) &&
+		reflect.DeepEqual(a.Delivery, b.Delivery) &&
 		slices.EqualFunc(a.Placements, b.Placements, func(a, b ScriptProgramPlacement) bool { return reflect.DeepEqual(a, b) })
 }
 
@@ -558,7 +563,9 @@ func (p ScriptProgram) source() PlaybackSource {
 	for _, s := range p.Scenes {
 		mixKeys = append(mixKeys, s.ID, s.timingPin())
 	}
-	digest := fingerprint(p.Plan, mixKeys)
+	plan := p.Plan
+	plan.Delivery = nil
+	digest := fingerprint(plan, mixKeys)
 	return PlaybackSource{Ref: programDependency, Revision: p.Revision, Stage: stage, Digest: digest, Frames: p.Frames, SampleRate: mix.WorkingRate}
 }
 

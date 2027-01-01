@@ -51,7 +51,7 @@ func (p *Project) AttestListening(ctx context.Context, store PlaybackStore, ref,
 	var h playbackHandle
 	var err error
 	if strings.HasPrefix(ref, TakePrefix) {
-		_, h, _, err = p.listenSource(ref)
+		_, h, _, err = p.listenSource(ref, PlaybackOptions{})
 		if err == nil {
 			h.Range = playbackRange(0, h.Source.Frames, h.Source.SampleRate)
 			err = p.verifyMedia(h.Storage, h.Source.Digest)

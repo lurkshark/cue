@@ -41,6 +41,7 @@ type ScriptAudio struct {
 	Playback       PlaybackSource
 	PlaybackOffset int64
 	Segments       []PlaybackSegment
+	ProgramMaster  bool
 
 	PlacementPositions map[string]ReviewSpan
 	sceneMix           *scriptMixRecord
@@ -66,9 +67,16 @@ type audioAsset struct {
 	Ref    string `json:"ref"`
 	Digest string `json:"digest"`
 	Format string `json:"format"`
+	Render string `json:"render,omitempty"`
 }
 
 func (a audioAsset) name() string {
+	if strings.HasPrefix(a.Ref, RenderPrefix) {
+		if a.Render == "program" {
+			return mixWAVName(a.Digest)
+		}
+		return renderWAVName(a.Digest)
+	}
 	if strings.HasPrefix(a.Ref, SoundPrefix) {
 		return (Sound{Digest: a.Digest}).wavName()
 	}

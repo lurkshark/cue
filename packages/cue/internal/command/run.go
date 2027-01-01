@@ -28,12 +28,16 @@ func Run(args []string, in io.Reader, out, _ io.Writer, getenv func(string) stri
 	result, problem := dispatch(args, in, getenv, now)
 	status := 0
 	if problem != nil {
-		if report, ok := result.(project.RecordingVerification); ok {
+		switch report := result.(type) {
+		case project.RecordingVerification:
 			result = struct {
 				project.RecordingVerification
 				Error *diagnostic `json:"error"`
 			}{report, problem}
-		} else {
+		case deliveryCommandResult:
+			report.Error = problem
+			result = report
+		default:
 			result = struct {
 				Error *diagnostic `json:"error"`
 			}{problem}
@@ -84,36 +88,8 @@ func dispatch(args []string, in io.Reader, getenv func(string) string, now func(
 		return listeningCommand(root, args[1:], getenv, now())
 	case "attest":
 		return attestCommand(root, args[1:], getenv, now())
-	case "check":
-		if len(args) == 1 {
-			return checkRecordings(root, "")
-		}
-		if len(args) != 2 || !strings.HasPrefix(args[1], project.ScenePrefix) {
-			return nil, usage("Use cue check scene:ID to verify the selected recordings.")
-		}
-		return checkRecordings(root, strings.TrimPrefix(args[1], project.ScenePrefix))
-	case "render":
-		stems := len(args) == 3 && args[2] == "--stems"
-		if len(args) != 2 && !stems || !strings.HasPrefix(args[1], project.ScenePrefix) {
-			return nil, usage("Use cue render scene:ID [--stems] to keep the finished scene.")
-		}
-		p, issue := resolveProject(root)
-		if issue != nil {
-			return nil, issue
-		}
-		defer p.Close()
-		result, err := p.RenderScene(context.Background(), strings.TrimPrefix(args[1], project.ScenePrefix), stems)
-		if err != nil {
-			return nil, scriptDiagnostic(err)
-		}
-		next := []string{"listen", result.Ref}
-		if root != "" {
-			next = append([]string{"--project", root}, next...)
-		}
-		return struct {
-			project.RenderedScene
-			NextArgs []string `json:"next_args"`
-		}{result, next}, nil
+	case "check", "render":
+		return deliveryCommand(root, args[0], args[1:])
 	case "help":
 		switch len(args) {
 		case 1:
@@ -248,35 +224,6 @@ func formatDiagnostic(err error) *diagnostic {
 
 func problem(code, message, hint string) *diagnostic {
 	return &diagnostic{Code: code, Message: message, Hint: hint}
-}
-
-func checkRecordings(root, id string) (any, *diagnostic) {
-	p, issue := resolveProject(root)
-	if issue != nil {
-		return nil, issue
-	}
-	defer p.Close()
-	if id == "" {
-		identity, reports, err := p.VerifyProjectRecordings()
-		if err != nil {
-			return nil, scriptDiagnostic(err)
-		}
-		result := struct {
-			project.Identity
-			Scenes []project.RecordingVerification `json:"scenes"`
-		}{identity, reports}
-		for i := range reports {
-			if issue := recordingCheckIssue(&reports[i]); issue != nil {
-				return result, issue
-			}
-		}
-		return result, nil
-	}
-	report, err := p.VerifySelectedRecordings(id)
-	if err != nil {
-		return nil, scriptDiagnostic(err)
-	}
-	return report, recordingCheckIssue(&report)
 }
 
 func recordingCheckIssue(report *project.RecordingVerification) *diagnostic {

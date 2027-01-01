@@ -10,6 +10,9 @@ import (
 )
 
 func audioFrameLimit(audio project.ScriptAudio) error {
+	if audio.ProgramMaster {
+		return &MasteringLimit{Limit("audio_frames")}
+	}
 	if audio.Playback.Scene != "" {
 		return &AudioLimit{Scene: audio.Playback.Scene}
 	}

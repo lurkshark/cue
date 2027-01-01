@@ -10,7 +10,7 @@ import (
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
-const listenUsage = "cue listen REF|ID [--page N] [--start MS --end MS] [--stereo]"
+const listenUsage = "cue listen REF|ID [--page N] [--start MS --end MS] [--stereo] [--scene ID | --stem NAME]"
 const decisionUsage = "cue attest decision TARGET VERDICT --reason TEXT [--revision REV]"
 const attestUsage = "cue attest heard ID --note TEXT | cue attest heard REPORT --withdraw --reason TEXT | " + decisionUsage
 
@@ -35,6 +35,17 @@ func listeningCommand(root string, args []string, getenv func(string) string, no
 			return nil, usage("Use " + listenUsage + ".")
 		}
 		i++
+		if flag == "--scene" || flag == "--stem" {
+			if args[i] == "" || strings.HasPrefix(args[i], "--") {
+				return nil, usage("Choose a scene ID or stem name.")
+			}
+			if flag == "--scene" {
+				options.Scene = args[i]
+			} else {
+				options.Stem = args[i]
+			}
+			continue
+		}
 		number, err := strconv.ParseInt(args[i], 10, 64)
 		if err != nil {
 			return nil, usage("Supply a whole number for " + flag + ".")
@@ -53,10 +64,13 @@ func listeningCommand(root string, args []string, getenv func(string) string, no
 			return nil, usage("Use " + listenUsage + ".")
 		}
 	}
+	if (options.Scene != "" || options.Stem != "") && !strings.HasPrefix(ref, project.RenderPrefix) || options.Scene != "" && options.Stem != "" {
+		return nil, usage("Select one chapter or stem from a render reference.")
+	}
 	p, issue := resolveProject(root)
 	if issue != nil {
 		isProjectRef := strings.HasPrefix(ref, project.ScenePrefix) || strings.HasPrefix(ref, project.TakePrefix) || strings.HasPrefix(ref, project.SoundPrefix) ||
-			strings.HasPrefix(ref, project.EditPrefix) || strings.HasPrefix(ref, project.RenderPrefix)
+			strings.HasPrefix(ref, project.EditPrefix) || strings.HasPrefix(ref, project.RenderPrefix) || ref == "program"
 		if issue.Code != "NO_PROJECT" || root != "" || isProjectRef {
 			return nil, issue
 		}
@@ -81,6 +95,12 @@ func listeningCommand(root string, args []string, getenv func(string) string, no
 		}
 		if options.Stereo {
 			next = append(next, "--stereo")
+		}
+		if options.Scene != "" {
+			next = append(next, "--scene", options.Scene)
+		}
+		if options.Stem != "" {
+			next = append(next, "--stem", options.Stem)
 		}
 	} else if p == nil {
 		next = []string{"help", "listen"}

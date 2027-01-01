@@ -49,6 +49,7 @@ type ProgramChapter struct {
 	Peak           float64            `json:"peak"`
 	Loudness       *ProgramLoudness   `json:"loudness,omitempty"`
 	Placements     []ProgramPlacement `json:"placements,omitempty"`
+	Takes          []string           `json:"takes,omitempty"`
 	inputs         string
 }
 
