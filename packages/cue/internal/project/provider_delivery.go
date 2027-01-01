@@ -29,6 +29,12 @@ CREATE TABLE IF NOT EXISTS spend_submission_failures (
  failure_reason TEXT
 ) STRICT;`
 
+// Older receipts imply MP3. Store an explicit format only when the bytes are WAV.
+const spendDeliveryFormatSchema = `CREATE TABLE IF NOT EXISTS spend_delivery_formats (
+	ref TEXT PRIMARY KEY REFERENCES spend_delivery_receipts(ref),
+	format TEXT NOT NULL CHECK (format = 'wav')
+) STRICT;`
+
 const providerRecordingSchema = `
 CREATE TABLE IF NOT EXISTS provider_recording_takes (
 	take_id TEXT PRIMARY KEY REFERENCES recording_takes(id),
@@ -39,11 +45,11 @@ CREATE TABLE IF NOT EXISTS provider_recording_takes (
 
 func (p *Project) AcceptProviderDelivery(sub ProviderSubmission, data []byte, generationID *string) (Identity, SpendAttempt, error) {
 	facts, err := media.Inspect(bytes.NewReader(data), "provider recording.mp3")
-	if err != nil || facts.Format != "mp3" || facts.Peak == 0 {
+	if err != nil || facts.Peak == 0 || sub.Provider != openRouter && facts.Format != "mp3" {
 		return Identity{}, SpendAttempt{}, ErrSubmissionAudio
 	}
 	if sub.Provider == openRouter {
-		if err := p.keepProviderResponse(sub, data, facts.Digest, generationID); err != nil {
+		if err := p.keepProviderResponse(sub, data, facts.Digest, facts.Format, generationID); err != nil {
 			return Identity{}, SpendAttempt{}, err
 		}
 		return p.recoverProviderDelivery(sub.Ref, true)
@@ -87,7 +93,7 @@ func (p *Project) saveFalDelivery(sub ProviderSubmission, stage, digest string) 
 	if attempt.Status != "queued" {
 		return Identity{}, SpendAttempt{}, changed
 	}
-	if err := tx.insertDeliveryReceipt(sub.Ref, sub.sceneRevision, fal, digest, nil, sub.quote); err != nil {
+	if err := tx.insertDeliveryReceipt(sub.Ref, sub.sceneRevision, fal, digest, "mp3", nil, sub.quote); err != nil {
 		return Identity{}, SpendAttempt{}, err
 	}
 	if err := p.publishMedia(stage, recordingMediaName(digest, "mp3"), digest); err != nil {
@@ -101,14 +107,30 @@ func (p *Project) saveFalDelivery(sub ProviderSubmission, stage, digest string) 
 	return identity, attempt, tx.Commit()
 }
 
-func (tx *catalogTx) insertDeliveryReceipt(ref, sceneRevision, provider, digest string, generationID *string, quote RecordingQuote) error {
+func (tx *catalogTx) insertDeliveryReceipt(ref, sceneRevision, provider, digest, format string, generationID *string, quote RecordingQuote) error {
 	inputs, err := json.Marshal(quote.request.receiptInputs())
 	if err != nil {
 		return err
 	}
 	_, err = tx.Exec(`INSERT INTO spend_delivery_receipts (ref, scene_revision, provider, generation_id, audio_sha256, inputs)
 		VALUES (?, ?, ?, ?, ?, ?)`, ref, sceneRevision, provider, generationID, digest, string(inputs))
+	if err != nil || format == "mp3" {
+		return err
+	}
+	if _, err := tx.Exec(spendDeliveryFormatSchema); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`INSERT INTO spend_delivery_formats (ref, format) VALUES (?, ?)`, ref, format)
 	return err
+}
+
+func (tx *catalogTx) deliveryFormat(ref string) (string, error) {
+	format := "mp3"
+	if exists, err := tx.hasTable("spend_delivery_formats"); err != nil || !exists {
+		return format, err
+	}
+	err := tx.QueryRow(`SELECT COALESCE((SELECT format FROM spend_delivery_formats WHERE ref = ?), 'mp3')`, ref).Scan(&format)
+	return format, err
 }
 
 func (p *Project) RecoverProviderDelivery(ref string) (Identity, SpendAttempt, error) {
@@ -210,9 +232,13 @@ func (v *Inspection) finalizeProviderDelivery(attempt SpendAttempt) (Identity, S
 	if !quote.matchesDeliveryScene(tx, sceneRevision) {
 		return missing("the receipt's scene revision is unavailable")
 	}
-	facts, err := v.project.verifyProviderAudio(digest)
+	format, err := tx.deliveryFormat(ref)
 	if err != nil {
-		return missing("the receipt needs the exact retained, decodable, nonsilent MP3")
+		return Identity{}, SpendAttempt{}, err
+	}
+	facts, err := v.project.verifyProviderAudio(digest, format)
+	if err != nil {
+		return missing("the receipt needs the exact retained, decodable, nonsilent audio")
 	}
 	takeID := strings.TrimPrefix(ref, JobPrefix)
 	take := Take{Ref: TakePrefix + takeID, Scene: quote.SceneRef(),
@@ -253,8 +279,8 @@ func (v *Inspection) finalizeProviderDelivery(attempt SpendAttempt) (Identity, S
 	return v.Identity, attempt, nil
 }
 
-func (p *Project) verifyProviderAudio(digest string) (media.ProbeResult, error) {
-	take := Take{Format: "mp3"}
+func (p *Project) verifyProviderAudio(digest, format string) (media.ProbeResult, error) {
+	take := Take{Format: format}
 	take.Digest = digest
 	file, err := p.OpenTakeOriginal(take)
 	if err != nil {
@@ -262,7 +288,7 @@ func (p *Project) verifyProviderAudio(digest string) (media.ProbeResult, error) 
 	}
 	defer file.Close()
 	facts, err := media.Inspect(file, take.originalName())
-	if err != nil || facts.Format != "mp3" || facts.Peak == 0 || facts.Digest != digest {
+	if err != nil || facts.Format != take.Format || facts.Peak == 0 || facts.Digest != digest {
 		return media.ProbeResult{}, ErrSubmissionAudio
 	}
 	return facts, nil
@@ -310,10 +336,10 @@ func (tx *catalogTx) verifyFinalizedDelivery(attempt SpendAttempt, take Take, sc
 	err := tx.QueryRow(`SELECT EXISTS(
 		SELECT 1 FROM recording_takes t JOIN provider_recording_takes p ON p.take_id = t.id
 		JOIN recording_receipts r ON r.take_id = t.id
-		WHERE t.id = ? AND t.scene_id IS NULLIF(?, '') AND t.job = ? AND t.format = 'mp3' AND t.digest = ?
+		WHERE t.id = ? AND t.scene_id IS NULLIF(?, '') AND t.job = ? AND t.format = ? AND t.digest = ?
 		AND p.scene_revision = ? AND p.provider = ? AND p.job_ref = ?
 		AND r.request_digest = ? AND r.provider = ? AND r.audio_sha256 = ? AND r.inputs = ?)`,
-		strings.TrimPrefix(take.Ref, TakePrefix), strings.TrimPrefix(take.Scene, ScenePrefix), take.Job, take.Digest,
+		strings.TrimPrefix(take.Ref, TakePrefix), strings.TrimPrefix(take.Scene, ScenePrefix), take.Job, take.Format, take.Digest,
 		sceneRevision, receipt.Provider, attempt.Ref, receipt.RequestDigest, receipt.Provider, receipt.AudioSHA256, inputs).Scan(&valid)
 	if err == nil && !valid {
 		return ErrSubmissionRecovery

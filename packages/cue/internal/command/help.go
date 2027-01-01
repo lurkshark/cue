@@ -29,6 +29,7 @@ var helpCommands = []struct {
 	{"apply", "cue apply CHANGE --reason TEXT [--permit-generation VOICE ...]", "Commit a saved change and return its receipt. Repeat --permit-generation once for each voice that needs permission."},
 	{"budget", budgetUsage, "Show the project's spending limit, confirmed charges, outstanding holds, available funds and overruns in whole USD micros. Set the limit to zero to stop new purchases."},
 	{"grant", grantUsage, "Record reported spending authority for one prepared order. Use a future RFC 3339 deadline or let the grant expire with the order."},
+	{"submit", submitUsage, "Send or continue an authorized recording order with up to four parts in flight. OpenRouter requires OPENROUTER_API_KEY. Progress goes to stderr. The result lists each part with its state, take, charge and guidance."},
 	{"listen", listenUsage, "Fetch one WAV page with an audio ID, exact range and source. In a run, use listen(audio, label=TEXT) to return an excerpt."},
 	{"attest", attestUsage, "Report the producer's editorial decision or record or withdraw a report of hearing an exact audio range."},
 	{"check", checkUsage, "Check the whole program by default. Report the finished levels and chapter ranges, or verify selected recordings and scene mixes for the scenes named. Use --cold with a saved render reference to recompute from its originals. Long work reports progress on stderr. CUE_AUDIO_STATS=1 shows progress immediately."},
@@ -118,7 +119,7 @@ func topicHelp(root string, args []string, getenv func(string) string) (any, *di
 	case "limits":
 		return limitsHelp(getenv)
 	case "plan-recordings":
-		return helpPage{Topic: name, Usage: []string{"cue help production.compile", "cue help production.plan", "cue help production.order", budgetUsage, grantUsage, "cue export request:DIGEST PATH"}, Summary: "Plan a committed script with cue eval or report a plan from staged edits with cue run. Use cue run to prepare an order for committed inputs. Export one committed request by its digest to a fresh path."}, nil
+		return helpPage{Topic: name, Usage: []string{"cue help production.compile", "cue help production.plan", "cue help production.order", budgetUsage, grantUsage, submitUsage, "cue export request:DIGEST PATH"}, Summary: "Plan a committed script with cue eval or report a plan from staged edits with cue run. Use cue run to prepare an order for committed inputs. Export one committed request by its digest to a fresh path."}, nil
 	case "place-sounds":
 		return helpPage{Topic: name, Usage: []string{"cue help scene.place", "cue help scene.add_envelope", "cue help scene.add_gap", "cue help scene.track", "cue help scene.suggest_mix", "cue help scene.mix.render", "cue help review.compare"}, Summary: "Place sounds and shape the dry performance. Check and render the committed mix after confirming its timing."}, nil
 	case "deliver":

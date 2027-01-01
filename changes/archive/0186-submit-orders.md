@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20270101T104225-56da714fae8bb807d8604368
 ---
 
@@ -76,10 +76,16 @@ The CUE-594 audit correction stops a child inside a stderr progress write once a
 The saved challenge evidence in `93592fe` identified two fixtures whose expectations treated the grant reserve as the part hold. CUE-589 sets each priced part's hold at its suggested reserve when the grant is sufficient, and its submission eval checks that sending takes the allocated hold. The corrected CUE-591 fixture grants 12,000 micros and checks the exact 11,250-micro allocation before sending. At transport entry, a separate budget process must see 11,250 held and 8,750 available. The corrected CUE-545 fixture grants 2,000 micros and checks the exact 460-micro allocation before sending. It checks for 460 held and 9,540 available before and after check and render. Both fixtures retain their original reserves and recording assertions.
 
 A fresh targeted run on the pre-submit baseline built with CGO disabled and provider keys unset. The CUE-591 fixture verified its allocation before reaching the expected unknown `submit` command, and the CUE-545 fixture skipped at its existing submit availability gate.
+
+The restored implementation passed both independently corrected fixtures. CUE-591 observed the durable 11,250-micro hold before transport, and CUE-545 verified that check and render agree while the allocated 460-micro hold stays open. The corrected CUE-594 process case also passed when the sender stopped during the progress write before transport.
+
+The targeted Cue eval run passed all 53 active top-level cases across CUE-018, CUE-383, CUE-545, CUE-555, CUE-572, CUE-573, and CUE-582 through CUE-599. It ran with CGO disabled, provider keys unset, and injected transports and synthetic audio. Six cases skipped at their existing gates for recovery, charge settlement, or fal queue behavior.
+
 ## Provenance
 
 - evals 2027-01-01T10:47:19.718041976Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=915 failing=37 passing=860
 - audit 2027-01-01T10:47:50.803474935Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T10:52:25.909708347Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=919 failing=0 passing=912
 
 ## Audit
 

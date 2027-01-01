@@ -52,9 +52,18 @@ func (tx *catalogTx) storageOriginals() (map[string]*StorageOriginalProblem, err
 		}); err != nil {
 		return nil, err
 	}
-	// A paid delivery can have a retained MP3 before its take is installed.
-	if err := tx.visitCatalogMediaRows("spend_delivery_receipts", `SELECT ref, audio_sha256, '' FROM spend_delivery_receipts ORDER BY rowid`,
-		func(ref, digest, _ string) error { return collect(ref, recordingMediaName(digest, "mp3"), digest) }); err != nil {
+	// A paid delivery can have a retained original before its take is installed.
+	deliveries := `SELECT ref, audio_sha256, 'mp3' FROM spend_delivery_receipts ORDER BY rowid`
+	if formats, err := tx.hasTable("spend_delivery_formats"); err != nil {
+		return nil, err
+	} else if formats {
+		deliveries = `SELECT r.ref, r.audio_sha256, COALESCE(f.format, 'mp3') FROM spend_delivery_receipts r
+			LEFT JOIN spend_delivery_formats f ON f.ref = r.ref ORDER BY r.rowid`
+	}
+	if err := tx.visitCatalogMediaRows("spend_delivery_receipts", deliveries,
+		func(ref, digest, format string) error {
+			return collect(ref, recordingMediaName(digest, format), digest)
+		}); err != nil {
 		return nil, err
 	}
 	return originals, nil

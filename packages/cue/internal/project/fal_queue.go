@@ -22,7 +22,7 @@ func (p *Project) KeepFalAcknowledgment(sub ProviderSubmission) error {
 	if sub.Provider != fal || !providers.ValidFalRequestID(sub.RequestID) {
 		return ErrFalJobNotPollable
 	}
-	return p.keepProviderResponse(sub, nil, "", nil)
+	return p.keepProviderResponse(sub, nil, "", "", nil)
 }
 
 func (v *Inspection) recoverFalEnqueue(attempt SpendAttempt) (Identity, SpendAttempt, error) {
