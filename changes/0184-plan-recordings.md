@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: audit
+phase: impl
 run: 20270101T090635-2b1e729b8055f404a439c1d7
 ---
 
@@ -79,9 +79,8 @@ The audit correction checks exact reusable request membership for the staged lin
 - evals 2027-01-01T09:17:40.251224581Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=838 failing=14 passing=818
 - audit 2027-01-01T09:18:32.012107641Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2027-01-01T09:23:33.12645317Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=838 failing=14 passing=818
+- audit 2027-01-01T09:23:57.98268421Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
 ## Audit
 
-- CUE-574: "The impact of a change MUST list the jobs whose request changes and those that stay reusable, and the approvals that become stale." — The strategy eval confirms that both `performance` and `bed` retain their digests but only checks that `performance` appears in `reusable_requests`. No assertion catches omission of `bed` or inclusion of the changed `signal` as reusable.
-- CUE-575: "`forecast_micros` MUST add the estimates of all jobs, blocked or not, so that a directed script has a forecast before casting." — No assertion checks the forecast for the plan containing the repeated bell. Counting its estimate only once across the two jobs would pass.
-- CUE-577: "The totals MUST count only the jobs to `record`, with the estimate and a suggested reserve." — The two-scene plan identifies `echo` as a `duplicate`, but the purchase amounts are checked only after restricting the plan to the first scene. Charging for the duplicate in the full plan would pass.
+No findings; checked CUE-573, CUE-574, CUE-575, CUE-576, CUE-577, CUE-578, CUE-579, CUE-580, CUE-581
