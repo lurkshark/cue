@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20270101T073649-dba7a4c0d25fe4d978279fb5
 ---
 
@@ -46,6 +46,8 @@ Checking and rendering a one-hour program with 40 scenes MUST work within 512 Mi
 ## Decisions
 
 - Identify a finished audio part by its inputs and the renderer version, and verify its bytes before reuse.
+- Ordinary progress starts after one second and continues at least every four seconds while work is active. `CUE_AUDIO_STATS=1` starts progress immediately and includes completed parts on short commands.
+- A cold check reopens the retained render's historical sources and bypasses all disk caches. Within the same invocation, identical sections can share audio independently computed from those originals.
 
 ## Notes
 
@@ -72,10 +74,17 @@ The fail-first runs use `env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLED=0 go t
 The existing CUE-389, CUE-390, CUE-545 and CUE-550 evals passed after extending their subprocess harness. The latest Fireweed report confirms fail-first coverage for every ID from CUE-552 through CUE-559. It also recorded `LIMIT_EXCEEDED` on `time_ms` in the existing `Test_CUE_395_DefaultScriptTimeAndCatalogWaitAreIndependent`. All five isolated repeats passed in 0.56–0.67 seconds each with `CGO_ENABLED=0` and provider keys unset. The failure did not reproduce in isolation.
 
 The implementation can edit the delivery command and dispatch in `packages/cue/internal/command/`, the delivery and snapshot paths in `packages/cue/internal/project/`, and the retained program artifact and cache code. The evals need no frozen Go interface changes or stubs.
+The implementation takes one private catalog snapshot before processing any references. Program PCM parts publish atomically at scene, overlap and placement boundaries, and include the renderer version, the effective inputs and a checksum. Scene checks cache their completed verification, and scene renders cache verified WAV parts. The program cache retains whole-program measurement and mastering results where those depend on the whole signal. Program delivery streams verified sections and keeps repeated audio in one physical part, so the amount of working memory does not grow with program duration.
+
+Targeted subprocess tests exercised multi-reference snapshots, local provider-independent concurrency, cache damage and deletion, interruption and simultaneous restarts. A separate temporary test overlay verified progress without the diagnostic environment variable, warm scene checks and renders, cold scene digest reproduction, sample equality with the script master across joins and two intersecting program ducking windows, and stale status on both output and stored receipts when a concurrent edit happens during the second of two scene renders. The provider submission case remains guarded until the submit-orders change supplies that route.
+
+The targeted suite passed CUE-389, CUE-390, CUE-490 and all available cases from CUE-545 through CUE-559 with `CGO_ENABLED=0` and provider keys unset. The Linux one-hour, 40-scene test took 74.98 seconds in total. Each measured child peaked at 45.3 MiB RSS. Fresh check and render took 25.204 and 24.411 seconds, warm check and render took 153 milliseconds and 1.234 seconds, and independent cold verification took 18.560 seconds.
+
 ## Provenance
 
 - evals 2027-01-01T07:51:21.364961437Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=787 failing=26 passing=755
 - audit 2027-01-01T07:51:51.349937775Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T08:13:06.159069606Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=787 failing=0 passing=781
 
 ## Audit
 

@@ -24,8 +24,8 @@ type diagnostic struct {
 	Changed   []string `json:"changed,omitempty"`
 }
 
-func Run(args []string, in io.Reader, out, _ io.Writer, getenv func(string) string, now func() time.Time, _ http.RoundTripper) int {
-	result, problem := dispatch(args, in, getenv, now)
+func Run(args []string, in io.Reader, out, errOut io.Writer, getenv func(string) string, now func() time.Time, _ http.RoundTripper) int {
+	result, problem := dispatch(args, in, errOut, getenv, now)
 	status := 0
 	if problem != nil {
 		switch report := result.(type) {
@@ -34,6 +34,8 @@ func Run(args []string, in io.Reader, out, _ io.Writer, getenv func(string) stri
 				project.RecordingVerification
 				Error *diagnostic `json:"error"`
 			}{report, problem}
+		case coldDeliveryCommandResult:
+			result = report
 		case deliveryCommandResult:
 			report.Error = problem
 			result = report
@@ -50,7 +52,7 @@ func Run(args []string, in io.Reader, out, _ io.Writer, getenv func(string) stri
 	return status
 }
 
-func dispatch(args []string, in io.Reader, getenv func(string) string, now func() time.Time) (any, *diagnostic) {
+func dispatch(args []string, in io.Reader, errOut io.Writer, getenv func(string) string, now func() time.Time) (any, *diagnostic) {
 	var root string
 	if len(args) > 0 && args[0] == "--project" {
 		if len(args) < 3 || args[1] == "" {
@@ -89,7 +91,7 @@ func dispatch(args []string, in io.Reader, getenv func(string) string, now func(
 	case "attest":
 		return attestCommand(root, args[1:], getenv, now())
 	case "check", "render":
-		return deliveryCommand(root, args[0], args[1:])
+		return deliveryCommand(root, args[0], args[1:], errOut, getenv("CUE_AUDIO_STATS") == "1")
 	case "help":
 		switch len(args) {
 		case 1:

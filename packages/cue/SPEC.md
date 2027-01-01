@@ -548,6 +548,30 @@ A loudness target together with a gain, or a value outside its range, MUST fail 
 ### CUE-551
 `program.master()` MUST return the program with its delivery settings applied, with the same samples as `cue render program`. If that is more work than a script may do, `LIMIT_EXCEEDED` names `cue render`.
 
+### CUE-552
+Repeating a check or a render of an unchanged project MUST reuse the finished parts and decode no source. After a change to one scene, only that scene and what overlaps it is computed again.
+
+### CUE-553
+A finished part that is missing or damaged MUST be computed again without being asked. No cached part ever changes a result.
+
+### CUE-554
+A cold check MUST compute a render from the original recordings without cached parts, and report whether it is identical.
+
+### CUE-555
+While a check, a render or a long listen computes audio, other commands MUST be able to read and change the project, and a provider's recording can arrive.
+
+### CUE-556
+A check or a render MUST describe the project as it was when it started, and give that revision. If the project changed meanwhile, the render is kept and marked as out of date.
+
+### CUE-557
+`cue check` and `cue render` MUST write progress to stderr at least every five seconds, with the part and the share done. Stdout has only the final result.
+
+### CUE-558
+After an interrupted check or render, running it again MUST reuse every part that was finished. Two at the same time both succeed, and neither sees a partial file.
+
+### CUE-559
+Checking and rendering a one-hour program with 40 scenes MUST work within 512 MiB of memory.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -829,3 +853,9 @@ A loudness target together with a gain, or a value outside its range, MUST fail 
 - check-and-render: Storing a program keeps its chapters in render storage even when the bytes match an original. A missing original leaves the saved chapter playable.
 
 - check-and-render: Calling `program.set_delivery()` clears the settings. Fixed gain defaults to unity with a full-scale sample peak ceiling. A loudness target with no specified true peak uses -1 dBTP.
+
+- long-renders: Identify a finished audio part by its inputs and the renderer version, and verify its bytes before reuse.
+
+- long-renders: Ordinary progress starts after one second and continues at least every four seconds while work is active. `CUE_AUDIO_STATS=1` starts progress immediately and includes completed parts on short commands.
+
+- long-renders: A cold check reopens the retained render's historical sources and bypasses all disk caches. Within the same invocation, identical sections can share audio independently computed from those originals.

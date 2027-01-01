@@ -3,14 +3,12 @@ package project
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"math"
-	"os"
 	"slices"
 	"strings"
 
@@ -30,7 +28,8 @@ type ProgramProblem struct {
 type ProgramInspection struct {
 	Identity
 	ProgramManifest
-	Problems []ProgramProblem `json:"problems"`
+	Cache    ProgramCacheStats `json:"cache"`
+	Problems []ProgramProblem  `json:"problems"`
 }
 
 func (r *ChangeRun) SetProgramDelivery(profile MasterProfile, issue string) error {
@@ -156,12 +155,17 @@ type programSource struct {
 }
 
 func (p *Project) deliveryInputProblems(program ScriptProgram) ([]ProgramProblem, func(audioAsset) (ScriptAudio, error)) {
-	sources := make(map[audioAsset]programSource)
+	sources := make(map[string]programSource)
 	open := func(asset audioAsset) (ScriptAudio, error) {
-		entry, found := sources[asset]
+		entry, found := sources[asset.name()]
 		if !found {
 			entry.audio, entry.err = p.openEditSource(asset)
-			sources[asset] = entry
+			sources[asset.name()] = entry
+		}
+		if entry.err == nil && entry.audio.Recipe != nil {
+			recipe := *entry.audio.Recipe
+			recipe.Asset = asset
+			entry.audio.Recipe = &recipe
 		}
 		return entry.audio, entry.err
 	}
@@ -219,20 +223,27 @@ func (s SceneMixSettings) deliveryTimingProblems(scene string) []ProgramProblem 
 	return problems
 }
 
-// InspectDelivery reads a fixed catalog snapshot, then streams the finished
-// PCM through the same mastering path used by scripts.
-func (p *Project) InspectDelivery(ctx context.Context, keep bool) (ProgramInspection, ProgramRender, error) {
-	view, err := p.inspectProgram(ctx)
-	if err != nil {
-		return ProgramInspection{}, ProgramRender{}, err
+type DeliveryProgress func(part string, fraction float64, completed bool)
+
+func (p DeliveryProgress) report(part string, fraction float64, completed bool) {
+	if p != nil {
+		p(part, fraction, completed)
 	}
-	defer view.Close()
-	report := ProgramInspection{Identity: view.Identity}
-	program, err := programRun(view.Inspection).Program(true)
+}
+
+func (v *DeliverySnapshot) InspectDelivery(ctx context.Context, keep bool, progress DeliveryProgress) (ProgramInspection, ProgramRender, error) {
+	report := ProgramInspection{Identity: v.Identity, Cache: newDeliveryWork()}
+	program, err := programRun(v.Inspection).Program(true)
 	if err != nil {
 		return report, ProgramRender{}, err
 	}
-	report.ProgramManifest = program.deliveryManifest(view.Revision)
+	return v.runDelivery(ctx, program, report, keep, false, progress)
+}
+
+func (v *DeliverySnapshot) runDelivery(ctx context.Context, program ScriptProgram, report ProgramInspection, keep, cold bool, progress DeliveryProgress) (ProgramInspection, ProgramRender, error) {
+	p := v.project
+	report.ProgramManifest = program.deliveryManifest(report.Revision)
+	progress.report("verify program inputs", 0, false)
 	problems, open := p.deliveryInputProblems(program)
 	report.Problems = problems
 	if len(problems) > 0 {
@@ -244,53 +255,34 @@ func (p *Project) InspectDelivery(ctx context.Context, keep bool) (ProgramInspec
 	if program.Frames == 0 {
 		return report, ProgramRender{}, ErrProgramEmpty
 	}
-	options := mix.ReadOptions{BeforeDecode: func(int64) error { return ctx.Err() }}
-	value, err := program.programValue(open, []ReviewSpan{{0, program.Frames}}, options)
+	cache := p.deliveryCache(cold)
+	defer cache.close()
+	spool, masterKey, err := assembleDelivery(ctx, program, open, cache, cold, &report.Cache, progress)
 	if err != nil {
 		return report, ProgramRender{}, err
-	}
-	reader, settings, err := deliveryPCM(ctx, value, program.deliveryProfile(), options)
-	if err != nil {
-		return report, ProgramRender{}, err
-	}
-	pcm, err := os.CreateTemp("", "cue-delivery-*.pcm")
-	if err != nil {
-		return report, ProgramRender{}, err
-	}
-	spool := &programSpool{
-		identity: view.Identity, manifest: report.ProgramManifest, pcm: pcm,
-		inputs: program.deliveryFingerprint(), arrangement: &program,
 	}
 	defer spool.close()
-	if _, err := io.Copy(pcm, reader); err != nil {
-		return report, ProgramRender{}, err
-	}
-	subject := "program"
-	if reader.firstOverload != nil && len(program.Placements) == 0 && len(report.Transitions) == 0 {
-		if scene := program.sceneAt(*reader.firstOverload); scene.ID != "" {
-			subject = ScenePrefix + scene.ID
+	report.ProgramManifest.MasterMeasurements = spool.manifest.MasterMeasurements
+	report.ProgramManifest.Peak = spool.manifest.Peak
+	spool.identity, spool.manifest = report.Identity, report.ProgramManifest
+	spool.arrangement, spool.inputs = &program, program.deliveryFingerprint()
+	spool.check = ctx.Err
+	if profile := program.deliveryProfile(); profile.LoudnessLUFS != nil {
+		progress.report("master program", 0.79, true)
+		if err := spool.masterDelivery(ctx, cache, masterKey, profile); err != nil {
+			return report, ProgramRender{}, err
 		}
 	}
-	if err := reader.ceilingError(subject); err != nil {
+	progress.report("measure program", 0.88, true)
+	if err := spool.measureDelivery(ctx, cache, masterKey); err != nil {
 		return report, ProgramRender{}, err
 	}
-	settings.PostPeak = reader.pcmPeak
-	if settings.LoudnessLUFS == nil {
-		settings.PrePeak = reader.prePeak()
-	}
-	spool.manifest.MasterMeasurements = &settings
-	spool.manifest.Peak = reader.pcmPeak
+	report.ProgramManifest = spool.manifest
 	if keep {
+		progress.report("retain program", 0.94, true)
 		_, result, _, err := p.retainProgram(spool, nil)
-		report.ProgramManifest = result.Manifest
 		return report, result, err
 	}
-	digest := sha256.New()
-	if err := spool.writeMeasuredMaster(digest); err != nil {
-		return report, ProgramRender{}, err
-	}
-	spool.manifest.Digest = fmt.Sprintf("%x", digest.Sum(nil))
-	report.ProgramManifest = spool.manifest
 	return report, ProgramRender{}, nil
 }
 
@@ -385,6 +377,7 @@ type programPCMReader struct {
 	samples       []mix.Frame
 	pcm           []byte
 	pending       bytes.Reader
+	progress      func(int64)
 }
 
 func (r *programPCMReader) Read(dst []byte) (int, error) {
@@ -416,6 +409,9 @@ func (r *programPCMReader) Read(dst []byte) (int, error) {
 			}
 		}
 		r.at += int64(len(frames))
+		if r.progress != nil {
+			r.progress(r.at)
+		}
 		r.pending.Reset(r.pcm[:len(frames)*media.StereoFrameBytes])
 	}
 	return r.pending.Read(dst)

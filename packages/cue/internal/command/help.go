@@ -29,8 +29,8 @@ var helpCommands = []struct {
 	{"apply", "cue apply CHANGE --reason TEXT", "Commit a saved change from a preview and return its receipt."},
 	{"listen", listenUsage, "Fetch one WAV page with an audio ID, exact range and source. In a run, use listen(audio, label=TEXT) to return an excerpt."},
 	{"attest", attestUsage, "Report the producer's editorial decision or record or withdraw a report of hearing an exact audio range."},
-	{"check", checkUsage, "Check the whole program by default. Report the finished levels and chapter ranges, or verify selected recordings and scene mixes for the scenes named."},
-	{"render", renderUsage, "Keep the finished program and its chapters by default, or render the scenes named. Use --stems to retain the stems of layered scenes."},
+	{"check", checkUsage, "Check the whole program by default. Report the finished levels and chapter ranges, or verify selected recordings and scene mixes for the scenes named. Use --cold with a saved render reference to recompute from its originals. Long work reports progress on stderr. CUE_AUDIO_STATS=1 shows progress immediately."},
+	{"render", renderUsage, "Keep the finished program and its chapters by default, or render the scenes named. Use --stems to retain the stems of layered scenes. Long work reports progress on stderr. CUE_AUDIO_STATS=1 shows progress immediately."},
 	{"help", "cue help [NAME | WORDS]", "Describe a command, workflow topic, namespace or script operation, or search the available help."},
 	{"--version", "cue --version", "Show version and build information for this executable."},
 }

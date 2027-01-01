@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -24,6 +25,8 @@ type RenderedScene struct {
 	Identity
 	RenderedAudio
 	Stems map[string]RenderedAudio `json:"stems,omitempty"`
+	Cache *ProgramCacheStats       `json:"cache,omitempty"`
+	Stale *bool                    `json:"stale,omitempty"`
 }
 
 type RenderedAudio struct {
@@ -47,18 +50,80 @@ type PerformanceCutWarning struct {
 	SuggestedFrame *int64 `json:"suggested_frame,omitempty"`
 }
 
-func (p *Project) RenderScene(ctx context.Context, id string, keepStems bool) (RenderedScene, error) {
+func (v *DeliverySnapshot) RenderScene(ctx context.Context, id string, keepStems bool, progress DeliveryProgress) (RenderedScene, error) {
+	p := v.project
+	progress.report(ScenePrefix+id, 0, false)
+	cache := p.deliveryCache(false)
+	defer cache.close()
+	inputs, inputErr := v.sceneDeliveryInputs(id)
+	work := newDeliveryWork()
+	key := deliveryKey("scene render", inputs.key, keepStems)
+	if inputErr == nil && inputs.frames > 0 && verifyAudioAssets(ctx, p, inputs.assets, map[string]bool{}) == nil {
+		if saved, ok := v.cachedSceneRender(ctx, cache, key, id, keepStems, inputs); ok {
+			work.deliveryRange(ScenePrefix+id, ReviewSpan{EndFrame: saved.Frames}, true)
+			saved.Cache = &work
+			err := p.recordSceneRender(&saved, id, inputs.record)
+			progress.report(ScenePrefix+id, 0.98, true)
+			return saved, err
+		}
+	}
+	if inputErr != nil {
+		// Invalid catalog inputs should never produce a reusable entry.
+		cache = &deliveryCache{}
+	}
+	result, err := v.renderScene(ctx, id, keepStems, &work, cache, key, progress)
+	if err != nil {
+		return result, err
+	}
+	work.deliveryRange(ScenePrefix+id, ReviewSpan{EndFrame: result.Frames}, work.DrySourceDecodedFrames == 0)
+	result.Cache = &work
+	progress.report(ScenePrefix+id, 0.98, true)
+	return result, nil
+}
+
+var sceneStemNames = []string{media.DialogueStem, media.EffectsStem, media.AmbienceStem, media.MusicStem, media.UnscoredStem, media.MasterStem}
+
+func (v *DeliverySnapshot) cachedSceneRender(ctx context.Context, cache *deliveryCache, key, id string, keepStems bool, inputs sceneDeliveryInputs) (RenderedScene, bool) {
+	names := []string{media.MasterStem}
+	result := RenderedScene{Identity: v.Identity}
+	if keepStems {
+		names = sceneStemNames
+		result.Stems = make(map[string]RenderedAudio, len(names))
+	}
+	size := int64(44) + inputs.frames*media.StereoFrameBytes
+	for _, name := range names {
+		var part RenderedAudio
+		file, ok := cache.load(ctx, deliveryKey("scene WAV", key, name), size, &part)
+		if !ok {
+			return RenderedScene{}, false
+		}
+		file.Close()
+		if v.project.verifyMedia(renderWAVName(part.Digest), part.Digest) != nil {
+			return RenderedScene{}, false
+		}
+		if name == media.MasterStem {
+			part.Ref = sceneRenderRef(id, inputs.record, part.Digest)
+			result.RenderedAudio = part
+		}
+		if keepStems {
+			result.Stems[name] = part
+		}
+	}
+	return result, true
+}
+
+func (v *DeliverySnapshot) renderScene(ctx context.Context, id string, keepStems bool, work *ProgramCacheStats, cache *deliveryCache, key string, progress DeliveryProgress) (RenderedScene, error) {
+	p := v.project
 	var result RenderedScene
 	var audio ScriptAudio
 	var stems map[string]mix.Value
 	var finishedMix bool
 	var sourceRecord scriptMixRecord
-	snapshot, err := p.inspectProgram(ctx)
-	if err != nil {
-		return RenderedScene{}, err
-	}
-	defer snapshot.Close()
-	err = func(view *Inspection) error {
+	options := mix.ReadOptions{BeforeDecode: func(n int64) error {
+		work.DrySourceDecodedFrames += n
+		return ctx.Err()
+	}}
+	err := func(view *Inspection) error {
 		result.Identity = view.Identity
 		scene, err := view.Scene(id)
 		if err != nil {
@@ -112,9 +177,9 @@ func (p *Project) RenderScene(ctx context.Context, id string, keepStems bool) (R
 			}
 			finishedMix = true
 			if keepStems {
-				audio, stems, err = recordedMix.openLayered(p.openEditSource, mix.ReadOptions{BeforeDecode: func(int64) error { return ctx.Err() }}, true)
+				audio, stems, err = recordedMix.openLayered(p.openEditSource, options, true)
 			} else {
-				audio, err = recordedMix.open(p.openEditSource)
+				audio, err = recordedMix.openWithOptions(p.openEditSource, options)
 			}
 			return err
 		}
@@ -134,56 +199,91 @@ func (p *Project) RenderScene(ctx context.Context, id string, keepStems bool) (R
 			audio, err = record.open(p.openEditSource)
 		}
 		return err
-	}(snapshot.Inspection)
+	}(v.Inspection)
 	if err != nil {
 		return RenderedScene{}, err
 	}
 	if audio.Value.Frames() == 0 {
 		return RenderedScene{}, sceneProblem(ErrTakeMissing, ScenePrefix+id, "the selected recording is missing usable audio")
 	}
+	stageDir := "render-stage-" + rand.Text()
+	if err := p.metadata.Mkdir(stageDir, 0o700); err != nil {
+		return RenderedScene{}, err
+	}
+	defer p.metadata.RemoveAll(stageDir)
+	staged := make(map[string]string)
+	prepare := func(name string, value mix.Value, finishedMix bool) (RenderedAudio, error) {
+		var rendered RenderedAudio
+		stage := filepath.Join(stageDir, name)
+		partKey := deliveryKey("scene WAV", key, name)
+		// All delivered scene WAVs use the canonical 44-byte PCM16 header.
+		size := int64(44) + value.Frames()*media.StereoFrameBytes
+		if file, ok := cache.load(ctx, partKey, size, &rendered); ok {
+			defer file.Close()
+			if p.verifyMedia(renderWAVName(rendered.Digest), rendered.Digest) != nil {
+				err := p.stageMedia(stage, func(f *os.File) error {
+					_, err := io.CopyN(f, programCheckedReader{file, ctx.Err}, size)
+					return err
+				})
+				if err != nil {
+					return RenderedAudio{}, err
+				}
+				staged[stage] = rendered.Digest
+			}
+			return rendered, nil
+		}
+		rendered, err := p.stageSceneValue(ctx, id, stage, value, finishedMix, options)
+		if err != nil {
+			return RenderedAudio{}, err
+		}
+		if file, err := p.openStoredMedia(stage); err == nil {
+			cache.save(ctx, partKey, file, size, rendered)
+			file.Close()
+		}
+		staged[stage] = rendered.Digest
+		return rendered, nil
+	}
 	if keepStems {
-		staged := make(map[string]string, len(stems))
+		names := sceneStemNames
 		result.Stems = make(map[string]RenderedAudio, len(stems))
-		for _, name := range []string{media.DialogueStem, media.EffectsStem, media.AmbienceStem, media.MusicStem, media.UnscoredStem, media.MasterStem} {
-			stage := "render-stage-" + rand.Text()
-			defer p.metadata.Remove(stage)
-			rendered, err := p.stageSceneValue(ctx, id, stage, stems[name], true)
+		for i, name := range names {
+			part := ScenePrefix + id + " " + name
+			progress.report(part, 0.85*float64(i)/float64(len(names)), false)
+			rendered, err := prepare(name, stems[name], true)
 			if err != nil {
 				return RenderedScene{}, fmt.Errorf("%s stem: %w", name, err)
 			}
-			result.Stems[name], staged[name] = rendered, stage
-		}
-		for name, stem := range result.Stems {
-			if err := p.publishMedia(staged[name], renderWAVName(stem.Digest), stem.Digest); err != nil {
-				return RenderedScene{}, err
-			}
+			result.Stems[name] = rendered
+			progress.report(part, 0.85*float64(i+1)/float64(len(names)), true)
 		}
 		result.RenderedAudio = result.Stems[media.MasterStem]
-		result.Ref = sceneRenderRef(id, sourceRecord, result.Digest)
-		result.Stems[media.MasterStem] = result.RenderedAudio
-		return result, p.recordSceneRender(result, id, sourceRecord)
+	} else {
+		result.RenderedAudio, err = prepare(media.MasterStem, audio.Value, finishedMix)
+		if err != nil {
+			return RenderedScene{}, err
+		}
 	}
-	stage := "render-stage-" + rand.Text()
-	defer p.metadata.Remove(stage)
-	result.RenderedAudio, err = p.stageSceneValue(ctx, id, stage, audio.Value, finishedMix)
-	if err != nil {
-		return RenderedScene{}, err
-	}
-	if err := p.publishMedia(stage, renderWAVName(result.Digest), result.Digest); err != nil {
-		return RenderedScene{}, err
+	for stage, digest := range staged {
+		if err := p.publishMedia(stage, renderWAVName(digest), digest); err != nil {
+			return RenderedScene{}, err
+		}
 	}
 	result.Ref = sceneRenderRef(id, sourceRecord, result.Digest)
-	return result, p.recordSceneRender(result, id, sourceRecord)
+	if keepStems {
+		result.Stems[media.MasterStem] = result.RenderedAudio
+	}
+	err = p.recordSceneRender(&result, id, sourceRecord)
+	return result, err
 }
 
 func sceneRenderRef(id string, inputs scriptMixRecord, digest string) string {
 	return RenderPrefix + fingerprint("scene-render", id, inputs, digest)
 }
 
-func (p *Project) stageSceneValue(ctx context.Context, id, stage string, value mix.Value, finishedMix bool) (RenderedAudio, error) {
+func (p *Project) stageSceneValue(ctx context.Context, id, stage string, value mix.Value, finishedMix bool, options mix.ReadOptions) (RenderedAudio, error) {
 	var result RenderedAudio
 	hash := sha256.New()
-	reader := scenePCMReader{ctx: ctx, value: value, finishedMix: finishedMix, firstOverload: -1}
+	reader := scenePCMReader{ctx: ctx, value: value, finishedMix: finishedMix, firstOverload: -1, options: options}
 	err := p.stageMedia(stage, func(file *os.File) error {
 		return media.WriteStereoWAV(io.MultiWriter(file, hash), value.Frames(), &reader)
 	})
@@ -225,6 +325,7 @@ func (p *Project) renderPlayback(digest string) (PlaybackSource, string, error) 
 // Buffer working PCM in bounded blocks while determining the exact retained
 // peak. The staged WAV is discarded if any block overloads.
 type scenePCMReader struct {
+	options       mix.ReadOptions
 	ctx           context.Context
 	value         mix.Value
 	at            int64
@@ -246,7 +347,7 @@ func (r *scenePCMReader) Read(dst []byte) (int, error) {
 			return 0, io.EOF
 		}
 		frames := make([]mix.Frame, min(sceneReadBlock, r.value.Frames()-r.at))
-		levels, err := mix.ReadMix(r.value, r.at, frames, mix.ReadOptions{BeforeDecode: func(int64) error { return r.ctx.Err() }}, func(sample mix.ClippedSample) {
+		levels, err := mix.ReadMix(r.value, r.at, frames, r.options, func(sample mix.ClippedSample) {
 			if r.finishedMix && r.firstOverload < 0 {
 				r.firstOverload = sample.Frame
 			}
@@ -271,7 +372,7 @@ func (r *scenePCMReader) Read(dst []byte) (int, error) {
 	return r.pending.Read(dst)
 }
 
-func (p *Project) checkPerformance(tx *catalogTx, scene string) (*PerformanceCheck, error) {
+func (p *Project) checkPerformance(tx *catalogTx, scene string, options mix.ReadOptions) (*PerformanceCheck, error) {
 	selected, err := tx.scriptTakeSelection(scene, performanceJob)
 	if err != nil || selected == "" {
 		return nil, err
@@ -286,7 +387,6 @@ func (p *Project) checkPerformance(tx *catalogTx, scene string) (*PerformanceChe
 	}
 	value := audio.Value
 	report := &PerformanceCheck{Frames: value.Frames(), DurationMS: media.DurationMS(value.Frames(), mix.WorkingRate), Warnings: []PerformanceCutWarning{}}
-	options := mix.ReadOptions{BeforeDecode: func(int64) error { return tx.ctx.Err() }}
 	buffer := make([]mix.Frame, min(sceneReadBlock, value.Frames()))
 	for at := int64(0); at < value.Frames(); at += int64(len(buffer)) {
 		levels, err := mix.ReadMix(value, at, buffer[:min(int64(len(buffer)), value.Frames()-at)], options, nil)

@@ -1,7 +1,6 @@
 package project
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"slices"
@@ -228,25 +227,21 @@ func (c *catalogTx) recordingState() (Strategy, map[string]map[string]string, er
 
 type RecordingVerification struct {
 	Identity
-	Scene  string            `json:"scene"`
-	Jobs   []RecordingJob    `json:"jobs"`
-	Edit   *PerformanceCheck `json:"edit,omitempty"`
-	HasMix bool              `json:"-"`
+	Scene  string             `json:"scene"`
+	Jobs   []RecordingJob     `json:"jobs"`
+	Edit   *PerformanceCheck  `json:"edit,omitempty"`
+	HasMix bool               `json:"-"`
+	Cache  *ProgramCacheStats `json:"cache,omitempty"`
 }
 
-func (p *Project) VerifySelectedRecordings(id string) (RecordingVerification, error) {
-	if !catalogID.MatchString(id) {
-		return RecordingVerification{}, invalidSceneID(id)
+func (p *Project) verifySelectedRecordings(tx *catalogTx, id string, work *ProgramCacheStats) (RecordingVerification, error) {
+	debit := func(n int64) error {
+		if work != nil {
+			work.DrySourceDecodedFrames += n
+		}
+		return tx.ctx.Err()
 	}
-	view, err := p.inspectProgram(context.Background())
-	if err != nil {
-		return RecordingVerification{}, err
-	}
-	defer view.Close()
-	return p.verifySelectedRecordings(view.tx, id)
-}
-
-func (p *Project) verifySelectedRecordings(tx *catalogTx, id string) (RecordingVerification, error) {
+	options := mix.ReadOptions{BeforeDecode: debit}
 	scene, strategy, err := tx.readyRecordingScene(id)
 	if err != nil {
 		return RecordingVerification{}, err
@@ -294,7 +289,7 @@ func (p *Project) verifySelectedRecordings(tx *catalogTx, id string) (RecordingV
 			}
 			entry.Status = "damaged"
 			if pause != nil && job == performanceJob {
-				checked, err := p.checkSelectedRecording(tx, take, pause, lastSound, make(map[string]string))
+				checked, err := p.checkSelectedRecordingWithOptions(tx, take, pause, lastSound, make(map[string]string), CompileOptions{Check: tx.ctx.Err, DebitFrames: debit})
 				if err != nil {
 					return RecordingVerification{}, err
 				}
@@ -303,7 +298,7 @@ func (p *Project) verifySelectedRecordings(tx *catalogTx, id string) (RecordingV
 				}
 			} else {
 				source := p.scriptAudioSource(assetForTake(take), "")
-				facts, _, err := mix.Open(source, mix.OpenOptions{Peaks: true})
+				facts, _, err := mix.Open(source, mix.OpenOptions{Peaks: true, BeforeDecode: debit})
 				if err == nil && facts.Digest == take.Digest && slices.Max(facts.Peaks.Channels) > 0 {
 					entry.Status = RecordingUsable
 				}
@@ -325,14 +320,14 @@ func (p *Project) verifySelectedRecordings(tx *catalogTx, id string) (RecordingV
 				return report, err
 			}
 		}
-		audio, err := mixRecord.open(p.openEditSource)
+		audio, err := mixRecord.openWithOptions(p.openEditSource, options)
 		if err != nil {
 			return report, err
 		}
-		if err := meterScriptMix(tx.ctx.Err, id, audio.Value); err != nil {
+		if err := meterScriptMixWithOptions(tx.ctx.Err, id, audio.Value, options); err != nil {
 			return report, err
 		}
 	}
-	report.Edit, err = p.checkPerformance(tx, id)
+	report.Edit, err = p.checkPerformance(tx, id, options)
 	return report, err
 }
