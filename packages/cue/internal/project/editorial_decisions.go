@@ -104,6 +104,11 @@ func (p *Project) AttestDecision(target, verdict, reason, reviewed string, now t
 			if err := tx.reopenSelectedIssues(); err != nil {
 				return Identity{}, DecisionEvent{}, err
 			}
+			if verdict == "consultative" {
+				if err := tx.endOrderGrants(); err != nil {
+					return Identity{}, DecisionEvent{}, err
+				}
+			}
 		}
 	}
 	event, err := tx.appendDecision(identity, status, verdict, "producer", reason, now)

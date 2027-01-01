@@ -41,6 +41,7 @@ type ChangeRun struct {
 	voiceSamples    []stagedVoiceSample
 	voiceGeneration map[string]stagedGenerationEdit
 	soundChanges    []soundChange
+	orders          []Order
 
 	programOperations []scriptProgramOperation
 }
@@ -398,7 +399,7 @@ func (r *ChangeRun) Prepare() (PreparedChanges, error) {
 			candidates[i].writes = append(candidates[i].writes, changeDependency{Ref: ref, Version: version})
 		}
 	}
-	return PreparedChanges{project: r.storage, candidates: candidates, reads: reads, audioStages: r.audioStages}, nil
+	return PreparedChanges{project: r.storage, candidates: candidates, reads: reads, audioStages: r.audioStages, orders: r.orders}, nil
 }
 
 // The catalog supplies independent versions for content objects and ordered
@@ -468,7 +469,17 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 	case "changes":
 		position, err := c.changeCollectionVersion(ownRun)
 		return strconv.FormatInt(position, 10), err
+	case orderCollection:
+		return c.orderCollectionVersion(ownRun)
+	case orderSpendDependency:
+		return c.orderSpendingVersion()
 	default:
+		if strings.HasPrefix(ref, orderPrefix) {
+			return c.orderVersion(ref, now)
+		}
+		if digest, ok := strings.CutPrefix(ref, orderReuseDependency); ok {
+			return c.orderReuseVersion(digest)
+		}
 		if strings.HasPrefix(ref, voiceSamplePrefix) || strings.HasPrefix(ref, voiceReferencePrefix) {
 			return c.voiceMediaVersion(ref)
 		}

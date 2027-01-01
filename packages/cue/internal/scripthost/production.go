@@ -15,6 +15,7 @@ type requestView struct {
 	job      project.ProductionJob
 	ref      string
 	revision string
+	scene    string
 }
 
 func (v requestView) result() (any, error) {
@@ -111,7 +112,7 @@ func (h *host) compileProduction(call *script.Call) (any, error) {
 		}
 		ref := "job:" + scene.id + ":" + job.Job
 		result = append(result, &script.Object{
-			Type: "request", Key: ref, Data: requestView{job: job, ref: ref, revision: h.id.Revision},
+			Type: "request", Key: ref, Data: requestView{job: job, ref: ref, revision: h.id.Revision, scene: scene.id},
 		})
 	}
 	return result, nil

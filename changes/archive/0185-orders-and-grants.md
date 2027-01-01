@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20270101T094938-5a9a666b94603a7ad15071a6
 ---
 
@@ -69,6 +69,10 @@ A new grant for the same order MUST replace the earlier one. It covers only the 
 
 - Warn about an outdated supplier but don't block the order. Cue can't check offline whether the provider would accept it.
 
+- The first occurrence of a request digest supplies the part's scene, job, and references. The part keeps that identity when the order is inspected later.
+
+- Round each proportional hold down to whole micros. Any remainder stays unallocated within the grant.
+
 ## Notes
 
 Preparing an order stores it at once, outside any change, because it commits nothing about the production. A change that hasn't been applied expires after seven days, and so does an order. The old limit of one hour was too short to authorize and record a long production.
@@ -82,10 +86,16 @@ Verified the inputs through public compilation and planning. Different scene and
 The audit found that all supported routes have built-in historical prices and the earlier eval never prepared an unpriced part. The new active CUE-586 and CUE-589 evals mark the OpenRouter Drama rate unavailable for two distinct performances with the public Go dependency. The two OpenRouter Seed effects retain their built-in estimates. The evals assert refusal when the acknowledgment is omitted, when the reserve falls one micro below the priced estimates plus both unpriced amounts, and when it exceeds the budget. They also assert two independent 417-micro holds, proportionate priced holds at two reserves, and no funds committed by the grant itself. A separate eval verifies that a missing rate cannot make an overflowing reservation orderable. These fixtures and compile checks reached the missing order operation in the targeted baseline run.
 
 `packages/cue/internal/command/historical_rates.go` is the disposable forwarding stub. The implementation can connect it to the command and order logic under `packages/cue/internal/` without editing the public Go interface. The eval transport rejects every provider request.
+
+The implementation replaced the forwarding stub and stores orders with frozen requests in the transaction that publishes a successful run. Grants keep immutable part allocations and supersede the previous grant in one transaction. Order reads participate in saved-change dependency checks. The public Go interface and frozen evals were unchanged.
+
+With CGO disabled and provider keys unset, focused CUE-018, CUE-383, CUE-399, CUE-402, CUE-555, CUE-572, CUE-573, and CUE-582 through CUE-590 evals passed. Cases gated on `submit` or `sync` still skip. A separate offline check across CLI processes verified reordering from persisted request objects, a proportional allocation with a product larger than 64 bits, stale saved changes after a replacement grant, permanent policy invalidation, and a saved change that reads orders from the same run.
+
 ## Provenance
 
 - evals 2027-01-01T09:56:07.235087584Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=866 failing=17 passing=836
 - audit 2027-01-01T09:56:36.592336047Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T10:10:45.359494519Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=873 failing=0 passing=860
 
 ## Audit
 
