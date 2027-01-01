@@ -51,7 +51,71 @@ type Origin = playback.Origin
 
 // Value is immutable audio on the working clock. Frame ranges are half-open.
 // Its frame count, recipe digest, origins and clips are available without decoding.
+// ReadWithClipping reads preview samples and reports samples outside the PCM16 range.
 type Value = playback.Value
+
+// CrossfadeCurve selects the amplitude weights in an overlap.
+type CrossfadeCurve = playback.CrossfadeCurve
+
+const (
+	CrossfadeEqualPower = playback.CrossfadeEqualPower
+	CrossfadeLinear     = playback.CrossfadeLinear
+)
+
+// JoinPart places Value after Gap silent frames or Overlap crossfade frames.
+// A zero Curve selects an equal-power crossfade.
+type JoinPart = playback.JoinPart
+
+// Join identifies a hard cut (Start == End) or crossfade on the value's clock.
+type Join = playback.Join
+
+// CutWarning identifies an audible hard cut and an optional quieter boundary.
+type CutWarning = playback.CutWarning
+
+// Reflection is a delayed mono return with its own level, pan and optional low-pass.
+type Reflection = playback.Reflection
+
+// EnvelopeInterval sets a linear amplitude multiplier in a half-open frame range.
+// FadeIn and FadeOut are lengths in frames. A Target of zero mutes the interval.
+type EnvelopeInterval = playback.EnvelopeInterval
+
+// ClippedSample identifies a channel sample outside the PCM16 range during ReadWithClipping.
+type ClippedSample = playback.ClippedSample
+
+// FrameInterval is a half-open interval on the working clock.
+type FrameInterval = playback.FrameInterval
+
+// Loop repeats the trimmed source with equal-power overlaps. End is the
+// exclusive end frame on the mix clock, before any reflection tail.
+type Loop = playback.Loop
+
+// Ducking attenuates only its placed sound. Speech intervals are on the mix
+// clock. GainDB is nonpositive, with zero leaving the sound unchanged.
+type Ducking = playback.Ducking
+
+// PlacedSound describes a dry value and its placement and treatment. Start
+// and SuppressBase use the mix clock. TrimStart and TrimEnd count frames
+// inward from the dry value's ends. NormalizePeak, if set, is a linear peak
+// target relative to full scale, applied to the trimmed source before other
+// treatment. Fades and moving pan cover the whole direct span, including
+// any loop. Pan balances the direct sound. Reflections have their own pan.
+type PlacedSound = playback.PlacedSound
+
+// StemGroup names a group and lists its placed sounds in summation order.
+type StemGroup = playback.StemGroup
+
+// StemOptions assigns the base to a named group and selects the groups that
+// are summed into the unscored mix, in addition to the whole mix.
+type StemOptions = playback.StemOptions
+
+// StemSet contains the named groups and their unscored and whole sums.
+// Each value uses the entire mix clock. Read or write Whole to commit the
+// mix using the same grouped PCM16 encoding as the stems.
+type StemSet = playback.StemSet
+
+// MixLevels reports the unclamped peak relative to full scale and the
+// number of individual channel samples whose absolute amplitude exceeds it.
+type MixLevels = playback.MixLevels
 
 // ListeningChannel identifies the signal used in a mono listening file.
 type ListeningChannel = playback.ListeningChannel
@@ -70,6 +134,7 @@ var (
 	ErrDecode        = playback.ErrDecode
 	ErrChangedSource = playback.ErrChangedSource
 	ErrInvalidRange  = playback.ErrInvalidRange
+	ErrMixOverload   = playback.ErrMixOverload
 )
 
 // Open identifies the format by content, validates its structure and returns
@@ -82,6 +147,43 @@ func Open(source Source, options OpenOptions) (Facts, Value, error) {
 // Check decodes the full source once and distinguishes silence from damage.
 func Check(source Source, options ReadOptions) (CheckResult, error) {
 	return playback.Check(source, options)
+}
+
+// Silence describes frames of stereo silence without a source.
+func Silence(frames int64) (Value, error) {
+	return playback.Silence(frames)
+}
+
+// Concat describes an ordered sequence with optional gaps and crossfades.
+func Concat(parts []JoinPart) (Value, error) {
+	return playback.Concat(parts)
+}
+
+// Mix describes the base and ordered sounds, retaining the last sound or
+// reflection tail. Use ReadMix for preview PCM and overload measurements. A mix read
+// or write without a clipping report fails if a sample would saturate.
+func Mix(base Value, sounds []PlacedSound) (Value, error) {
+	return playback.Mix(base, sounds)
+}
+
+// SpeechIntervals measures active speech in 20 ms windows on a dry dialogue
+// value after any boundary fades. It joins breaks shorter than 500 ms.
+func SpeechIntervals(dialogue Value, options ReadOptions) ([]FrameInterval, error) {
+	return playback.SpeechIntervals(dialogue, options)
+}
+
+// Stems describes the groups, their unscored sum, and the whole mix. The
+// base is suppressed as in Mix. Reads and writes fail if a group or sum
+// being rendered does not fit in signed PCM16.
+func Stems(base Value, groups []StemGroup, options StemOptions) (StemSet, error) {
+	return playback.Stems(base, groups, options)
+}
+
+// ReadMix reads preview PCM and optional reports of each overloaded channel
+// sample, even when more than one channel overloads in the same frame.
+// The reported samples are on the unclamped PCM16 scale.
+func ReadMix(value Value, start int64, dst []Frame, options ReadOptions, onOverload func(ClippedSample)) (MixLevels, error) {
+	return playback.ReadMix(value, start, dst, options, onOverload)
 }
 
 // WriteWAV writes the value as stereo PCM16 at WorkingRate.

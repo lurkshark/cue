@@ -8,33 +8,26 @@ import (
 const listeningRate = 16000
 
 func WriteWAV(output io.Writer, value Value, options ReadOptions) error {
-	if value.media == nil {
-		return ErrInvalidRange
+	if !value.valid() {
+		return invalidValue("value")
 	}
 	header, err := makeWAVHeader(value.frames, workingRate, 2)
 	if err != nil {
 		return err
 	}
-	input, err := value.media.reopen()
+	selected := frameRange{0, value.frames}
+	session, err := value.prepareRead(selected, options, 1)
 	if err != nil {
 		return err
 	}
-	defer input.Close()
-
-	selected, plan := value.plan(0, value.frames)
-	if err := reserve(options.BeforeDecode, plan.cost()); err != nil {
-		return err
-	}
-	reader, err := value.render(input, selected, plan)
-	if err != nil {
-		return named(value.media.source, err)
-	}
+	defer session.close()
+	reader := &previewReader{input: value.openSamples(session, selected), strict: value.strictMixPCM()}
 	return writePCM(output, header, reader, value.frames, 2)
 }
 
 func WriteListeningWAV(output io.Writer, value Value, options ReadOptions) (ListeningChannel, error) {
-	if value.media == nil {
-		return "", ErrInvalidRange
+	if !value.valid() {
+		return "", invalidValue("value")
 	}
 	clock := sampleClock{workingRate, value.frames}
 	length, err := clock.lengthAt(listeningRate)
@@ -45,26 +38,21 @@ func WriteListeningWAV(output io.Writer, value Value, options ReadOptions) (List
 	if err != nil {
 		return "", err
 	}
-	input, err := value.media.reopen()
-	if err != nil {
-		return "", err
-	}
-	defer input.Close()
-
-	selected, plan := value.plan(0, value.frames)
+	selected := frameRange{0, value.frames}
 	// Select one channel for the entire clip before emitting any samples.
 	// Reserve both passes before the first decode.
-	if err := reserve(options.BeforeDecode, 2*plan.cost()); err != nil {
+	session, err := value.prepareRead(selected, options, 2)
+	if err != nil {
 		return "", err
 	}
-	channel, err := value.listeningChannel(input, selected, plan)
+	defer session.close()
+	strict := value.strictMixPCM()
+	first := &previewReader{input: value.openSamples(session, selected), strict: strict}
+	channel, err := listeningChannel(first, value.frames)
 	if err != nil {
-		return "", named(value.media.source, err)
+		return "", err
 	}
-	reader, err := value.render(input, selected, plan)
-	if err != nil {
-		return "", named(value.media.source, err)
-	}
+	var reader frameReader = &previewReader{input: value.openSamples(session, selected), strict: strict}
 	if length > 0 {
 		reader = newConverter(reader, clock, listeningRate, frameRange{0, length}, 1, channel)
 	}
@@ -74,20 +62,16 @@ func WriteListeningWAV(output io.Writer, value Value, options ReadOptions) (List
 	return channel, nil
 }
 
-func (v Value) listeningChannel(input io.ReaderAt, selected frameRange, plan decodePlan) (ListeningChannel, error) {
-	reader, err := v.render(input, selected, plan)
-	if err != nil {
-		return "", err
-	}
+func listeningChannel(reader frameReader, frames int64) (ListeningChannel, error) {
 	var peaks peakMeter
 	var block [blockFrames]Frame
-	for left := v.frames; left > 0; {
-		count := min(int64(len(block)), left)
+	for frames > 0 {
+		count := min(int64(len(block)), frames)
 		if err := reader.readFrames(block[:count]); err != nil {
 			return "", err
 		}
 		peaks.add(block[:count])
-		left -= count
+		frames -= count
 	}
 	if peaks.sum <= 1 && max(peaks.left, peaks.right) > 0 {
 		if peaks.left >= peaks.right {

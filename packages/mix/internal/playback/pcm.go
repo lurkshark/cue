@@ -91,7 +91,7 @@ type frameReader interface {
 type pcmReader struct {
 	input    io.Reader
 	channels int
-	scratch  [4 * blockFrames]byte
+	scratch  []byte
 }
 
 func (s *mediaSource) openPCM(input io.ReaderAt, plan decodePlan) (*pcmReader, error) {
@@ -111,6 +111,10 @@ func (s *mediaSource) openPCM(input io.ReaderAt, plan decodePlan) (*pcmReader, e
 
 func (p *pcmReader) readFrames(dst []Frame) error {
 	width := p.channels * 2
+	capacity := min(len(dst), blockFrames) * width
+	if len(p.scratch) < capacity {
+		p.scratch = make([]byte, capacity)
+	}
 	for len(dst) > 0 {
 		count := min(len(dst), blockFrames)
 		buf := p.scratch[:count*width]

@@ -6,11 +6,13 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"math"
 )
 
-// Value is an immutable recipe for a selection on the source's working clock.
+// Value is an immutable audio recipe and a selection on its working clock.
 type Value struct {
 	media         *mediaSource
+	shape         audioShape
 	start, frames int64
 	digest        [sha256.Size]byte
 }
@@ -18,36 +20,70 @@ type Value struct {
 // Frames reports the length of v on the working clock.
 func (v Value) Frames() int64 { return v.frames }
 
+func (v Value) valid() bool { return v.media != nil || v.shape != nil }
+
 // RecipeDigest identifies the input bytes and operations that produced v.
 func (v Value) RecipeDigest() string {
-	if v.media == nil {
+	if !v.valid() {
 		return ""
 	}
 	return fmt.Sprintf("%x", v.digest)
 }
 
+type recipeBytes []byte
+
+func recipeFor(operation string) recipeBytes {
+	return []byte("mix:" + operation + ":v1\x00")
+}
+
+func (r *recipeBytes) integer(value int64) {
+	*r = binary.LittleEndian.AppendUint64(*r, uint64(value))
+}
+
+func (r *recipeBytes) number(value float64) {
+	*r = binary.LittleEndian.AppendUint64(*r, math.Float64bits(value))
+}
+
+func (r *recipeBytes) input(v Value) { *r = append(*r, v.digest[:]...) }
+
+func (r recipeBytes) value(shape audioShape, frames int64) Value {
+	return Value{shape: shape, frames: frames, digest: sha256.Sum256(r)}
+}
+
 // Origins lists the source contributions for one frame on v's working clock.
 func (v Value) Origins(frame int64) ([]Origin, error) {
-	if v.media == nil || frame < 0 || frame >= v.frames {
-		return nil, ErrInvalidRange
+	if !v.valid() {
+		return nil, invalidValue("value")
+	}
+	if err := checkInteger("frame", frame, 0, v.frames-1); err != nil {
+		return nil, err
+	}
+	return v.appendOrigins(nil, frame), nil
+}
+
+func (v Value) appendOrigins(origins []Origin, frame int64) []Origin {
+	frame += v.start
+	if v.media == nil {
+		return v.shape.origins(origins, frame)
 	}
 	source := v.media
-	return []Origin{{
+	return append(origins, Origin{
 		Name: source.source.Name, Digest: fmt.Sprintf("%x", source.digest),
-		SampleRate: source.clock.rate, Frame: source.clock.at(v.start+frame, workingRate),
-	}}, nil
+		SampleRate: source.clock.rate, Frame: source.clock.at(frame, workingRate),
+	})
 }
 
 // Clip selects a nonempty range relative to v's first frame.
 func (v Value) Clip(start, end int64) (Value, error) {
-	if v.media == nil || start < 0 || end <= start || end > v.frames {
-		return Value{}, ErrInvalidRange
+	if err := v.checkRange(start, end); err != nil {
+		return Value{}, err
 	}
-	recipe := append([]byte("mix:clip:v1\x00"), v.digest[:]...)
-	recipe = binary.LittleEndian.AppendUint64(recipe, uint64(start))
-	recipe = binary.LittleEndian.AppendUint64(recipe, uint64(end))
+	recipe := recipeFor("clip")
+	recipe.input(v)
+	recipe.integer(start)
+	recipe.integer(end)
 	return Value{
-		media: v.media, start: v.start + start, frames: end - start,
+		media: v.media, shape: v.shape, start: v.start + start, frames: end - start,
 		digest: sha256.Sum256(recipe),
 	}, nil
 }
@@ -55,30 +91,37 @@ func (v Value) Clip(start, end int64) (Value, error) {
 // Read fills dst with the frames starting at start on v's working clock.
 // A refused decode or changed source leaves dst untouched.
 func (v Value) Read(start int64, dst []Frame, options ReadOptions) error {
-	if v.media == nil || start < 0 || start > v.frames || int64(len(dst)) > v.frames-start {
-		return ErrInvalidRange
+	return v.ReadWithClipping(start, dst, options, nil)
+}
+
+// ReadWithClipping fills dst as Read does and calls onClip once per clipped channel
+// sample if supplied. Reported positions are on the value's working clock.
+func (v Value) ReadWithClipping(start int64, dst []Frame, options ReadOptions, onClip func(ClippedSample)) error {
+	return v.readPreview(start, dst, options, previewReader{onClip: onClip, strict: v.strictMixPCM()})
+}
+
+func (v Value) readPreview(start int64, dst []Frame, options ReadOptions, reader previewReader) error {
+	if !v.valid() {
+		return invalidValue("value")
+	}
+	if err := checkInteger("start", start, 0, v.frames); err != nil {
+		return err
+	}
+	if err := checkInteger("length", int64(len(dst)), 0, v.frames-start); err != nil {
+		return err
 	}
 	if len(dst) == 0 {
 		return nil
 	}
-	input, err := v.media.reopen()
+	selected := frameRange{start, start + int64(len(dst))}
+	session, err := v.prepareRead(selected, options, 1)
 	if err != nil {
 		return err
 	}
-	defer input.Close()
-
-	output, plan := v.plan(start, int64(len(dst)))
-	if err := reserve(options.BeforeDecode, plan.cost()); err != nil {
-		return err
-	}
-	reader, err := v.render(input, output, plan)
-	if err != nil {
-		return named(v.media.source, err)
-	}
-	if err := reader.readFrames(dst); err != nil {
-		return named(v.media.source, err)
-	}
-	return nil
+	defer session.close()
+	reader.input = v.openSamples(session, selected)
+	reader.at = start
+	return reader.readFrames(dst)
 }
 
 // MP3Index returns a caller-owned copy of the reusable index, or nil for WAV.
@@ -89,16 +132,12 @@ func (v Value) MP3Index() []byte {
 	return bytes.Clone(v.media.mp3.index)
 }
 
-func (v Value) plan(start, length int64) (frameRange, decodePlan) {
-	output := frameRange{v.start + start, v.start + start + length}
+func (v Value) plan(output frameRange) decodePlan {
 	native := v.media.clock.window(output, workingRate)
-	return output, v.media.planDecode(native, false)
+	return v.media.planDecode(native, false)
 }
 
 func (v Value) render(input io.ReaderAt, output frameRange, plan decodePlan) (frameReader, error) {
-	if output.start == output.end {
-		return nil, nil
-	}
 	pcm, err := v.media.openPCM(input, plan)
 	if err != nil {
 		return nil, err
@@ -107,4 +146,17 @@ func (v Value) render(input io.ReaderAt, output frameRange, plan decodePlan) (fr
 		return pcm, nil
 	}
 	return newConverter(pcm, v.media.clock, workingRate, output, v.media.channels, ListeningAverage), nil
+}
+
+func (v Value) checkRange(start, end int64) error {
+	if !v.valid() {
+		return invalidValue("value")
+	}
+	if err := checkInteger("start", start, 0, v.frames); err != nil {
+		return err
+	}
+	if start == v.frames {
+		return fmt.Errorf("%w: start = %d, allowed range 0 to %d for a nonempty interval", ErrInvalidRange, start, v.frames-1)
+	}
+	return checkInteger("end", end, start+1, v.frames)
 }
