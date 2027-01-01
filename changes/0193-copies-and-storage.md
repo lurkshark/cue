@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20270101T152132-b2561177d05241758562b349
 ---
 
 ## Motivation
@@ -15,34 +17,34 @@ Trying a different direction for a whole production means working in a copy. The
 
 ## Added
 
-### new:was-cue-148
+### CUE-651
 A copy MUST be a project of its own, with its own identity and every file it needs, that keeps working after the original is moved or deleted. Nothing done in one affects the other.
 
-### new:was-cue-150
+### CUE-652
 A copy MUST keep the script, recordings with their receipts, edits, decisions, heard reports, issues with their audio, recipes and renders. If a file that these need is missing or damaged, the copy fails and names what uses it.
 
-### new:was-cue-149
+### CUE-653
 A copy MUST NOT carry over the budget, grants, open orders, holds, charges or unapplied changes. If the original has unsettled parts, the result lists them as staying there. An existing path fails, and no partial copy is left.
 
-### new:was-cue-360
+### CUE-654
 `cue storage` MUST report the project's total size and its parts, which add up to it, and the size of Cue's playback files next to it. A file with two names counts once, and one that disappears while it is measured doesn't make the command fail.
 
-### new:was-cue-361
+### CUE-655
 Recordings, sounds, edits, renders, finished parts and the catalog MUST be separate parts. An unknown file counts as `other` and is never described as safe to delete.
 
-### new:was-cue-363
+### CUE-656
 Without `--clear` or `--backup`, `cue storage` MUST NOT create, change or remove anything, follow a link, or read outside the project's data and Cue's own playback directory.
 
-### new:was-cue-369
+### CUE-657
 `--verify` MUST check every stored recording, sound, reference, render and piece of evidence against its digest, including unselected takes and retired scenes. It works offline and in a moved project.
 
-### new:was-cue-370
+### CUE-658
 Each problem MUST give the file's path, whether it is missing or damaged, and everything that uses it. One problem never hides another. The guidance says to put the original bytes back at that path.
 
-### new:was-cue-372
+### CUE-659
 `--clear` MUST delete only finished parts that can be computed again and playback files that weren't returned in the last hour, and report how much it freed. A recording, a render, evidence or an open change is never deleted.
 
-### new:backup
+### CUE-660
 A backup MUST be a complete project that opens with `--project` where it is, with its identity, budget, holds, charges, orders and recordings, checked against the digests while it is written. Its orders and grants can't send anything. Buying from a backup MUST need a new order and a new grant made there. An existing path fails. An interrupted backup leaves nothing that looks complete.
 
 ## Modified
@@ -56,3 +58,9 @@ A backup MUST be a complete project that opens with `--project` where it is, wit
 ## Notes
 
 A backup and its original share one identity. Only one of them should go on ordering recordings, because neither sees what the other spends. Help says so.
+
+Fail-first on the pre-implementation build. With CGO disabled and provider keys unset, `go test ./packages/cue/evals -run 'Test_CUE_(018|383|65[1-9]|660)_' -count=1 -v` built and exercised the public command boundary. Every added ID failed. The baseline rejected `init --from` with `USAGE` and had no `storage` command or help topic. The CUE-018 and CUE-383 help and unknown-command probes passed.
+## Provenance
+
+- evals 2027-01-01T15:37:14.338376507Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1111 failing=18 passing=1093
+

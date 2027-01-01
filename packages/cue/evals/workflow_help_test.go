@@ -60,6 +60,9 @@ func supportedCommands(t *testing.T) []string {
 	if result := callScript(t, t.TempDir(), "", previewTime, "", "sync"); result.status != 0 && result.Error.Code == "NO_PROJECT" {
 		commands = append(commands, "sync")
 	}
+	if result := storageAt(t, root, previewTime); result.status == 0 {
+		commands = append(commands, "storage")
+	}
 	return commands
 }
 
