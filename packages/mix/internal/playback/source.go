@@ -136,7 +136,24 @@ func byteDigest(input io.ReaderAt, size int64) ([sha256.Size]byte, error) {
 	return [sha256.Size]byte(digest.Sum(nil)), nil
 }
 
-func (s *mediaSource) reopen() (SourceReader, error) {
+type checkedSourceReader struct {
+	io.ReaderAt
+	check func() error
+}
+
+func (r checkedSourceReader) ReadAt(p []byte, at int64) (int, error) {
+	if err := r.check(); err != nil {
+		return 0, err
+	}
+	return r.ReaderAt.ReadAt(p, at)
+}
+
+func (s *mediaSource) reopen(check func() error) (SourceReader, error) {
+	if check != nil {
+		if err := check(); err != nil {
+			return nil, err
+		}
+	}
 	input, size, err := openInput(s.source)
 	if err != nil {
 		return nil, named(s.source, fmt.Errorf("%w: %w", ErrChangedSource, err))
@@ -145,9 +162,18 @@ func (s *mediaSource) reopen() (SourceReader, error) {
 		input.Close()
 		return nil, named(s.source, ErrChangedSource)
 	}
-	digest, err := byteDigest(input, size)
+	var reader io.ReaderAt = input
+	if check != nil {
+		reader = checkedSourceReader{input, check}
+	}
+	digest, err := byteDigest(reader, size)
 	if err != nil {
 		input.Close()
+		if check != nil {
+			if canceled := check(); canceled != nil {
+				return nil, canceled
+			}
+		}
 		return nil, named(s.source, fmt.Errorf("%w: %w", ErrChangedSource, err))
 	}
 	if digest != s.digest {

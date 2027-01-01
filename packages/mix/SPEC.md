@@ -92,6 +92,36 @@ Reading a mix MUST report where its samples exceed full scale and by how much, a
 ### MIX-027
 Memory use MUST depend on the sounds that are heard at the same time, not on the length of the mix or the distance between sounds. A one-hour mix with 200 placed sounds works within 128 MiB.
 
+### MIX-028
+A mastered value MUST measure within 0.5 LU of the target and at or below the true peak ceiling. One gain applies to the whole value, so its balance stays the same except where a peak is reduced.
+
+### MIX-029
+If the target needs more than 6 dB of peak reduction, or the audio is too short or quiet to measure, mastering MUST fail with the loudest target that would work, or say that it can't be measured.
+
+### MIX-030
+The same input and settings MUST give identical samples in every process, whether the value is read whole or in ranges.
+
+### MIX-031
+Measurements of a range MUST describe that part of the finished audio. A range that covers everything has the same values as the whole. A rounded true peak never appears to exceed a ceiling that the audio meets.
+
+### MIX-032
+Measuring or mastering an hour of stereo MUST use less than 128 MiB, report progress at least once for each minute of audio, and stop within a second of being canceled.
+
+### MIX-033
+Levels and quiet spans MUST describe exactly the requested range, with positions counted from the start of the whole value. A silent range gives finite numbers or no value.
+
+### MIX-034
+Sustained tones MUST be listed in time order with their frequency within 3 percent, range and strength, and attacks with their time and rise. One ringing strike is one attack. Silence has neither.
+
+### MIX-035
+Searching for a sample MUST find its repetitions at other levels, rank them by score, join peaks that belong to one hit and mark weak matches as uncertain. A silent sample fails.
+
+### MIX-036
+Splitting a value into windows MUST cover every frame, including the last, with the given length and overlap.
+
+### MIX-037
+Analyzing a range MUST decode only that range and its margin.
+
 ## Decisions
 
 - read-audio: An MP3 can't be entered at any point without earlier frames. The package keeps an index of frame positions so that a late range doesn't decode the start of the file. The caller can store the index and pass it back.
@@ -163,3 +193,19 @@ Memory use MUST depend on the sounds that are heard at the same time, not on the
 - combine-audio: A mix preview reports amplitudes above absolute full scale through `ReadMix`. A read with a clipping callback reports signed PCM16 saturation, including positive 32768. Reads and writes without a report refuse saturation.
 
 - combine-audio: Stem group names must be nonempty and unique. The base and unscored selections reference named groups, and each group can appear at most once in the unscored selection.
+
+- master-and-analyze: Targets run from -40 to -5 LUFS and ceilings from -9 to 0 dBTP.
+
+- master-and-analyze: The master loudness report retains extra true peak precision when rounding to tenths would display a compliant measurement above a fractional ceiling.
+
+- master-and-analyze: Measure RMS on the equal-weight mono mix of the original source frames, linear relative to full scale.
+
+- master-and-analyze: Quiet and attack estimates use 10 ms RMS blocks from the louder channel, with quiet below −50 dBFS. An attack candidate rises by at least 12 dB over the preceding 30 ms, reaches at least −40 dBFS, and is grouped with candidates within 60 ms of its onset.
+
+- master-and-analyze: Tone estimates use the louder channel in each approximately 40 ms Hann-windowed spectrum. A tone needs at least 75 percent of the spectral energy near the dominant peak and consistent pitch over approximately 80 ms.
+
+- master-and-analyze: Event candidates use audible runs with gaps of up to 30 ms bridged. Ending candidates bridge up to 150 ms between active blocks, show up to 450 ms of the end of each sustained run, and retain the final run even if it is brief.
+
+- master-and-analyze: Sound search ranks absolute normalized waveform correlations in the target sample clock, using the stronger sample channel and the best correlation across target channels. It offers scores of at least 0.35, marks scores below 0.80 and constant templates uncertain, and suppresses lower-scoring peaks within half the sample length or 1 ms, whichever is longer.
+
+- master-and-analyze: An empty in-bounds measurement or analysis interval has zero linear levels, no loudness or true peak, and no activity spans.

@@ -196,3 +196,65 @@ func WriteWAV(w io.Writer, value Value, options ReadOptions) error {
 func WriteListeningWAV(w io.Writer, value Value, options ReadOptions) (ListeningChannel, error) {
 	return playback.WriteListeningWAV(w, value, options)
 }
+
+// Measurements describes finished PCM in one half-open interval of the value.
+// Nil loudness and true peak indicate that the signal cannot support the
+// respective measurement. Sample peak is linear relative to full scale.
+type Measurements = playback.Measurements
+
+// WorkOptions carries cancellation, decode budget and progress for Measure
+// and Master. A nil Context is equivalent to context.Background. Progress runs
+// synchronously and receives the completed and total frames in the current
+// pass. It may cancel the context. The completed count can restart when a new
+// pass begins.
+type WorkOptions = playback.WorkOptions
+
+// ErrUnmeasurable indicates that integrated loudness cannot be measured.
+var ErrUnmeasurable = playback.ErrUnmeasurable
+
+// UnreachableLoudnessError reports the loudest target the audio could reach
+// at the requested ceiling within the allowed peak reduction.
+type UnreachableLoudnessError = playback.UnreachableLoudnessError
+
+// Master measures value and returns a value with one program-wide gain and
+// any needed peak reduction. The report describes the returned audio.
+func Master(value Value, targetLUFS, ceilingDBTP float64, options WorkOptions) (Value, Measurements, error) {
+	return playback.Master(value, targetLUFS, ceilingDBTP, options)
+}
+
+// Measure reports finished PCM in each half-open interval, in the supplied
+// order. An empty slice selects the whole value and returns one report.
+func Measure(value Value, intervals []FrameInterval, options WorkOptions) ([]Measurements, error) {
+	return playback.Measure(value, intervals, options)
+}
+
+// Analysis describes levels and time-localized observations in one interval
+// of a value. Peaks and RMS are linear amplitudes relative to full scale.
+type Analysis = playback.Analysis
+
+// Tone describes a sustained frequency and its spectral concentration.
+type Tone = playback.Tone
+
+// Attack describes an onset at a frame and the rise above its recent level.
+type Attack = playback.Attack
+
+// Analyze measures the selected range and returns positions in the value's
+// frame clock. A nil interval selects the whole value.
+func Analyze(value Value, interval *FrameInterval, options ReadOptions) (Analysis, error) {
+	return playback.Analyze(value, interval, options)
+}
+
+// SoundMatch describes one candidate occurrence of a sample within a value.
+type SoundMatch = playback.SoundMatch
+
+// SearchSound finds occurrences of sample in the selected target interval,
+// in score order. A nil interval selects the whole target.
+func SearchSound(value, sample Value, interval *FrameInterval, options ReadOptions) ([]SoundMatch, error) {
+	return playback.SearchSound(value, sample, interval, options)
+}
+
+// Windows partitions a value into half-open intervals of the given length
+// and overlap in frames. The last window can be shorter than length.
+func Windows(value Value, length, overlap int64) ([]FrameInterval, error) {
+	return playback.Windows(value, length, overlap)
+}
