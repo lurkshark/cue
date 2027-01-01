@@ -1,5 +1,7 @@
 ---
 module: mix
+phase: audit
+run: 20270101T010413-dd28c9ca0b2ff1808fab68fc
 ---
 
 ## Motivation
@@ -12,28 +14,28 @@ A finished scene is dialogue with sounds placed on it, ambience that loops and d
 
 ## Added
 
-### new:exact-starts
+### MIX-020
 A placed sound MUST start at its exact frame, including before other sounds end, and sounds that overlap add up. The result is long enough for the last tail.
 
-### new:sound-alone
+### MIX-021
 Changing one placed sound MUST change only the frames where the old or the new sound is audible.
 
-### new:replace-base
+### MIX-022
 A sound MAY suppress the base for an interval. Exactly that interval of the base MUST be silent, with everything else in the base unchanged.
 
-### new:loops
+### MIX-023
 A looping sound MUST repeat with equal-power overlaps and end exactly at the requested frame. A loop needs at least three overlap lengths of material, or it fails.
 
-### new:ducking
+### MIX-024
 Ducking MUST lower only its own sound, by the given level, during the given intervals. Breaks shorter than 500 ms are joined. The level starts to fall up to 120 ms before speech and returns over 400 ms.
 
-### new:stems-add-up
+### MIX-025
 Stems MUST all have the same length, and their sum MUST equal the whole mix exactly, sample by sample, when nothing is clipped.
 
-### new:overloads
+### MIX-026
 Reading a mix MUST report where its samples exceed full scale and by how much, and never clip or lower the level silently.
 
-### new:long-mixes
+### MIX-027
 Memory use MUST depend on the sounds that are heard at the same time, not on the length of the mix or the distance between sounds. A one-hour mix with 200 placed sounds works within 128 MiB.
 
 ## Modified
@@ -62,6 +64,14 @@ Memory use MUST depend on the sounds that are heard at the same time, not on the
 
 - Placement trims count inward from the ends of the dry sound, before any treatment.
 
+- A mix preview reports amplitudes above absolute full scale through `ReadMix`. A read with a clipping callback reports signed PCM16 saturation, including positive 32768. Reads and writes without a report refuse saturation.
+
 ## Notes
 
 Copy from `mix.go`, `dialogue_mix.go` and `stems.go` in `packages/cue/internal/media`.
+
+The offline fail-first command `CGO_ENABLED=0 go test ./packages/mix/evals -run '^Test_MIX_02[0-7]_' -count=1 -v` compiled and ran 13 public evals with provider keys unset. Every added ID failed against the disposable stubs in `packages/mix/internal/playback/mix.go`. The implementation can replace those stubs and integrate sample reading and writing in the existing disposable playback package.
+## Provenance
+
+- evals 2027-01-01T01:11:47.359123063Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=161 failing=16 passing=145
+
