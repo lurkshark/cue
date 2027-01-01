@@ -31,7 +31,7 @@ var helpCommands = []struct {
 	{"attest", attestUsage, "Report the producer's editorial decision or record or withdraw a report of hearing an exact audio range."},
 	{"check", checkUsage, "Check the whole program by default. Report the finished levels and chapter ranges, or verify selected recordings and scene mixes for the scenes named. Use --cold with a saved render reference to recompute from its originals. Long work reports progress on stderr. CUE_AUDIO_STATS=1 shows progress immediately."},
 	{"render", renderUsage, "Keep the finished program and its chapters by default, or render the scenes named. Use --stems to retain the stems of layered scenes. Long work reports progress on stderr. CUE_AUDIO_STATS=1 shows progress immediately."},
-	{"export", exportUsage, "Write a fresh copy of a render, scene mix, original take, sound, delivery, brief, script, voice, or transcript."},
+	{"export", exportUsage, "Write a fresh copy of a render, scene mix, original take, sound, delivery, brief, script, voice, transcript, or compiled request."},
 	{"help", "cue help [NAME | WORDS]", "Describe a command, workflow topic, namespace or script operation, or search the available help."},
 	{"--version", "cue --version", "Show version and build information for this executable."},
 }
@@ -39,6 +39,7 @@ var helpCommands = []struct {
 var workflowTopics = []helpMatch{
 	{"workflow", "Preview an edit, inspect its impact, and apply a saved change with a reason."},
 	{"limits", "Inspect the effective script resource ceilings and result size limit."},
+	{"plan-recordings", "Compile recording requests, estimate costs and program length, and export model inputs."},
 	{"place-sounds", "Place sounds, adjust dry scene gain and review a mix."},
 	{"deliver", "Review a stored render, publish it, report a producer decision, and export the delivery."},
 	{"recipes", "List built-in and committed project recipes and inspect their argument schemas."},
@@ -114,6 +115,8 @@ func topicHelp(root string, args []string, getenv func(string) string) (any, *di
 	switch name {
 	case "limits":
 		return limitsHelp(getenv)
+	case "plan-recordings":
+		return helpPage{Topic: name, Usage: []string{"cue help production.compile", "cue help production.plan", "cue export request:DIGEST PATH"}, Summary: "Plan a committed script with cue eval or report a plan from staged edits with cue run. Export one committed request by its digest to a fresh path."}, nil
 	case "place-sounds":
 		return helpPage{Topic: name, Usage: []string{"cue help scene.place", "cue help scene.add_envelope", "cue help scene.add_gap", "cue help scene.track", "cue help scene.suggest_mix", "cue help scene.mix.render", "cue help review.compare"}, Summary: "Place sounds and shape the dry performance. Check and render the committed mix after confirming its timing."}, nil
 	case "deliver":

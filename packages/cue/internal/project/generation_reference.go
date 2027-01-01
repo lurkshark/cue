@@ -100,7 +100,8 @@ func (v *Inspection) compileReference(voice, slot string, options CompileOptions
 	key := filename + ":" + binding.Digest
 	summary := ReferenceSummary{Slot: slot, Voice: voice, Digest: binding.Digest}
 	if !options.IncludeAudio && options.references[key] {
-		return CompiledReference{ReferenceSummary: summary}, nil
+		observeGenerationAssets(options, voice, *binding)
+		return CompiledReference{ReferenceSummary: summary, frames: binding.DurationMS * media.StereoRate / 1000}, nil
 	}
 	file, err := v.project.openStoredMedia(filename)
 	if err != nil {
@@ -135,13 +136,24 @@ func (v *Inspection) compileReference(voice, slot string, options CompileOptions
 	case info.Peak == 0:
 		return CompiledReference{}, sceneProblem(ErrInvalidGenerationReference, voice, "the retained WAV has no nonzero samples")
 	}
+	observeGenerationAssets(options, voice, *binding)
 	if options.IncludeAudio {
 		return CompiledReference{ReferenceSummary: summary, Data: data.Bytes(), frames: info.Frames}, nil
 	}
 	if options.references != nil {
 		options.references[key] = true
 	}
-	return CompiledReference{ReferenceSummary: summary}, nil
+	return CompiledReference{ReferenceSummary: summary, frames: info.Frames}, nil
+}
+
+func observeGenerationAssets(options CompileOptions, voice string, binding GenerationReference) {
+	if options.observeAudio == nil {
+		return
+	}
+	options.observeAudio(generationAsset(voice, binding))
+	if binding.SourceFormat != "" {
+		options.observeAudio(voiceSampleAsset(voice, binding.SourceDigest, binding.SourceFormat))
+	}
 }
 
 func (p *Project) PermitGenerationReference(id, path string) (Identity, ImpactSummary, error) {

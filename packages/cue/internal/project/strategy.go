@@ -236,13 +236,16 @@ func readStrategyRoute(body json.RawMessage) (*strategyRoute, error) {
 	return &route, nil
 }
 
-func (s Strategy) validate() error {
-	definition := requests.Strategy{
+func (s Strategy) requestDefinition() requests.Strategy {
+	return requests.Strategy{
 		ID: s.id(), Version: s.Version, Layout: s.Layout,
 		Guidance: s.Guidance, CostBasis: s.CostBasis, ReferenceRequirements: s.ReferenceRequirements, Limitations: s.Limitations,
 		Performance: *requestRoute(&s.Performance), SFX: requestRoute(s.SFX), Ambience: requestRoute(s.Ambience),
 	}
-	if err := requests.ValidateStrategy(definition); err != nil {
+}
+
+func (s Strategy) validate() error {
+	if err := requests.ValidateStrategy(s.requestDefinition()); err != nil {
 		return err
 	}
 	// The request compiler accepts historical pinned routes, but newly
@@ -376,24 +379,8 @@ func (c *catalogTx) selectedStrategyVersion() (string, error) {
 }
 
 func validateSceneStrategy(scene Scene, strategy Strategy) error {
-	if _, err := recordingJobs(scene, strategy); err != nil {
-		return err
-	}
-	if strategy.Layout != integratedLayout {
-		return nil
-	}
-	seen := make(map[string]bool)
-	voices := []string{}
-	for _, cue := range scene.Cues {
-		if cue.Kind == "dialogue" && cue.Voice != "" && !seen[cue.Voice] {
-			seen[cue.Voice] = true
-			voices = append(voices, cue.Voice)
-		}
-	}
-	if reason := strategy.Performance.voiceBlocker(voices); reason != "" {
-		return sceneProblem(ErrInvalidStrategy, scene.Ref, reason)
-	}
-	return nil
+	_, err := recordingJobs(scene, strategy)
+	return err
 }
 
 const strategySchema = `

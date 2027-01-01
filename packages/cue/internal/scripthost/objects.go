@@ -125,6 +125,7 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 	types["candidate"] = h.candidateType()
 	types["change"].Members["listen"] = h.programCandidateListen()
 	h.bindProgram(projectMembers, types)
+	h.bindProduction(types)
 	h.bindRenders(projectMembers, types)
 	h.bindDeliveries(projectMembers, types)
 	bindSoundIssueMembers(types)
@@ -136,7 +137,7 @@ func (h *host) impact(call *script.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return jsonScriptValue(impactResult(impact))
+	return jsonScriptValue(impact)
 }
 
 func impactResult(impact project.ImpactSummary) project.ImpactSummary {
@@ -242,6 +243,9 @@ func changeProperty(name, description, returns, units string) script.Operation {
 			if name == "receipt" {
 				return view.receipt, nil
 			}
+			if name == "impact" {
+				return view.impact, nil
+			}
 			fields = view.record
 		}
 		if name == "expires_at" {
@@ -258,11 +262,16 @@ func changeRecord(id, label, state string, expiresAt int64, needs []string) reco
 type changeView struct {
 	record
 	receipt any
+	impact  any
 	program *project.ScriptProgram
 }
 
 func changeObject(details project.ChangeDetails, revision string) (*script.Object, error) {
 	impact, err := jsonScriptValue(impactResult(details.Impact))
+	if err != nil {
+		return nil, err
+	}
+	fullImpact, err := jsonScriptValue(details.Impact)
 	if err != nil {
 		return nil, err
 	}
@@ -285,7 +294,7 @@ func changeObject(details project.ChangeDetails, revision string) (*script.Objec
 	fields["decisions"] = decisions
 	fields["impact"], fields["previews"], fields["receipt"] = impact, scriptStrings(details.Previews), summaryReceipt
 	fields["ref"], fields["revision"] = details.ID, revision
-	return &script.Object{Type: "change", Key: details.ID, Data: changeView{record: fields, receipt: receipt}}, nil
+	return &script.Object{Type: "change", Key: details.ID, Data: changeView{record: fields, receipt: receipt, impact: fullImpact}}, nil
 }
 
 func scriptStrings(values []string) []any {

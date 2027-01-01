@@ -257,6 +257,8 @@ func scriptDiagnostic(err error) *diagnostic {
 		result = problem("EXPORT_PATH", err.Error(), "Choose a writable destination outside project metadata.")
 	case errors.Is(err, project.ErrDocumentRef):
 		result = problem("EXPORT_REF", err.Error(), "See cue help export for supported references.")
+	case errors.Is(err, project.ErrRequestMissing):
+		result = objectLookupProblem("REQUEST_NOT_FOUND", err, "Use production.compile to look up the current request.")
 	case errors.Is(err, project.ErrTranscriptMissing):
 		result = problem("TRANSCRIPT_NOT_FOUND", err.Error(), "Add a transcript to the take and export it again.")
 	case errors.Is(err, project.ErrStaleAudio), errors.Is(err, project.ErrReviewSource):

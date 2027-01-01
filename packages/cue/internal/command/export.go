@@ -38,7 +38,9 @@ func exportCommand(root string, args []string) (any, *diagnostic) {
 		return nil, scriptDiagnostic(err)
 	}
 	next := []string{"help", "deliver"}
-	if result.Format == "wav" || result.Format == "mp3" {
+	if strings.HasPrefix(ref, project.RequestPrefix) {
+		next = []string{"help", "plan-recordings"}
+	} else if result.Format == "wav" || result.Format == "mp3" {
 		next = []string{"listen", result.Path}
 	}
 	if root != "" {

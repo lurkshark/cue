@@ -126,7 +126,7 @@ type voiceCompiledRequest struct {
 
 func compiledKeeperRequest(t *testing.T, root string) voiceCompiledRequest {
 	t.Helper()
-	requests := evalAt[[]voiceCompiledRequest](t, root, previewTime, keeperRequests)
+	requests := evalAt[[]voiceCompiledRequest](t, root, previewTime, requestFields(keeperRequests))
 	if len(requests) != 1 || requests[0].Digest == "" || requests[0].Prompt == "" || requests[0].Action == "blocked" {
 		t.Fatalf("expected a complete request for Keeper's scene, got %+v", requests)
 	}
