@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: audit
+phase: impl
 run: 20270101T081317-b901751a6d0c9a903edc7894
 ---
 
@@ -65,8 +65,8 @@ With `CGO_ENABLED=0` and provider keys unset, `go test ./packages/cue/evals -run
 - evals 2027-01-01T08:24:30.430197686Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=807 failing=20 passing=781
 - audit 2027-01-01T08:25:14.022102138Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2027-01-01T08:31:55.161011313Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=810 failing=23 passing=781
+- audit 2027-01-01T08:32:17.993229656Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
 ## Audit
 
-- CUE-561: "It fails while an issue in an active scene is open or a scene lacks a current approval, and lists them." — The eval checks rejection with both kinds of blocker present. It never asserts that an open issue alone blocks publication or that a missing current approval alone does.
-- CUE-563: "`project.delivery_report(delivery)` MUST list each scene with its take and digest, open issues, ranges not heard and approvals." — The eval checks that `opening-noise` appears as open somewhere in the report. It never asserts that the report associates that issue with scene `07`.
+No findings; checked CUE-560, CUE-561, CUE-562, CUE-563, CUE-564, CUE-565, CUE-566
