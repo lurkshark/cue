@@ -105,6 +105,15 @@ func (tx *catalogTx) visitCatalogOriginals(visit func(ref, name, digest string) 
 			func(_, digest, format string) string {
 				return (ListeningSample{SourceDigest: digest, format: format}).filename()
 			}},
+		{"voice_script_samples", `SELECT 'voice:' || voice_id, source_digest, format FROM voice_script_samples`,
+			func(_, digest, format string) string {
+				return (ListeningSample{SourceDigest: digest, format: format}).filename()
+			}},
+		{"voice_generation_details", `SELECT (SELECT 'voice:' || voice_id FROM voice_generation_events WHERE position = event),
+			(SELECT source_digest FROM voice_generation_events WHERE position = event), source_format FROM voice_generation_details`,
+			func(_, digest, format string) string {
+				return (ListeningSample{SourceDigest: digest, format: format}).filename()
+			}},
 		{"voice_generation_events", `SELECT 'voice:' || voice_id, digest, '' FROM voice_generation_events WHERE digest <> ''`,
 			func(_, digest, _ string) string { return (GenerationReference{Digest: digest}).filename() }},
 		{"scene_placement_mixes", `SELECT ref, digest, '' FROM scene_placement_mixes WHERE frames > 0`,

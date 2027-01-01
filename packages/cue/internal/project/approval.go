@@ -30,6 +30,7 @@ type approvalView struct {
 	takeEdits         map[string]Take
 	stagedMixSettings map[string]SceneMixSettings
 	stagedTrackEdits  map[string]stagedScriptEdit
+	voiceAssets       *ChangeRun
 }
 
 type approvalScene struct {
@@ -169,32 +170,58 @@ func (v *approvalView) voiceInputs(id string, status *ApprovalStatus) error {
 	if err != nil {
 		return err
 	}
+	if v.voiceAssets != nil {
+		samples = v.voiceAssets.appendVoiceSamples(id, samples)
+	}
 	for _, sample := range samples {
 		key = append(key, sample.SourceDigest)
-		if err := v.project.verifyMedia(sample.filename(), sample.SourceDigest); err != nil {
+		if err := v.project.verifyMedia(v.voiceAudioFilename(sample.filename()), sample.SourceDigest); err != nil {
 			status.Blockers = append(status.Blockers, "Restore the damaged listening sample "+sample.SourceDigest+".")
 		}
 	}
-	var revision string
-	if v.generation != nil && v.generation.voice == id {
-		revision = v.generation.revision
-	} else if v.tx.hasVoiceSamples {
-		if err := v.tx.QueryRow(`SELECT COALESCE((
-			SELECT revision FROM voice_generation_events WHERE voice_id = ? ORDER BY position DESC LIMIT 1
-		), '')`, id).Scan(&revision); err != nil {
-			return err
-		}
+	revision, err := v.tx.voiceMediaVersion(voiceReferencePrefix + id)
+	if err != nil {
+		return err
 	}
-	key = append(key, revision)
 	ref, filename, err := v.tx.generationBinding(id, v.generation)
 	if err != nil {
 		return err
 	}
-	if ref != nil && v.project.verifyMedia(filename, ref.Digest) != nil {
-		status.Blockers = append(status.Blockers, "Restore the damaged generation reference "+ref.Digest+".")
+	if v.generation != nil && v.generation.voice == id {
+		revision = v.generation.revision
+	}
+	if v.voiceAssets != nil {
+		if edit, ok := v.voiceAssets.voiceGeneration[id]; ok {
+			revision = fingerprint(revision, edit)
+			ref, filename = nil, ""
+			if edit.Grant.Digest != "" {
+				ref, filename = &edit.Grant, edit.Grant.filename()
+			}
+		}
+	}
+	key = append(key, revision)
+	if ref != nil {
+		if v.project.verifyMedia(v.voiceAudioFilename(filename), ref.Digest) != nil {
+			status.Blockers = append(status.Blockers, "Restore the damaged generation reference "+ref.Digest+".")
+		}
+		if ref.SourceFormat != "" {
+			original := voiceSampleAsset(id, ref.SourceDigest, ref.SourceFormat)
+			if v.project.verifyMedia(v.voiceAudioFilename(original.name()), original.Digest) != nil {
+				status.Blockers = append(status.Blockers, "Restore the original generation recording "+ref.SourceDigest+".")
+			}
+		}
 	}
 	status.inputs = fingerprint(key, status.Blockers)
 	return nil
+}
+
+func (v *approvalView) voiceAudioFilename(name string) string {
+	if v.voiceAssets != nil {
+		if stage := v.voiceAssets.audioStages[name]; stage != "" {
+			return stage
+		}
+	}
+	return name
 }
 
 func (v *approvalView) takeInputs(target string, status *ApprovalStatus) error {

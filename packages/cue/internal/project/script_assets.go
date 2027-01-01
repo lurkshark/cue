@@ -291,6 +291,8 @@ func (r *ChangeRun) ReadProgram(ref string, maxBytes int64) (text, digest string
 
 func (r *ChangeRun) captureEdits() savedEdits {
 	edits := r.work.savedEdits()
+	edits.VoiceSamples = slices.Clone(r.voiceSamples)
+	edits.VoiceGeneration = maps.Clone(r.voiceGeneration)
 	edits.IssueChanges = slices.Clone(r.work.edits.issueChanges)
 	edits.Sources = slices.Clone(r.sources)
 	current := make(map[string]bool, len(r.sources))
@@ -315,7 +317,7 @@ func (e savedEdits) empty() bool {
 func (e savedEdits) contentUnchanged() bool {
 	return e.ProgramPlan == nil && e.SceneOrder == nil && len(e.Mixes) == 0 && !e.intakeChanged() && !e.authoringChanged() && len(e.Sources) == 0 && len(e.SourceHistory) == 0 && len(e.Programs) == 0 &&
 		len(e.Readings) == 0 && len(e.GlossaryNotes) == 0 && len(e.Takes) == 0 && len(e.Sounds) == 0 && len(e.TakeSelections) == 0 &&
-		len(e.TakeMarks) == 0 && len(e.TakeTranscripts) == 0 && len(e.PerformanceEdits) == 0
+		len(e.TakeMarks)+len(e.TakeTranscripts)+len(e.PerformanceEdits)+len(e.VoiceSamples)+len(e.VoiceGeneration) == 0
 }
 
 func (e savedEdits) intakeChanged() bool {
@@ -338,7 +340,8 @@ func (e savedEdits) equal(other savedEdits) bool {
 		maps.Equal(e.Programs, other.Programs) && e.equalAuthoring(other) &&
 		maps.EqualFunc(e.Readings, other.Readings, pointerEqual) && slices.Equal(e.GlossaryNotes, other.GlossaryNotes) &&
 		slices.Equal(e.TakeMarks, other.TakeMarks) && slices.Equal(e.TakeTranscripts, other.TakeTranscripts) &&
-		slices.Equal(e.Takes, other.Takes) && slices.Equal(e.Sounds, other.Sounds) && slices.Equal(e.TakeSelections, other.TakeSelections)
+		slices.Equal(e.Takes, other.Takes) && slices.Equal(e.Sounds, other.Sounds) && slices.Equal(e.TakeSelections, other.TakeSelections) &&
+		slices.Equal(e.VoiceSamples, other.VoiceSamples) && maps.Equal(e.VoiceGeneration, other.VoiceGeneration)
 }
 
 func pointerEqual(a, b *string) bool {
@@ -388,6 +391,15 @@ func (e savedEdits) refs() []string {
 	}
 	for _, id := range slices.Sorted(maps.Keys(e.PerformanceEdits)) {
 		refs = append(refs, EditPrefix+id)
+	}
+	for _, sample := range e.VoiceSamples {
+		ref := voiceSamplePrefix + sample.Voice
+		if !slices.Contains(refs, ref) {
+			refs = append(refs, ref)
+		}
+	}
+	for _, voice := range slices.Sorted(maps.Keys(e.VoiceGeneration)) {
+		refs = append(refs, voiceReferencePrefix+voice)
 	}
 	refs = append(refs, e.authoringRefs()...)
 	return append(refs, slices.Sorted(maps.Keys(e.Programs))...)

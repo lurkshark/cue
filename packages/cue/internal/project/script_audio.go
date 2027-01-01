@@ -64,13 +64,20 @@ func (a ScriptAudio) ValueForRead(start, end int64, options mix.ReadOptions) (mi
 
 // Stored names are fully determined by the digest, never by a caller path.
 type audioAsset struct {
-	Ref    string `json:"ref"`
-	Digest string `json:"digest"`
-	Format string `json:"format"`
-	Render string `json:"render,omitempty"`
+	Ref        string `json:"ref"`
+	Digest     string `json:"digest"`
+	Format     string `json:"format"`
+	Render     string `json:"render,omitempty"`
+	VoiceMedia string `json:"voice_media,omitempty"`
 }
 
 func (a audioAsset) name() string {
+	switch a.VoiceMedia {
+	case ListeningPurpose:
+		return (ListeningSample{SourceDigest: a.Digest, format: a.Format}).filename()
+	case GenerationPurpose:
+		return (GenerationReference{Digest: a.Digest}).filename()
+	}
 	if strings.HasPrefix(a.Ref, RenderPrefix) {
 		if a.Render == "program" {
 			return mixWAVName(a.Digest)
@@ -202,7 +209,7 @@ func (r *ChangeRun) keepAudioStage(asset audioAsset, stage string) {
 	r.audioStages[name] = stage
 }
 
-func (r *ChangeRun) materializeAudio(ctx context.Context, ref string, audio ScriptAudio, original bool, work *AudioWork) (mix.Facts, string, error) {
+func (r *ChangeRun) materializeAudio(ctx context.Context, ref string, audio ScriptAudio, original, requireSignal bool, work *AudioWork) (mix.Facts, string, error) {
 	if audio.Value.Frames() == 0 {
 		return mix.Facts{}, "", sceneProblem(ErrSilentAudio, ref, "supply audio containing a signal")
 	}
@@ -250,7 +257,7 @@ func (r *ChangeRun) materializeAudio(ctx context.Context, ref string, audio Scri
 				DurationMS: media.DurationMS(frames, mix.WorkingRate), Digest: fmt.Sprintf("%x", hash.Sum(nil)),
 				Peaks: &mix.Peaks{Channels: output.peaks[:], Mono: output.mono}}
 		}
-		if slices.Max(facts.Peaks.Channels) == 0 {
+		if requireSignal && slices.Max(facts.Peaks.Channels) == 0 {
 			return sceneProblem(ErrSilentAudio, ref, "supply audio containing a signal")
 		}
 		return file.Chmod(0o600)

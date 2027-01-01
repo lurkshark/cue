@@ -43,6 +43,7 @@ type VoiceDetails struct {
 }
 
 type ListeningSample struct {
+	Label        string
 	SourcePath   string
 	SourceDigest string
 	format       string
@@ -139,10 +140,26 @@ func (c *catalogTx) insertListeningSample(id, revision string, sample ListeningS
 
 func (c *catalogTx) listeningSamples(id string) ([]ListeningSample, error) {
 	samples := []ListeningSample{}
-	if !c.hasVoiceSamples {
+	if c == nil || !c.hasVoiceSamples {
 		return samples, nil
 	}
-	rows, err := c.Query(`SELECT source_path, source_digest, format FROM voice_listening_samples WHERE voice_id = ? ORDER BY position`, id)
+	query := `SELECT source_path, source_digest, format, '' FROM voice_listening_samples WHERE voice_id = ? ORDER BY position`
+	args := []any{id}
+	scripted, err := c.hasTable("voice_script_samples")
+	if err != nil {
+		return nil, err
+	}
+	if scripted {
+		query = `SELECT source_path, source_digest, format, label FROM (
+			SELECT s.source_path, s.source_digest, s.format, '' AS label, r.position AS committed, s.position AS sample
+				FROM voice_listening_samples s JOIN content_revisions r USING (revision) WHERE s.voice_id = ?
+			UNION ALL
+			SELECT s.source_path, s.source_digest, s.format, s.label, r.position, s.position
+				FROM voice_script_samples s JOIN content_revisions r USING (revision) WHERE s.voice_id = ?
+		) ORDER BY committed, sample`
+		args = append(args, id)
+	}
+	rows, err := c.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +167,7 @@ func (c *catalogTx) listeningSamples(id string) ([]ListeningSample, error) {
 	for rows.Next() {
 		var sample ListeningSample
 		var path []byte
-		if err := rows.Scan(&path, &sample.SourceDigest, &sample.format); err != nil {
+		if err := rows.Scan(&path, &sample.SourceDigest, &sample.format, &sample.Label); err != nil {
 			return nil, err
 		}
 		sample.SourcePath = string(path)

@@ -143,7 +143,7 @@ func (h *host) bindPassageReview(members map[string]script.Operation) {
 		"dictionary with matches", "Source milliseconds", requiring(`report(review.term("lantern"))`, "Use a project with scenes."),
 		"NO_PROJECT", "INVALID_TERM", "COMPARISON_RANGE", "STALE_AUDIO_SOURCE")
 	members["voice"] = document(authoringMethod([]script.Parameter{{Name: "voice", Types: []string{"voice", "string"}}, at}, false, h.reviewVoice),
-		"review.voice(voice, at=None)", "Choose one playable line per scene, or use the supplied scene, line, start and end rows.",
+		"review.voice(voice, at=None)", "List listening samples first, then one selected performance excerpt per scene or the supplied scene, line, start and end rows.",
 		"dictionary with excerpts and skipped scenes", "Source milliseconds", requiring(`report(review.voice("keeper"))`, "Use a project with voice keeper."),
 		"NO_PROJECT", "VOICE_NOT_FOUND", "COMPARISON_RANGE", "STALE_AUDIO_SOURCE")
 }
@@ -302,7 +302,29 @@ func (h *host) reviewVoice(call *script.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	playable := items[:0]
+	defer h.pauseAudioClock(call)()
+	samples, err := h.changeRun.VoiceSamples(id, base)
+	if err != nil {
+		return nil, err
+	}
+	playable := make([]any, 0, len(samples)+len(items))
+	for _, sample := range samples {
+		if _, err := call.ReserveMemory(int64(len(sample.Label)) + 384); err != nil {
+			return nil, err
+		}
+		if err := call.Check(); err != nil {
+			return nil, err
+		}
+		audio, err := h.changeRun.VoiceSampleAudio(id, sample, base)
+		if errors.Is(err, project.ErrStaleAudio) {
+			skipped = append(skipped, project.ComparisonSkip{Reason: "Listening sample unavailable: " + sample.Label})
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		playable = append(playable, map[string]any{"kind": "sample", "label": sample.Label, "audio": audioObject(audio)})
+	}
 	for _, item := range items {
 		fields := item.(map[string]any)
 		if fields["audio"] == nil {

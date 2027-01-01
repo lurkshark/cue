@@ -22,6 +22,12 @@ func (r *ChangeRun) TargetHistory(target string, base bool) ([]TargetHistoryEven
 	if err != nil || base {
 		return history, err
 	}
+	if voice, ok := strings.CutPrefix(target, VoicePrefix); ok {
+		if edit := r.voiceGeneration[voice]; edit.Withdrawal.Digest != "" {
+			history = append(history, TargetHistoryEvent{Kind: "generation_withdrawal",
+				DecisionEvent: DecisionEvent{Target: target, Action: "withdraw", Reason: edit.Reason}})
+		}
+	}
 	for _, decision := range r.decisions {
 		if decision.Target == target {
 			history = append(history, TargetHistoryEvent{Kind: "decision", DecisionEvent: r.stagedDecisionEvent(decision)})
@@ -75,6 +81,13 @@ func (c *catalogTx) targetHistory(identity Identity, target string) ([]TargetHis
 		return nil, err
 	}
 	rows.Close()
+	if kind == "voice" {
+		permissions, err := c.generationHistory(id, target)
+		if err != nil {
+			return nil, err
+		}
+		history = append(history, permissions...)
+	}
 	events, err := c.decisionHistory(identity, target)
 	if err != nil {
 		return nil, err
@@ -132,4 +145,40 @@ func nativeTargetRevisions(kind string) string {
 	default:
 		return ""
 	}
+}
+
+func (c *catalogTx) generationHistory(voice, target string) ([]TargetHistoryEvent, error) {
+	if c == nil || !c.hasVoiceSamples {
+		return nil, nil
+	}
+	details, err := c.hasTable("voice_generation_details")
+	if err != nil {
+		return nil, err
+	}
+	query := `SELECT e.revision, r.position, e.withdrawal_reason, '' FROM voice_generation_events e
+		JOIN content_revisions r USING (revision) WHERE e.voice_id = ? ORDER BY e.position`
+	if details {
+		query = `SELECT e.revision, r.position, e.withdrawal_reason, coalesce(d.permission_reason, '')
+			FROM voice_generation_events e JOIN content_revisions r USING (revision)
+			LEFT JOIN voice_generation_details d ON d.event = e.position WHERE e.voice_id = ? ORDER BY e.position`
+	}
+	rows, err := c.Query(query, voice)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var events []TargetHistoryEvent
+	for rows.Next() {
+		event := TargetHistoryEvent{Kind: "generation_permission", DecisionEvent: DecisionEvent{Target: target, Action: "permit"}}
+		var withdrawal string
+		if err := rows.Scan(&event.Revision, &event.order, &withdrawal, &event.Reason); err != nil {
+			return nil, err
+		}
+		event.Version = event.Revision
+		if withdrawal != "" {
+			event.Kind, event.Action, event.Reason = "generation_withdrawal", "withdraw", withdrawal
+		}
+		events = append(events, event)
+	}
+	return events, rows.Err()
 }

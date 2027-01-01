@@ -217,6 +217,7 @@ func (r *ChangeRun) decisionView(base bool) (*approvalView, error) {
 		return nil, err
 	}
 	view.pending = r.decisions
+	view.voiceAssets = r
 	view.takeEdits = make(map[string]Take, len(working.edits.scriptTakes))
 	for _, take := range working.edits.scriptTakes {
 		view.takeEdits[take.Ref] = take
@@ -249,7 +250,15 @@ func (r *ChangeRun) observeDecisionTarget(target string) error {
 	switch kind {
 	case "script", "scene":
 		return r.observe(ScenePrefix + id)
-	case "voice", "take":
+	case "voice":
+		if err := r.observe(voiceSamplePrefix + id); err != nil {
+			return err
+		}
+		if err := r.observe(voiceReferencePrefix + id); err != nil {
+			return err
+		}
+		return r.observe(target)
+	case "take":
 		return r.observe(target)
 	default:
 		return nil

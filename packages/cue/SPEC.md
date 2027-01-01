@@ -593,6 +593,24 @@ Exporting a take MUST write its exact original bytes, for any take the project h
 ### CUE-566
 Exported text of the brief or a script MUST name the revision it came from. Passing it back fails with `STALE_EXPORT` if that object has changed since. Text without a revision is accepted. The revision line is never part of the stored text.
 
+### CUE-567
+A voice MUST accept any number of listening samples in order. They never enter a request and never change one.
+
+### CUE-568
+A change that sets a generation reference MUST list the voice in `needs`. Applying it without `--permit-generation` for that voice fails with `GENERATION_PERMISSION_REQUIRED`. The permission covers exactly that recording and is kept with the reason.
+
+### CUE-569
+Clearing a reference MUST withdraw the permission at once and keep the recording for listening. Setting the same recording again needs a new permission. An earlier change can't bring an old permission back.
+
+### CUE-570
+A generation reference MUST be 2 to 30 seconds of sound that isn't silent, taken whole from its source, which can be an MP3. Shorter audio is never repeated to fill it. The original file and its digest are kept, and a source that has changed fails.
+
+### CUE-571
+`review.voice` MUST put the voice's listening samples first and then its selected performances, in scene order. Comparing never gives permission to send a sample to a provider.
+
+### CUE-572
+`voice.generation_ref.digest` MUST be the digest of the audio as it is sent to a provider. The original file is kept with its own digest.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -888,3 +906,13 @@ Exported text of the brief or a script MUST name the revision it came from. Pass
 - deliver: A publication preview is applied separately from content edits so the published render still describes the committed revision when publication takes effect.
 
 - deliver: Delivery listening coverage uses attested windows on the exact retained master or its exact chapter artifacts. Chapter ranges are relative to the start of each chapter.
+
+- voice-references: Permission to send a voice clip to a provider can be withdrawn. History keeps the withdrawal and its reason, and using the clip again needs new permission.
+
+- voice-references: A request that uses a voice clip needs current permission for it and an intact, nonsilent file that matches its recorded digest.
+
+- voice-references: Using a voice clip for generation needs explicit permission for that voice and that exact take. A listening-only clip needs no permission.
+
+- voice-references: A withdrawal adds the original to listening samples if that recording is not already there. Repeated explicit sample entries keep their separate labels and positions.
+
+- voice-references: The consultative policy still governs edits to recorded scenes' voices. A withdrawal can take effect without a producer's editorial choice.

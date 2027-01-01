@@ -21,6 +21,17 @@ func (p *Project) editorialScope(tx *catalogTx, edits savedEdits, spoken []Gloss
 	for _, take := range edits.Takes {
 		add(take.Ref)
 	}
+	changedVoiceMedia := make(map[string]bool)
+	for voice, edit := range edits.VoiceGeneration {
+		add(VoicePrefix + voice)
+		changedVoiceMedia[voice] = edit.Grant.Digest != ""
+	}
+	for _, sample := range edits.VoiceSamples {
+		add(VoicePrefix + sample.Voice)
+		if !sample.Withdrawn {
+			changedVoiceMedia[sample.Voice] = true
+		}
+	}
 	for id := range edits.Voices {
 		add(VoicePrefix + id)
 	}
@@ -38,7 +49,7 @@ func (p *Project) editorialScope(tx *catalogTx, edits savedEdits, spoken []Gloss
 		add(ScenePrefix + id)
 		add(scriptPrefix + id)
 	}
-	if len(edits.Scenes)+len(edits.Membership)+len(edits.Voices)+len(edits.Mixes)+len(edits.PerformanceEdits)+len(edits.TakeSelections)+len(spoken) == 0 && edits.Strategy == "" {
+	if len(edits.Scenes)+len(edits.Membership)+len(edits.Voices)+len(changedVoiceMedia)+len(edits.Mixes)+len(edits.PerformanceEdits)+len(edits.TakeSelections)+len(spoken) == 0 && edits.Strategy == "" {
 		return scope, nil
 	}
 	view, err := p.approvalView(tx)
@@ -109,9 +120,11 @@ func (p *Project) editorialScope(tx *catalogTx, edits savedEdits, spoken []Gloss
 			add(scriptPrefix + id)
 		}
 		for _, voice := range before.voices {
-			if _, changed := edits.Voices[voice]; changed {
+			_, cardChanged := edits.Voices[voice]
+			mediaNeedsChoice, mediaChanged := changedVoiceMedia[voice]
+			if cardChanged || mediaChanged {
 				add(scene.Ref)
-				if !before.Retired && len(view.selections[id]) != 0 {
+				if (cardChanged || mediaNeedsChoice) && !before.Retired && len(view.selections[id]) != 0 {
 					needs(id, VoicePrefix+voice)
 				}
 			}

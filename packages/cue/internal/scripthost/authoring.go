@@ -278,6 +278,7 @@ func (h *host) voiceMembers() map[string]script.Operation {
 		}), "voice."+setter+"("+field.name+")", "Change the voice's "+field.description+".", "None", unitless,
 			authoringSceneExample+"\nvoice."+setter+"("+fmt.Sprintf("%q", field.example)+")", "INVALID_VOICE")
 	}
+	h.bindVoiceAudio(members)
 	members["id"] = authoringProperty("voice.id", "Read the voice ID.", "string", unitless, "report(voice.id)",
 		func(call *script.Call) (any, error) { return call.Receiver.Data.(voiceView).id, nil })
 	return members
