@@ -1,0 +1,52 @@
+---
+module: cue
+fixes:
+  - CUE-636
+  - CUE-642
+---
+
+## Motivation
+
+An agent listens to a repaired passage, reports what it heard, and asks for the next task. Cue answers with the same passage again. An overloaded scene, a comparison of two takes and the agent's own request for a revision lead to similar loops, and a scheduled agent can spend a whole session in one.
+
+## Interface
+
+Each of these tasks moves on once its step is done:
+
+| Situation | Next task |
+| --- | --- |
+| The passage an issue waits for was heard after the repair | `issue.verify` with that audio and range, and `result` and `reason` in `fill` |
+| Both takes for an issue were heard at its passage | `scene.select_take` with the two takes to choose from |
+| A scene or the program overloads | A script that lowers the level, with the position and the reduction that fits |
+| The agent asked for a revision of something | A script that reads the decision and edits that target, ranked with approvals |
+
+The suggested script works once `fill` is filled in, like every other answer.
+
+## Added
+
+### new:guide-heard-checks
+When the passage that an issue waits for has a heard report, `cue next` MUST lead to recording the result with `issue.verify`. When both takes of a retake were heard at that passage, it leads to selecting one of them with `issue=`. It never asks for the same listening again.
+
+### new:guide-overloads
+When a scene's mix or the program exceeds full scale, `cue next` MUST lead to lowering it, with the position and the reduction that would fit, before any task that listens to, renders or approves that audio.
+
+### new:guide-own-revisions
+A `revise` by the agent MUST appear in `cue next` as work on that target until the target changes or is approved. It ranks with the approvals, below a producer's `revise`.
+
+## Modified
+
+## Removed
+
+## Decisions
+
+## Notes
+
+At `395386e`, in `packages/cue/internal/project/work_guidance.go`:
+
+- `issueWorkStep` returns the same `listen` script for the state `verify`, and the same comparison for a retake, whatever has been heard.
+- `unheardTasks` suggests `cue listen` for a mix that fails with `MIX_OVERLOAD`, so the passage can never be heard.
+- `approvalSteps` skips a target with a requested revision, and nothing else picks up the agent's own. The answer is then a general look at the approvals.
+
+CUE-525 says which audio and range `issue.verify` accepts. Follow each route with the printed commands in new processes, until the issue is closed or the scene is approved. Check partial hearing, which still asks for the remaining range, and hearing only one of the two takes. Finding an overload may not make `cue next` decode a long project each time, so use the stored measurement where there is one.
+
+Two neighboring problems have their own changes: `refresh-choice-guidance` for a producer's choice that was already made, and `recover-selected-takes` for a damaged selection.
