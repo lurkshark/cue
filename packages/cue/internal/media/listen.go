@@ -38,7 +38,7 @@ func (i ListenInterval) OutputFrame(frame, sourceRate int64, rate int) int64 {
 }
 
 // ReadListenWindow retains a page with its filter context and measures the
-// compact mix over the whole requested interval during the same decode.
+// compact mix over the page during the same decode.
 func ReadListenWindow(source io.Reader, label string, outputRate int, selectPage func(int64) (ListenInterval, int64, int64)) (Window, string, error) {
 	var window Window
 	var mix stereoMix
@@ -58,7 +58,7 @@ func ReadListenWindow(source io.Reader, label string, outputRate int, selectPage
 		// Skip straight to the page when there is no stereo mix to measure.
 		readStart := first
 		if scanMix {
-			readStart = interval.Start
+			readStart = min(first, start)
 		}
 		frameSize := int64(2 * pcmChannels)
 		before, err := io.Copy(io.Discard, io.LimitReader(input, min(readStart, math.MaxInt64/frameSize)*frameSize))
@@ -71,7 +71,7 @@ func ReadListenWindow(source io.Reader, label string, outputRate int, selectPage
 		frame := before / frameSize
 		var selected bytes.Buffer
 		var buf [32 * 1024]byte
-		for frame < last || scanMix && !mix.average && frame < interval.End {
+		for frame < last {
 			n, err := io.ReadFull(input, buf[:])
 			if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 				return 0, err
@@ -84,8 +84,8 @@ func ReadListenWindow(source io.Reader, label string, outputRate int, selectPage
 			if from, to := max(first, frame), min(last, next); from < to {
 				selected.Write(block[(from-frame)*frameSize : (to-frame)*frameSize])
 			}
-			if to := min(interval.End, next); scanMix && !mix.average && frame < to {
-				mix.add(block[:(to-frame)*frameSize])
+			if from, to := max(start, frame), min(end, next); scanMix && from < to {
+				mix.add(block[(from-frame)*frameSize : (to-frame)*frameSize])
 			}
 			frame = next
 			if err != nil {
@@ -109,7 +109,7 @@ func ReadListenWindow(source io.Reader, label string, outputRate int, selectPage
 	if info.Channels == 1 {
 		return window, "mono", err
 	}
-	return window, mix.method(), err
+	return window, mix.method(5), err
 }
 
 // ReadWindow retains only the selected PCM and validates and hashes the entire
@@ -183,31 +183,30 @@ func (w Window) MixMethod(frames int64) string {
 	}
 	var mix stereoMix
 	mix.add(w.pcm[:frames*4])
-	return mix.method()
+	return mix.method(0)
 }
 
 type stereoMix struct {
-	average             bool
-	leftPeak, rightPeak int
+	sumPeak, leftPeak, rightPeak int
 }
 
 func (m *stereoMix) add(pcm []byte) {
 	for len(pcm) > 0 {
 		left := int(int16(binary.LittleEndian.Uint16(pcm)))
 		right := int(int16(binary.LittleEndian.Uint16(pcm[2:])))
-		if sum := left + right; sum < -1 || sum > 1 {
-			m.average = true
-			return
-		}
+		sum := left + right
+		m.sumPeak = max(m.sumPeak, sum, -sum)
 		m.leftPeak = max(m.leftPeak, left, -left)
 		m.rightPeak = max(m.rightPeak, right, -right)
 		pcm = pcm[4:]
 	}
 }
 
-func (m stereoMix) method() string {
+func (m stereoMix) method(cancellationRatio int) string {
 	switch {
-	case m.average:
+	case cancellationRatio == 0 && m.sumPeak > 1:
+		return "average"
+	case cancellationRatio != 0 && m.sumPeak*cancellationRatio > max(m.leftPeak, m.rightPeak):
 		return "average"
 	case m.rightPeak > m.leftPeak:
 		return "right"

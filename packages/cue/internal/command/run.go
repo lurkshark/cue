@@ -79,6 +79,10 @@ func dispatch(args []string, in io.Reader, getenv func(string) string, now func(
 		return executeScript(root, args, in, getenv, now)
 	case "apply":
 		return apply(root, args[1:], getenv, now)
+	case "listen":
+		return listeningCommand(root, args[1:], getenv, now())
+	case "attest":
+		return attestCommand(root, args[1:], getenv, now())
 	case "check":
 		if len(args) != 2 || !strings.HasPrefix(args[1], project.ScenePrefix) {
 			return nil, usage("Use cue check scene:ID to verify the selected recordings.")

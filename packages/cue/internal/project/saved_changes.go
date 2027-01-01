@@ -305,6 +305,16 @@ type PreparedChanges struct {
 	candidates  []savedCandidate
 	reads       []changeDependency
 	audioStages map[string]string
+	playback    []PreparedPlayback
+}
+
+func (p *PreparedChanges) AddPlayback(playback []PreparedPlayback) {
+	p.playback = playback
+	for i := range p.candidates {
+		for _, audio := range playback {
+			p.candidates[i].preview.Previews = append(p.candidates[i].preview.Previews, audio.handle.ID)
+		}
+	}
 }
 
 func (p PreparedChanges) Previews() []ChangePreview {
@@ -316,8 +326,16 @@ func (p PreparedChanges) Previews() []ChangePreview {
 }
 
 // Save publishes the complete set only after the run and result checks pass.
-func (p PreparedChanges) Save(ctx context.Context, pages ResultPages, inputs SavedRunInputs) error {
-	if len(p.candidates) == 0 && len(pages.Pages) == 0 {
+func (p PreparedChanges) Save(ctx context.Context, pages ResultPages, inputs SavedRunInputs, playback PlaybackStore) error {
+	if p.project == nil {
+		for _, audio := range p.playback {
+			if err := playback.saveLoose(audio.handle, audio.snapshot); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if len(p.candidates) == 0 && len(pages.Pages) == 0 && len(p.playback) == 0 {
 		return nil
 	}
 	tx, err := p.project.beginCatalogContext(ctx, catalogWrite)
@@ -352,6 +370,24 @@ func (p PreparedChanges) Save(ctx context.Context, pages ResultPages, inputs Sav
 					published = append(published, name)
 				}
 				if err := verifyAudioAssets(ctx, p.project, []audioAsset{asset}, verified); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if len(p.playback) != 0 {
+		if _, err := tx.Exec(playbackSchema); err != nil {
+			return err
+		}
+		for _, audio := range p.playback {
+			if err := p.project.savePlaybackSnapshot(audio); err != nil {
+				return err
+			}
+			if err := tx.savePlayback(audio); err != nil {
+				return err
+			}
+			for _, candidate := range p.candidates {
+				if _, err := tx.Exec("INSERT INTO listening_audio_keeps VALUES (?, 'change', ?)", audio.handle.ID, candidate.preview.ID); err != nil {
 					return err
 				}
 			}

@@ -41,7 +41,7 @@ func executeScript(root string, args []string, in io.Reader, getenv func(string)
 		return nil, issue
 	}
 	defer closeFiles()
-	input := scripthost.Input{Source: operands.Source, Files: files, Arguments: operands.argument, AudioStats: getenv("CUE_AUDIO_STATS") == "1"}
+	input := scripthost.Input{Source: operands.Source, Files: files, Arguments: operands.argument, Getenv: getenv, AudioStats: getenv("CUE_AUDIO_STATS") == "1"}
 	var err error
 	switch {
 	case operands.inline:
@@ -181,6 +181,8 @@ func scriptDiagnostic(err error) *diagnostic {
 			name = "time_ms"
 		}
 		result = limitDiagnostic(name)
+	case listeningDiagnostic(err) != nil:
+		result = listeningDiagnostic(err)
 	case errors.Is(err, scripthost.ErrNoProject):
 		result = problem("NO_PROJECT", err.Error(), "Run the script in a project or pass --project PATH.")
 	case errors.Is(err, scripthost.ErrDamagedInputAudio):

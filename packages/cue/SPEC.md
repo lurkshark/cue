@@ -254,6 +254,48 @@ Saving an edit and applying any change MUST NOT decode audio, however long the p
 ### CUE-453
 Adding a take or a sound MUST read its audio once to check it, without counting that toward the script's audio or time limits. An hour-long file can be added. Audio made from operations is written to a file by `cue run`, so applying the change decodes nothing.
 
+### CUE-454
+`cue listen` MUST return the requested half-open range as a WAV, with the ID, label, stage, actual interval and source. A range outside the audio fails. It works for a sound file outside a project.
+
+### CUE-455
+By default a page MUST be 16 kHz mono and at most 20 seconds, with `--stereo` at most 3.5 seconds at 48 kHz. Levels aren't changed. If a mono mix would cancel, the page uses the stronger channel and says so.
+
+### CUE-456
+The pages of a recording MUST cover every frame, including the last, with 2 seconds of overlap. Page numbers mean the same thing each time for the same audio. A damaged page file is made again from the original.
+
+### CUE-457
+A reel MUST play its clips in order with 180 ms between them, and return where each label starts and ends, both in the reel and in its source.
+
+### CUE-458
+`listen()` in a script MUST return only the audio it was given, with its ID, label, stage and range. `cue listen ID` in a new process plays the same samples, also for a change that was never applied.
+
+### CUE-459
+`review.compare` MUST return a labeled reel of the same passage before and after. With `match_levels=True` it evens out the levels, keeps the balance between channels and reports each gain.
+
+### CUE-460
+Joining the pages of a range in order, without their overlap, MUST give the same samples as converting the range once, except in a page that says it used the stronger channel. Each page makes that choice from its own audio alone.
+
+### CUE-461
+A returned file MUST stay available for at least one hour after Cue last returned it. Asking for the same audio again returns the same URL. Cue later deletes only files that it made for playback.
+
+### CUE-462
+Playback files MUST be readable only by the user, in the user's cache directory, or in a private temporary directory if that one can't be used. If neither works, `PLAYBACK_STORE_FAILED` recommends setting `XDG_CACHE_HOME`.
+
+### CUE-463
+Only `cue attest heard` MUST add a heard report. It stores the exact recording, range, stage and note, and labels them as reported by the agent. A report on a reel counts for each source range that the reel played. Playing, rendering or fetching audio never adds one. A blank note fails.
+
+### CUE-464
+Coverage MUST be the union of the heard ranges, so an overlap counts once. It tells unknown, partial and complete apart and gives the first range not heard. It belongs to one recording and stage, and never carries over to different audio.
+
+### CUE-465
+Withdrawing a report MUST remove only that report from coverage. A range that another report covers still counts. The report stays in the history with its reason, and the same range can be reported again.
+
+### CUE-466
+An unknown report MUST fail with `OBSERVATION_NOT_FOUND` and a blank reason with `REASON_REQUIRED`. Withdrawing twice returns the first reason. Neither a report nor its withdrawal changes a decision, an issue or the project's content.
+
+### CUE-467
+An audio ID MUST name exact audio and a range. It stays usable for seven days, or as long as a change, a decision, an issue or a heard report refers to it. An unknown or expired ID, or one from another project, fails and says how to get a new one.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -397,3 +439,23 @@ Adding a take or a sound MUST read its audio once to check it, without counting 
 - takes-and-sounds: A take added without an explicit ID receives a generated ID scoped by scene and recording job.
 
 - takes-and-sounds: The default script audio ceiling is 2,880,000 native frames. Opening an audio description and validating an asset for a take or sound are outside this ceiling.
+
+- listen: A millisecond boundary selects the first source frame at or after that time, and an end rounded up past the end of the file selects the last frame boundary. Durations in milliseconds round up.
+
+- listen: Stereo playback uses 48 kHz PCM16 and duplicates mono into both channels.
+
+- listen: A handle identifies exact audio bytes. If a loose source file has changed since the handle was issued, refuse playback instead of playing different audio.
+
+- listen: Preview level matching applies one gain to each excerpt so that its louder channel's sample peak reaches −6 dBFS. A silent excerpt gets no gain.
+
+- listen: Listening reports, approvals, spending and pronunciation exceptions don't change the project's content revision.
+
+- listen: Listening coverage of a recording is unknown without a report, and otherwise partial or complete. Measure it in frames of the recording that was heard.
+
+- listen: A listening report can be withdrawn even if its audio is missing or altered, because withdrawing removes a claim and doesn't make one.
+
+- listen: Accept a listening report for a whole take. Cue can't tell what the listener heard, and a short take is often heard in one go.
+
+- listen: For a compact page, use the stronger channel when the peak of the average is at most one tenth of either channel's strongest peak. Measure only the selected page.
+
+- listen: Split an audio ID's range into shorter pages when fetching it in stereo would otherwise exceed the playback page limit. A script preview of a longer clip returns its first page and a continuation.

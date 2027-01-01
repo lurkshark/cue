@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: impl
+phase: applied
 run: 20270101T020801-33eb3045e2559f33cf465c0d
 ---
 
@@ -87,6 +87,10 @@ An audio ID MUST name exact audio and a range. It stays usable for seven days, o
 
 - Accept a listening report for a whole take. Cue can't tell what the listener heard, and a short take is often heard in one go.
 
+- For a compact page, use the stronger channel when the peak of the average is at most one tenth of either channel's strongest peak. Measure only the selected page.
+
+- Split an audio ID's range into shorter pages when fetching it in stereo would otherwise exceed the playback page limit. A script preview of a longer clip returns its first page and a continuation.
+
 ## Notes
 
 Listening is never recorded as heard. Only the agent's own report does that.
@@ -98,12 +102,17 @@ The audio evals generate synthetic PCM and read the returned WAV files. Paging c
 The render observation probe is gated on `edit-performances`. The decision-preservation and decision-on-change playback probes are gated on `policy-and-decisions`. The issue-preservation and issue evidence playback probes are gated on `issues`. Each requirement also has reachable baseline evals. The decision probe uses the approved decision target of a change containing the exact preview because the queued decision interface has no direct audio ID target.
 
 The CUE-458 correction compares each script result sample for sample with default playback of a synthetic WAV cropped independently to the requested source interval. The focused CUE-458 eval compiled with CGO disabled and provider keys unset, then failed on the baseline because the script has no `listen` operation.
+Implementation verification used synthetic fixtures with CGO disabled and provider keys unset. The focused CUE-018, CUE-383, CUE-384, CUE-393 and CUE-454 through CUE-467 evals passed. The playable-audio eval and heard-report apply eval both executed. The conditional render, decision and issue probes remain gated on their queued changes.
+
+Direct MP3 playback uses indexed mix reads and retains the trimmed native frame coordinates. An offline smoke check played a late range after an intentionally undecodable first MPEG frame. It also checked exact Xing delay and padding against the untrimmed PCM, 44.1 kHz page lengths and shared overlap samples, and page-local stronger-channel downmix. The focused CUE-454 through CUE-467 evals passed after the indexed reader change.
+
 ## Provenance
 
 - evals 2027-01-01T02:19:42.949882709Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=450 failing=35 passing=401
 - audit 2027-01-01T02:20:22.576936063Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2027-01-01T02:22:44.722768848Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=450 failing=35 passing=401
 - audit 2027-01-01T02:23:09.282042908Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T02:39:04.380444711Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=452 failing=0 passing=440
 
 ## Audit
 
