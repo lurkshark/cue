@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: audit
+phase: impl
 run: 20270101T040216-96437f79856f282118685050
 ---
 
@@ -79,7 +79,8 @@ From #72: a timed edit remembers the digest of the performance it was made again
 - evals 2027-01-01T04:06:36.054968144Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=540 failing=21 passing=503
 - audit 2027-01-01T04:07:09.003186251Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2027-01-01T04:09:34.004958735Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=540 failing=21 passing=503
+- audit 2027-01-01T04:10:01.447190401Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
 ## Audit
 
-- CUE-497: "It can be saved, since saving measures nothing." — The eval verifies that an overloaded mix can be saved, but never asserts that saving skips measurement. Measuring the mix during save and ignoring the overload would pass.
+No findings; checked CUE-491, CUE-492, CUE-493, CUE-494, CUE-495, CUE-496, CUE-497, CUE-498, CUE-499
