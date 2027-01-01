@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20270101T142211-9de14552629ff04b069af102
 ---
 
@@ -44,6 +44,9 @@ Every example in help MUST run as printed on the synthetic project that the page
 
 - Workflow pages link adjacent help topics through `previous` and `next` lists. Each `examples` entry gives the command as an `args` list after `cue`. An entry with `bind` names values from its JSON output using dot-separated fields and zero-based indexes. A later `${name}` argument slot takes that value. Starlark source is passed as a literal argument.
 - The offline walkthrough starts in an empty synthetic project with optional local WAV inputs described where they are used. Layered examples can name the separate synthetic project `layered` in their `project` field. The examples use local operations, and the paid route explains the prerequisites for proceeding.
+- The adaptation shows a gate or door opening and uses the sound of its hinge to convey the action. The page's `adaptation.visual_action` and `adaptation.sound` quote the action in the example story and the audible cue in the resulting scene script.
+- The corrected recording example demonstrates the integrated strategy's rule that foreground cue start times follow script order. Its `correction.before` and `correction.after` show the violating and corrected source excerpts next to the runnable corrected command.
+- Paid examples use the separate synthetic project `paid`. Its optional OpenRouter submission lists the key, an order-specific spending grant and provider network access next to the command in `requires`, an array of prerequisite descriptions.
 
 ## Notes
 
@@ -54,10 +57,13 @@ The focused test command `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test
 The assembly fixture was exercised independently with the existing public commands. Two 400 ms recordings, the 80 ms starting gap, a 120 ms bell and an 80 ms closing sound support clearing the join, adding a 40 ms overlap and spanning the boundary with the bell. The scene gain envelope and explicit delivery gain and peak settings apply, check, render and export with no provider keys or traffic. The implementation can extend `packages/cue/internal/command/help.go` and add disposable workflow content under `packages/cue/internal/command/`.
 
 The existing CUE-018, CUE-383, CUE-399, CUE-402 and CUE-404 help evals passed in a focused run alongside the unchanged command probes.
+
+After the audit corrections, the focused test command still failed first for all seven IDs against the pre-implementation baseline. An independent local probe exercised the foreground-order violation and correction through `production.plan`, the exact `cue submit ORDER` command with the key and grant supplied individually and together, and a partial scene gain envelope. The paid probe returned a synthetic WAV through an injected recording transport and verified the retained take. The active sample amplitude check distinguishes the gain envelope from cutting or inserting silence in these steady-level fixture clips.
 ## Provenance
 
 - evals 2027-01-01T14:36:57.643540214Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1080 failing=20 passing=1060
 - audit 2027-01-01T14:37:47.342353608Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- evals 2027-01-01T14:51:02.30209928Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1080 failing=20 passing=1060
 
 ## Audit
 

@@ -1,8 +1,10 @@
 package evals_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,6 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/lurkshark/cue/packages/cue"
 )
 
 var productionHelpTopics = []string{
@@ -23,12 +28,18 @@ type productionHelpPage struct {
 	Steps          []string
 	Examples       []productionHelpExample
 	Operations     []struct{ Name string }
+	Adaptation     struct {
+		VisualAction string `json:"visual_action"`
+		Sound        string
+	}
 }
 
 type productionHelpExample struct {
 	Title, Description, Project string
 	Args                        []string
 	Bind                        map[string]string
+	Requires                    []string
+	Correction                  *struct{ Before, After string }
 }
 
 func productionHelp(t *testing.T, topic string) productionHelpPage {
@@ -61,6 +72,7 @@ func (page productionHelpPage) guidance() string {
 	prose := append([]string{page.Summary}, page.Steps...)
 	for _, example := range page.Examples {
 		prose = append(prose, example.Title, example.Description)
+		prose = append(prose, example.Requires...)
 	}
 	return strings.Join(prose, "\n")
 }
@@ -78,6 +90,26 @@ func Test_CUE_644_AdaptationTakesVisualActionToSceneSound(t *testing.T) {
 	if len(stories) == 0 || !slices.ContainsFunc(scripts, func(script string) bool { return strings.Contains(script, "[effect ") }) {
 		t.Errorf("the adaptation must turn the example story into a scene with a scripted sound, got stories %v and scripts %v", stories, scripts)
 	}
+	action, sound := page.Adaptation.VisualAction, page.Adaptation.Sound
+	requireProductionGuidance(t, action, `\b(gate|door)\b`, `\b(open|opens|opened|opening|swings?|push(?:es|ed)?)\b`)
+	requireProductionGuidance(t, sound, `\bhinges?\b`, `creak|squeak|groan|scrap`)
+	if action == "" || !slices.ContainsFunc(stories, func(story string) bool { return containsWorkflowPhrase(story, action) }) {
+		t.Errorf("the visual action %q must appear in the printed story: %v", action, stories)
+	}
+	adapted := evalAt[[]struct{ Source, Script string }](t, walk.root, previewTime,
+		`[{"source": scene.source.text, "script": scene.script.text} for scene in project.scenes if scene.source != None]`)
+	if sound == "" || !slices.ContainsFunc(adapted, func(scene struct{ Source, Script string }) bool {
+		return containsWorkflowPhrase(scene.Source, action) && slices.ContainsFunc(strings.Split(scene.Script, "\n"), func(line string) bool {
+			return strings.HasPrefix(line, "[effect ") && containsWorkflowPhrase(line, sound)
+		})
+	}) {
+		t.Errorf("the sound %q must appear as an effect in a scene that cites the visual action %q: %+v", sound, action, adapted)
+	}
+}
+
+func containsWorkflowPhrase(text, phrase string) bool {
+	normalize := func(value string) string { return strings.ToLower(strings.Join(strings.Fields(value), " ")) }
+	return strings.Contains(normalize(text), normalize(phrase))
 }
 
 func Test_CUE_645_RecordUsesStrategyAndKeepsHelpOutOfRequests(t *testing.T) {
@@ -108,6 +140,72 @@ func Test_CUE_645_RecordUsesStrategyAndKeepsHelpOutOfRequests(t *testing.T) {
 	got, err := json.Marshal(after)
 	requireOK(t, err)
 	assertEqualJSON(t, got, want)
+	for _, requests := range [][]explicitRequest{before, after} {
+		for _, request := range requests {
+			var exported planningSeedInput
+			requireOK(t, json.Unmarshal(exportedSeedInput(t, root, request.Digest), &exported))
+			if exported.Input == "" || exported.Input != request.Prompt {
+				t.Errorf("the exported model input differs from the compiled prompt: %q and %q", exported.Input, request.Prompt)
+			}
+			for _, prose := range strings.FieldsFunc(page.guidance(), func(r rune) bool { return r == '\n' || r == '.' || r == '!' || r == '?' }) {
+				if len(strings.Fields(prose)) >= 4 && (containsWorkflowPhrase(request.Prompt, prose) || containsWorkflowPhrase(exported.Input, prose)) {
+					t.Errorf("model input includes record help guidance %q", strings.TrimSpace(prose))
+				}
+			}
+		}
+	}
+	walk := newProductionHelpWalk(t)
+	for _, topic := range []string{"adapt", "cast", "pronounce"} {
+		walk.run(t, productionHelp(t, topic))
+	}
+	checkRecordCorrection(t, page, walk)
+}
+
+func checkRecordCorrection(t *testing.T, page productionHelpPage, walk productionHelpWalk) {
+	t.Helper()
+	timingProblem := regexp.MustCompile(`(?i)foreground.*(?:order|backward)|(?:cue|timing).*(?:revers|backward)`)
+	for _, example := range page.Examples {
+		if example.Correction == nil {
+			continue
+		}
+		correction := example.Correction
+		code := slices.Index(example.Args, "-e")
+		if len(example.Args) == 0 || example.Args[0] != "run" || code < 0 || code+1 == len(example.Args) ||
+			correction.Before == "" || correction.After == "" || correction.Before == correction.After ||
+			strings.Count(example.Args[code+1], correction.After) != 1 {
+			t.Fatalf("correction must identify a precise replacement in its printed run: %+v", example)
+		}
+		requireProductionGuidance(t, example.Description, `integrated|seed`, `timing|start`, `order|backward|earlier|preced`)
+		args := slices.Clone(example.Args)
+		args[code+1] += "\nreport(production.plan())"
+		preview := func(args []string) recordingPlan {
+			result := callScriptWithEnvironment(t, walk.root, "", previewTime, productionHelpEnvironment, args...)
+			output := decodePreview(t, result)
+			if len(output.Reports) == 0 {
+				t.Fatal("the recording preview did not report the strategy plan")
+			}
+			var plan recordingPlan
+			requireOK(t, json.Unmarshal(output.Reports[len(output.Reports)-1], &plan))
+			return plan
+		}
+		blocked := func(plan recordingPlan) bool {
+			return slices.ContainsFunc(plan.Blockers, func(blocker struct {
+				Reason string
+				Scenes []string
+				Jobs   []struct{ Scene, Job string }
+			}) bool {
+				return timingProblem.MatchString(blocker.Reason)
+			})
+		}
+		corrected := preview(args)
+		args[code+1] = strings.Replace(args[code+1], correction.After, correction.Before, 1)
+		original := preview(args)
+		if !blocked(original) || blocked(corrected) {
+			t.Errorf("the before/after excerpts must introduce and then fix the stated timing violation, before %+v, after %+v", original.Blockers, corrected.Blockers)
+		}
+		return
+	}
+	t.Error("record help must pair a corrected runnable script with the example of the strategy violation it fixes")
 }
 
 func Test_CUE_646_HelpTopicsLinkStoryToDelivery(t *testing.T) {
@@ -174,7 +272,14 @@ func Test_CUE_649_ReviewDistinguishesPlaybackFromOtherEffects(t *testing.T) {
 		t.Error("the review workflow must preserve discovery of review namespace operations")
 	}
 	for _, verb := range []string{"check", "render", "export"} {
-		requireProductionGuidance(t, page.guidance(), `\b`+verb+`\b`)
+		operation := `\b` + verb + `(?:s|ing|ed)?\b`
+		negation := `(?:\bnot\b|never|neither|nor|doesn.t|isn.t|aren.t|can.t|cannot|won.t)`
+		listening := `(?:listen|hear|heard)`
+		requireProductionGuidance(t, page.guidance(), `\b`+verb+`\b`,
+			operation+`[^.!?\n]*`+negation+`[^.!?\n]*`+listening+`|`+
+				negation+`[^.!?\n]*`+listening+`[^.!?\n]*`+operation+`|`+
+				listening+`[^.!?\n]*`+negation+`[^.!?\n]*`+operation+`|`+
+				`(?:neither|nor)[^.!?\n]*`+operation+`[^.!?\n]*`+listening)
 	}
 	for _, example := range page.Examples {
 		if len(example.Args) > 3 && slices.Equal(example.Args[:2], []string{"attest", "heard"}) && slices.Contains(example.Args, "--withdraw") {
@@ -196,6 +301,30 @@ func Test_CUE_650_PolicySeparatesFourKindsOfAuthority(t *testing.T) {
 		`script[^.\n]*(?:never|cannot|can.t|doesn.t|may not)`)
 	for _, forbidden := range []string{`grant|authoriz`, `commit|apply`, `authenticat|impersonat`, `spend|purchas`} {
 		requireProductionGuidance(t, guide, `script[^.\n]*(?:never|cannot|can.t|doesn.t|may not)[^.\n]*(?:`+forbidden+`)`)
+	}
+	for _, rule := range []struct{ policy, scope, authority string }{
+		{"delegated", `reversib`, `agent[^.!?]*(?:may|can|chooses?|selects?|decides?)|(?:choos|choice|select)[^.!?]*\b(?:by|to) (?:the )?agent\b`},
+		{"delegated", `significant|extra spend|additional spend`, `producer[^.!?]*(?:must|chooses?|selects?|decides?)|(?:need|requir|ask|consult)[^.!?]*\bproducer\b`},
+		{"consultative", `choos|select|choice|remed`, `producer[^.!?]*(?:must|may|can|chooses?|selects?|decides?)|(?:need|requir|ask|consult|choice)[^.!?]*\bproducer\b`},
+		{"autonomous", `brief|scope`, `agent[^.!?]*(?:may|can|chooses?|selects?|decides?)|(?:choos|choice|select)[^.!?]*\b(?:by|to) (?:the )?agent\b`},
+	} {
+		if !slices.ContainsFunc(strings.Split(guide, "\n"), func(step string) bool {
+			return containsWorkflowPhrase(step, rule.policy) && slices.ContainsFunc(strings.FieldsFunc(step, func(r rune) bool {
+				return r == '.' || r == '!' || r == '?'
+			}), func(clause string) bool {
+				return regexp.MustCompile(`(?i)`+rule.scope).MatchString(clause) && regexp.MustCompile(`(?i)`+rule.authority).MatchString(clause)
+			})
+		}) {
+			t.Errorf("policy help does not identify who may choose under the %s policy for %q", rule.policy, rule.scope)
+		}
+	}
+	if !slices.ContainsFunc(strings.Split(guide, "\n"), func(step string) bool {
+		return regexp.MustCompile(`(?i)\b(?:actor|who|producer)\b`).MatchString(step) &&
+			regexp.MustCompile(`(?i)\b(?:revision|version)\b`).MatchString(step) &&
+			regexp.MustCompile(`(?i)(?:approv|accept)`).MatchString(step) &&
+			regexp.MustCompile(`(?i)(?:project\.decisions|project\.approvals|attest decision|(?:approval|decision) (?:record|history|ledger))`).MatchString(step)
+	}) {
+		t.Error("policy help must explain where to find the reported actor who accepted the result and which revision that approval covers")
 	}
 }
 
@@ -219,12 +348,12 @@ func (walk productionHelpWalk) run(t *testing.T, page productionHelpPage) []prod
 		if len(example.Args) == 0 {
 			t.Fatalf("%s example %d supplies no command", page.Topic, i+1)
 		}
-		if len(example.Project) != 0 && example.Project != "main" && example.Project != "layered" {
+		if len(example.Project) != 0 && example.Project != "main" && example.Project != "layered" && example.Project != "paid" {
 			t.Fatalf("%s example %d names an unknown synthetic project %q", page.Topic, i+1, example.Project)
 		}
 		root := walk.root
-		if example.Project == "layered" {
-			root = filepath.Join(walk.root, "layered")
+		if example.Project == "layered" || example.Project == "paid" {
+			root = filepath.Join(walk.root, example.Project)
 		}
 		t.Chdir(root)
 		args := slices.Clone(example.Args)
@@ -237,7 +366,18 @@ func (walk productionHelpWalk) run(t *testing.T, page productionHelpPage) []prod
 				return value
 			})
 		}
-		result := callScriptWithEnvironment(t, "", "", previewTime, productionHelpEnvironment, args...)
+		var result commandResult
+		if args[0] == "submit" {
+			if example.Project != "paid" {
+				t.Fatalf("%s example %d must leave the offline walkthrough independent of paid submission", page.Topic, i+1)
+			}
+			result = runWorkflowPaidExample(t, root, args, strings.Join(example.Requires, "\n"))
+		} else {
+			if len(example.Requires) > 0 {
+				t.Errorf("%s example %d names external prerequisites without exercising them: %v", page.Topic, i+1, example.Requires)
+			}
+			result = callScriptWithEnvironment(t, "", "", previewTime, productionHelpEnvironment, args...)
+		}
 		if result.status != 0 {
 			t.Fatalf("%s example %d (%s): cue %q failed: %s", page.Topic, i+1, example.Title, args, result.body)
 		}
@@ -247,6 +387,53 @@ func (walk productionHelpWalk) run(t *testing.T, page productionHelpPage) []prod
 		results = append(results, productionExampleResult{args, result})
 	}
 	return results
+}
+
+func runWorkflowPaidExample(t *testing.T, root string, args []string, notice string) commandResult {
+	t.Helper()
+	requireProductionGuidance(t, notice, `\bOPENROUTER_API_KEY\b`, `\bgrant\b`, `network|internet|online|provider access`)
+	if len(args) < 2 || !strings.HasPrefix(args[1], "order_") {
+		t.Fatalf("paid submission must use the order from the printed example: %q", args)
+	}
+	order := viewOrder(t, root, previewTime, args[1])
+	if len(order.Parts) != 1 || order.Estimate == nil || *order.Estimate <= 0 {
+		t.Fatalf("the paid example must prepare one priced recording: %+v", order)
+	}
+	run := func(getenv func(string) string, transport offlineTransport) commandResult {
+		var out, progress bytes.Buffer
+		status := cue.RunWith(args, strings.NewReader(""), &out, &progress, getenv,
+			func() time.Time { return previewTime }, transport)
+		return decodeCommand(t, status, out.Bytes(), progress.Bytes())
+	}
+	if order.Grant == nil {
+		assertSubmitRefusal(t, run(submitEnvironment, rejectSubmitTraffic(t)), order.Parts[0], `grant|authoriz`)
+		reserve := *order.Estimate
+		setOrderBudget(t, root, previewTime, reserve)
+		authorizeSubmit(t, root, order, reserve)
+	}
+	assertSubmitRefusal(t, run(productionHelpEnvironment, rejectSubmitTraffic(t)), order.Parts[0], `key|credential`)
+	_, audio := recordingWAV(t, root, "paid-provider.wav", 2, 48*400, 1900)
+	var traffic [][]byte
+	result := run(submitEnvironment, func(req *http.Request) (*http.Response, error) {
+		body, err := speechRequest(req)
+		if err != nil {
+			t.Error(err)
+			return nil, err
+		}
+		traffic = append(traffic, body)
+		return speechResponse(http.StatusOK, "audio/wav", audio), nil
+	})
+	if len(traffic) != 1 {
+		t.Fatalf("the printed paid command must make one injected provider request, made %d: %s", len(traffic), result.body)
+	}
+	var request planningSeedInput
+	requireOK(t, json.Unmarshal(traffic[0], &request))
+	if request.Model == "" || strings.TrimSpace(request.Input) == "" {
+		t.Errorf("the printed paid command sent an empty model or recording prompt: %+v", request)
+	}
+	part := assertSubmitState(t, result, order.Parts[0], "recorded")
+	checkProviderTake(t, root, part, audio)
+	return result
 }
 
 var workflowBinding = regexp.MustCompile(`\$\{[A-Za-z_][A-Za-z_0-9]*\}`)
@@ -279,7 +466,7 @@ func newProductionHelpWalk(t *testing.T) productionHelpWalk {
 	t.Helper()
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	root := t.TempDir()
-	for _, project := range []string{root, filepath.Join(root, "layered")} {
+	for _, project := range []string{root, filepath.Join(root, "layered"), filepath.Join(root, "paid")} {
 		initProject(t, project)
 		for _, sample := range []struct {
 			name      string
@@ -310,10 +497,16 @@ func Test_CUE_647_PrintedExamplesRunOfflineFromStoryToDelivery(t *testing.T) {
 		}
 	}
 	walk := newProductionHelpWalk(t)
+	var paid int
 	for _, topic := range path {
 		t.Run(topic, func(t *testing.T) {
 			checkWorkflowFiles(t, pages[topic], pages["adapt"].guidance())
 			results := walk.run(t, pages[topic])
+			for _, result := range results {
+				if result.args[0] == "submit" {
+					paid++
+				}
+			}
 			switch topic {
 			case "review":
 				checkWorkflowReview(t, results)
@@ -321,6 +514,9 @@ func Test_CUE_647_PrintedExamplesRunOfflineFromStoryToDelivery(t *testing.T) {
 				requireWorkflowDelivery(t, results)
 			}
 		})
+	}
+	if paid == 0 {
+		t.Error("the paid route needs a printed submission example exercised with the prerequisites it describes")
 	}
 }
 
@@ -493,8 +689,12 @@ func Test_CUE_648_AssembleExampleRepairsJoinAndExportsProgram(t *testing.T) {
 	if bell != 2 || across != 1 || closing != 1 {
 		t.Errorf("want two bell occurrences, exactly one across the chapter change, and one closing sound, got %+v", manifest.Program.Placements)
 	}
-	if slices.Equal(beforeFirst.PCM, scriptEditWAV(t, root, firstMix).PCM) && slices.Equal(beforeSecond.PCM, scriptEditWAV(t, root, secondMix).PCM) {
+	afterFirst, afterSecond := scriptEditWAV(t, root, firstMix), scriptEditWAV(t, root, secondMix)
+	if slices.Equal(beforeFirst.PCM, afterFirst.PCM) && slices.Equal(beforeSecond.PCM, afterSecond.PCM) {
 		t.Error("the printed assembly left both scene mixes at their original levels")
+	}
+	if !workflowLevelChanged(beforeFirst, afterFirst) && !workflowLevelChanged(beforeSecond, afterSecond) {
+		t.Error("the assembly script changed neither scene's measured level")
 	}
 	settings := evalAt[map[string]any](t, root, previewTime, "project.program.delivery")
 	if reflect.DeepEqual(settings, beforeSettings) || len(settings) == 0 {
@@ -503,4 +703,26 @@ func Test_CUE_648_AssembleExampleRepairsJoinAndExportsProgram(t *testing.T) {
 	if stored := readDeliverySummary(t, rendered); stored.Digest != after.Digest {
 		t.Errorf("the checked program and the stored program differ: %s and %s", after.Digest, stored.Digest)
 	}
+}
+
+func workflowLevelChanged(before, after listeningWAV) bool {
+	// The fixture's steady signal varies by only 102 PCM steps. A pure cut,
+	// reorder, or silence insertion retains that active amplitude range.
+	if len(before.PCM) == 0 {
+		return false
+	}
+	amplitude := func(sample int16) int { return max(int(sample), -int(sample)) }
+	low, high := amplitude(before.PCM[0]), amplitude(before.PCM[0])
+	for _, sample := range before.PCM {
+		low, high = min(low, amplitude(sample)), max(high, amplitude(sample))
+	}
+	var changed int
+	for _, sample := range after.PCM {
+		if level := amplitude(sample); level != 0 && (level < low-2 || level > high+2) {
+			changed++
+		}
+	}
+	// Require at least one millisecond of affected samples so rounding at a
+	// splice cannot account for the change.
+	return changed >= after.Rate*after.Channels/1000
 }
