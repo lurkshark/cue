@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: audit
+phase: impl
 run: 20270101T000856-5c08f5b181c42c14edb0d66d
 ---
 
@@ -115,7 +115,8 @@ Applying a saved change that read or edited the current version of a source MUST
 - evals 2027-01-01T00:15:26.911455519Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=296 failing=33 passing=245
 - audit 2027-01-01T00:16:05.847259688Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2027-01-01T00:17:49.148092939Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=296 failing=33 passing=245
+- audit 2027-01-01T00:18:12.366633226Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
 ## Audit
 
-- CUE-428: "The impact of a change MUST name the changed fields and the affected scenes, and nothing else." — The eval checks the exact contents of `changed_fields` and `affected_scenes` but never asserts that the impact contains no other entries. Both the reported and saved impacts could include the same unrelated information and still pass.
+No findings; checked CUE-422, CUE-423, CUE-424, CUE-425, CUE-426, CUE-427, CUE-428, CUE-429, CUE-430, CUE-431, CUE-432, CUE-433, CUE-434, CUE-435, CUE-436, CUE-437, CUE-438
