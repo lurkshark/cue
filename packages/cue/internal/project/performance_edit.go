@@ -204,7 +204,7 @@ func (c *catalogTx) performanceEditTake(edit PerformanceEdit) (Take, error) {
 }
 
 func missingPerformanceEdit(ref string) error {
-	return sceneProblem(ErrEditMissing, ref, "choose an edit ID from cue takes SCENE in this project")
+	return sceneProblem(ErrEditMissing, ref, "choose an edit ID for this scene in the project")
 }
 
 func (edit PerformanceEdit) validateSource(take Take) error {

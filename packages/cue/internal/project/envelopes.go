@@ -97,7 +97,7 @@ func (w *WorkingCopy) SetEnvelopes(id, digest, dryDigest string, dryFrames int64
 		return err
 	}
 	if staged.current.Layered != nil {
-		return InvalidEnvelope(id, "edit the layered draft with SceneMix.set_layers")
+		return InvalidEnvelope(id, "edit the layered mix settings")
 	}
 	staged.current.Envelopes = settings
 	w.keepPlacementSettings(id, staged)
@@ -106,5 +106,5 @@ func (w *WorkingCopy) SetEnvelopes(id, digest, dryDigest string, dryFrames int64
 
 func staleEnvelopeTiming(id string) error {
 	return sceneProblem(ErrStaleDryTiming, ScenePrefix+id,
-		"audition the current dry edit and recheck the intervals with scene.set_envelopes using its master_sha256")
+		"audition the current dry edit and recheck the intervals against its digest")
 }

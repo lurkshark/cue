@@ -1,11 +1,15 @@
 package project
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/lurkshark/cue/packages/store"
 )
 
 type StorageOriginals struct {
@@ -41,29 +45,26 @@ func (tx *catalogTx) storageOriginals() (map[string]*StorageOriginalProblem, err
 	if err := tx.visitCatalogOriginals(collect); err != nil {
 		return nil, err
 	}
-	// A playable audition can also be addressed by its job, including in saved copies.
-	if err := tx.saveRows("recording_takes", `SELECT job, digest, format FROM recording_takes WHERE job GLOB 'job:*' ORDER BY rowid`,
+	// A playable audition can also be addressed by its job, for verification.
+	if err := tx.visitCatalogMediaRows("recording_takes", `SELECT job, digest, format FROM recording_takes WHERE job GLOB 'job:*' ORDER BY rowid`,
 		func(ref, digest, format string) error {
 			return collect(ref, recordingMediaName(digest, format), digest)
 		}); err != nil {
 		return nil, err
 	}
 	// A paid delivery can have a retained MP3 before its take is installed.
-	if err := tx.saveRows("spend_delivery_receipts", `SELECT ref, audio_sha256, '' FROM spend_delivery_receipts ORDER BY rowid`,
+	if err := tx.visitCatalogMediaRows("spend_delivery_receipts", `SELECT ref, audio_sha256, '' FROM spend_delivery_receipts ORDER BY rowid`,
 		func(ref, digest, _ string) error { return collect(ref, recordingMediaName(digest, "mp3"), digest) }); err != nil {
 		return nil, err
 	}
 	return originals, nil
 }
 
-func (p *Project) verifyStorageOriginals(originals map[string]*StorageOriginalProblem) (*StorageOriginals, map[string]storageMeasurement) {
+func (p *Project) verifyStorageOriginals(originals map[string]*StorageOriginalProblem) *StorageOriginals {
 	report := &StorageOriginals{Checked: len(originals), Problems: []StorageOriginalProblem{}}
-	measurements := make(map[string]storageMeasurement, len(originals))
 	for _, name := range slices.Sorted(maps.Keys(originals)) {
 		original := originals[name]
-		measurement := measureStorageFile(p.metadata, name)
-		measurements[name] = measurement
-		integrity := measurement.integrity(original.Digest)
+		integrity := p.storedOriginalIntegrity(name, original.Digest)
 		if integrity != "verified" {
 			slices.Sort(original.Refs)
 			original.Refs = slices.Compact(original.Refs)
@@ -71,21 +72,79 @@ func (p *Project) verifyStorageOriginals(originals map[string]*StorageOriginalPr
 			report.Problems = append(report.Problems, *original)
 		}
 	}
-	return report, measurements
+	if len(report.Problems) != 0 {
+		report.Guidance = "Restore the exact original bytes at each reported path from a backup."
+	}
+	return report
 }
 
-func (r *StorageOriginals) addGuidance(objects []StorageObject) {
-	if len(r.Problems) == 0 {
-		return
+func (p *Project) storedOriginalIntegrity(name, wantDigest string) string {
+	digest, _, err := store.Measure(p.metadata, name, nil)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "missing"
+	case err == nil && digest == wantDigest:
+		return "verified"
+	default:
+		return "corrupt"
 	}
-	r.Guidance = "Restore the exact original bytes at each reported path from a backup or another copy of the project."
-	for _, problem := range r.Problems {
-		i, found := slices.BinarySearchFunc(objects, problem.Digest, func(object StorageObject, digest string) int {
-			return strings.Compare(object.Digest, digest)
+}
+
+func (tx *catalogTx) visitCatalogOriginals(visit func(ref, name, digest string) error) error {
+	for _, set := range []struct {
+		table, query string
+		filename     func(ref, digest, format string) string
+	}{
+		{"recording_takes", `SELECT 'take:' || id, digest, format FROM recording_takes`,
+			func(_, digest, format string) string { return recordingMediaName(digest, format) }},
+		{"performance_edits", `SELECT ref, digest, '' FROM performance_edits`,
+			func(ref, _, _ string) string { return editWAVName(ref) }},
+		{"sound_assets", `SELECT ref, digest, '' FROM sound_assets`,
+			func(_, digest, _ string) string { return (Sound{Digest: digest}).wavName() }},
+		{"voice_listening_samples", `SELECT 'voice:' || voice_id, source_digest, format FROM voice_listening_samples`,
+			func(_, digest, format string) string {
+				return (ListeningSample{SourceDigest: digest, format: format}).filename()
+			}},
+		{"voice_generation_events", `SELECT 'voice:' || voice_id, digest, '' FROM voice_generation_events WHERE digest <> ''`,
+			func(_, digest, _ string) string { return (GenerationReference{Digest: digest}).filename() }},
+		{"scene_placement_mixes", `SELECT ref, digest, '' FROM scene_placement_mixes WHERE frames > 0`,
+			func(_, digest, _ string) string { return placementMixWAV(digest) }},
+	} {
+		err := tx.visitCatalogMediaRows(set.table, set.query+` ORDER BY rowid`, func(ref, digest, format string) error {
+			return visit(ref, set.filename(ref, digest, format), digest)
 		})
-		if found && objects[i].Integrity == "verified" {
-			r.Guidance += " For a matching verified recovery object, use cue storage --export OBJECT_PATH --out NEW_FILE with the exact path listed in objects, then copy the exported bytes to the reported original path."
-			return
+		if err != nil {
+			return err
 		}
 	}
+	return nil
+}
+
+func filepathLeaf(name string) string {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") {
+		return ""
+	}
+	return name
+}
+
+func (tx *catalogTx) visitCatalogMediaRows(table, query string, visit func(string, string, string) error) error {
+	exists, err := tx.hasDeliveryTable(table)
+	if err != nil || !exists {
+		return err
+	}
+	rows, err := tx.Query(query)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var first, second, third string
+		if err := rows.Scan(&first, &second, &third); err != nil {
+			return err
+		}
+		if err := visit(first, second, third); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }

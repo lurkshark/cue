@@ -1,8 +1,8 @@
 package project
 
 import (
-	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -13,7 +13,7 @@ import (
 type GapSuggestions struct {
 	Identity `json:"-"`
 	MixSource
-	Draft             json.RawMessage      `json:"draft"`
+	Settings          LayeredSettings      `json:"settings"`
 	Suggestions       []CueSuggestion      `json:"suggestions"`
 	CandidateSilences []media.AnalysisSpan `json:"candidate_silences"`
 }
@@ -26,7 +26,7 @@ type CueSuggestion struct {
 	AudioSHA256 string  `json:"audio_sha256,omitempty"`
 }
 
-func (p *Project) SuggestGaps(ref, template string) (GapSuggestions, error) {
+func (p *Project) SuggestGaps(ref string, base *LayeredSettings) (GapSuggestions, error) {
 	id := strings.TrimPrefix(ref, ScenePrefix)
 	if !catalogID.MatchString(id) {
 		return GapSuggestions{}, invalidSceneID(ref)
@@ -62,27 +62,16 @@ func (p *Project) SuggestGaps(ref, template string) (GapSuggestions, error) {
 		return GapSuggestions{}, err
 	}
 
-	draft := layeredDraft{}
-	document := layeredDraftDocument{Version: 1, DialogueDigest: take.Digest}
-	if template != "" {
-		body, err := mixDraftBody(template)
-		if err != nil {
-			return GapSuggestions{}, err
+	settings := LayeredSettings{DialogueDigest: take.Digest}
+	if base != nil {
+		settings = *base
+		if settings.DialogueDigest != take.Digest {
+			return GapSuggestions{}, sceneProblem(ErrMixSource, take.Ref, "the mix must use the selected performance")
 		}
-		draft, err = parseLayeredDraft(body, template)
-		if err != nil {
-			return GapSuggestions{}, err
-		}
-		if draft.dialogueDigest != take.Digest {
-			return GapSuggestions{}, sceneProblem(ErrMixDraftSource, take.Ref, "dialogue_sha256 must identify the selected performance")
-		}
-		document, err = editLayeredDraft(body)
-		if err != nil {
-			return GapSuggestions{}, err
-		}
+		settings.Layers = maps.Clone(base.Layers)
 	}
-	if document.Layers == nil {
-		document.Layers = make(map[string]map[string]any)
+	if settings.Layers == nil {
+		settings.Layers = make(map[string]LayeredSound)
 	}
 
 	options := p.defaultLayeredRender(tx, false)
@@ -104,15 +93,7 @@ func (p *Project) SuggestGaps(ref, template string) (GapSuggestions, error) {
 	}
 	evidence := suggestionEvidence{take: take, dialogue: dialogue, speech: speech, times: times, silences: silences}
 	result := GapSuggestions{Identity: identity, MixSource: mixSource(take, stored.revision)}
-	if err := result.suggest(tx, scene, selected, evidence, draft, &document); err != nil {
-		return GapSuggestions{}, err
-	}
-	subject := scene.Ref
-	if template != "" {
-		subject = template
-	}
-	body, finalDraft, err := document.prepare(subject)
-	if err != nil {
+	if err := result.suggest(tx, scene, selected, evidence, &settings); err != nil {
 		return GapSuggestions{}, err
 	}
 	load := options.load
@@ -122,10 +103,10 @@ func (p *Project) SuggestGaps(ref, template string) (GapSuggestions, error) {
 		}
 		return load(source, subject)
 	}
-	if _, err := resolveLayeredMix(tx, scene, take, selected, finalDraft, subject, options); err != nil {
+	if _, err := resolveLayeredMix(tx, scene, take, selected, settings, options); err != nil {
 		return GapSuggestions{}, err
 	}
-	result.Draft = body
+	result.Settings = settings
 	return result, nil
 }
 
@@ -138,35 +119,35 @@ type suggestionEvidence struct {
 	fades    []ReviewSpan
 }
 
-func (result *GapSuggestions) suggest(tx *catalogTx, scene Scene, selected map[string]string, evidence suggestionEvidence, draft layeredDraft, document *layeredDraftDocument) error {
+func (result *GapSuggestions) suggest(tx *catalogTx, scene Scene, selected map[string]string, evidence suggestionEvidence, settings *LayeredSettings) error {
 	occupied := make(map[int64]bool)
 	names := make(map[string]bool)
 	explicit := make(map[string]*int64)
-	for i, gap := range draft.gaps {
-		if *gap.atMS < 0 || *gap.atMS > evidence.take.DurationMS || gap.fadeMS < 0 {
-			return sceneProblem(ErrInvalidMixDraft, gap.name, "choose an original at_ms within the dialogue and a nonnegative fade_ms")
+	for i, gap := range settings.Gaps {
+		if gap.AtMS == nil || *gap.AtMS < 0 || *gap.AtMS > evidence.take.DurationMS || gap.FadeMS < 0 {
+			return sceneProblem(ErrInvalidLayeredMix, gap.Name, "choose an original at_ms within the dialogue and a nonnegative fade_ms")
 		}
-		if i > 0 && *gap.atMS <= *draft.gaps[i-1].atMS {
-			return sceneProblem(ErrInvalidMixDraft, gap.name, "gap cuts must be in strictly increasing original positions")
+		if i > 0 && *gap.AtMS <= *settings.Gaps[i-1].AtMS {
+			return sceneProblem(ErrInvalidLayeredMix, gap.Name, "gap cuts must be in strictly increasing original positions")
 		}
-		frame := evidence.cutFrame(*gap.atMS)
-		occupied[frame], names[gap.name] = true, true
-		if gap.fadeMS > 0 {
-			fade := min(evidence.dialogue.Frames(), media.FrameAtMS(gap.fadeMS, media.StereoRate))
+		frame := evidence.cutFrame(*gap.AtMS)
+		occupied[frame], names[gap.Name] = true, true
+		if gap.FadeMS > 0 {
+			fade := min(evidence.dialogue.Frames(), media.FrameAtMS(gap.FadeMS, media.StereoRate))
 			evidence.fades = append(evidence.fades, ReviewSpan{StartFrame: frame - fade, EndFrame: frame + fade})
 		}
-		for _, cue := range gap.effects {
-			explicit[cue] = gap.atMS
+		for _, cue := range gap.Effects {
+			explicit[cue] = gap.AtMS
 		}
 	}
 
 	// Template gaps keep their original order and settings. Additional gaps
 	// are inserted by source time after all cue associations are considered.
-	var added []suggestedGap
+	var added []LayeredGap
 	for _, cue := range scene.Cues {
 		if cue.Kind == "pause" && cue.StartMS != nil && !names[cue.ID] && evidence.quietCut(*cue.StartMS, occupied) {
 			at := *cue.StartMS
-			added = append(added, suggestedGap{at, map[string]any{"name": cue.ID, "at_ms": at, "duration_ms": cue.DurationMS}})
+			added = append(added, LayeredGap{Name: cue.ID, AtMS: &at, DurationMS: &cue.DurationMS})
 			occupied[evidence.cutFrame(at)], names[cue.ID] = true, true
 		}
 	}
@@ -182,13 +163,13 @@ func (result *GapSuggestions) suggest(tx *catalogTx, scene Scene, selected map[s
 		}
 	}
 	result.Suggestions = []CueSuggestion{}
-	byLine := make(map[string]*suggestedGap)
+	byLine := make(map[string]*LayeredGap)
 	for _, cue := range scene.Cues {
 		if !isTimingSound(cue) {
 			continue
 		}
-		layer, supplied := draft.layers[cue.ID]
-		digest := layer.digest
+		layer, supplied := settings.Layers[cue.ID]
+		digest := layer.Digest
 		if !supplied && selected[cue.ID] != "" {
 			soundTake, err := tx.take(selected[cue.ID])
 			if err != nil {
@@ -200,7 +181,7 @@ func (result *GapSuggestions) suggest(tx *catalogTx, scene Scene, selected map[s
 			sound := associations[cue.ID]
 			suggestion := CueSuggestion{Cue: cue.ID, After: sound.Before, Timing: "uncertain", AudioSHA256: digest}
 			switch {
-			case supplied && (layer.start != (layeredAnchor{}) || explicit[cue.ID] != nil):
+			case supplied && (layer.Start != (LayeredAnchor{}) || explicit[cue.ID] != nil):
 				suggestion.Timing, suggestion.AtMS = TimingExplicit, explicit[cue.ID]
 			case sound.Before != nil && !manualLines[*sound.Before] && digest != "":
 				line := *sound.Before
@@ -208,15 +189,14 @@ func (result *GapSuggestions) suggest(tx *catalogTx, scene Scene, selected map[s
 				if !tried {
 					if at := evidence.lineBoundary(occupied, sound); at != nil {
 						name := suggestedGapName(cue.ID, names)
-						gap = &suggestedGap{*at, map[string]any{"name": name, "at_ms": *at}}
+						gap = &LayeredGap{Name: name, AtMS: at}
 						occupied[evidence.cutFrame(*at)], names[name] = true, true
 					}
 					byLine[line] = gap
 				}
 				if gap != nil {
-					effects, _ := gap.fields["effects"].([]string)
-					gap.fields["effects"] = append(effects, cue.ID)
-					suggestion.Timing, suggestion.AtMS = TimingEstimated, &gap.at
+					gap.Effects = append(gap.Effects, cue.ID)
+					suggestion.Timing, suggestion.AtMS = TimingEstimated, gap.AtMS
 				}
 			}
 			result.Suggestions = append(result.Suggestions, suggestion)
@@ -227,21 +207,23 @@ func (result *GapSuggestions) suggest(tx *catalogTx, scene Scene, selected map[s
 		if supplied || digest == "" {
 			continue
 		}
-		fields := map[string]any{"audio_sha256": digest}
+		layer = LayeredSound{Digest: digest}
 		switch cue.Kind {
 		case "ambience":
-			fields["anchor"] = "start"
+			anchor := "start"
+			layer.Start.Anchor = &anchor
 		case "music":
-			fields["anchor"] = "finish"
+			anchor := "finish"
+			layer.Start.Anchor = &anchor
 		}
-		document.Layers[cue.ID] = fields
+		settings.Layers[cue.ID] = layer
 	}
 	for _, gap := range byLine {
 		if gap != nil {
 			added = append(added, *gap)
 		}
 	}
-	document.Gaps = mergeSuggestedGaps(document.Gaps, draft.gaps, added)
+	settings.Gaps = mergeSuggestedGaps(settings.Gaps, added)
 
 	result.CandidateSilences = evidence.unassignedSilences(result.Suggestions)
 	return nil
@@ -264,11 +246,6 @@ func (e suggestionEvidence) unassignedSilences(suggestions []CueSuggestion) []me
 		}
 	}
 	return unassigned
-}
-
-type suggestedGap struct {
-	at     int64
-	fields map[string]any
 }
 
 type suggestionLine struct {
@@ -385,20 +362,17 @@ func suggestedGapName(cue string, names map[string]bool) string {
 	return name
 }
 
-func mergeSuggestedGaps(fields []map[string]any, existing []layeredGapDraft, added []suggestedGap) []map[string]any {
-	sort.Slice(added, func(i, j int) bool { return added[i].at < added[j].at })
+func mergeSuggestedGaps(existing, added []LayeredGap) []LayeredGap {
 	if len(added) == 0 {
-		return fields
+		return existing
 	}
-	gaps := make([]map[string]any, 0, len(fields)+len(added))
-	for i, gap := range existing {
-		for len(added) > 0 && added[0].at < *gap.atMS {
-			gaps, added = append(gaps, added[0].fields), added[1:]
+	sort.Slice(added, func(i, j int) bool { return *added[i].AtMS < *added[j].AtMS })
+	gaps := make([]LayeredGap, 0, len(existing)+len(added))
+	for _, gap := range existing {
+		for len(added) > 0 && *added[0].AtMS < *gap.AtMS {
+			gaps, added = append(gaps, added[0]), added[1:]
 		}
-		gaps = append(gaps, fields[i])
+		gaps = append(gaps, gap)
 	}
-	for _, gap := range added {
-		gaps = append(gaps, gap.fields)
-	}
-	return gaps
+	return append(gaps, added...)
 }

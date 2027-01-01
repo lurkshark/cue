@@ -86,7 +86,7 @@ func (c *catalogTx) requireSound(ref string) (Sound, error) {
 			return s, err
 		}
 	}
-	return Sound{}, sceneProblem(ErrSoundMissing, ref, "choose a reference from cue sounds")
+	return Sound{}, sceneProblem(ErrSoundMissing, ref, "choose a sound reference from this project")
 }
 
 func (c *catalogTx) requireNewSound(ref string) error {

@@ -1,17 +1,14 @@
 package project
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 )
@@ -66,37 +63,6 @@ func (plan ProgramPlan) chapterGapMS(id string, first bool) int64 {
 		return 0
 	}
 	return plan.GapMS
-}
-
-func ReadProgramPlan(path string) (ProgramPlan, error) {
-	body, err := readRegularFile(path)
-	if err != nil {
-		return ProgramPlan{}, InvalidProgramPlan(path, err.Error())
-	}
-	if !utf8.Valid(body) {
-		return ProgramPlan{}, InvalidProgramPlan(path, "use a UTF-8 JSON plan")
-	}
-	var plan ProgramPlan
-	var overrides json.RawMessage
-	if err := decodeMixFields(body, map[string]any{"gap_ms": &plan.GapMS, "gap_before_ms": &overrides}); err != nil {
-		return ProgramPlan{}, InvalidProgramPlan(path, err.Error())
-	}
-	if overrides != nil {
-		plan.GapBeforeMS = make(map[string]int64)
-		err := visitMixFields(overrides, func(id string, raw json.RawMessage) error {
-			var gap int64
-			_, repeated := plan.GapBeforeMS[id]
-			if repeated || bytes.Equal(raw, []byte("null")) || json.Unmarshal(raw, &gap) != nil {
-				return fmt.Errorf("supply one whole millisecond gap for scene %q", id)
-			}
-			plan.GapBeforeMS[id] = gap
-			return nil
-		})
-		if err != nil {
-			return ProgramPlan{}, InvalidProgramPlan(path, err.Error())
-		}
-	}
-	return plan, nil
 }
 
 func InvalidProgramPlan(subject, detail string) error {
@@ -418,21 +384,7 @@ func (v *Inspection) savedProgramEdit() (ProgramPlan, error) {
 			return ProgramPlan{}, err
 		}
 	}
-	// A catalog created before history kept only the currently saved plan.
-	if v.tx == nil {
-		return ProgramPlan{}, nil
-	}
-	if err := v.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'program_edit')`).Scan(&exists); err != nil || !exists {
-		return ProgramPlan{}, err
-	}
-	err = v.tx.QueryRow(`SELECT body FROM program_edit WHERE id = 1`).Scan(&body)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ProgramPlan{}, nil
-	}
-	if err != nil {
-		return ProgramPlan{}, err
-	}
-	return parseProgramEdit(body)
+	return ProgramPlan{}, nil
 }
 
 func (v *Inspection) ProgramEdit() (ProgramPlan, error) {
@@ -545,7 +497,7 @@ type programChapterOverrides struct {
 }
 
 func (v *Inspection) ProgramEditAt(id string, chapter *string) (any, error) {
-	missing := sceneProblem(ErrProgramEditMissing, id, "choose a saved edit from cue history program")
+	missing := sceneProblem(ErrProgramEditMissing, id, "choose a saved edit from the program history")
 	exists, err := v.hasProgramEditHistory()
 	if err != nil {
 		return nil, err

@@ -17,7 +17,7 @@ Keep canonical dialogue text as plain spoken words with punctuation. Write a pla
 
 Author starts and durations in whole milliseconds. Use positive duration_ms for effects, ambience, and pauses. Set start_ms only for explicit starts. Cue renders those times in seconds and leaves unspecified starts to cue order. Keep explicit foreground starts in cue order. An ambience bed may overlap them.
 
-Cue assigns @Audio1 onward in first-speaking order, one slot per voice, reusing its slot on later lines. Each speaking voice needs a verified, nonsilent WAV generation reference with explicit permission. See cue help reference for the binding command. Listening samples stay local. Use cue prompts 01 to inspect the ordered slots and WAV digests.
+Cue assigns @Audio1 onward in first-speaking order, one slot per voice, reusing its slot on later lines. Each speaking voice needs a verified, nonsilent WAV generation reference with explicit permission. Listening samples stay local. Inspect the compiled prompt for the ordered slots and WAV digests.
 
 Example. Give Mara the canonical text “You found the key.” and delivery “[quietly] You found the key.” Place a key scrape at 800 ms for 250 ms before her line. With Mara as the first speaker, the timeline includes
   (at 0 s for 5 s) Ambience: Low hallway hum.

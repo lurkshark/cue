@@ -181,7 +181,7 @@ func namedPerformance(items []sceneTake, name string) (sceneTake, error) {
 			return item, nil
 		}
 	}
-	return sceneTake{}, sceneProblem(ErrPerformanceMissing, name, "choose a saved name from cue takes SCENE")
+	return sceneTake{}, sceneProblem(ErrPerformanceMissing, name, "choose a name saved for a take of this scene")
 }
 
 func (c *catalogTx) switchDocument(stored storedScene, strategy Strategy) (Scene, []string, error) {

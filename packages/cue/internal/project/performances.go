@@ -375,7 +375,7 @@ func resolvePerformance(items []sceneTake, ref string, savedOnly bool) (sceneTak
 		match, saved = item, named
 	}
 	if match.id == "" || savedOnly && !saved {
-		return sceneTake{}, sceneProblem(ErrPerformanceMissing, ref, "choose an available performance from cue takes SCENE")
+		return sceneTake{}, sceneProblem(ErrPerformanceMissing, ref, "choose an available performance for this scene")
 	}
 	return match, nil
 }

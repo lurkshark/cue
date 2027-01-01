@@ -42,25 +42,19 @@ func (w *WorkingCopy) StageLayeredRepair(id string, load MixAudioLoader, reserve
 	// reflection ranges. Compare the PCM as well to catch changes to the
 	// dialogue clock and indirect changes such as ducking around a new gap.
 	prior := mix.placements.before.Layered
-	nextDraft, err := parseLayeredDraft(current.Draft, scene.Ref)
-	if err != nil {
-		return true, err
-	}
-	var priorDraft layeredDraft
+	nextLayers := current.Settings.Layers
+	var priorLayers map[string]LayeredSound
 	if prior != nil {
-		priorDraft, err = parseLayeredDraft(prior.Draft, scene.Ref)
-		if err != nil {
-			return true, err
-		}
+		priorLayers = prior.Settings.Layers
 		for id, span := range prior.Manifest.Layers {
-			if !reflect.DeepEqual(priorDraft.layers[id], nextDraft.layers[id]) || span != current.Manifest.Layers[id] {
-				mix.changes = appendLayerRanges(mix.changes, priorDraft.layers[id], span)
+			if !reflect.DeepEqual(priorLayers[id], nextLayers[id]) || span != current.Manifest.Layers[id] {
+				mix.changes = appendLayerRanges(mix.changes, priorLayers[id], span)
 			}
 		}
 	}
 	for id, span := range current.Manifest.Layers {
-		if prior == nil || !reflect.DeepEqual(priorDraft.layers[id], nextDraft.layers[id]) || span != prior.Manifest.Layers[id] {
-			mix.changes = appendLayerRanges(mix.changes, nextDraft.layers[id], span)
+		if prior == nil || !reflect.DeepEqual(priorLayers[id], nextLayers[id]) || span != prior.Manifest.Layers[id] {
+			mix.changes = appendLayerRanges(mix.changes, nextLayers[id], span)
 		}
 	}
 	if err := mix.before.ComparePCM(mix.audio, check, func(start, end int64) error {
@@ -76,9 +70,9 @@ func (w *WorkingCopy) StageLayeredRepair(id string, load MixAudioLoader, reserve
 	return true, nil
 }
 
-func appendLayerRanges(spans []ReviewSpan, draft layeredSoundDraft, layer layeredSoundSpan) []ReviewSpan {
+func appendLayerRanges(spans []ReviewSpan, settings LayeredSound, layer layeredSoundSpan) []ReviewSpan {
 	spans = append(spans, ReviewSpan{layer.Start, layer.DirectEnd})
-	for _, reflection := range draft.treatment.Acoustics.Reflections {
+	for _, reflection := range settings.Treatment.Acoustics.Reflections {
 		delay := media.FrameAtMS(reflection.DelayMS, media.StereoRate)
 		spans = append(spans, ReviewSpan{layer.Start + delay, layer.DirectEnd + delay})
 	}

@@ -241,7 +241,7 @@ func (v *Inspection) PrepareRecordingQuote(id string, request CompiledRequest, o
 		if request.audition != nil {
 			row.Guidance = strings.TrimSpace(row.Guidance + " Commit the intended line and direction, then prepare a new audition quote.")
 		} else {
-			row.Guidance = strings.TrimSpace(row.Guidance + " Commit the intended request inputs, then refresh with cue estimate " + ScenePrefix + id + ".")
+			row.Guidance = strings.TrimSpace(row.Guidance + " Commit the intended request inputs, then prepare a new quote for " + ScenePrefix + id + ".")
 		}
 		return RecordingQuote{summary: row}, nil
 	}

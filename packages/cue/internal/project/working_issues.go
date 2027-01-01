@@ -66,7 +66,7 @@ func (w *WorkingCopy) FileIssue(sceneRef string, body []byte) (Issue, error) {
 	}
 	scene, err := w.Scene(id)
 	if err != nil {
-		return Issue{}, sceneProblem(err, id, "choose a scene from cue status")
+		return Issue{}, sceneProblem(err, id, "choose an active scene")
 	}
 	issue, predecessor, err := w.prepareIssue(scene.Ref, input)
 	if err != nil || issue.IssueVersion != "" {

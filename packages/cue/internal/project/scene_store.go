@@ -57,17 +57,6 @@ func (c *catalogTx) ensureSceneBook() error {
 	if _, err := c.Exec(sceneBookSchema); err != nil {
 		return err
 	}
-	if c.legacyScenes {
-		// Earlier versions stored only the setup-created opening draft.
-		if _, err := c.Exec(`
-			INSERT INTO scene_book (id) SELECT id FROM scenes ORDER BY id;
-			INSERT INTO scene_documents (scene_id, revision, source_id, draft)
-				SELECT s.id, b.revision, s.source_id, s.draft FROM scenes AS s CROSS JOIN brief AS b;
-			DROP TABLE scenes;`); err != nil {
-			return err
-		}
-		c.legacyScenes = false
-	}
 	c.hasSceneBook = true
 	return nil
 }
@@ -93,20 +82,14 @@ func (c *catalogTx) saveSceneMembership(id, revision, action, reason string) err
 
 func (c *catalogTx) scenes() (active, retired []SceneStatus, err error) {
 	active, retired = []SceneStatus{}, []SceneStatus{}
-	var query string
-	switch {
-	case c.hasSceneBook:
-		query = `SELECT id, source, draft, script, retired FROM current_scenes ORDER BY position`
-	case c.legacyScenes:
-		query = `SELECT id, 'source:' || source_id, draft, NULL, 0 FROM scenes ORDER BY id`
-	default:
+	if !c.hasSceneBook {
 		return active, retired, nil
 	}
 	strategy, selections, err := c.recordingState()
 	if err != nil {
 		return nil, nil, err
 	}
-	rows, err := c.Query(query)
+	rows, err := c.Query(`SELECT id, source, draft, script, retired FROM current_scenes ORDER BY position`)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -159,26 +142,11 @@ func (c *catalogTx) activeSceneDocuments(includeDrafts bool) ([]Scene, error) {
 }
 
 func (c *catalogTx) orderedScenes(includeDrafts, includeRetired bool) ([]storedScene, error) {
-	var query string
-	args := []any{includeDrafts, includeRetired}
-	switch {
-	case c == nil:
-		return nil, nil
-	case c.hasRecordingSwitches:
-		query = `SELECT id, source, draft, script, retired, document_revision FROM current_scenes
-			WHERE (? OR NOT draft) AND (? OR NOT retired) ORDER BY position`
-	case c.hasSceneBook:
-		query = `SELECT id, source, draft, script, retired, (
-			SELECT revision FROM scene_documents WHERE scene_id = s.id ORDER BY position DESC LIMIT 1
-		) FROM current_scenes AS s WHERE (? OR NOT draft) AND (? OR NOT retired) ORDER BY position`
-	case c.legacyScenes:
-		query = `SELECT s.id, 'source:' || s.source_id, s.draft, NULL, 0, b.revision
-			FROM scenes AS s CROSS JOIN brief AS b WHERE (? OR NOT s.draft) ORDER BY s.id`
-		args = args[:1]
-	default:
+	if c == nil || !c.hasSceneBook {
 		return nil, nil
 	}
-	rows, err := c.Query(query, args...)
+	rows, err := c.Query(`SELECT id, source, draft, script, retired, document_revision FROM current_scenes
+		WHERE (? OR NOT draft) AND (? OR NOT retired) ORDER BY position`, includeDrafts, includeRetired)
 	if err != nil {
 		return nil, err
 	}
@@ -200,23 +168,11 @@ func (c *catalogTx) scene(id string) (storedScene, error) {
 	ref := ScenePrefix + id
 	scene := storedScene{SceneSummary: SceneSummary{Ref: ref}}
 	var err error
-	switch {
-	case c == nil:
+	if c == nil || !c.hasSceneBook {
 		err = sql.ErrNoRows
-	case c.hasRecordingSwitches:
+	} else {
 		err = c.QueryRow(`SELECT source, draft, script, retired, document_revision FROM current_scenes WHERE id = ?`, id).
 			Scan(&scene.Source, &scene.Draft, &scene.script, &scene.retired, &scene.revision)
-	case c.hasSceneBook:
-		err = c.QueryRow(`SELECT source, draft, script, retired, (
-			SELECT revision FROM scene_documents WHERE scene_id = s.id ORDER BY position DESC LIMIT 1
-		) FROM current_scenes AS s WHERE id = ?`, id).
-			Scan(&scene.Source, &scene.Draft, &scene.script, &scene.retired, &scene.revision)
-	case c.legacyScenes:
-		err = c.QueryRow(`SELECT 'source:' || s.source_id, s.draft, b.revision
-			FROM scenes AS s CROSS JOIN brief AS b WHERE s.id = ?`, id).
-			Scan(&scene.Source, &scene.Draft, &scene.revision)
-	default:
-		err = sql.ErrNoRows
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return storedScene{}, sceneProblem(ErrSceneMissing, ref, "no scene has this reference")
