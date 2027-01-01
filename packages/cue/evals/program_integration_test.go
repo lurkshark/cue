@@ -64,6 +64,8 @@ program.set_delivery(gain_db=-6)`, "Master a transition with a program-level pla
 
 	t.Run("exported chapter", func(t *testing.T) {
 		requireScriptHelp(t, root, "export", "deliver")
+		takeForDelivery(t, root, "08", "alternate-chapter", 420, 6200)
+		commitIntake(t, root, `project.scene("08").select_take("performance", project.take("alternate-chapter"))`, "Select a different take before exporting the saved chapter")
 		path := filepath.Join(t.TempDir(), "chapter.wav")
 		successJSON[json.RawMessage](t, callScript(t, root, "", previewTime, "", "export", ref, path, "--scene", "08"))
 		local := url.URL{Scheme: "file", Path: path}
