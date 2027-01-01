@@ -35,6 +35,24 @@ func resultOf(value any) (any, error) {
 	return value, nil
 }
 
+func omitResultDigests(value any) {
+	switch value := value.(type) {
+	case map[string]any:
+		for key, field := range value {
+			switch key {
+			case "audio_sha256", "request_digest", "digest", "source_digest":
+				delete(value, key)
+			default:
+				omitResultDigests(field)
+			}
+		}
+	case []any:
+		for _, item := range value {
+			omitResultDigests(item)
+		}
+	}
+}
+
 func projectFields(value, fields any, reserve func(int64) (func(), error), check func() error) (any, error) {
 	if fields == nil {
 		return resultOf(value)
