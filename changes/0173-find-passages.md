@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20270101T023916-547d51ee02c6d5ae9461bd96
 ---
 
@@ -89,10 +89,12 @@ Playing or measuring in a script MUST count only the audio decoded for that rang
 
 - Offline fail-first verification used `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_(46[89]|47[0-9]|48[01]|432_ReplacingOnlyWordsKeepsLinePlacementAnchor)' -count=1 -v` with provider credentials unset. The evals compiled, and all 14 IDs failed on the missing review and take operations, missing pause report, or missing cumulative audio limit. The ten-second late playback and the layered, damaged and nonterminal pause controls passed. The earlier placement anchor case still requires the queued `place-sounds` change.
 - The existing Go facade exposes the public commands used by these evals. The implementation can add review operations, range accounting and built-in recipes under `packages/cue/internal/scripthost`, persisted timing evidence and pause inspection under `packages/cue/internal/project`, and pause playback guidance under `packages/cue/internal/command`. The audio inspection helpers under `packages/cue/internal/media` can support analysis and sample matching.
+- The CUE-470 audit correction compares an existing placement and the approval and decision ledgers before and after `review.find`. The placement and decision subtests skip until `place-sounds` and `policy-and-decisions` expose their respective public operations. With provider credentials unset, `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_470_FindRanksExactAndImperfectCopiesWithoutCommitting$' -count=1 -v` compiled and failed on the missing `review.find` operation, and both prerequisite skips were reported.
 ## Provenance
 
 - evals 2027-01-01T02:50:33.740227323Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=488 failing=30 passing=446
 - audit 2027-01-01T02:51:10.120365725Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- evals 2027-01-01T02:54:36.039299085Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=490 failing=30 passing=446
 
 ## Audit
 

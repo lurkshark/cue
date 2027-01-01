@@ -200,8 +200,42 @@ func Test_CUE_470_FindRanksExactAndImperfectCopiesWithoutCommitting(t *testing.T
 		return 0
 	})
 	commitRecording(t, root, "07", "performance", "target", target)
+	find := func(t *testing.T) commandResult {
+		t.Helper()
+		return runRecordingScript(t, root, "", `report(review.find(files["sample"].audio, project.take("target").audio))`, "sample="+sample)
+	}
+
+	t.Run("placements", func(t *testing.T) {
+		requireScriptHelp(t, root, "scene.place", "place-sounds")
+		setup := saveRecordingScript(t, root, "", `project.add_sound("sample", files["sample"].audio)
+project.scene("07").place(project.sound("sample").audio, id="chosen", at_ms=400)`, "sample="+sample)
+		receiptOf(t, applyAt(t, root, previewTime, setup.ID, "Place the sample at the chosen position"))
+		const placements = `project.scene("07").placements`
+		before := evalAt[json.RawMessage](t, root, previewTime, placements)
+		var placed []json.RawMessage
+		requireOK(t, json.Unmarshal(before, &placed))
+		if len(placed) != 1 {
+			t.Fatalf("expected one existing placement, got %s", before)
+		}
+		decodePreview(t, find(t))
+		assertEqualJSON(t, evalAt[json.RawMessage](t, root, previewTime, placements), before)
+	})
+
+	t.Run("decisions", func(t *testing.T) {
+		requireScriptHelp(t, root, "project.decide", "policy-and-decisions")
+		const reason = "Approve the selected synthetic recording"
+		commitIntake(t, root, fmt.Sprintf(`project.decide("take:target", "approve", %q)`, reason), "Record the approval")
+		const ledger = `[project.approvals, project.decisions]`
+		before := evalAt[json.RawMessage](t, root, previewTime, ledger)
+		if !containsExactValue(before, reason) {
+			t.Fatalf("expected the existing approval decision, got %s", before)
+		}
+		decodePreview(t, find(t))
+		assertEqualJSON(t, evalAt[json.RawMessage](t, root, previewTime, ledger), before)
+	})
+
 	initial := callScript(t, root, "", previewTime, "", "next").projectIdentity
-	result := runRecordingScript(t, root, "", `report(review.find(files["sample"].audio, project.take("target").audio))`, "sample="+sample)
+	result := find(t)
 	output := decodePreview(t, result)
 	matches := passageReport[[]struct {
 		passageRange
