@@ -1,0 +1,328 @@
+package evals_test
+
+import (
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func requireProducerChoice(t *testing.T, change savedChange) {
+	t.Helper()
+	encoded, err := json.Marshal(change.Needs)
+	requireOK(t, err)
+	detail := strings.ToLower(string(encoded))
+	if len(change.Needs) == 0 || (!strings.Contains(detail, "producer") && !strings.Contains(detail, "choice") && !strings.Contains(detail, "authority")) {
+		t.Errorf("change %s must identify the missing producer choice in needs, got %s", change.ID, encoded)
+	}
+}
+
+func Test_CUE_514_ConsultativeChoiceCoversEachRouteToRecordedSceneContent(t *testing.T) {
+	root := placementFixture(t, "integrated-scene@2", 4000, 1000)
+	alternate, _ := recordingWAV(t, t.TempDir(), "alternate.wav", 2, 48*410, 2150)
+	commitRecording(t, root, "07", "performance", "alternate", alternate)
+	setEditorialPolicy(t, root, "consultative")
+	for _, edit := range []struct{ name, code string }{
+		{"script", decisionLineEdit},
+		{"edit", editScene + `scene.set_edit(scene.edit.audio.clip(5, 210))`},
+		{"mix", editScene + `scene.add_envelope(id="level", start_ms=90, end_ms=130, gain_db=-6)`},
+		{"placement", editScene + `scene.place(project.sound("bell").audio, id="pickup", at_ms=80)`},
+		{"selection", editScene + `scene.select_take("performance", project.take("alternate"))`},
+		{"retirement", editScene + `scene.retire("Hold the recorded scene")`},
+		{"voice", `project.voice("keeper").set_direction("Speak with greater urgency")`},
+		{"reading", `project.glossary.set("lantern", "lan-tern")`},
+		{"strategy", `project.set_strategy("layered-scene@2")`},
+	} {
+		t.Run(edit.name, func(t *testing.T) {
+			base, output := preview(t, root, previewTime, edit.code)
+			change := onlyChange(t, output)
+			requireProducerChoice(t, change)
+			stored := evalAt[savedChange](t, root, previewTime, changeExpr(change.ID))
+			requireProducerChoice(t, stored)
+			result := applyAt(t, root, previewTime.Add(time.Second), change.ID, "Try to apply before consulting")
+			scriptFailure(t, result, "RUN_AUTHORITY_REQUIRED")
+			current := callScript(t, root, "", previewTime.Add(time.Second), "", "eval", "project.revision")
+			if current.projectIdentity != base.projectIdentity {
+				t.Errorf("rejected apply changed the project revision from %s to %s", base.Revision, current.Revision)
+			}
+		})
+	}
+}
+
+func Test_CUE_514_ApplyChecksPolicyNowInBothDirections(t *testing.T) {
+	root := policyRecordingProject(t)
+	delegated := saveRecordingScript(t, root, "", decisionLineEdit)
+	if len(delegated.Needs) != 0 {
+		t.Fatalf("delegated preview unexpectedly needs prior authority: %s", delegated.Needs)
+	}
+	setEditorialPolicy(t, root, "consultative")
+	scriptFailure(t, applyAt(t, root, previewTime.Add(time.Second), delegated.ID, "Try an old delegated preview"), "RUN_AUTHORITY_REQUIRED")
+
+	consultative := saveRecordingScript(t, root, "", decisionLineEdit)
+	requireProducerChoice(t, consultative)
+	setEditorialPolicy(t, root, "autonomous")
+	receiptOf(t, applyAt(t, root, previewTime.Add(2*time.Second), consultative.ID, "Apply after the producer changes the policy"))
+	if got := evalAt[string](t, root, previewTime, authoringScene+`.line("opening").text`); got != "The lantern stopped moving." {
+		t.Errorf("the saved edit should apply under the autonomous policy, got %q", got)
+	}
+}
+
+func Test_CUE_515_ChoiceIsSpecificToTheChangeAndAgentDecisionsGiveNoAuthority(t *testing.T) {
+	root := policyRecordingProject(t)
+	setEditorialPolicy(t, root, "consultative")
+	commitIntake(t, root, stageDecision(decisionScene, "revise", "The agent proposes improving this scene"), "Save the agent's request")
+	chosen := saveRecordingScript(t, root, "", decisionLineEdit)
+	other := saveRecordingScript(t, root, "", authoringScene+`.line("opening").set_text("The light went out.")`)
+	requireProducerChoice(t, chosen)
+	requireProducerChoice(t, other)
+	scriptFailure(t, applyAt(t, root, previewTime, chosen.ID, "Try the agent's request as permission"), "RUN_AUTHORITY_REQUIRED")
+	scriptFailure(t, runRecordingScript(t, root, "", stageDecision(chosen.ID, "choose", "The agent cannot supply the choice")), "")
+	successJSON[json.RawMessage](t, attestDecision(t, root, previewTime.Add(time.Second), chosen.ID, "choose", "The producer chose this exact preview"))
+	scriptFailure(t, applyAt(t, root, previewTime.Add(2*time.Second), other.ID, "Try to reuse a choice for a different preview"), "RUN_AUTHORITY_REQUIRED")
+	receiptOf(t, applyAt(t, root, previewTime.Add(2*time.Second), chosen.ID, "Apply the producer's chosen version"))
+}
+
+func Test_CUE_515_ProducerReviseCoversLaterEditsOnceAndOnlyItsTarget(t *testing.T) {
+	for _, route := range []struct{ target, code, second string }{
+		{decisionScene, decisionLineEdit, authoringScene + `.line("opening").set_text("The signal went out.")`},
+		{decisionScript, decisionLineEdit, authoringScene + `.line("opening").set_text("The signal went out.")`},
+		{decisionVoice, `project.voice("keeper").set_direction("Urgent and quiet")`, `project.voice("keeper").set_direction("Steady and clear")`},
+	} {
+		t.Run(route.target, func(t *testing.T) {
+			root := policyRecordingProject(t)
+			setEditorialPolicy(t, root, "consultative")
+			const future = time.Second
+			successJSON[json.RawMessage](t, attestDecision(t, root, previewTime.Add(future), route.target, "revise", "The producer requests a revision to this target"))
+			successJSON[json.RawMessage](t, attestDecision(t, root, previewTime.Add(future+time.Millisecond), route.target, "note", "The producer adds context to the same revision request"))
+			_, first := preview(t, root, previewTime.Add(2*future), route.code)
+			_, second := preview(t, root, previewTime.Add(2*future), route.second)
+			onlyChange(t, second)
+			if route.target != decisionScene {
+				retire := saveRecordingScript(t, root, "", authoringScene+`.retire("Try an edit outside that decision's target")`)
+				scriptFailure(t, applyAt(t, root, previewTime.Add(2*future), retire.ID, "Try to apply an uncovered retirement"), "RUN_AUTHORITY_REQUIRED")
+			}
+			// Previewing twice does not spend the earlier request. The first
+			// committed edit spends it, so a fresh preview needs a new choice.
+			receiptOf(t, applyAt(t, root, previewTime.Add(3*future), onlyChange(t, first).ID, "Apply one revision requested by the producer"))
+			_, next := preview(t, root, previewTime.Add(4*future), route.second)
+			requireProducerChoice(t, onlyChange(t, next))
+			scriptFailure(t, applyAt(t, root, previewTime.Add(5*future), onlyChange(t, next).ID, "Try the consumed producer request"), "RUN_AUTHORITY_REQUIRED")
+		})
+	}
+}
+
+func Test_CUE_516_ConsultativeExemptionsAndNetNoOpNeedNoChoice(t *testing.T) {
+	root := recordingProject(t, "layered-scene@2", `
+scene.effect("bell", description="A single strike by the gate", id="signal")
+draft = project.add_scene("08", title="The gate", source=story)
+draft.set_beat("Listen at the gate.")
+draft.say(voice, "Can you hear me?", id="query")
+retired = project.add_scene("09", title="The cottage", source=story)
+retired.set_beat("Find the cottage.")
+retired.say(voice, "The windows are dark.", id="opening")
+`)
+	dir := t.TempDir()
+	recording, _ := recordingWAV(t, dir, "first.wav", 2, 48*150, 1100)
+	bell, _ := recordingWAV(t, dir, "bell.wav", 2, 48*40, 2000)
+	commitRecording(t, root, "07", "performance", "keeper", recording)
+	commitRecording(t, root, "09", "performance", "cottage", recording)
+	commitIntake(t, root, `project.scene("09").retire("Hold the cottage scene")`, "Retire the scene while delegated")
+	setEditorialPolicy(t, root, "consultative")
+
+	for _, edit := range []struct {
+		name, code string
+		files      []string
+	}{
+		{"unrecorded scene", `project.scene("08").line("query").set_text("Is anyone there?")`, nil},
+		{"first take in an unrecorded scene", `project.scene("08").add_take("performance", files["performance"].audio, id="first-gate")`, []string{"performance=" + recording}},
+		{"new scene", `project.add_scene("10", title="The shore", source=project.source("story"))`, nil},
+		{"new voice", `project.add_voice("caller", name="Caller", direction="Clear")`, nil},
+		{"new sound", `project.add_sound("bell", files["sound"].audio)`, []string{"sound=" + bell}},
+		{"brief", titleEdit("A new working title"), nil},
+		{"first take of another job on a recorded scene", authoringScene + `.add_take("signal", files["sound"].audio, id="first-bell")`, []string{"sound=" + bell}},
+		{"restore the recorded scene", `project.scene("09").restore("Bring the cottage back")`, nil},
+		{"net no-op with decision", editScene + `line = scene.line("opening")
+original = line.text
+line.set_text("An intermediate edit.")
+line.set_text(original)
+` + stageDecision(decisionScene, "note", "Document the unchanged wording"), nil},
+	} {
+		t.Run(edit.name, func(t *testing.T) {
+			change := saveRecordingScript(t, root, "", edit.code, edit.files...)
+			if len(change.Needs) != 0 {
+				t.Errorf("%s should need no producer choice, got %s", edit.name, change.Needs)
+			}
+			receiptOf(t, applyAt(t, root, previewTime.Add(time.Second), change.ID, "Apply "+edit.name))
+		})
+	}
+	if got := evalAt[string](t, root, previewTime, `project.scene("09").take("performance").ref`); got != "take:cottage" {
+		t.Errorf("restored scene should retain its selected recording, got %q", got)
+	}
+}
+
+func requireStaleDecisionChange(t *testing.T, result commandResult, target string) {
+	t.Helper()
+	failure := scriptFailure(t, result, "STALE_CHANGE")
+	if failure.Subject != target && !slices.ContainsFunc(failure.Changed, func(raw json.RawMessage) bool {
+		return containsExactValue(raw, target)
+	}) && !strings.Contains(failure.Message, target) {
+		t.Errorf("STALE_CHANGE must identify %s, got %s", target, result.body)
+	}
+}
+
+func Test_CUE_517_ApprovalOrRevisionRecordedAfterPreviewMakesEditsAndDecisionsStale(t *testing.T) {
+	for _, test := range []struct{ name, code, target, verdict string }{
+		{"approval before edit", decisionLineEdit, decisionScript, "approve"},
+		{"revise before edit", `project.voice("keeper").set_direction("Quieter")`, decisionVoice, "revise"},
+		{"approval before decision", stageDecision(decisionTake, "revise", "The agent requests another reading"), decisionTake, "approve"},
+		{"revise before decision", stageDecision(decisionScript, "approve", "The agent approves the wording"), decisionScript, "revise"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := policyRecordingProject(t)
+			base, staged := preview(t, root, previewTime, test.code)
+			after := previewTime.Add(time.Second)
+			successJSON[json.RawMessage](t, attestDecision(t, root, after, test.target, test.verdict, "Producer decision before apply"))
+			ledger := decisionLedger(t, root, after)
+			requireStaleDecisionChange(t, applyAt(t, root, after.Add(time.Second), onlyChange(t, staged).ID, "Try to apply older work"), test.target)
+			assertEqualJSON(t, decisionLedger(t, root, after), ledger)
+			current := callScript(t, root, "", after, "", "eval", authoringScene+`.line("opening").text`)
+			if current.Project != base.Project || evalValue[string](t, current) != "The lantern is moving." {
+				t.Errorf("the rejected change must preserve existing content, got %s", current.body)
+			}
+		})
+	}
+}
+
+func Test_CUE_517_AfterRunNotesAndRequiredProducerChoicesLetApplyProceed(t *testing.T) {
+	for _, test := range []struct{ mode, target, verdict string }{
+		{"delegated", decisionScript, "note"},
+		{"consultative", "", "choose"},
+		{"consultative", decisionScript, "revise"},
+	} {
+		t.Run(test.verdict, func(t *testing.T) {
+			root := policyRecordingProject(t)
+			setEditorialPolicy(t, root, test.mode)
+			change := saveRecordingScript(t, root, "", decisionLineEdit)
+			target := test.target
+			if target == "" {
+				target = change.ID
+			}
+			now := previewTime.Add(time.Second)
+			successJSON[json.RawMessage](t, attestDecision(t, root, now, target, test.verdict, "Producer response after the run"))
+			receiptOf(t, applyAt(t, root, now.Add(time.Second), change.ID, "Apply with the recorded response"))
+		})
+	}
+}
+
+func Test_CUE_517_RealIssueRemedyRecordedAfterRunMakesTheAffectedChangeStale(t *testing.T) {
+	root := policyRecordingProject(t)
+	requireScriptHelp(t, root, "scene.add_issue", "issues")
+	commitIntake(t, root, editScene+`scene.add_issue(id="opening", audio=project.take("keeper").audio, start_ms=10, end_ms=40, expected="A softer opening", observed="A sharp opening")`, "Record a defect at the opening")
+	change := saveRecordingScript(t, root, "", stageDecision(decisionScene, "note", "Judge the opening before a remedy is chosen"))
+	now := previewTime.Add(time.Second)
+	successJSON[json.RawMessage](t, attestDecision(t, root, now, "issue:opening", "regenerate", "The producer requests a new performance"))
+	requireStaleDecisionChange(t, applyAt(t, root, now.Add(time.Second), change.ID, "Try the decision made before the remedy"), "issue:opening")
+}
+
+func Test_CUE_518_ApprovalAuthorityFollowsPolicyWhileAgentNotesAndReviseRemainAvailable(t *testing.T) {
+	for _, mode := range []string{"delegated", "autonomous", "consultative"} {
+		t.Run(mode, func(t *testing.T) {
+			root := policyRecordingProject(t)
+			if mode != "delegated" {
+				setEditorialPolicy(t, root, mode)
+			}
+			for _, target := range []string{decisionVoice, decisionScript, decisionTake, decisionScene} {
+				code := stageDecision(target, "approve", "Agent approves "+target)
+				if mode == "consultative" {
+					scriptFailure(t, runRecordingScript(t, root, "", code), "")
+					successJSON[json.RawMessage](t, attestDecision(t, root, previewTime, target, "approve", "Producer approves "+target))
+				} else {
+					commitIntake(t, root, code, "Save the agent's approval")
+				}
+				requireApprovalState(t, root, target, "approved")
+			}
+			commitIntake(t, root, stageDecision(decisionTake, "note", "Agent compares alternate readings")+"\n"+
+				stageDecision(decisionVoice, "revise", "Agent suggests a new voice direction"), "Save the agent's note and request")
+			ledger := decisionLedger(t, root, previewTime)
+			for _, reason := range []string{"Agent compares alternate readings", "Agent suggests a new voice direction"} {
+				if !containsExactValue(ledger, reason) {
+					t.Errorf("policy %s should allow %q in the ledger, got %s", mode, reason, ledger)
+				}
+			}
+		})
+	}
+}
+
+func Test_CUE_518_ConsultativePolicyPreservesEarlierAgentDecisionsWithoutCountingApprovals(t *testing.T) {
+	root := policyRecordingProject(t)
+	approveDecisionTargets(t, root, decisionVoice, decisionScript, decisionTake)
+	approveDecisionTargets(t, root, decisionScene)
+	setEditorialPolicy(t, root, "consultative")
+	for _, target := range []string{decisionVoice, decisionScript, decisionTake, decisionScene} {
+		ledger := evalAt[[]struct{ Target, State, Status string }](t, root, previewTime, approvalsExpr)
+		for _, approval := range ledger {
+			if approval.Target == target && (approval.State == "approved" || approval.Status == "approved") {
+				t.Errorf("earlier agent approval for %s counted under consultative policy: %+v", target, approval)
+			}
+		}
+		if got := decisionLedger(t, root, previewTime); !containsExactValue(got, "Approve "+target) {
+			t.Errorf("policy transition lost the agent's decision about %s: %s", target, got)
+		}
+	}
+}
+
+func Test_CUE_518_DeliveryDecisionsAlwaysBelongToTheProducer(t *testing.T) {
+	root := policyRecordingProject(t)
+	requireScriptHelp(t, root, "project.publish", "deliver")
+	approveDecisionTargets(t, root, decisionVoice, decisionScript, decisionTake)
+	approveDecisionTargets(t, root, decisionScene)
+	successJSON[json.RawMessage](t, callScript(t, root, "", previewTime, "", "render", "program"))
+	commitIntake(t, root, `project.publish(project.renders[0])`, "Publish the rendered delivery")
+	deliveries := evalAt[[]struct{ Ref string }](t, root, previewTime, "project.deliveries")
+	if len(deliveries) != 1 || !strings.HasPrefix(deliveries[0].Ref, "delivery:") {
+		t.Fatalf("expected one published delivery, got %+v", deliveries)
+	}
+	target := deliveries[0].Ref
+	for _, mode := range []string{"delegated", "autonomous", "consultative"} {
+		setEditorialPolicy(t, root, mode)
+		for _, verdict := range []string{"approve", "note", "revise"} {
+			scriptFailure(t, runRecordingScript(t, root, "", stageDecision(target, verdict, "Try to decide about a delivery")), "")
+		}
+	}
+	successJSON[json.RawMessage](t, attestDecision(t, root, previewTime, target, "approve", "The producer accepts the final delivery"))
+}
+
+func concurrentEditorialCommands(t *testing.T, root string, now time.Time, leftArgs, rightArgs []string) (commandResult, commandResult) {
+	t.Helper()
+	readEnd, writeEnd, err := os.Pipe()
+	requireOK(t, err)
+	defer readEnd.Close()
+	defer writeEnd.Close()
+	left := newScriptProcess(t, root, now, leftArgs...)
+	right := newScriptProcess(t, root, now, rightArgs...)
+	left.command.Stdin, right.command.Stdin = readEnd, readEnd
+	requireOK(t, left.command.Start())
+	requireOK(t, right.command.Start())
+	requireOK(t, writeEnd.Close())
+	return left.result(t), right.result(t)
+}
+
+func Test_CUE_515_RetakeRemedyGivesNoAuthorityToReplaceTheScriptOrSelectAnUnrelatedTake(t *testing.T) {
+	root := policyRecordingProject(t)
+	requireScriptHelp(t, root, "scene.add_issue", "issues")
+	alternate, _ := recordingWAV(t, t.TempDir(), "unrelated.wav", 2, 48*150, 2100)
+	commitRecording(t, root, "07", "performance", "unrelated", alternate)
+	setEditorialPolicy(t, root, "consultative")
+	commitIntake(t, root, editScene+`scene.add_issue(id="opening", audio=project.take("keeper").audio, start_ms=10, end_ms=40, expected="A softer opening", observed="A sharp opening")`, "Record the defect in the selected reading")
+	successJSON[json.RawMessage](t, attestDecision(t, root, previewTime, "issue:opening", "regenerate", "The producer requests a retake of this reading"))
+	for _, code := range []string{
+		decisionLineEdit,
+		editScene + `scene.select_take("performance", project.take("unrelated"))`,
+	} {
+		change := saveRecordingScript(t, root, "", code)
+		requireProducerChoice(t, change)
+		scriptFailure(t, applyAt(t, root, previewTime.Add(time.Second), change.ID, "Try to use the specific retake decision for another input"), "RUN_AUTHORITY_REQUIRED")
+	}
+}
