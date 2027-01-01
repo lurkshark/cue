@@ -1,6 +1,7 @@
 ---
+audit_rounds: 1
 module: cue
-phase: audit
+phase: evals
 run: 20270101T142211-9de14552629ff04b069af102
 ---
 
@@ -56,4 +57,15 @@ The existing CUE-018, CUE-383, CUE-399, CUE-402 and CUE-404 help evals passed in
 ## Provenance
 
 - evals 2027-01-01T14:36:57.643540214Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1080 failing=20 passing=1060
+- audit 2027-01-01T14:37:47.342353608Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+- CUE-644: "It shows one visual action turned into sound." — The eval requires a story and a scripted effect but never asserts that the effect conveys a visual action from the story.
+- CUE-645: "with one correct and one corrected example." — Two distinct runnable scripts and a correction word anywhere in the guidance suffice. No assertion connects a corrected script to a specific violation of the strategy’s rules.
+- CUE-645: "Help text never reaches a model." — The eval compares requests before and after opening help. It never asserts that either request excludes help text, so the same guidance could appear in both.
+- CUE-647: "An example that needs one of these says so next to it, and runs as printed once it is there." — No assertion checks for a prerequisite notice beside such an example or verifies that the printed command succeeds with the stated prerequisite supplied.
+- CUE-648: "changes a scene's level" — The eval checks for any difference in scene PCM. It never asserts a change in gain or measured level, so a timing edit that preserves level could pass.
+- CUE-649: "that a check, a render or an export isn't listening" — The eval requires a listening disclaimer for only one of the three operations. The other two need only appear somewhere on the page.
+- CUE-650: "who chooses a remedy" — The eval checks that choosing and a remedy are mentioned together but never asserts that the guidance identifies who chooses.
+- CUE-650: "who accepted the result." — The eval accepts a mention of accepting a result without requiring the guidance to identify who accepted it or how to find that person.
