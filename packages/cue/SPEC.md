@@ -725,6 +725,18 @@ A job whose paid recording is damaged or missing MUST be `blocked` and name the 
 ### CUE-610
 While an issue's `regenerate` choice is open, a part that records that performance again MUST be sent only if the grant was given under that choice, the request differs from the earlier recording's, and no other retake for that choice is open or delivered. Under the delegated and consultative policies the choice MUST be the producer's. A choice that changed after the grant stops only that part.
 
+### CUE-611
+If a complete recording arrives and the catalog can't be written, its exact bytes and IDs MUST be kept with the part across restarts. `cue submit` fails and names the part. The next `cue sync` records it without a request or another hold.
+
+### CUE-612
+A kept recording whose bytes or IDs differ from what arrived MUST be refused and reported, with the hold unchanged. It can't be played or selected before it is recovered.
+
+### CUE-613
+If the work stopped between storing the audio and recording it, `cue sync` MUST check the request, the bytes and the IDs and then record the part. Repeating it changes nothing.
+
+### CUE-614
+A complete recording without a generation ID MUST be recovered as playable, with its charge unsettled. An ID is never invented.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -1084,3 +1096,5 @@ While an issue's `regenerate` choice is open, a part that records that performan
 - reuse-and-auditions: Suggest a pronunciation check for a term only when at least two voices speak it across active scenes.
 
 - reuse-and-auditions: An audition for a role belongs to the voice. Never store it as a hidden scene, because scenes count toward the forecast, readiness and the program.
+
+- recover-recordings: A recorded order part's summary exposes the provider's exact `generation_id` when one was supplied. A response with no generation ID has no value for that field.

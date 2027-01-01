@@ -46,6 +46,9 @@ func RunWithRates(args []string, in io.Reader, out, errOut io.Writer, getenv fun
 		case submitCommandResult:
 			report.Error = problem
 			result = report
+		case syncCommandResult:
+			report.Error = problem
+			result = report
 		default:
 			result = struct {
 				Error *diagnostic `json:"error"`
@@ -97,6 +100,8 @@ func dispatch(args []string, in io.Reader, errOut io.Writer, getenv func(string)
 		return grantCommand(root, args[1:], now)
 	case "submit":
 		return submitCommand(root, args[1:], errOut, getenv, now, transport)
+	case "sync":
+		return syncCommand(root, args[1:])
 	case "apply":
 		return apply(root, args[1:], getenv, now)
 	case "export":

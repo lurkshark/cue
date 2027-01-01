@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20270101T114632-827d4e87eb5ef42bb4296a7c
 ---
 
@@ -41,10 +41,15 @@ The targeted Cue eval run built with CGO disabled and provider keys unset. CUE-6
 A temporary baseline fixture check exercised recovery through the existing `submit` route. It confirmed the catalog faults, the killed-child checkpoint, the original bytes, playback, replay and the 1,000- and 3,000-micro hold totals. The due CUE-599 recovery case passed with its existing lock fixture when exercised with its availability gate bypassed in that check. The lock case took about 41 seconds.
 
 The recovery evals use injected HTTP transports, synthetic audio and independent Cue processes. The implementation can use the existing delivery and order code under `packages/cue/internal/project` and command routing under `packages/cue/internal/command`.
+
+`cue sync` discovers incomplete order parts with a kept response or a committed receipt and uses the existing delivery verification before publishing each take. `cue submit` handles its existing attempts before starting new ones. Recorded part summaries expose the retained generation ID when supplied.
+
+Two focused offline Cue eval runs passed 71 top-level cases with CGO disabled and provider keys unset. They covered CUE-611 through CUE-614, the CUE-599 catalog-lock and duplicate-request regressions, command help and the earlier summary and order contracts. Six cases remained skipped at the existing charge-settlement and fal queue gates.
 ## Provenance
 
 - evals 2027-01-01T11:58:36.473847851Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=963 failing=11 passing=944
 - audit 2027-01-01T11:59:15.146003262Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T12:09:08.562567557Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=964 failing=0 passing=957
 
 ## Audit
 

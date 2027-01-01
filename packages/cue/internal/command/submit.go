@@ -69,7 +69,7 @@ func submitCommand(root string, args []string, stderr io.Writer, getenv func(str
 		result.Parts[done.index] = done.part
 		active--
 	}
-	for i, part := range order.Parts {
+	process := func(i int, part project.OrderPart) {
 		if active == submitConcurrency {
 			collect()
 		}
@@ -97,6 +97,17 @@ func submitCommand(root string, args []string, stderr io.Writer, getenv func(str
 			}()
 		default:
 			result.Parts[i] = finishSubmitPart(submission.Part, nil)
+		}
+	}
+	// Recover this order's arrivals before taking any holds or sending requests.
+	for i, part := range order.Parts {
+		if part.HasSubmission() {
+			process(i, part)
+		}
+	}
+	for i, part := range order.Parts {
+		if !part.HasSubmission() {
+			process(i, part)
 		}
 	}
 	for active != 0 {
@@ -187,7 +198,7 @@ func finishSubmitPart(part project.OrderPart, err error) submitPartResult {
 	case errors.Is(err, project.ErrSubmissionRoute):
 		result.Error = problem("SUBMISSION_ROUTE_UNAVAILABLE", "This provider route is unavailable for cue submit.", "Use an OpenRouter order.")
 	case errors.Is(err, project.ErrSubmissionRecovery):
-		result.Error = problem("RECORDING_RECOVERY_REQUIRED", err.Error(), "Restore the retained recording and retry cue submit.")
+		result.Error = recoveryDiagnostic(err)
 	default:
 		result.Error = scriptDiagnostic(err)
 	}
