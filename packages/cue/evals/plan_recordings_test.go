@@ -351,6 +351,14 @@ retired.say(voice, "Never played.", id="opening")
 	complete := evalAt[recordingPlan](t, root, previewTime, planAll)
 	requirePlanActions(t, complete, want)
 	requirePlanFlag(t, "purchase completeness with kept and import", complete.Incomplete, false)
+	const bellPrice = int64(400 * 2500 / 1000)
+	const keptDialogue = int64(len("[Quiet and deliberate]\n\nThe lantern is moving.") * 10)
+	const newDialogue = int64(len("[Quiet and deliberate]\n\nA different line.") * 10)
+	requirePlanAmount(t, "full forecast including both bells", complete.Forecast, keptDialogue+newDialogue+2*bellPrice)
+	requirePlanFlag(t, "forecast completeness with kept and import", complete.ForecastIncomplete, false)
+	requirePlanAmount(t, "full purchase subtotal", complete.PurchaseEstimate, newDialogue+bellPrice)
+	requirePlanAmount(t, "full purchase total", complete.Total, newDialogue+bellPrice)
+	requirePlanAmount(t, "full purchase reserve", complete.PurchaseReserve, newDialogue+bellPrice*3/2)
 	soundOnly := evalAt[recordingPlan](t, root, previewTime, `production.plan(scenes=[project.scene("07")])`)
 	requirePlanActions(t, soundOnly, map[string]map[string]string{"scene:07": want["scene:07"]})
 	requirePlanAmount(t, "single scene purchase price", soundOnly.PurchaseEstimate, 1000)
@@ -535,11 +543,15 @@ report(production.plan(scenes=[project.scene("07")]))`)
 	return onlyChange(t, staged), impact, digests, plan
 }
 
-func assertPlanningRequestChange(t *testing.T, impact planningImpact, changed, reusable string, before, after map[string]string) {
+func assertPlanningRequestChange(t *testing.T, impact planningImpact, changed string, before, after map[string]string, reusable ...string) {
 	t.Helper()
-	if before[changed] == "" || after[changed] == "" || before[changed] == after[changed] ||
-		before[reusable] == "" || before[reusable] != after[reusable] {
-		t.Errorf("staged request digests = %v, want only %s to differ from %v", after, changed, before)
+	if before[changed] == "" || after[changed] == "" || before[changed] == after[changed] {
+		t.Errorf("staged request %s must change digest: %q -> %q", changed, before[changed], after[changed])
+	}
+	for _, job := range reusable {
+		if before[job] == "" || before[job] != after[job] {
+			t.Errorf("reusable request %s must keep its digest: %q -> %q", job, before[job], after[job])
+		}
 	}
 	if len(impact.Recordings) != 1 {
 		t.Errorf("expected one changed request, got %+v", impact.Recordings)
@@ -550,10 +562,18 @@ func assertPlanningRequestChange(t *testing.T, impact planningImpact, changed, r
 			t.Errorf("impact recorded the wrong request change: %+v", job)
 		}
 	}
-	if !slices.ContainsFunc(impact.ReusableRequests, func(job planningImpactJob) bool {
-		return job.Scene == "scene:07" && job.Job == reusable
-	}) {
-		t.Errorf("impact omitted reusable job %s: %+v", reusable, impact.ReusableRequests)
+	got := make([]string, 0, len(impact.ReusableRequests))
+	for _, job := range impact.ReusableRequests {
+		got = append(got, job.Scene+"/"+job.Job)
+	}
+	want := make([]string, 0, len(reusable))
+	for _, job := range reusable {
+		want = append(want, "scene:07/"+job)
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("reusable requests = %q, want %q", got, want)
 	}
 }
 
@@ -571,7 +591,7 @@ scene.effect("bell", description="One distant strike", id="signal", duration_ms=
 	approveDecisionTargets(t, root, decisionScene)
 	before := planningRequestDigests(t, root)
 	change, impact, after, _ := reportPlanningChange(t, root, decisionLineEdit)
-	assertPlanningRequestChange(t, impact, "performance", "signal", before, after)
+	assertPlanningRequestChange(t, impact, "performance", before, after, "signal")
 	stale := slices.Clone(impact.StaleDecisions)
 	slices.Sort(stale)
 	want := []string{decisionScene, decisionScript, decisionTake}
@@ -617,10 +637,7 @@ scene.ambience("room", description="Soft room tone", id="bed", duration_ms=800)
 	switchEffects := "definition = " + layeredDefinition + "\n" + `definition["sfx"] = definition["ambience"]` + "\n" +
 		addStrategy("route-check@2", "definition") + "\n" + strategySelection("route-check@2")
 	newRoute, impact, after, stagedPlan := reportPlanningChange(t, root, switchEffects)
-	assertPlanningRequestChange(t, impact, "signal", "performance", before, after)
-	if before["bed"] == "" || before["bed"] != after["bed"] {
-		t.Errorf("ambience route changed with the effect route: %v -> %v", before, after)
-	}
+	assertPlanningRequestChange(t, impact, "signal", before, after, "performance", "bed")
 	stagedSignal := stagedPlan.scene(t, "scene:07").job(t, "signal")
 	if stagedSignal.Digest != after["signal"] {
 		t.Errorf("staged plan should contain the staged request digest %s, got %+v", after["signal"], stagedSignal)

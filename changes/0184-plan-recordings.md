@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20270101T090635-2b1e729b8055f404a439c1d7
 ---
 
@@ -72,10 +72,13 @@ The targeted CGO-disabled run on the baseline built successfully and recorded fa
 `Test_CUE_573_ExportAgreesWithAnOfflineOrder` uses the existing help guards for `orders-and-grants` and `submit-orders`. Its active companion checks the exported prompt, model, supplier and exact reference bytes with a transport that fails on any provider call. The reference setter already accepts only complete 2–30 second audio and prepares stereo PCM16 WAV, so ordinary public setup cannot install an oversized or out-of-range permitted clip. PRV-003 exercises those fal body limits at the public providers boundary. The submit-orders implementation must run that validation before making a hold or sending the request.
 
 Implementation can add the script operations and their help in `packages/cue/internal/scripthost`, implement request-digest export in `packages/cue/internal/project` behind the existing export command, and use that project package for the working-copy planner, length calculation, and impact diff. These are disposable paths, so the evals need no frozen interface stub.
+
+The audit correction checks exact reusable request membership for the staged line edit and strategy switch. The full two-scene plan now checks a forecast of 2,870 micros, a purchase subtotal and total of 1,410 micros, and a reserve of 1,910 micros. The offline requests compiler confirmed the fixture's dialogue estimates of 460 and 410 micros, the matching bell request digests at 1,000 micros per scene, and the absence of a music request. The targeted CGO-disabled run built and failed at the missing `production` namespace for every ID from CUE-573 through CUE-581. The future order parity case retained its existing prerequisite skip.
 ## Provenance
 
 - evals 2027-01-01T09:17:40.251224581Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=838 failing=14 passing=818
 - audit 2027-01-01T09:18:32.012107641Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- evals 2027-01-01T09:23:33.12645317Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=838 failing=14 passing=818
 
 ## Audit
 
