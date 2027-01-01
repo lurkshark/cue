@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20270101T094938-5a9a666b94603a7ad15071a6
 ---
 
@@ -85,4 +85,8 @@ The audit found that all supported routes have built-in historical prices and th
 ## Provenance
 
 - evals 2027-01-01T09:56:07.235087584Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=866 failing=17 passing=836
+- audit 2027-01-01T09:56:36.592336047Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-582, CUE-583, CUE-584, CUE-585, CUE-586, CUE-587, CUE-588, CUE-589, CUE-590
