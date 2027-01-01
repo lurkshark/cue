@@ -2,7 +2,7 @@
 fixes:
     - CUE-520
 module: cue
-phase: impl
+phase: applied
 run: 20270101T215207-9a02bf96608d8c1410860c9b
 ---
 
@@ -35,10 +35,16 @@ The CUE-520 evals ran against the current implementation with `CGO_ENABLED=0` an
 `fireweed verify pin-producer-guidance` passed the evals phase and accepted the fail-first evidence.
 
 The implementation can update approval and issue guidance in `packages/cue/internal/project/work_guidance.go` and `packages/cue/internal/project/script_issues.go`. The script result in `packages/cue/internal/scripthost/issues.go` and the status reader in `packages/cue/internal/project/work_status.go` also use issue guidance. These files are in implementation-writable locations.
+
+Producer approval and remedy commands use the revision from the inspection that produced the guidance. Saved-change choices continue to use the preview's base revision.
+
+`fireweed verify --quick` passed the implementation evals with `CGO_ENABLED=0` and provider keys unset. The evals confirmed that the printed commands reject conflicting work without adding history and allow the reviewed decision after unrelated edits.
+
 ## Provenance
 
 - evals 2027-01-01T22:00:29.581310913Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1124 failing=6 passing=1118
 - audit 2027-01-01T22:00:58.045460584Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T22:05:49.33834808Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1124 failing=0 passing=1124
 
 ## Audit
 

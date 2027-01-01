@@ -149,14 +149,14 @@ func (r *ChangeRun) WorkGuidance(s WorkStatus) (WorkStep, int, []WorkStrategyCho
 			steps = append(steps, workStep("Render "+target+".",
 				"The production has no current playable render for this target.", "agent", "render", "render", target))
 		}
-		steps = append(steps, s.approvalSteps()...)
+		steps = append(steps, r.approvalSteps(s)...)
 		if s.scope.kind == "" && s.currentRender != "" && s.currentDelivery == "" && s.Approvals.Pending == 0 && len(s.issueDetails) == 0 {
 			expr := fmt.Sprintf("report(project.publish([r for r in project.renders if r.ref == %q][0]))", s.currentRender)
 			steps = append(steps, scriptStep("Publish the current program render.", "The retained program is ready to publish.", "agent", "project.publish", expr))
 		}
 	}
 	if s.scope.kind == "voice" {
-		steps = append(steps, s.approvalSteps()...)
+		steps = append(steps, r.approvalSteps(s)...)
 	}
 	if len(steps) == 0 {
 		return s.finishedWorkStep(), 0, nil, nil
@@ -293,7 +293,7 @@ func flaggedWorkStep(item WorkItem) WorkStep {
 		"Its timing needs a new anchor or confirmation against the current audio.", item.Kind, expr+".summary()")
 }
 
-func (s WorkStatus) approvalSteps() []WorkStep {
+func (r *ChangeRun) approvalSteps(s WorkStatus) []WorkStep {
 	var steps []WorkStep
 	seen := make(map[string]bool)
 	for _, ref := range s.Approvals.Blocking {
@@ -330,7 +330,7 @@ func (s WorkStatus) approvalSteps() []WorkStep {
 			steps = append(steps, inspectWork(task, "The current inputs still block approval.", "project.status", `project.status()["approvals"]`))
 		} else if actor == "producer" {
 			step := workStep(task, "The producer can report an approval after reviewing the current material.", actor,
-				"attest decision", "attest", "decision", picked.Target, "approve", "--reason", "<reason>")
+				"attest decision", "attest", "decision", picked.Target, "approve", "--reason", "<reason>", "--revision", r.base.Revision)
 			steps = append(steps, withFill(step, "reason"))
 		} else {
 			code := fmt.Sprintf("project.decide(%q, \"approve\", reason=args[\"reason\"])", picked.Target)
@@ -360,7 +360,7 @@ func (s WorkStatus) finishedWorkStep() WorkStep {
 
 func (r *ChangeRun) issueWorkStep(issue Issue, policy string) (WorkStep, error) {
 	expr := "project.issue(" + scriptQuote(issue.ID) + ")"
-	guidance := issue.Guidance(policy)
+	guidance := r.issueGuidance(issue, policy)
 	if r.base.project.verifyIssueEvidence(r.base.tx, issue.Scene, issue.issueInput) != nil {
 		return inspectWork("Restore the exact audio for issue "+issue.ID+" or file a new report.",
 			"The pinned listening evidence is unavailable.", "project.issue", expr), nil

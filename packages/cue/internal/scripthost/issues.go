@@ -24,11 +24,11 @@ func (v issueView) result() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	policy, err := v.run.IssuePolicy()
+	guidance, err := v.run.IssueGuidance(issue)
 	if err != nil {
 		return nil, err
 	}
-	return jsonScriptValue(issue.Guidance(policy))
+	return jsonScriptValue(guidance)
 }
 
 func issueObject(run *project.ChangeRun, issue project.Issue, base bool) *script.Object {

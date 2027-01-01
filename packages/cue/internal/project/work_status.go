@@ -523,7 +523,7 @@ func (r *ChangeRun) readWorkEditorial(out *WorkStatus, base bool, options mix.Re
 	}
 	for _, state := range []string{"verify", "open", "chosen"} {
 		for _, issue := range out.issueDetails {
-			guidance := issue.Guidance(out.Policy.Policy)
+			guidance := r.issueGuidance(issue, out.Policy.Policy)
 			if guidance.State != state {
 				continue
 			}
