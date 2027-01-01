@@ -227,8 +227,9 @@ func (c *catalogTx) recordingState() (Strategy, map[string]map[string]string, er
 
 type RecordingVerification struct {
 	Identity
-	Scene string         `json:"scene"`
-	Jobs  []RecordingJob `json:"jobs"`
+	Scene string            `json:"scene"`
+	Jobs  []RecordingJob    `json:"jobs"`
+	Edit  *PerformanceCheck `json:"edit,omitempty"`
 }
 
 func (p *Project) VerifySelectedRecordings(id string) (RecordingVerification, error) {
@@ -291,5 +292,11 @@ func (p *Project) VerifySelectedRecordings(id string) (RecordingVerification, er
 		}
 		report.Jobs = append(report.Jobs, entry)
 	}
-	return report, nil
+	for _, job := range report.Jobs {
+		if job.Job == performanceJob && job.Status != RecordingUsable {
+			return report, nil
+		}
+	}
+	report.Edit, err = p.checkPerformance(tx, id)
+	return report, err
 }

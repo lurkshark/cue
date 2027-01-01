@@ -42,6 +42,14 @@ func (r *ChangeRun) authoringImpact() (ImpactSummary, error) {
 	if err != nil {
 		return summary, err
 	}
+	summary.UnusedEdits, err = r.unusedEdits(summary.TakeSelections)
+	if err != nil {
+		return summary, err
+	}
+	for id := range w.edits.scriptEdits {
+		fields["edit"] = true
+		affected[ScenePrefix+id] = true
+	}
 	for _, selection := range summary.TakeSelections {
 		affected[selection.Scene] = true
 		fields["take_selections"] = true

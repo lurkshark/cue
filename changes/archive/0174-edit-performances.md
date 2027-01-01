@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20270101T031038-4a4b5dccd819995ab11fba4d
 ---
 
@@ -78,6 +78,7 @@ The public Go facade already accepts argv. The implementation can extend command
 
 - evals 2027-01-01T03:19:27.511883672Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=517 failing=19 passing=481
 - audit 2027-01-01T03:19:54.008715651Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T03:34:39.554380326Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=518 failing=0 passing=503
 
 ## Audit
 

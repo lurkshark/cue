@@ -165,7 +165,7 @@ func (h *host) reviewGap(call *script.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if take.Ref != "" && gap.Effect.StartMS == nil && gap.Effect.PlannedStartMS != nil {
+	if take.Ref != "" && !gap.Edited && gap.Effect.StartMS == nil && gap.Effect.PlannedStartMS != nil {
 		defer h.pauseAudioClock(call)()
 		if err := h.estimateAttack(call, take, base, &gap.Effect); err != nil {
 			return nil, err
@@ -334,10 +334,18 @@ func (h *host) playablePassages(call *script.Call, passages []project.ScriptPass
 		if passage.TranscriptRange == nil {
 			continue
 		}
-		source, ok := sources[passage.Take.Ref]
+		key := passage.Take.Ref
+		if passage.Edited {
+			key = passage.Scene
+		}
+		source, ok := sources[key]
 		if !ok {
-			source.audio, source.err = h.changeRun.TakeAudio(passage.Take, base)
-			sources[passage.Take.Ref] = source
+			if passage.Edited {
+				source.audio, source.err = h.changeRun.SceneEditAudio(strings.TrimPrefix(passage.Scene, project.ScenePrefix), "", base)
+			} else {
+				source.audio, source.err = h.changeRun.TakeAudio(passage.Take, base)
+			}
+			sources[key] = source
 		}
 		fields["take"] = passage.Take.Ref
 		if errors.Is(source.err, project.ErrStaleAudio) {
@@ -347,12 +355,36 @@ func (h *host) playablePassages(call *script.Call, passages []project.ScriptPass
 		if source.err != nil {
 			return nil, source.err
 		}
-		start, end := passage.StartMS*framesPerMS, min(source.audio.Value.Frames(), passage.EndMS*framesPerMS)
-		clip, err := passageClip(source.audio, start, end)
+		clip, err := editedPassageClip(source.audio, passage)
 		if err != nil {
 			return nil, err
 		}
 		fields["audio"], fields["stage"] = clip, source.audio.Playback.Stage
 	}
 	return items, nil
+}
+
+func editedPassageClip(audio project.ScriptAudio, passage project.ScriptPassage) (any, error) {
+	parts := passage.EditedFrames
+	if len(parts) == 0 {
+		return passageClip(audio, passage.StartMS*framesPerMS, min(audio.Value.Frames(), passage.EndMS*framesPerMS))
+	}
+	if len(parts) == 1 {
+		return passageClip(audio, parts[0].StartFrame, parts[0].EndFrame)
+	}
+	clips := make([]project.ScriptAudio, 0, len(parts))
+	labels := make([]string, 0, len(parts))
+	for i, part := range parts {
+		value, err := audio.Value.Clip(part.StartFrame, part.EndFrame)
+		if err != nil {
+			return nil, err
+		}
+		clips = append(clips, audio.ClipForPlayback(value, part.StartFrame, part.EndFrame))
+		labels = append(labels, fmt.Sprintf("Part %d", i+1))
+	}
+	reel, err := project.MakePlaybackReel(clips, labels, nil)
+	if err != nil {
+		return nil, err
+	}
+	return audioObject(reel), nil
 }

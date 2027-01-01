@@ -61,7 +61,7 @@ func (p *Project) AttestListening(ctx context.Context, store PlaybackStore, ref,
 		var snapshot []byte
 		_, h, snapshot, err = p.loadPlayback(store, ref)
 		if err == nil {
-			err = p.verifyPlaybackBytes(h, snapshot)
+			err = p.verifyPlaybackBytes(ctx, h, snapshot)
 		}
 	}
 	if err != nil {
@@ -129,12 +129,25 @@ func (c *catalogTx) addListeningRange(report string, source PlaybackSource, span
 	return err
 }
 
-func (p *Project) verifyPlaybackBytes(h playbackHandle, snapshot []byte) error {
+func (p *Project) verifyPlaybackBytes(ctx context.Context, h playbackHandle, snapshot []byte) error {
 	if h.Snapshot != "" {
 		if h.Snapshot == snapshotName(snapshot) {
 			return nil
 		}
 		return ErrPlaybackUnavailable
+	}
+	if h.Stage == EditReviewStage && h.Source.Revision != "" {
+		record, err := p.playbackEditRecord(h)
+		if err != nil {
+			return err
+		}
+		var assets []audioAsset
+		for _, node := range record.Recipe {
+			if node.Asset != nil {
+				assets = append(assets, *node.Asset)
+			}
+		}
+		return verifyAudioAssets(ctx, p, assets, make(map[string]bool))
 	}
 	if h.Storage != "" {
 		if err := p.verifyMedia(h.Storage, h.Source.Digest); err != nil {
@@ -281,7 +294,7 @@ func (r *ChangeRun) ListeningCoverage(scene string, base bool) ([]ListeningCover
 			})
 			for _, source := range sources {
 				key := recordingKey{source.Ref, source.Stage, source.Digest}
-				if source.Ref == "" || source.Stage == RawReviewStage || source.Stage == SoundStage || seen[key] || (scene != "" && ScenePrefix+scene != source.Scene) {
+				if source.Ref == "" || source.Stage == RawReviewStage || source.Stage == SoundStage || source.Stage == EditReviewStage || seen[key] || (scene != "" && ScenePrefix+scene != source.Scene) {
 					continue
 				}
 				seen[key] = true
@@ -293,7 +306,7 @@ func (r *ChangeRun) ListeningCoverage(scene string, base bool) ([]ListeningCover
 			}
 		}
 	}
-	return coverage, nil
+	return r.appendEditCoverage(coverage, scene, base, hasReports)
 }
 
 func (c *catalogTx) listeningCoverage(source PlaybackSource, hasReports bool) (ListeningCoverage, error) {

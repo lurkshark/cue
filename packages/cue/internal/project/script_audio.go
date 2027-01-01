@@ -34,6 +34,7 @@ type AudioWork struct {
 
 type ScriptAudio struct {
 	Value          mix.Value
+	Recipe         *AudioRecipe
 	Facts          mix.Facts
 	Source         *mix.Source
 	Origin         AudioOrigin
@@ -123,7 +124,7 @@ func (r *ChangeRun) storedAudio(asset audioAsset, origin AudioOrigin, base bool)
 	if stage == "" {
 		r.observeAudio(asset)
 	}
-	return ScriptAudio{Value: value, Facts: facts, Source: &source, Origin: origin}, nil
+	return ScriptAudio{Value: value, Recipe: recipeForSource(asset, facts, value), Facts: facts, Source: &source, Origin: origin}, nil
 }
 
 func (r *ChangeRun) observeAudio(asset audioAsset) {

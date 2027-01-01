@@ -29,7 +29,8 @@ var helpCommands = []struct {
 	{"apply", "cue apply CHANGE --reason TEXT", "Commit a saved change from a preview and return its receipt."},
 	{"listen", listenUsage, "Fetch one WAV page with an audio ID, exact range and source. In a run, use listen(audio, label=TEXT) to return an excerpt."},
 	{"attest", attestUsage, "Record or withdraw the agent’s report of hearing an exact audio range."},
-	{"check", "cue check scene:ID", "Verify selected recordings and report any scripted final pause in an integrated scene."},
+	{"check", "cue check scene:ID", "Verify selected recordings and measure the performance edit, including loud cuts and overloads."},
+	{"render", "cue render scene:ID", "Keep the finished scene as a retained WAV and return its reference, duration, digest and peak."},
 	{"help", "cue help [NAME | WORDS]", "Describe a command, workflow topic, namespace or script operation, or search the available help."},
 	{"--version", "cue --version", "Show version and build information for this executable."},
 }

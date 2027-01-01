@@ -338,6 +338,33 @@ Uses without a known position MUST be returned next to the playable ones and mar
 ### CUE-481
 Playing or measuring in a script MUST count only the audio decoded for that range. A ten-second clip near the end of an hour of audio works within the default limits. When the budget runs out, `LIMIT_EXCEEDED` names `cue check` or `cue render` if either can do the work. The total length of the clips that a script returns is limited too.
 
+### CUE-482
+`scene.set_edit` MUST accept audio that is made from the scene's own selected take, sounds in the project and silence. Reads later in the script see its new length and impact. A value that was taken from `scene.edit.audio` before doesn't change.
+
+### CUE-483
+Applying an edit MUST store how it was made, keep the take unchanged and give a new process the same samples. If the take's file is missing or changed, the change can't be applied.
+
+### CUE-484
+Audio of an earlier edit MUST stay playable and unchanged after newer edits, also when a comparison, an issue or a decision refers to it.
+
+### CUE-485
+Setting an earlier edit again MUST make a new edit with the same audio, and leave the history as it was. `scene.edit.history()` gives each edit's revision, reason and whether it is current.
+
+### CUE-486
+An edit's audio MUST map each range to the source ranges it came from, including both sides of a crossfade, and mark inserted silence.
+
+### CUE-487
+`cue check scene:ID` MUST report an edit's length, peak, loud cuts and overloads, and exit nonzero when it overloads.
+
+### CUE-488
+Listening coverage of an edited scene MUST carry over to a later edit exactly where the audio is unchanged, including where it moved. New joins and changed audio need another listen.
+
+### CUE-489
+Selecting another take MUST leave an edit that was made from the old one unused, and list it in the impact. The scene then plays the new take until the edit is set again.
+
+### CUE-490
+`cue render scene:ID` MUST store the finished scene as audio and return its ID, length, digest and peak. The same scene gives the same render. A scene without a usable recording, or one that overloads, fails with the reason and stores nothing.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -519,3 +546,19 @@ Playing or measuring in a script MUST count only the audio decoded for that rang
 - find-passages: Voice comparison chooses the longest available line within its preferred timing source, taking the earlier scripted line on a tie. An explicit term range applies to each occurrence in the designated cue.
 
 - find-passages: Point marks can confirm a start for gap review. Comparison playback and final pause confirmation use marks with both a start and a later end.
+
+- edit-performances: When edited audio splits, shortens or repeats a line's source range, keep it as one occurrence and report each surviving part on the edited audio's clock.
+
+- edit-performances: In edited or assembled audio, use a confirmed line's mapped position only if the whole line survives. A partly removed line needs new offsets.
+
+- edit-performances: A staged performance edit lists `edit` in `project.impact().changed_fields` and the scene in `affected_scenes`. When a take selection leaves an edit unused, `unused_edits` lists its `scene` and `revision`.
+
+- edit-performances: `scene.edit.audio.time_map.spans` uses half-open result and source frame ranges. Source spans identify their take or sound in `source`, overlap spans give both contributors, and a `gap` span marks inserted silence.
+
+- edit-performances: An occurrence returned by `review.term` lists its surviving ranges in `parts`, in edited order and with `start_ms` and `end_ms` on the edit's clock.
+
+- edit-performances: `cue check` reports edit `frames`, `duration_ms`, `peak`, `overloads` and `warnings` beside the existing recording-job results. Warnings identify a cut by `cut_frame`. A new crossfade needs listening across its whole overlap, including its endpoints.
+
+- edit-performances: `@builtin/review-joins` returns one labeled excerpt per join in edit order. A scene edit with no joins produces no excerpts.
+
+- edit-performances: `cue render` returns `ref`, `digest`, `frames`, `duration_ms` and `peak`. `cue listen` accepts the returned `render:` reference after later edits and across process restarts.
