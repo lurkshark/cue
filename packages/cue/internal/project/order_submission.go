@@ -70,14 +70,19 @@ func (p *Project) PrepareOrderPart(order Order, part OrderPart, now func() time.
 
 	// Reuse requires no spending authority and works for an expired order as
 	// well. Check immutable receipts for all matching takes before any hold.
-	reuse, err := view.inspectRequestReuse(strings.TrimPrefix(part.Scene, ScenePrefix), "", part.request, make(map[string]string), true, CompileOptions{})
+	scene := strings.TrimPrefix(part.Scene, ScenePrefix)
+	selected, err := tx.scriptTakeSelection(scene, part.Job)
 	if err != nil {
 		return result, err
 	}
-	if reuse.RequestStatus == requestMatched {
-		result.Part.State, result.Part.Take = "reused", reuse.RequestTake
+	state, err := view.recordingAvailability(scene, selected, part.request, make(map[string]string), true, CompileOptions{})
+	if err != nil {
+		return result, err
+	}
+	if state.RequestStatus == requestMatched {
+		result.Part.State, result.Part.Take = "reused", state.RequestTake
 		result.Part.Guidance = "Listen to the verified recording."
-		if part.State == "reused" && part.Take == reuse.RequestTake {
+		if part.State == "reused" && part.Take == state.RequestTake {
 			return result, nil
 		}
 		summary, err := json.Marshal(result.Part)
@@ -89,15 +94,24 @@ func (p *Project) PrepareOrderPart(order Order, part OrderPart, now func() time.
 		}
 		return result, tx.Commit()
 	}
-	if err := view.checkOrderRequestBlocker(part, now().UnixMilli()); err != nil {
+	if err := view.checkOrderRequestBlocker(part, state, now().UnixMilli()); err != nil {
+		if state.pending.Ref != "" {
+			result.Part.State = "pending"
+		}
 		return result, err
 	}
-	if reuse.RequestStatus == requestInvalid || part.State == "reused" {
+	if state.damagedTake.Ref != "" && (part.replaces == "" || part.replaces != state.paid.Ref) {
+		return result, sceneProblem(ErrSubmissionRecovery, part.ID, state.damageReason())
+	}
+	if part.State == "reused" || part.State == "pending" {
 		return result, sceneProblem(ErrSubmissionRecovery, part.ID, "restore the matching recording and its receipt")
 	}
 
 	grant, hold, err := view.checkOrderPurchase(order, part, now().UnixMilli())
 	if err != nil {
+		return result, err
+	}
+	if err := view.checkOrderRetake(part, grant.ID); err != nil {
 		return result, err
 	}
 	if err := checkTransport(part.Provider); err != nil {
@@ -134,7 +148,7 @@ func (p *Project) PrepareOrderPart(order Order, part OrderPart, now func() time.
 	return result, nil
 }
 
-func (v *Inspection) checkOrderRequestBlocker(part OrderPart, now int64) error {
+func (v *Inspection) checkOrderRequestBlocker(part OrderPart, state requestAvailability, now int64) error {
 	tx := v.tx
 	if !tx.hasSpendSubmissions {
 		return nil
@@ -144,6 +158,9 @@ func (v *Inspection) checkOrderRequestBlocker(part OrderPart, now int64) error {
 		return err
 	}
 	for _, attempt := range attempts {
+		if attempt.Take != "" && part.replaces != "" && part.replaces == state.paid.Ref {
+			continue
+		}
 		var partID string
 		err := tx.QueryRow(`SELECT id FROM recording_order_parts WHERE attempt_ref = ?`, attempt.Ref).Scan(&partID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -164,7 +181,11 @@ func (v *Inspection) checkOrderRequestBlocker(part OrderPart, now int64) error {
 			if partID != "" {
 				other = partID
 			}
-			return sceneProblem(ErrOrderRequestBlocked, other, "check its pending request, settlement or retained recording before buying it again")
+			detail := "check its pending request, settlement or retained recording before buying it again"
+			if attempt.Take != "" && state.damagedTake.Ref != "" {
+				detail = state.damageReason()
+			}
+			return sceneProblem(ErrOrderRequestBlocked, other, detail)
 		}
 	}
 	return nil
@@ -231,6 +252,10 @@ func (v *Inspection) reserveOrderPart(order Order, part OrderPart, grant *OrderG
 		summary: RecordingQuoteSummary{Quote: RecordingQuotePrefix + rand.Text(), Job: part.Job, Model: part.Model,
 			Provider: part.Provider, References: part.References, RequestDigest: part.RequestDigest, EstimateMicros: part.EstimateMicros,
 			ReserveMicros: part.ReserveMicros, UnknownRate: part.EstimateMicros == nil, ExpiresAt: &order.ExpiresAt, Action: "record", Applicability: "applicable"}}
+	if sample := part.request.audition; sample != nil {
+		quote.summary.RoleAuditionText = sample.roleText()
+		quote.summary.LineTestSummary = sample.LineTest
+	}
 	sceneRevision, err := quote.submissionSceneRevision(tx)
 	if err != nil {
 		return ProviderSubmission{}, err

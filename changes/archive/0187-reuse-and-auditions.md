@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20270101T112506-b54aff1d7aaa72f11eb0d900
 ---
 
@@ -76,10 +76,17 @@ While an issue's `regenerate` choice is open, a part that records that performan
 - The previous implementation attempt at `811a070` reported a 13,750-micro estimate for the first CUE-605 order and 12,500 micros for the CUE-606 hold order. The earlier Seed pricing uses 500 milliseconds per spoken word plus one second at 2,500 micros per second. CUE-586 requires refusing reserves below the estimate. Both fixtures now assert `INSUFFICIENT_RESERVE` for the previous 10,000-micro grant, then grant the positive estimate returned by the order.
 - The CUE-609 fixture previously tried to reselect the already selected original and expected a saved change. CUE-592 preserves the existing selection when a new take is delivered. After restoring the original bytes, both damage cases now verify the original remained selected, select the replacement and then run the existing reselect and remaining assertions.
 - The same offline fail-first command was rerun against `3266aba` after the fixture corrections. It built and failed on missing behavior for every ID from CUE-600 through CUE-610. The producer-choice case passed and the guarded settlement case skipped as before.
+
+- The implementation saved at `811a070` was restored against the same implementation base. The audited CUE-605 and CUE-606 cases reject the previous reserve and pass with the estimate returned by the order. Both CUE-609 cases pass with the existing selection preserved during replacement, and they verify that the plan finds either intact take when selected after restoration. These cases ran directly against the audited evals.
+- With CGO disabled, provider keys unset, and synthetic provider transports, `go test ./packages/cue/evals -run '^Test_CUE_(545|56[7-9]|57[0-9]|58[0-9]|59[0-9]|60[0-9]|610)_' -count=1 -v` passed 82 top-level cases. Every ID from CUE-591 through CUE-610 had an active passing case. Seven cases skipped at existing gates for settlement, recovery or fal queue behavior. The same offline setup passed all seven cases for CUE-018, CUE-383, CUE-399, CUE-402 and CUE-555.
+- The controller reported one regression, CUE-401, which was reproduced offline. Default request summaries now omit the request digest. A separate opaque ID identifies sample requests, and scripts can still explicitly select `digest` and `prompt`. An offline CLI check confirmed that two distinct auditions have distinct refs and that an audition returns its prompt and digest on explicit selection while omitting both by default.
+- The offline retry passed 96 top-level cases with seven existing skips in `go test ./packages/cue/evals -run '^Test_CUE_(018|383|399|401|402|405|545|555|56[7-9]|57[0-9]|58[0-9]|59[0-9]|60[0-9]|610)_' -count=1 -json`. All five CUE-401 cases passed, and every ID from CUE-600 through CUE-610 had an active passing case.
+
 ## Provenance
 
 - evals 2027-01-01T11:31:42.936818083Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=950 failing=27 passing=915
 - audit 2027-01-01T11:32:11.783779739Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T11:46:23.036424537Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=952 failing=0 passing=944
 
 ## Audit
 

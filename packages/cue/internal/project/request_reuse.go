@@ -1,6 +1,10 @@
 package project
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+)
 
 const (
 	requestMatched    = "matched"
@@ -14,6 +18,7 @@ type RequestReuse struct {
 	RequestDigest string `json:"request_digest,omitempty"`
 	RequestStatus string `json:"request_status,omitempty"`
 	RequestTake   string `json:"request_take,omitempty"`
+	damagedTake   Take
 }
 
 type PlannedRecording struct {
@@ -51,7 +56,7 @@ func (v *Inspection) inspectRequestReuse(sceneID, selected string, request Compi
 	if selected != "" {
 		result.RequestStatus = requestUnassessed
 	}
-	if !v.tx.hasRecordingReceipts {
+	if v.tx == nil || !v.tx.hasRecordingReceipts || (request.RequestDigest == "" && matchesOnly) {
 		return result, nil
 	}
 
@@ -65,7 +70,7 @@ func (v *Inspection) inspectRequestReuse(sceneID, selected string, request Compi
 	FROM candidates c JOIN recording_receipts r ON r.position = c.position
 	JOIN recording_takes t ON t.id = r.take_id
 	ORDER BY (r.request_digest = ?) DESC, (t.id = ?) DESC, r.position`,
-		request.RequestDigest, matchesOnly, sceneID, request.Job, request.RequestDigest, selected)
+		request.RequestDigest, matchesOnly, sceneID, request.Job, request.RequestDigest, strings.TrimPrefix(selected, TakePrefix))
 	if err != nil {
 		return result, err
 	}
@@ -96,6 +101,9 @@ func (v *Inspection) inspectRequestReuse(sceneID, selected string, request Compi
 			return result, nil
 		case matching:
 			invalidMatch = true
+			if result.damagedTake.Ref == "" {
+				result.damagedTake = take
+			}
 		case valid:
 			stale = true
 		default:
@@ -129,5 +137,58 @@ func (p *Project) inspectOriginalOnce(take Take, inspected map[string]string, op
 		return "", err
 	}
 	inspected[key] = status
+	if options.observeAudio != nil && (status == RecordingUsable || status == recordingBadHash) {
+		asset := assetForTake(take)
+		asset.Invalid = status != RecordingUsable
+		options.observeAudio(asset)
+	}
 	return status, nil
+}
+
+type requestAvailability struct {
+	RequestReuse
+	pending SpendAttempt
+	paid    SpendAttempt
+}
+
+func (v *Inspection) recordingAvailability(scene, selected string, request CompiledRequest, integrity map[string]string, matchesOnly bool, options CompileOptions) (requestAvailability, error) {
+	reuse, err := v.inspectRequestReuse(scene, selected, request, integrity, matchesOnly, options)
+	state := requestAvailability{RequestReuse: reuse}
+	if err != nil || reuse.RequestStatus == requestMatched || request.RequestDigest == "" || v.tx == nil || !v.tx.hasSpendSubmissions {
+		return state, err
+	}
+	attempts, err := v.tx.readSpendAttempts(` AND s.provider = ? AND s.request_digest = ?`, []any{request.Via, request.RequestDigest})
+	if err != nil {
+		return state, err
+	}
+	for _, attempt := range slices.Backward(attempts) {
+		if attempt.Take != "" {
+			if state.paid.Ref == "" {
+				state.paid = attempt
+				if state.damagedTake.Ref == "" {
+					take, err := v.tx.requireTake(attempt.Take)
+					if err != nil {
+						return state, err
+					}
+					state.damagedTake = take
+				}
+			}
+			state.RequestStatus = requestInvalid
+			continue
+		}
+		if state.pending.Ref == "" {
+			blocks, err := v.blocksNewSubmission(attempt)
+			if err != nil {
+				return state, err
+			}
+			if blocks {
+				state.pending = attempt
+			}
+		}
+	}
+	return state, nil
+}
+
+func (s requestAvailability) damageReason() string {
+	return "Restore the recording file " + s.damagedTake.originalName() + " and its request receipt."
 }

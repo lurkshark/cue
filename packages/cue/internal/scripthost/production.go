@@ -12,10 +12,11 @@ const productionSceneExample = `production.compile(project.scene("07"))`
 const productionRequired = "Set a recording strategy and replace 07 with an active scene ID."
 
 type requestView struct {
-	job      project.ProductionJob
-	ref      string
-	revision string
-	scene    string
+	job        project.ProductionJob
+	ref        string
+	revision   string
+	scene      string
+	historical bool
 }
 
 func (v requestView) result() (any, error) {
@@ -28,6 +29,18 @@ func (v requestView) result() (any, error) {
 	}
 	if v.job.EstimateMicros != nil {
 		out["estimate_micros"] = *v.job.EstimateMicros
+	}
+	if guidance := v.job.Request.Guidance(); guidance != "" {
+		out["guidance"] = guidance
+	}
+	if v.job.RequestStatus != "" {
+		out["request_status"] = v.job.RequestStatus
+	}
+	if v.job.RequestTake != "" {
+		out["request_take"] = v.job.RequestTake
+	}
+	if v.job.Attempt != "" {
+		out["attempt"] = v.job.Attempt
 	}
 	return out, nil
 }
@@ -62,6 +75,20 @@ var requestFields = []struct {
 	{"references", "Read generation reference slots, voices, and digests.", "list of reference summaries", unitless, func(v requestView) (any, error) {
 		return jsonScriptValue(v.job.Request.PromptView().References)
 	}},
+	{"voice_refs", "Read the digest of each generation reference by voice ID.", "dictionary", unitless, func(v requestView) (any, error) {
+		refs := make(map[string]any)
+		for _, ref := range v.job.Request.References {
+			refs[ref.Voice] = ref.Digest
+		}
+		return refs, nil
+	}},
+	{"request_status", "Read the recording match status.", "string", unitless, func(v requestView) (any, error) { return v.job.RequestStatus, nil }},
+	{"request_take", "Read the matching take reference.", "string or None", unitless, func(v requestView) (any, error) {
+		if v.job.RequestTake == "" {
+			return nil, nil
+		}
+		return v.job.RequestTake, nil
+	}},
 }
 
 func (v requestView) selectResultField(name string) (any, bool, error) {
@@ -85,9 +112,10 @@ func (h *host) bindProduction(types map[string]script.ObjectType) {
 		"plan": document(script.Operation{
 			Parameters: []script.Parameter{{Name: "scenes", Optional: true}},
 			Invoke:     h.planProduction,
-		}, "production.plan(scenes=None)", "Forecast recording costs, purchases, blockers, and program length.", "recording plan", "USD micros and milliseconds",
+		}, "production.plan(scenes=None)", "Forecast purchases and program length, check reusable recordings, and find pronunciation evidence.", "recording plan", "USD micros and milliseconds",
 			requiring("report(production.plan())", "Set a recording strategy and add scenes to the project."), "SCENE_NOT_FOUND"),
 	}
+	h.bindProductionSamples(operations, types)
 	types["production"] = script.ObjectType{Members: operations}
 	requestMembers := make(map[string]script.Operation)
 	for _, field := range requestFields {

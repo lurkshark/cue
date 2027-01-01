@@ -96,11 +96,14 @@ func (p *Project) IssueOrderGrant(id string, terms OrderGrantTerms, now func() t
 	if err := tx.saveOrderGrant(grant); err != nil {
 		return Identity{}, OrderGrant{}, err
 	}
+	if err := tx.bindOrderRetakes(order, grant); err != nil {
+		return Identity{}, OrderGrant{}, err
+	}
 	return view.Identity, grant, tx.Commit()
 }
 
 func (part OrderPart) needsGrant() bool {
-	return part.attemptRef == "" && part.State != "reused"
+	return part.attemptRef == "" && part.State == "ready"
 }
 
 func (order Order) hasCurrentUnsentPart(view *Inspection) (bool, error) {

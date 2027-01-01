@@ -26,6 +26,8 @@ CREATE INDEX IF NOT EXISTS recording_receipts_by_request ON recording_receipts(r
 
 var ErrRecordingReceipt = errors.New("invalid recording receipt")
 
+const takeReceiptPrefix = "take-receipt:"
+
 type RecordingReceipt struct {
 	RequestDigest string `json:"request_digest"`
 	Provider      string `json:"provider"`
@@ -195,6 +197,25 @@ func (c *catalogTx) recordingReceiptHistory(takeID string) ([]RecordingReceipt, 
 // take. A nil slice identifies a take with no receipt, while an empty nonnil
 // slice identifies a request that used no attachments.
 func (v *Inspection) TakeRequestReferences(take Take) ([]ReferenceSummary, error) {
+	request, err := v.takeRecordedRequest(take)
+	if err != nil || request == nil {
+		return nil, err
+	}
+	return request.referenceSummaries(), nil
+}
+
+func (r *ChangeRun) TakeRequest(take Take) (*ProductionJob, error) {
+	if err := r.observe(takeReceiptPrefix + strings.TrimPrefix(take.Ref, TakePrefix)); err != nil {
+		return nil, err
+	}
+	request, err := r.base.takeRecordedRequest(take)
+	if err != nil || request == nil {
+		return nil, err
+	}
+	return &ProductionJob{Job: request.Job, Digest: request.RequestDigest, Request: *request}, nil
+}
+
+func (v *Inspection) takeRecordedRequest(take Take) (*CompiledRequest, error) {
 	if v.tx == nil || !v.tx.hasRecordingReceipts {
 		return nil, nil
 	}
@@ -213,7 +234,8 @@ func (v *Inspection) TakeRequestReferences(take Take) ([]ReferenceSummary, error
 	if json.Unmarshal([]byte(body), &inputs) != nil || !inputs.verifies(receipt, take) {
 		return nil, sceneProblem(ErrRecordingReceipt, take.Ref, "the retained request receipt disagrees with the take or request identity")
 	}
-	return inputs.Request.referenceSummaries(), nil
+	inputs.Request.route, inputs.Request.audition = inputs.Route, inputs.Audition
+	return &inputs.Request, nil
 }
 
 func (inputs compiledRequestInputs) verifies(receipt RecordingReceipt, take Take) bool {

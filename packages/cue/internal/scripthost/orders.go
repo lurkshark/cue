@@ -41,9 +41,10 @@ func (h *host) bindOrders(projectMembers map[string]script.Operation, types map[
 		Parameters: []script.Parameter{
 			{Name: "requests", Types: []string{"list"}},
 			{Name: "label", Types: []string{"string"}, Optional: true},
+			{Name: "replace_damaged", Types: []string{"bool"}, Optional: true},
 		},
 		Invoke: h.prepareOrder,
-	}, `production.order(requests, label="")`, "Freeze compiled recording requests when the run succeeds. Apply any changes to their inputs first.", "order", orderTimeUnits,
+	}, `production.order(requests, label="", replace_damaged=False)`, "Freeze recording requests when the run succeeds. Apply changes to their inputs first. Set replace_damaged to authorize preparing a replacement for paid audio that cannot be restored.", "order", orderTimeUnits,
 		requiring(orderExample, productionRequired), "INVALID_ORDER", "ORDER_AMOUNT_RANGE", "UNRESERVED_SPEND")
 
 	orderMembers := map[string]script.Operation{
@@ -102,6 +103,7 @@ func orderSummaryProperty(kind, field, returns, units, lookup string) script.Ope
 func (h *host) prepareOrder(call *script.Call) (any, error) {
 	items, _ := call.Arguments["requests"].([]any)
 	label, _ := call.Arguments["label"].(string)
+	replace, _ := call.Arguments["replace_damaged"].(bool)
 	if _, err := call.ReserveMemory(int64(len(label)) + int64(len(items))*512); err != nil {
 		return nil, err
 	}
@@ -115,9 +117,12 @@ func (h *host) prepareOrder(call *script.Call) (any, error) {
 			return nil, fmt.Errorf("%w: pass a list of objects from production.compile", project.ErrOrderRequest)
 		}
 		view := object.Data.(requestView)
+		if view.historical {
+			return nil, fmt.Errorf("%w: compile current production requests before preparing an order", project.ErrOrderRequest)
+		}
 		requests = append(requests, project.OrderRequest{Scene: view.scene, Job: view.job})
 	}
-	order, err := h.changeRun.PrepareOrder(requests, label, h.rateAvailable, h.requestCompileOptions(call))
+	order, err := h.changeRun.PrepareOrder(requests, label, replace, h.rateAvailable, h.requestCompileOptions(call))
 	if err != nil {
 		return nil, err
 	}

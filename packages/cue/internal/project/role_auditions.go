@@ -1,5 +1,7 @@
 package project
 
+const roleAuditionsPrefix = "role-auditions:"
+
 const roleAuditionSchema = `
 CREATE TABLE IF NOT EXISTS role_auditions (
 	position INTEGER PRIMARY KEY,
@@ -41,7 +43,11 @@ func (v *Inspection) RoleAuditions(voice string) ([]RoleAudition, error) {
 	if _, err := v.Voice(voice); err != nil {
 		return nil, err
 	}
-	rows, err := v.tx.Query(`SELECT job_ref, line, spoken_line, direction, state, take
+	return v.tx.legacyRoleAuditions(voice)
+}
+
+func (tx *catalogTx) legacyRoleAuditions(voice string) ([]RoleAudition, error) {
+	rows, err := tx.Query(`SELECT job_ref, line, spoken_line, direction, state, take
 		FROM role_auditions WHERE voice_id = ? ORDER BY position`, voice)
 	if err != nil {
 		return nil, err
@@ -56,4 +62,76 @@ func (v *Inspection) RoleAuditions(voice string) ([]RoleAudition, error) {
 		auditions = append(auditions, audition)
 	}
 	return auditions, rows.Err()
+}
+
+func (r *ChangeRun) VoiceAuditions(voice string, base bool) ([]RoleAudition, error) {
+	if _, err := r.Voice(voice, base, true); err != nil {
+		return nil, err
+	}
+	if err := r.observe(roleAuditionsPrefix + voice); err != nil {
+		return nil, err
+	}
+	auditions, err := r.base.tx.orderedRoleAuditions(voice, "", r.startedAt.UnixMilli())
+	if err != nil || base {
+		return auditions, err
+	}
+	for _, order := range r.orders {
+		for _, part := range order.Parts {
+			text := part.request.audition.roleText()
+			if text != nil && text.Voice == voice {
+				auditions = append(auditions, roleAuditionForPart(part, *text))
+			}
+		}
+	}
+	return auditions, nil
+}
+
+func (tx *catalogTx) roleAuditionsVersion(voice, ownRun string, now int64) (string, error) {
+	auditions, err := tx.orderedRoleAuditions(voice, ownRun, now)
+	return fingerprint(auditions), err
+}
+
+func (tx *catalogTx) orderedRoleAuditions(voice, ownRun string, now int64) ([]RoleAudition, error) {
+	auditions, err := tx.legacyRoleAuditions(voice)
+	if err != nil {
+		return nil, err
+	}
+	exists, err := tx.hasTable("recording_order_parts")
+	if err != nil || !exists {
+		return auditions, err
+	}
+	rows, err := tx.Query(`SELECT p.id, p.request_digest, p.summary, p.inputs, COALESCE(p.attempt_ref, '')
+		FROM recording_order_parts p JOIN recording_orders o ON p.order_id = o.id
+		WHERE o.project_id = ? AND o.run_id != ? AND json_extract(CAST(p.inputs AS TEXT), '$.Audition.Voice') = ?
+		AND json_type(CAST(p.inputs AS TEXT), '$.Audition.Role') = 'object' ORDER BY o.position, p.position`,
+		tx.projectID, ownRun, voice)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		part, err := scanOrderPart(rows)
+		if err != nil {
+			return nil, err
+		}
+		if part.attemptRef != "" {
+			attempt, err := tx.spendAttempt(part.attemptRef)
+			if err != nil {
+				return nil, err
+			}
+			if err := tx.applyOrderAttempt(&part, attempt, now); err != nil {
+				return nil, err
+			}
+		}
+		auditions = append(auditions, roleAuditionForPart(part, *part.request.audition.roleText()))
+	}
+	return auditions, rows.Err()
+}
+
+func roleAuditionForPart(part OrderPart, text RoleAuditionText) RoleAudition {
+	state := part.State
+	if state == "reused" {
+		state = "recorded"
+	}
+	return RoleAudition{RoleAuditionText: text, Job: part.ID, State: state, Take: part.Take}
 }

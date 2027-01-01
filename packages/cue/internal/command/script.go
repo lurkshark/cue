@@ -273,8 +273,18 @@ func scriptDiagnostic(err error) *diagnostic {
 		result = problem("REFERENCE_DURATION", err.Error(), "Choose a whole recording from 2 to 30 seconds.")
 	case errors.Is(err, project.ErrInvalidGenerationReference):
 		result = problem("INVALID_GENERATION_REFERENCE", err.Error(), "Choose an intact whole WAV or MP3 recording.")
-	case errors.Is(err, project.ErrNoGenerationBinding):
+	case errors.Is(err, project.ErrNoGenerationBinding), errors.Is(err, project.ErrGenerationReferenceRequired):
 		result = problem("GENERATION_REFERENCE_REQUIRED", err.Error(), "Choose a voice with an active generation reference.")
+	case errors.Is(err, project.ErrAuditionLine):
+		result = problem("INVALID_AUDITION_LINE", err.Error(), "Choose a nonblank line or excerpt of at most 25 spoken words.")
+	case errors.Is(err, project.ErrTestTermMissing):
+		result = problem("TEST_TERM_MISSING", err.Error(), "Choose a term that appears in the dialogue line.")
+	case errors.Is(err, project.ErrTestTermAmbiguous):
+		result = problem("TEST_TERM_AMBIGUOUS", err.Error(), "Choose a phrase that identifies one use of the term.")
+	case errors.Is(err, project.ErrRecordingReceipt):
+		result = problem("INVALID_RECORDING_RECEIPT", err.Error(), "Restore the original request receipt.")
+	case errors.Is(err, project.ErrRegenerationOrder):
+		result = problem("REGENERATION_ORDER", err.Error(), "Check the current issue choice and its retake before submitting.")
 	case errors.Is(err, project.ErrReferenceReason):
 		result = problem("REASON_REQUIRED", err.Error(), "State why you are withdrawing permission.")
 	case errors.Is(err, project.ErrVoiceSampleLabel):

@@ -69,6 +69,7 @@ type audioAsset struct {
 	Format     string `json:"format"`
 	Render     string `json:"render,omitempty"`
 	VoiceMedia string `json:"voice_media,omitempty"`
+	Invalid    bool   `json:"invalid,omitempty"`
 }
 
 func (a audioAsset) name() string {
@@ -94,7 +95,14 @@ func (a audioAsset) verify(p *Project) error {
 	if !validMediaDigest(a.Digest) || (a.Format != "wav" && a.Format != "mp3") {
 		return sceneProblem(ErrStaleAudio, a.Ref, "invalid audio identity")
 	}
-	if err := p.verifyMedia(a.name(), a.Digest); err != nil {
+	err := p.verifyMedia(a.name(), a.Digest)
+	if a.Invalid {
+		if err == nil {
+			return sceneProblem(ErrStaleAudio, a.Ref, "the unavailable recording has since been restored")
+		}
+		return nil
+	}
+	if err != nil {
 		return sceneProblem(ErrStaleAudio, a.Ref, err.Error())
 	}
 	return nil
@@ -105,7 +113,7 @@ func verifyAudioAssets(ctx context.Context, p *Project, assets []audioAsset, ver
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		name := asset.name()
+		name := asset.readKey()
 		if !verified[name] {
 			if err := asset.verify(p); err != nil {
 				return err
@@ -164,7 +172,14 @@ func (r *ChangeRun) observeAudio(asset audioAsset) {
 	if r.audioReads == nil {
 		r.audioReads = make(map[string]audioAsset)
 	}
-	r.audioReads[asset.name()] = asset
+	r.audioReads[asset.readKey()] = asset
+}
+
+func (a audioAsset) readKey() string {
+	if a.Invalid {
+		return "invalid:" + a.name()
+	}
+	return a.name()
 }
 
 func assetForTake(take Take) audioAsset {

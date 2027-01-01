@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strconv"
+	"strings"
 
 	"github.com/lurkshark/cue/packages/requests"
 )
@@ -57,13 +57,6 @@ func (tx *catalogTx) writeOrders(orders []Order, runID string) error {
 	if len(orders) == 0 {
 		return nil
 	}
-	version, err := tx.orderSpendingVersion()
-	if err != nil {
-		return err
-	}
-	if version == "blocked" {
-		return ErrUnreservedSpend
-	}
 	if _, err := tx.Exec(orderSchema); err != nil {
 		return err
 	}
@@ -75,6 +68,15 @@ func (tx *catalogTx) writeOrders(orders []Order, runID string) error {
 			return err
 		}
 		for _, part := range order.Parts {
+			if part.needsGrant() {
+				version, err := tx.orderSpendingVersion()
+				if err != nil {
+					return err
+				}
+				if version == "blocked" {
+					return ErrUnreservedSpend
+				}
+			}
 			summary, err := json.Marshal(part)
 			if err != nil {
 				return err
@@ -87,6 +89,7 @@ func (tx *catalogTx) writeOrders(orders []Order, runID string) error {
 			inputs, err := json.Marshal(orderPartInputs{
 				recordingQuoteInputs: recordingQuoteInputs{compiledRequestInputs: frozen, PermissionRevisions: part.permission},
 				HistoricalEstimate:   part.request.estimate,
+				Replaces:             part.replaces,
 			})
 			if err != nil {
 				return err
@@ -137,6 +140,7 @@ func (tx *catalogTx) readOrder(id string) (Order, error) {
 type orderPartInputs struct {
 	recordingQuoteInputs
 	HistoricalEstimate *requests.Estimate
+	Replaces           string `json:",omitempty"`
 }
 
 func scanOrderPart(row *sql.Rows) (OrderPart, error) {
@@ -154,6 +158,7 @@ func scanOrderPart(row *sql.Rows) (OrderPart, error) {
 		return part, err
 	}
 	part.request, part.permission = frozen.Request, frozen.PermissionRevisions
+	part.replaces = frozen.Replaces
 	part.request.estimate = frozen.HistoricalEstimate
 	part.request.route, part.request.audition = frozen.Route, frozen.Audition
 	request := part.request
@@ -228,10 +233,51 @@ func (tx *catalogTx) orderSpendingVersion() (string, error) {
 }
 
 func (tx *catalogTx) orderReuseVersion(digest string) (string, error) {
-	if tx == nil || !tx.hasRecordingReceipts {
-		return "0", nil
+	var receiptVersion, spendVersion string
+	var err error
+	if tx != nil && tx.hasRecordingReceipts {
+		receiptVersion, err = tx.receiptVersion("r.request_digest = ?", digest)
+		if err != nil {
+			return "", err
+		}
 	}
-	var position int64
-	err := tx.QueryRow(`SELECT COALESCE(MAX(position), 0) FROM recording_receipts WHERE request_digest = ?`, digest).Scan(&position)
-	return strconv.FormatInt(position, 10), err
+	if tx != nil && tx.hasSpendSubmissions {
+		attempts, err := tx.readSpendAttempts(` AND s.request_digest = ?`, []any{digest})
+		if err != nil {
+			return "", err
+		}
+		spendVersion = fingerprint(attempts)
+	}
+	return fingerprint(receiptVersion, spendVersion), nil
+}
+
+const localReceiptPrefix = "local-receipt:"
+
+func (tx *catalogTx) receiptVersion(filter string, args ...any) (string, error) {
+	if tx == nil || !tx.hasRecordingReceipts {
+		return "", nil
+	}
+	rows, err := tx.Query(`SELECT r.take_id, r.request_digest, r.provider, r.audio_sha256, r.inputs
+		FROM recording_receipts r JOIN recording_takes t ON r.take_id = t.id WHERE `+filter+` ORDER BY r.position`, args...)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var entries [][5]string
+	for rows.Next() {
+		var entry [5]string
+		if err := rows.Scan(&entry[0], &entry[1], &entry[2], &entry[3], &entry[4]); err != nil {
+			return "", err
+		}
+		entries = append(entries, entry)
+	}
+	if len(entries) == 0 {
+		return "", rows.Err()
+	}
+	return fingerprint(entries), rows.Err()
+}
+
+func (tx *catalogTx) localReceiptVersion(subject string) (string, error) {
+	scene, job, _ := strings.Cut(subject, ":")
+	return tx.receiptVersion("t.scene_id = ? AND t.job = ?", scene, job)
 }

@@ -473,12 +473,23 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 		return c.orderCollectionVersion(ownRun)
 	case orderSpendDependency:
 		return c.orderSpendingVersion()
+	case pronunciationReceipts:
+		return c.receiptVersion("(t.job = 'performance' OR t.job LIKE 'job:%')")
 	default:
 		if strings.HasPrefix(ref, orderPrefix) {
 			return c.orderVersion(ref, now)
 		}
 		if digest, ok := strings.CutPrefix(ref, orderReuseDependency); ok {
 			return c.orderReuseVersion(digest)
+		}
+		if subject, ok := strings.CutPrefix(ref, localReceiptPrefix); ok {
+			return c.localReceiptVersion(subject)
+		}
+		if take, ok := strings.CutPrefix(ref, takeReceiptPrefix); ok {
+			return c.receiptVersion("r.take_id = ?", take)
+		}
+		if voice, ok := strings.CutPrefix(ref, roleAuditionsPrefix); ok {
+			return c.roleAuditionsVersion(voice, ownRun, now)
 		}
 		if strings.HasPrefix(ref, voiceSamplePrefix) || strings.HasPrefix(ref, voiceReferencePrefix) {
 			return c.voiceMediaVersion(ref)

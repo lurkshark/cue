@@ -172,7 +172,7 @@ func finishSubmitPart(part project.OrderPart, err error) submitPartResult {
 	if err == nil {
 		return result
 	}
-	if result.Attempt == "" {
+	if result.Attempt == "" && result.State != "pending" {
 		// A preflight failure records no hold and may be retried if resolved.
 		result.State, result.Take = "failed", ""
 	}

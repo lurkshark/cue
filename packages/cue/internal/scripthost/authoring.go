@@ -279,6 +279,9 @@ func (h *host) voiceMembers() map[string]script.Operation {
 			authoringSceneExample+"\nvoice."+setter+"("+fmt.Sprintf("%q", field.example)+")", "INVALID_VOICE")
 	}
 	h.bindVoiceAudio(members)
+	members["auditions"] = document(memberProperty(h.voiceAuditions), "voice.auditions",
+		"List the ordered audition readings for the voice from oldest to newest.", "list of voice auditions", unitless,
+		requiring(`report(`+sampleVoice+`.auditions)`, sampleSetup))
 	members["id"] = authoringProperty("voice.id", "Read the voice ID.", "string", unitless, "report(voice.id)",
 		func(call *script.Call) (any, error) { return call.Receiver.Data.(voiceView).id, nil })
 	return members

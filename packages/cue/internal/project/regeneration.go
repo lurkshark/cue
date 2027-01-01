@@ -24,6 +24,16 @@ CREATE TABLE IF NOT EXISTS regeneration_grants (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS regeneration_grants_by_version ON regeneration_grants(version);`
 
+const orderRetakeSchema = `
+CREATE TABLE IF NOT EXISTS recording_order_retakes (
+	grant_id TEXT NOT NULL,
+	part_id TEXT NOT NULL,
+	version TEXT NOT NULL REFERENCES issue_regenerations(version),
+	PRIMARY KEY (grant_id, part_id),
+	FOREIGN KEY (grant_id, part_id) REFERENCES recording_order_allocations(grant_id, part_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS recording_order_retakes_version ON recording_order_retakes(version);`
+
 var ErrRegenerationOrder = errors.New("the order does not satisfy the regeneration choice")
 
 type Regeneration struct {
@@ -57,11 +67,15 @@ func (p *Project) saveIssueChoice(tx *catalogTx, issue *Issue, version string, r
 	if err := tx.saveIssueResolution(issue, version, resolution); err != nil {
 		return err
 	}
-	if resolution.Action != "regenerate" || issue.Stage != RawReviewStage {
+	if resolution.Action != "regenerate" || issue.ScriptEvidence == nil && issue.Stage != RawReviewStage {
 		return nil
 	}
-	prior, err := tx.requireTake(issue.Ref)
-	if err != nil || prior.Job != performanceJob {
+	job, priorRef, err := tx.issueRecording(*issue)
+	if err != nil || job != performanceJob || priorRef == "" {
+		return err
+	}
+	prior, err := tx.requireTake(priorRef)
+	if err != nil {
 		return err
 	}
 	previous, err := tx.regenerationForVersion(resolution.BasedOn)
@@ -73,9 +87,17 @@ func (p *Project) saveIssueChoice(tx *catalogTx, issue *Issue, version string, r
 		baseline = previous.baseline
 	} else {
 		view := Inspection{tx: tx, project: p}
-		baseline, err = view.performanceRequest(strings.TrimPrefix(issue.Scene, ScenePrefix))
+		request, err := view.takeRecordedRequest(prior)
 		if err != nil {
 			return err
+		}
+		if request != nil {
+			baseline = request.RequestDigest
+		} else {
+			baseline, err = view.performanceRequest(strings.TrimPrefix(issue.Scene, ScenePrefix))
+			if err != nil {
+				return err
+			}
 		}
 	}
 	if !tx.hasRegenerations {
@@ -112,11 +134,27 @@ func (tx *catalogTx) regenerationForVersion(version string) (*Regeneration, erro
 }
 
 func (v *Inspection) regenerationAttempt(task *Regeneration) (SpendAttempt, error) {
-	if !v.tx.hasRegenerationGrants {
+	orders, err := v.tx.hasTable("recording_order_retakes")
+	if err != nil {
+		return SpendAttempt{}, err
+	}
+	if !v.tx.hasRegenerationGrants && !orders {
 		return SpendAttempt{}, nil
 	}
-	attempts, err := v.tx.readSpendAttempts(` AND EXISTS (
-		SELECT 1 FROM regeneration_grants g WHERE g.grant_id = a.grant_id AND g.version = ?)`, []any{task.IssueVersion})
+	var links []string
+	var versions []any
+	if v.tx.hasRegenerationGrants {
+		links = append(links, `EXISTS(SELECT 1 FROM regeneration_grants g
+			WHERE g.grant_id = a.grant_id AND g.version = ?)`)
+		versions = append(versions, task.IssueVersion)
+	}
+	if orders {
+		links = append(links, `EXISTS(SELECT 1 FROM recording_order_retakes g
+			JOIN recording_order_parts p ON p.id = g.part_id
+			WHERE p.attempt_ref = a.ref AND g.grant_id = a.grant_id AND g.version = ?)`)
+		versions = append(versions, task.IssueVersion)
+	}
+	attempts, err := v.tx.readSpendAttempts(" AND ("+strings.Join(links, " OR ")+")", versions)
 	if err != nil {
 		return SpendAttempt{}, err
 	}
@@ -137,17 +175,38 @@ func (tx *catalogTx) activeRegeneration(scene string) (*Regeneration, error) {
 	if !tx.hasRegenerations {
 		return nil, nil
 	}
-	var version string
-	var count int
-	err := tx.QueryRow(`SELECT COALESCE(MIN(g.version), ''), COUNT(*) FROM issue_regenerations g
-		JOIN review_issues i ON i.version = g.version WHERE i.scene_id = ?`, scene).Scan(&version, &count)
+	rows, err := tx.Query(`SELECT DISTINCT i.id FROM review_issues i
+		JOIN issue_resolutions r ON r.issue_id = i.id JOIN issue_regenerations g ON g.version = r.version
+		WHERE i.scene_id = ?`, scene)
 	if err != nil {
 		return nil, err
 	}
-	if count > 1 {
-		return nil, sceneProblem(ErrRegenerationOrder, ScenePrefix+scene, "more than one current issue requests a retake of this performance")
+	defer rows.Close()
+	var current *Regeneration
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		issue, err := tx.requireIssue(id)
+		if err != nil {
+			return nil, err
+		}
+		if issue.Resolution == nil || issue.Resolution.Action != "regenerate" || issue.Verification != nil || issue.SupersededBy != "" {
+			continue
+		}
+		task, err := tx.regenerationForVersion(issue.resolutionVersion)
+		if err != nil {
+			return nil, err
+		}
+		if task != nil {
+			if current != nil {
+				return nil, sceneProblem(ErrRegenerationOrder, ScenePrefix+scene, "more than one current issue requests a retake of this performance")
+			}
+			current = task
+		}
 	}
-	return tx.regenerationForVersion(version)
+	return current, rows.Err()
 }
 
 func (p *Project) checkRegenerationOrder(tx *catalogTx, quote RecordingQuote) (*Regeneration, error) {
@@ -163,7 +222,7 @@ func (p *Project) checkRegenerationOrder(tx *catalogTx, quote RecordingQuote) (*
 	if err := tx.QueryRow(`SELECT actor, policy FROM issue_resolutions WHERE version = ?`, task.IssueVersion).Scan(&actor, &policy); err != nil {
 		return nil, err
 	}
-	if policy == delegated && actor != "producer" {
+	if (policy == delegated || policy == "consultative") && actor != "producer" {
 		return nil, sceneProblem(ErrIssueAuthority, subject, "report the producer's regeneration choice before authorizing a paid retake")
 	}
 	if quote.request.RequestDigest == task.baseline {
@@ -244,6 +303,9 @@ func (tx *catalogTx) grantRegenerationVersion(grant string) (string, error) {
 
 func (tx *catalogTx) retainRegenerationDelivery(attempt SpendAttempt, take Take) error {
 	version, err := tx.grantRegenerationVersion(attempt.Grant)
+	if err == nil && version == "" {
+		version, err = tx.orderRetakeVersion(attempt.Grant, "", attempt.Ref)
+	}
 	if err != nil || version == "" {
 		return err
 	}
@@ -252,6 +314,74 @@ func (tx *catalogTx) retainRegenerationDelivery(attempt SpendAttempt, take Take)
 	_, err = tx.Exec(`UPDATE issue_regenerations SET replacement_take = ?, request_digest = ?
 		WHERE version = ? AND replacement_take IS NULL`,
 		take.Ref, attempt.RequestDigest, version)
+	return err
+}
+
+func (tx *catalogTx) bindOrderRetakes(order Order, grant OrderGrant) error {
+	for _, part := range order.Parts {
+		if !part.needsGrant() || part.Job != performanceJob || part.request.audition != nil {
+			continue
+		}
+		task, err := tx.activeRegeneration(strings.TrimPrefix(part.Scene, ScenePrefix))
+		if errors.Is(err, ErrRegenerationOrder) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if task == nil {
+			continue
+		}
+		if _, err := tx.Exec(orderRetakeSchema); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO recording_order_retakes (grant_id, part_id, version) VALUES (?, ?, ?)`,
+			grant.ID, part.ID, task.IssueVersion); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (tx *catalogTx) orderRetakeVersion(grantID, partID, attempt string) (string, error) {
+	exists, err := tx.hasTable("recording_order_retakes")
+	if err != nil || !exists {
+		return "", err
+	}
+	var version string
+	err = tx.QueryRow(`SELECT g.version FROM recording_order_retakes g
+		JOIN recording_order_parts p ON p.id = g.part_id WHERE g.grant_id = ?
+		AND (p.id = ? OR p.attempt_ref = ?)`, grantID, partID, attempt).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return version, err
+}
+
+func (v *Inspection) checkOrderRetake(part OrderPart, grantID string) error {
+	if part.Job != performanceJob || part.request.audition != nil {
+		return nil
+	}
+	scene := strings.TrimPrefix(part.Scene, ScenePrefix)
+	current, err := v.tx.activeRegeneration(scene)
+	if err != nil {
+		return err
+	}
+	granted, err := v.tx.orderRetakeVersion(grantID, part.ID, "")
+	if err != nil {
+		return err
+	}
+	active := ""
+	if current != nil {
+		active = current.IssueVersion
+	}
+	if granted != active {
+		return sceneProblem(ErrRegenerationOrder, part.ID, "obtain a grant under the current regeneration choice")
+	}
+	if current == nil {
+		return nil
+	}
+	_, err = v.project.checkRegenerationOrder(v.tx, RecordingQuote{sceneID: scene, request: part.request})
 	return err
 }
 
