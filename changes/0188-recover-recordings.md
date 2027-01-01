@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20270101T114632-827d4e87eb5ef42bb4296a7c
 ---
 
@@ -44,4 +44,8 @@ The recovery evals use injected HTTP transports, synthetic audio and independent
 ## Provenance
 
 - evals 2027-01-01T11:58:36.473847851Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=963 failing=11 passing=944
+- audit 2027-01-01T11:59:15.146003262Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-611, CUE-612, CUE-613, CUE-614
