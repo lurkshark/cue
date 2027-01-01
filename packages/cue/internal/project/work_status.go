@@ -114,7 +114,7 @@ func (s workScope) change(change ChangeDetails) bool {
 	case "change":
 		return s.ref == change.ID
 	case "voice":
-		if slices.Contains(change.Impact.AffectedVoices, s.ref) {
+		if slices.Contains(change.Needs, s.ref) || slices.Contains(change.Impact.AffectedVoices, s.ref) {
 			return true
 		}
 	}

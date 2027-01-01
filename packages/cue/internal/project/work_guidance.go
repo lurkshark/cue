@@ -72,7 +72,7 @@ func (r *ChangeRun) WorkGuidance(s WorkStatus) (WorkStep, int, []WorkStrategyCho
 			steps = append(steps, step)
 		case "waiting_change":
 			details := s.changes[slices.IndexFunc(s.changes, func(c ChangeDetails) bool { return c.ID == item.Ref })]
-			steps = append(steps, changeWorkStep(details, s.scope))
+			steps = append(steps, changeWorkStep(details, item.Needs, s.scope))
 		case "issue":
 			if len(steps) > 0 {
 				steps = append(steps, WorkStep{})
@@ -261,7 +261,7 @@ func importWorkTake(scene, job, issue string) WorkStep {
 	return scriptStep(task, "This recording job needs a take. Supply a WAV or MP3 and a new take ID.", "agent", "scene.add_take", code, "recording", "take_id")
 }
 
-func changeWorkStep(change ChangeDetails, scope workScope) WorkStep {
+func changeWorkStep(change ChangeDetails, displayedNeeds []string, scope workScope) WorkStep {
 	description := change.ID
 	if scope.kind == "scene" || scope.kind == "voice" {
 		description += " for " + scope.ref
@@ -275,6 +275,10 @@ func changeWorkStep(change ChangeDetails, scope workScope) WorkStep {
 	args := []string{"apply", change.ID, "--reason", "<reason>"}
 	for _, need := range change.Needs {
 		if strings.HasPrefix(need, VoicePrefix) {
+			if !slices.Contains(displayedNeeds, need) {
+				return workStep("Review the whole change "+change.ID+".",
+					"Applying this change requires generation permissions beyond this view.", "agent", "next", "next", change.ID)
+			}
 			args = append(args, "--permit-generation", strings.TrimPrefix(need, VoicePrefix))
 		}
 	}

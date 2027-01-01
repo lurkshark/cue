@@ -3,7 +3,7 @@ fixes:
     - CUE-638
     - CUE-640
 module: cue
-phase: impl
+phase: applied
 run: 20270101T220551-e9d6a5f7fd81f966697d5540
 ---
 
@@ -42,10 +42,16 @@ Fail-first at `ce2a30a` with `CGO_ENABLED=0` and provider keys unset:
 - `Test_CUE_638_SingleVoiceGenerationGuidanceCanApplyInScope` passed.
 
 The implementation can update waiting-change selection and displayed needs in `packages/cue/internal/project/work_status.go` and choose the corresponding next action in `packages/cue/internal/project/work_guidance.go`.
+
+The focused CUE-638 and CUE-640 evals passed with `CGO_ENABLED=0` and provider keys unset. An offline CLI check with a 4,000-character voice ID confirmed that an oversized apply suggestion leads to a read-only status query. Running that query in a fresh process recovered the permission need while the reference was still unset. A subsequent apply set the reference at the revision on its receipt.
+
+`fireweed verify --quick` passed.
+
 ## Provenance
 
 - evals 2027-01-01T22:10:46.41956484Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1134 failing=6 passing=1128
 - audit 2027-01-01T22:11:16.543829452Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T22:17:27.01982671Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1134 failing=0 passing=1134
 
 ## Audit
 
