@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: mix
-phase: audit
+phase: impl
 run: 20270101T010413-dd28c9ca0b2ff1808fab68fc
 ---
 
@@ -79,7 +79,8 @@ The MIX-027 audit correction compares peak Go heap across three layouts with the
 - evals 2027-01-01T01:11:47.359123063Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=161 failing=16 passing=145
 - audit 2027-01-01T01:12:14.583721196Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2027-01-01T01:14:36.722001077Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=164 failing=19 passing=145
+- audit 2027-01-01T01:14:56.174056053Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
 ## Audit
 
-- MIX-027: "Memory use MUST depend on the sounds that are heard at the same time, not on the length of the mix or the distance between sounds." — The eval checks the 128 MiB limit for one fixed arrangement. No assertion checks that memory stays bounded as the mix length or gaps increase while the number of simultaneous sounds stays the same.
+No findings; checked MIX-020, MIX-021, MIX-022, MIX-023, MIX-024, MIX-025, MIX-026, MIX-027
