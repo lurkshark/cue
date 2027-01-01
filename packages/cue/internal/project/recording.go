@@ -63,6 +63,7 @@ type Take struct {
 	Job         string `json:"job"`
 	Origin      string `json:"origin"`
 	SourcePath  string `json:"source_path"`
+	Script      string `json:"script,omitempty"`
 	Format      string `json:"format"`
 	Provider    string `json:"provider,omitempty"`
 	ProviderJob string `json:"provider_job,omitempty"`
@@ -149,18 +150,33 @@ func (tx *catalogTx) selectFirstRecording(sceneID, job, takeID string) error {
 	return err
 }
 
-func (tx *catalogTx) insertTake(identity *Identity, take *Take) error {
+func (tx *catalogTx) ensureRecordings() error {
 	if !tx.hasRecordings {
 		if _, err := tx.Exec(recordingSchema); err != nil {
 			return err
 		}
 		tx.hasRecordings = true
 	}
+	return nil
+}
+
+func (tx *catalogTx) insertTake(identity *Identity, take *Take) error {
+	if err := tx.ensureRecordings(); err != nil {
+		return err
+	}
 	takeIdentity := *identity
 	if err := tx.recordRevision(&takeIdentity, nil); err != nil {
 		return err
 	}
 	take.revision = takeIdentity.Revision
+	err := tx.saveTakeRow(*take)
+	if err == nil && take.Scene != "" {
+		*identity = takeIdentity
+	}
+	return err
+}
+
+func (tx *catalogTx) saveTakeRow(take Take) error {
 	_, err := tx.Exec(`INSERT INTO recording_takes
 		(id, scene_id, job, revision, source_path, format, digest, sample_rate, channels, frames, duration_ms, peak, downmixed_peak,
 			start_trim_frames, end_trim_frames)
@@ -168,9 +184,6 @@ func (tx *catalogTx) insertTake(identity *Identity, take *Take) error {
 		strings.TrimPrefix(take.Ref, TakePrefix), strings.TrimPrefix(take.Scene, ScenePrefix), take.Job,
 		take.revision, []byte(take.SourcePath), take.Format, take.Digest, take.SampleRate, take.Channels,
 		take.Frames, take.DurationMS, take.Peak, take.DownmixedPeak, take.StartTrimFrames, take.EndTrimFrames)
-	if err == nil && take.Scene != "" {
-		*identity = takeIdentity
-	}
 	return err
 }
 
@@ -236,8 +249,20 @@ func (c *catalogTx) take(id string) (Take, error) {
 			return Take{}, err
 		}
 	}
+	var scriptTexts bool
+	if err := c.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='script_take_texts')`).Scan(&scriptTexts); err != nil {
+		return Take{}, err
+	}
+	if scriptTexts {
+		err := c.QueryRow("SELECT body FROM script_take_texts WHERE id = ?", id).Scan(&take.Script)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return Take{}, err
+		}
+	}
 	return take, nil
 }
+
+func (t Take) Revision() string { return t.revision }
 
 func (t Take) originalName() string { return recordingMediaName(t.Digest, t.Format) }
 

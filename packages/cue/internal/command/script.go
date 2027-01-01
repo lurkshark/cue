@@ -36,11 +36,12 @@ func executeScript(root string, args []string, in io.Reader, getenv func(string)
 		defer p.Close()
 	}
 
-	files, issue := readNamedFiles(operands.file, limits)
+	files, closeFiles, issue := readNamedFiles(operands.file)
 	if issue != nil {
 		return nil, issue
 	}
-	input := scripthost.Input{Source: operands.Source, Files: files, Arguments: operands.argument}
+	defer closeFiles()
+	input := scripthost.Input{Source: operands.Source, Files: files, Arguments: operands.argument, AudioStats: getenv("CUE_AUDIO_STATS") == "1"}
 	var err error
 	switch {
 	case operands.inline:
@@ -114,7 +115,7 @@ func readBoundedFile(path string, limit int64) ([]byte, error) {
 	return data, err
 }
 
-func apply(root string, args []string, now func() time.Time) (any, *diagnostic) {
+func apply(root string, args []string, getenv func(string) string, now func() time.Time) (any, *diagnostic) {
 	if len(args) != 1 && (len(args) != 3 || args[1] != "--reason") {
 		return nil, usage("Use cue apply CHANGE --reason TEXT to commit a saved change.")
 	}
@@ -130,6 +131,9 @@ func apply(root string, args []string, now func() time.Time) (any, *diagnostic) 
 	result, err := p.ApplySavedChange(context.Background(), args[0], reason, now)
 	if err != nil {
 		return nil, scriptDiagnostic(err)
+	}
+	if getenv("CUE_AUDIO_STATS") == "1" {
+		result.AudioWork = &project.AudioWork{}
 	}
 	return result, nil
 }
@@ -179,6 +183,28 @@ func scriptDiagnostic(err error) *diagnostic {
 		result = limitDiagnostic(name)
 	case errors.Is(err, scripthost.ErrNoProject):
 		result = problem("NO_PROJECT", err.Error(), "Run the script in a project or pass --project PATH.")
+	case errors.Is(err, scripthost.ErrDamagedInputAudio):
+		result = problem("DAMAGED_AUDIO", err.Error(), "Supply a readable and complete audio file.")
+	case errors.Is(err, scripthost.ErrUnsupportedInputAudio):
+		result = problem("UNSUPPORTED_AUDIO", err.Error(), "Supply a PCM16 WAV or MP3 file.")
+	case errors.Is(err, project.ErrStaleAudio):
+		result = problem("STALE_AUDIO_SOURCE", err.Error(), "Restore the exact retained audio or make a new preview.")
+	case errors.Is(err, project.ErrSilentAudio):
+		result = problem("SILENT_AUDIO", err.Error(), "Supply audio containing a signal.")
+	case errors.Is(err, project.ErrTakeMissing):
+		result = objectLookupProblem("TAKE_NOT_FOUND", err, "Use project.takes to find retained takes.")
+	case errors.Is(err, project.ErrSoundMissing):
+		result = objectLookupProblem("SOUND_NOT_FOUND", err, "Use project.sounds to find retained sounds.")
+	case errors.Is(err, project.ErrTakeConflict):
+		result = problem("TAKE_EXISTS", err.Error(), "Choose an unused take ID.")
+	case errors.Is(err, project.ErrSoundConflict):
+		result = problem("SOUND_EXISTS", err.Error(), "Choose an unused sound ID.")
+	case errors.Is(err, project.ErrTakeID):
+		result = problem("TAKE_ID", err.Error(), "Supply a valid take ID.")
+	case errors.Is(err, project.ErrSoundID):
+		result = problem("SOUND_ID", err.Error(), "Supply a valid sound ID.")
+	case errors.Is(err, project.ErrSceneDraft):
+		result = problem("SCENE_DRAFT", err.Error(), "Finish writing the scene before checking recordings.")
 	case errors.Is(err, scripthost.ErrFileEncoding):
 		result = problem("FILE_ENCODING", err.Error(), "Supply a UTF-8 file for text access.")
 	case errors.Is(err, scripthost.ErrFileJSON):

@@ -27,6 +27,7 @@ var helpCommands = []struct {
 	{"eval", "cue eval EXPR [--file NAME=PATH] [--arg NAME=VALUE]", "Return the JSON value of one expression without staging edits or producing reports or audio."},
 	{"run", "cue run FILE | - | -e CODE | @project/NAME | @builtin/NAME [--file NAME=PATH] [--arg NAME=VALUE]", "Preview a Starlark script or a named recipe."},
 	{"apply", "cue apply CHANGE --reason TEXT", "Commit a saved change from a preview and return its receipt."},
+	{"check", "cue check scene:ID", "Verify the selected take of every recording job for a scene."},
 	{"help", "cue help [NAME | WORDS]", "Describe a command, workflow topic, namespace or script operation, or search the available help."},
 	{"--version", "cue --version", "Show version and build information for this executable."},
 }

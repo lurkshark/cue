@@ -37,6 +37,23 @@ func (r *ChangeRun) authoringImpact() (ImpactSummary, error) {
 	summary := EmptyImpact()
 	fields, affected := make(map[string]bool), make(map[string]bool)
 	w := r.work
+	var err error
+	summary.TakeSelections, err = r.selectionImpact()
+	if err != nil {
+		return summary, err
+	}
+	for _, selection := range summary.TakeSelections {
+		affected[selection.Scene] = true
+		fields["take_selections"] = true
+	}
+	for _, take := range w.edits.scriptTakes {
+		affected[take.Scene] = true
+		fields["takes"] = true
+	}
+	for _, sound := range w.edits.scriptSounds {
+		summary.AddedSounds = append(summary.AddedSounds, sound.Ref)
+		fields["sounds"] = true
+	}
 	if w.Title != w.base.Title {
 		fields["title"] = true
 	}

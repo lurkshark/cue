@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
@@ -26,9 +27,16 @@ func Run(args []string, in io.Reader, out, _ io.Writer, getenv func(string) stri
 	result, problem := dispatch(args, in, getenv, now)
 	status := 0
 	if problem != nil {
-		result = struct {
-			Error *diagnostic `json:"error"`
-		}{problem}
+		if report, ok := result.(project.RecordingVerification); ok {
+			result = struct {
+				project.RecordingVerification
+				Error *diagnostic `json:"error"`
+			}{report, problem}
+		} else {
+			result = struct {
+				Error *diagnostic `json:"error"`
+			}{problem}
+		}
 		status = 1
 	}
 	if err := json.NewEncoder(out).Encode(result); err != nil {
@@ -70,7 +78,12 @@ func dispatch(args []string, in io.Reader, getenv func(string) string, now func(
 	case "eval", "run":
 		return executeScript(root, args, in, getenv, now)
 	case "apply":
-		return apply(root, args[1:], now)
+		return apply(root, args[1:], getenv, now)
+	case "check":
+		if len(args) != 2 || !strings.HasPrefix(args[1], project.ScenePrefix) {
+			return nil, usage("Use cue check scene:ID to verify the selected recordings.")
+		}
+		return checkRecordings(root, strings.TrimPrefix(args[1], project.ScenePrefix))
 	case "help":
 		switch len(args) {
 		case 1:
@@ -169,4 +182,22 @@ func formatDiagnostic(err error) *diagnostic {
 
 func problem(code, message, hint string) *diagnostic {
 	return &diagnostic{Code: code, Message: message, Hint: hint}
+}
+
+func checkRecordings(root, id string) (any, *diagnostic) {
+	p, issue := resolveProject(root)
+	if issue != nil {
+		return nil, issue
+	}
+	defer p.Close()
+	report, err := p.VerifySelectedRecordings(id)
+	if err != nil {
+		return nil, scriptDiagnostic(err)
+	}
+	for _, job := range report.Jobs {
+		if job.Status != project.RecordingUsable {
+			return report, problem("RECORDING_CHECK_FAILED", "Some selected recordings are missing or damaged.", "Review the jobs and add or select a usable take for each.")
+		}
+	}
+	return report, nil
 }

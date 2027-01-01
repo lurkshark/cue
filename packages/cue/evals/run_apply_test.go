@@ -51,9 +51,14 @@ type scriptDiagnostic struct {
 
 func callScript(t *testing.T, root, input string, now time.Time, limits string, args ...string) commandResult {
 	t.Helper()
+	return callScriptWithEnvironment(t, root, input, now, scriptEnvironment(limits), args...)
+}
+
+func callScriptWithEnvironment(t *testing.T, root, input string, now time.Time, getenv func(string) string, args ...string) commandResult {
+	t.Helper()
 	args = append([]string{"--project", root}, args...)
 	var out, errOut bytes.Buffer
-	status := cue.RunWith(args, strings.NewReader(input), &out, &errOut, scriptEnvironment(limits),
+	status := cue.RunWith(args, strings.NewReader(input), &out, &errOut, getenv,
 		func() time.Time { return now },
 		offlineTransport(func(req *http.Request) (*http.Response, error) {
 			t.Errorf("cue %q contacted a provider at %s", args, req.URL.Redacted())

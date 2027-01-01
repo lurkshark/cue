@@ -3,8 +3,10 @@ package project
 import (
 	"database/sql"
 	"errors"
+	"slices"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
+	"github.com/lurkshark/cue/packages/mix"
 )
 
 type RecordingCheck struct {
@@ -221,4 +223,57 @@ func (c *catalogTx) recordingState() (Strategy, map[string]map[string]string, er
 	}
 	selections, err := c.rawSelections()
 	return strategy, selections, err
+}
+
+type RecordingVerification struct {
+	Identity
+	Scene string         `json:"scene"`
+	Jobs  []RecordingJob `json:"jobs"`
+}
+
+func (p *Project) VerifySelectedRecordings(id string) (RecordingVerification, error) {
+	if !catalogID.MatchString(id) {
+		return RecordingVerification{}, invalidSceneID(id)
+	}
+	tx, err := p.beginCatalog(catalogRead)
+	if err != nil {
+		return RecordingVerification{}, err
+	}
+	if tx != nil {
+		defer tx.close()
+	}
+	scene, strategy, err := tx.readyRecordingScene(id)
+	if err != nil {
+		return RecordingVerification{}, err
+	}
+	jobs, err := recordingJobs(scene, strategy)
+	if err != nil {
+		return RecordingVerification{}, err
+	}
+	identity, err := tx.identity(p.initial)
+	if err != nil {
+		return RecordingVerification{}, err
+	}
+	report := RecordingVerification{Identity: identity, Scene: ScenePrefix + id, Jobs: make([]RecordingJob, 0, len(jobs))}
+	for _, job := range jobs {
+		ref, err := tx.scriptTakeSelection(id, job)
+		if err != nil {
+			return RecordingVerification{}, err
+		}
+		entry := RecordingJob{Job: job, Status: "missing", Take: ref}
+		if ref != "" {
+			take, err := tx.requireTake(ref)
+			if err != nil {
+				return RecordingVerification{}, err
+			}
+			entry.Status = "damaged"
+			source := p.scriptAudioSource(assetForTake(take), "")
+			facts, _, err := mix.Open(source, mix.OpenOptions{Peaks: true})
+			if err == nil && facts.Digest == take.Digest && slices.Max(facts.Peaks.Channels) > 0 {
+				entry.Status = RecordingUsable
+			}
+		}
+		report.Jobs = append(report.Jobs, entry)
+	}
+	return report, nil
 }

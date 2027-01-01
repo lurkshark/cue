@@ -10,6 +10,7 @@ import (
 )
 
 type Limits struct {
+	AudioFrames   int64 `json:"audio_frames"`
 	ProgramBytes  int64 `json:"program_bytes"`
 	Libraries     int64 `json:"libraries"`
 	LibraryBytes  int64 `json:"library_bytes"`
@@ -39,6 +40,7 @@ func (l Limit) Error() string { return string(l) + " limit exceeded" }
 func ReadLimits(setting string) (Limits, error) {
 	engine := script.DefaultLimits()
 	limits := Limits{
+		AudioFrames:  48000 * 60,
 		ProgramBytes: int64(engine.SourceBytes), ArgumentBytes: 1 << 20, FileBytes: 16 << 20, Steps: int64(engine.Steps),
 		ResultBytes: 1 << 20, TimeMS: engine.Time.Milliseconds(), MemoryBytes: engine.MemoryBytes,
 		Libraries: 16, LibraryBytes: 256 << 10, LibraryDepth: 128,
@@ -51,6 +53,7 @@ func ReadLimits(setting string) (Limits, error) {
 		return Limits{}, fmt.Errorf("CUE_HOST_LIMITS must be a JSON object of positive integer limits")
 	}
 	ceilings := map[string]*int64{
+		"audio_frames":  &limits.AudioFrames,
 		"program_bytes": &limits.ProgramBytes, "argument_bytes": &limits.ArgumentBytes, "steps": &limits.Steps,
 		"result_bytes": &limits.ResultBytes, "file_bytes": &limits.FileBytes, "time_ms": &limits.TimeMS, "memory_bytes": &limits.MemoryBytes,
 		"libraries": &limits.Libraries, "library_bytes": &limits.LibraryBytes, "library_depth": &limits.LibraryDepth,

@@ -37,16 +37,17 @@ CREATE TABLE IF NOT EXISTS sound_assets (
 ) STRICT;`
 
 type Sound struct {
-	Ref              string `json:"ref"`
-	Digest           string `json:"digest"`
-	Frames           int64  `json:"frames"`
-	SampleRate       int64  `json:"sample_rate"`
-	Channels         int    `json:"channels"`
-	DurationMS       int64  `json:"duration_ms"`
-	SourceDigest     string `json:"source_digest"`
-	SourceSampleRate int64  `json:"source_sample_rate"`
-	SourceStartFrame int64  `json:"source_start_frame"`
-	SourceEndFrame   int64  `json:"source_end_frame"`
+	Ref              string      `json:"ref"`
+	Origin           AudioOrigin `json:"origin"`
+	Digest           string      `json:"digest"`
+	Frames           int64       `json:"frames"`
+	SampleRate       int64       `json:"sample_rate"`
+	Channels         int         `json:"channels"`
+	DurationMS       int64       `json:"duration_ms"`
+	SourceDigest     string      `json:"source_digest"`
+	SourceSampleRate int64       `json:"source_sample_rate"`
+	SourceStartFrame int64       `json:"source_start_frame"`
+	SourceEndFrame   int64       `json:"source_end_frame"`
 }
 
 func (s *Sound) setFormat() {
@@ -105,12 +106,19 @@ func soundConflict(ref string) error {
 	return sceneProblem(ErrSoundConflict, ref, "choose an unused sound ID")
 }
 
-func (c *catalogTx) saveSound(s Sound) error {
+func (c *catalogTx) ensureSounds() error {
 	if !c.hasSounds {
 		if _, err := c.Exec(soundSchema); err != nil {
 			return err
 		}
 		c.hasSounds = true
+	}
+	return nil
+}
+
+func (c *catalogTx) saveSound(s Sound) error {
+	if err := c.ensureSounds(); err != nil {
+		return err
 	}
 	_, err := c.Exec("INSERT INTO sound_assets ("+soundColumns+") VALUES (?, ?, ?, ?, ?, ?, ?)",
 		s.Ref, s.Digest, s.Frames, s.SourceDigest, s.SourceSampleRate, s.SourceStartFrame, s.SourceEndFrame)

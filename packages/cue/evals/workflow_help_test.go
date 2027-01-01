@@ -30,6 +30,9 @@ func supportedCommands(t *testing.T) []string {
 	if result.status != 0 && result.Error.Code == "CHANGE_NOT_FOUND" {
 		commands = append(commands, "apply")
 	}
+	if result := runCommand(t, "--project", root, "check", "scene:missing"); result.status != 0 && result.Error.Code == "SCENE_NOT_FOUND" {
+		commands = append(commands, "check")
+	}
 	return commands
 }
 
