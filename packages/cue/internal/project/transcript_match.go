@@ -268,6 +268,12 @@ func (a *Alignment) recordDifferences(take Take, pairs []wordPair, script, heard
 		if pair.script != nil {
 			difference.ScriptText = match.ScriptText[pair.script.first:pair.script.end]
 		}
+		difference.Evidence = span
+		if span.StartMS == span.EndMS {
+			// An omitted word has no spoken duration. Show the nearest
+			// measurable interval around the interpolated insertion point.
+			difference.Evidence = TranscriptRange{max(0, span.StartMS-1), min(take.DurationMS, span.EndMS+1)}
+		}
 		// Include nearby audio for context and leave the window adjustable via listen.
 		const contextMS = 350
 		difference.Window = TranscriptRange{max(0, span.StartMS-contextMS),

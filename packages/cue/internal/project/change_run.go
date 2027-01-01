@@ -350,6 +350,9 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 		position, err := c.changeCollectionVersion(ownRun)
 		return strconv.FormatInt(position, 10), err
 	default:
+		if strings.HasPrefix(ref, marksPrefix) || strings.HasPrefix(ref, transcriptsPrefix) {
+			return c.evidenceVersion(ref)
+		}
 		if strings.HasPrefix(ref, TakePrefix) || strings.HasPrefix(ref, SoundPrefix) || strings.HasPrefix(ref, takeSelectionPrefix) {
 			return c.audioVersion(ref)
 		}

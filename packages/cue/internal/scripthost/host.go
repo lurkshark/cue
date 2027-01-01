@@ -26,6 +26,8 @@ type host struct {
 	usedFileBytes int64
 	namedAudio    map[string]*script.Object
 	audioWork     project.AudioWork
+	decodedAudio  int64
+	returnedAudio int64
 	audioStats    bool
 	versions      project.ProgramVersions
 	playbackStore project.PlaybackStore
@@ -57,6 +59,7 @@ func Eval(ctx context.Context, p *project.Project, input Input, now func() time.
 	var pages project.ResultPages
 	err := readInspection(p, func(view *project.Inspection) error {
 		h := newHost(view, p, now(), limits)
+		h.audioStats = input.AudioStats
 		request, err := h.request(ctx, input, true)
 		if err != nil {
 			return executionError("eval", err)
@@ -210,7 +213,11 @@ func (h *host) finishRun(ctx context.Context, previews []project.ChangePreview) 
 
 func (h *host) evalEnvelope() map[string]any {
 	// The empty raw value is a size placeholder and is replaced before writing.
-	return map[string]any{"project": h.id.Project, "revision": h.id.Revision, "value": json.RawMessage(nil)}
+	envelope := map[string]any{"project": h.id.Project, "revision": h.id.Revision, "value": json.RawMessage(nil)}
+	if h.audioStats {
+		envelope["audio_work"] = h.audioWork
+	}
+	return envelope
 }
 
 func (h *host) available(envelope map[string]any, check func() error) (int64, error) {

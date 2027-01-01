@@ -165,6 +165,7 @@ func scriptDiagnostic(err error) *diagnostic {
 	var input *scripthost.InputError
 	var stale *project.StaleChange
 	var limit scripthost.Limit
+	var audioLimit *scripthost.AudioLimit
 	var engineLimit script.Limit
 	var suggestions interface{ Suggestions() []string }
 
@@ -172,6 +173,9 @@ func scriptDiagnostic(err error) *diagnostic {
 	switch {
 	case errors.As(err, &limit):
 		result = limitDiagnostic(string(limit))
+		if errors.As(err, &audioLimit) && audioLimit.Scene != "" {
+			result.Hint += " Use cue check " + audioLimit.Scene + " to verify selected recordings."
+		}
 	case errors.As(err, &engineLimit):
 		name := string(engineLimit)
 		switch engineLimit {
@@ -292,6 +296,16 @@ func scriptDiagnostic(err error) *diagnostic {
 		result = problem("INVALID_SCENE", err.Error(), "Check the indicated scene or cue field.")
 	case errors.Is(err, project.ErrInvalidTerm):
 		result = problem("INVALID_TERM", err.Error(), "Supply a nonblank exact term without acting tags.")
+	case errors.Is(err, project.ErrInvalidMark):
+		result = problem("INVALID_MARK", err.Error(), "Choose a time or range within this take.")
+	case errors.Is(err, project.ErrInvalidTranscript):
+		result = problem("INVALID_TRANSCRIPT", err.Error(), "Supply a segments list with start_ms, end_ms and text.")
+	case errors.Is(err, project.ErrTranscriptRange):
+		result = problem("TRANSCRIPT_RANGE", err.Error(), "Supply ordered, non-overlapping segments within this take.")
+	case errors.Is(err, project.ErrTimingCue):
+		result = problem("TIMING_CUE", err.Error(), "Choose a sound and a line from the same scene.")
+	case errors.Is(err, project.ErrTermSelector), errors.Is(err, project.ErrComparisonRange):
+		result = problem("COMPARISON_RANGE", err.Error(), "Use active scene and line IDs with ranges on their selected performances.")
 	case errors.Is(err, project.ErrInvalidReading):
 		result = problem("INVALID_READING", err.Error(), "Supply nonblank spoken text without markup.")
 	case errors.Is(err, project.ErrReadingBlocked):

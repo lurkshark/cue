@@ -37,6 +37,11 @@ const (
 
 func (l Limit) Error() string { return string(l) + " limit exceeded" }
 
+type AudioLimit struct{ Scene string }
+
+func (e *AudioLimit) Error() string { return e.Unwrap().Error() }
+func (e *AudioLimit) Unwrap() error { return Limit("audio_frames") }
+
 func ReadLimits(setting string) (Limits, error) {
 	engine := script.DefaultLimits()
 	limits := Limits{

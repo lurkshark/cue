@@ -20,17 +20,53 @@ project.add_source(args["id"], files["story"].text)
 `
 )
 
+const compareTermName = project.BuiltinRecipePrefix + "compare-term"
+const compareVoiceName = project.BuiltinRecipePrefix + "compare-voice"
+
+const compareTermCode = `# cue {"api":1,"description":"Play the timed uses of a term in script order.","args":{"term":{"type":"string"},"at":{"type":"string","default":"[]"}}}
+comparison = review.term(args["term"], at=args["at"])
+report(comparison)
+for item in comparison["matches"]:
+    if item["audio"] != None:
+        listen(item["audio"], label=item["scene"] + " · " + item["cue"])
+`
+
+const compareVoiceCode = `# cue {"api":1,"description":"Play a passage from each scene with timed lines for a voice.","args":{"voice":{"type":"string"},"at":{"type":"string","default":"[]"}}}
+comparison = review.voice(args["voice"], at=args["at"])
+report(comparison)
+for item in comparison["excerpts"]:
+    listen(item["audio"], label=item["scene"] + " · " + item["cue"])
+`
+
+func builtinRecipe(ref string) string {
+	switch ref {
+	case compareTermName:
+		return compareTermCode
+	case compareVoiceName:
+		return compareVoiceCode
+	case importStoryName:
+		return importStoryCode
+	}
+	return ""
+}
+
 func BuiltinRecipes() []project.RecipeSummary {
-	header, _ := project.ParseRecipeHeader(importStoryName, importStoryCode, false)
-	return []project.RecipeSummary{{Ref: importStoryName, Description: header.Description}}
+	refs := []string{compareTermName, compareVoiceName, importStoryName}
+	recipes := make([]project.RecipeSummary, 0, len(refs))
+	for _, ref := range refs {
+		header, _ := project.ParseRecipeHeader(ref, builtinRecipe(ref), false)
+		recipes = append(recipes, project.RecipeSummary{Ref: ref, Description: header.Description})
+	}
+	return recipes
 }
 
 func RecipeHelp(view *project.Inspection, ref string, limits Limits) (*project.RecipeHeader, error) {
-	var text string
+	text := builtinRecipe(ref)
 	var err error
-	if ref == importStoryName {
-		text = importStoryCode
-	} else if !strings.HasPrefix(ref, project.RecipePrefix) {
+	if text != "" {
+		return project.ParseRecipeHeader(ref, text, false)
+	}
+	if !strings.HasPrefix(ref, project.RecipePrefix) {
 		return nil, missingBuiltin(ref)
 	} else if strings.HasPrefix(ref, project.RecipeLibraryPrefix) {
 		return nil, &InputError{ref, project.ErrRecipeRef, "use cue help load to see how to import a library"}
@@ -109,10 +145,10 @@ func (h *host) selectRecipe(request *script.Request, ref string) error {
 	if h.changeRun == nil {
 		return ErrNoProject
 	}
-	var text, digest string
+	text := builtinRecipe(ref)
+	var digest string
 	switch {
-	case ref == importStoryName:
-		text = importStoryCode
+	case text != "":
 		digest = project.RecipeDigest(text)
 	case strings.HasPrefix(ref, project.BuiltinRecipePrefix):
 		return missingBuiltin(ref)
