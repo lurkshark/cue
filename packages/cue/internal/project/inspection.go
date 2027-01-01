@@ -90,7 +90,7 @@ func (v *Inspection) SpendAttempts() ([]SpendAttempt, error) {
 }
 
 func (v *Inspection) Scenes() ([]InspectionScene, error) {
-	stored, err := v.tx.orderedScenes(true, v.edits != nil && len(v.edits.membership) != 0)
+	stored, err := v.tx.orderedScenes(true, v.edits != nil && (len(v.edits.membership) != 0 || len(v.edits.sceneAfter) != 0))
 	if err != nil {
 		return nil, err
 	}
@@ -100,19 +100,19 @@ func (v *Inspection) Scenes() ([]InspectionScene, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !scene.Retired {
-			scenes = append(scenes, scene)
-		}
+		scenes = append(scenes, scene)
 	}
 	if v.edits != nil {
 		for _, id := range v.edits.newScenes {
 			scene := v.withMembership(id, v.edits.scenes[id])
-			if !scene.Retired {
-				scenes = append(scenes, scene)
+			index := len(scenes)
+			if after := v.edits.sceneAfter[id]; after != "" {
+				index = slices.IndexFunc(scenes, func(s InspectionScene) bool { return s.Ref == ScenePrefix+after }) + 1
 			}
+			scenes = slices.Insert(scenes, index, scene)
 		}
 	}
-	return scenes, nil
+	return slices.DeleteFunc(scenes, func(s InspectionScene) bool { return s.Retired }), nil
 }
 
 func (v *Inspection) Scene(id string) (InspectionScene, error) {

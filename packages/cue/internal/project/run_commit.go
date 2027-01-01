@@ -380,6 +380,11 @@ func (w *WorkingCopy) writeEdits(tx *catalogTx, interview Interview, revision st
 		if err := saveStagedScene(tx, id, revision, w.edits.scenes[id], true); err != nil {
 			return err
 		}
+		if after := w.edits.sceneAfter[id]; after != "" {
+			if err := tx.moveNewSceneAfter(id, after); err != nil {
+				return err
+			}
+		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(w.edits.membership)) {
 		event := w.edits.membership[id]
@@ -393,6 +398,13 @@ func (w *WorkingCopy) writeEdits(tx *catalogTx, interview Interview, revision st
 func saveStagedScene(tx *catalogTx, id, revision string, scene InspectionScene, added bool) error {
 	if added && scene.placeholder {
 		return tx.appendScene(id, revision, scene.Source, scene.Draft, nil)
+	}
+	if scene.Source != "" && scene.SourceRevision == "" {
+		var err error
+		scene.SourceRevision, err = tx.originalSourceRevision(scene.Source)
+		if err != nil {
+			return err
+		}
 	}
 	doc := scene.Document()
 	if err := doc.validate(tx, scene.Ref, true); err != nil {

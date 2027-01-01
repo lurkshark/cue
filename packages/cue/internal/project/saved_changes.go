@@ -102,19 +102,29 @@ type ChangeReceipt struct {
 // savedEdits describes only the reproducible edits. Apply overlays them on the
 // current inspection, preserving unrelated edits made since the preview.
 type savedEdits struct {
-	Title        *string                  `json:"title,omitempty"`
-	BriefAnswers map[string]string        `json:"brief_answers,omitempty"`
-	BriefText    *string                  `json:"brief_text,omitempty"`
-	Strategy     string                   `json:"strategy,omitempty"`
-	Strategies   []Strategy               `json:"strategies,omitempty"`
-	Sources      []stagedSource           `json:"sources,omitempty"`
-	Programs     map[string]scriptProgram `json:"programs,omitempty"`
+	Title         *string                    `json:"title,omitempty"`
+	BriefAnswers  map[string]string          `json:"brief_answers,omitempty"`
+	BriefText     *string                    `json:"brief_text,omitempty"`
+	Strategy      string                     `json:"strategy,omitempty"`
+	Strategies    []Strategy                 `json:"strategies,omitempty"`
+	Sources       []stagedSource             `json:"sources,omitempty"`
+	SourceHistory []stagedSource             `json:"source_history,omitempty"`
+	Scenes        map[string]InspectionScene `json:"scenes,omitempty"`
+	NewScenes     []string                   `json:"new_scenes,omitempty"`
+	SceneAfter    map[string]string          `json:"scene_after,omitempty"`
+	Membership    map[string]SceneEvent      `json:"membership,omitempty"`
+	Voices        map[string]Voice           `json:"voices,omitempty"`
+	NewVoices     []string                   `json:"new_voices,omitempty"`
+	Programs      map[string]scriptProgram   `json:"programs,omitempty"`
 }
 
 func (w *WorkingCopy) savedEdits() savedEdits {
 	return savedEdits{
 		BriefAnswers: maps.Clone(w.edits.briefAnswers), BriefText: w.edits.bible,
 		Strategy: w.edits.strategy, Strategies: slices.Clone(w.edits.strategies),
+		Scenes: maps.Clone(w.edits.scenes), NewScenes: slices.Clone(w.edits.newScenes),
+		SceneAfter: maps.Clone(w.edits.sceneAfter), Membership: maps.Clone(w.edits.membership),
+		Voices: maps.Clone(w.edits.voices), NewVoices: slices.Clone(w.edits.newVoices),
 	}
 }
 
@@ -136,8 +146,32 @@ func (e savedEdits) install(work *WorkingCopy) error {
 			return err
 		}
 	}
+	work.edits.scenes, work.edits.newScenes = e.Scenes, e.NewScenes
+	work.edits.sceneAfter, work.edits.membership = e.SceneAfter, e.Membership
+	work.edits.voices, work.edits.newVoices = e.Voices, e.NewVoices
 	if e.Strategy != "" {
-		return work.SetStrategy(e.Strategy)
+		if err := work.SetStrategy(e.Strategy); err != nil {
+			return err
+		}
+	}
+	for id, scene := range e.Scenes {
+		if e.Membership[id].Action != "retire" {
+			if err := work.validateSceneJobs(scene.Scene); err != nil {
+				return err
+			}
+		}
+	}
+	for id, event := range e.Membership {
+		if event.Action != "restore" {
+			continue
+		}
+		scene, err := work.Scene(id)
+		if err != nil {
+			return err
+		}
+		if err := work.validateSceneJobs(scene.Scene); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -426,10 +460,10 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 			}
 		}
 		result.Revision = newContentRevision()
-		if err := work.writeEdits(tx, interview, result.Revision); err != nil {
+		if err := edits.writeAssets(tx, result.Revision); err != nil {
 			return ApplyResult{}, err
 		}
-		if err := edits.writeAssets(tx, result.Revision); err != nil {
+		if err := work.writeEdits(tx, interview, result.Revision); err != nil {
 			return ApplyResult{}, err
 		}
 	}
@@ -469,12 +503,16 @@ func (c *catalogTx) compareChangeDependencies(dependencies []changeDependency, r
 			return err
 		}
 		if current != expected.Version {
-			changed = append(changed, expected.Ref)
+			ref := expected.Ref
+			if id, ok := strings.CutPrefix(ref, sceneMembershipPrefix); ok {
+				ref = ScenePrefix + id
+			}
+			changed = append(changed, ref)
 		}
 	}
 	if len(changed) != 0 {
 		slices.Sort(changed)
-		return &StaleChange{Changed: changed}
+		return &StaleChange{Changed: slices.Compact(changed)}
 	}
 	return nil
 }

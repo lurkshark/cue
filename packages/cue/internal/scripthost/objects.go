@@ -75,6 +75,7 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 	}
 	h.bindAssets(projectMembers)
 	h.bindStrategies(projectMembers)
+	h.bindAuthoring(projectMembers)
 	changeMembers := map[string]script.Operation{
 		"id":         changeProperty("id", "Read the saved change ID.", "string", unitless),
 		"label":      changeProperty("label", "Read the label attached to the change.", "string", unitless),
@@ -85,7 +86,7 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 		"state":      changeProperty("state", "Read whether the change is pending, applied, retired or expired.", "string", unitless),
 		"receipt":    changeProperty("receipt", "Read the first apply receipt, if the change was applied.", "dictionary or None", unitless),
 	}
-	return map[string]script.ObjectType{
+	types := map[string]script.ObjectType{
 		"project":    withSummary(projectMembers, "project", "report(project.summary())"),
 		"brief":      withSummary(h.briefMembers(), "brief", "report(project.brief.summary())"),
 		"strategy":   strategyType(),
@@ -93,10 +94,7 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 		"collection": withSummary(map[string]script.Operation{}, "collection", `report(project.changes.summary(fields=["label", "state"]))`),
 		"impact":     withSummary(map[string]script.Operation{}, "impact", "report(project.impact().summary())"),
 		"page":       {},
-		"source": withSummary(map[string]script.Operation{
-			"text": document(memberProperty(h.sourceText), "source.text", "Read a source's exact text.", "string", unitless,
-				sourceExample+"\nreport(story.text)"),
-		}, "source", sourceExample+"\nreport(story.summary())"),
+		"source":     withSummary(h.sourceMembers(), "source", sourceExample+"\nreport(story.summary())"),
 		"recipe": withSummary(map[string]script.Operation{
 			"description": document(memberProperty(func(call *script.Call) (any, error) {
 				return call.Receiver.Data.(recipeView).description()
@@ -106,6 +104,8 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 		"file": withSummary(h.fileMembers(), "file", requiring(`report(files["story"].summary())`,
 			"Pass a file with --file story=PATH, replacing PATH with its path.")),
 	}
+	h.authoringTypes(types)
+	return types
 }
 
 func (h *host) impact(call *script.Call) (any, error) {

@@ -157,6 +157,57 @@ Cue MUST ship the four strategies and describe each with its layout, provider, c
 ### CUE-421
 `project.add_strategy` MUST check the provider, model, supplier and placeholders of a definition before accepting it. Missing, repeated or unsupported placeholders, a mixed layout or an ID that exists with a different definition fail with the field at fault. Guidance in a definition is treated as text.
 
+### CUE-422
+A voice MUST need only a name and a direction. Character notes and a provider voice ID are optional and independent of each other. A narrator is an ordinary voice.
+
+### CUE-423
+Changing a voice MUST keep its ID and leave other voices as they are. An empty name or direction fails. Setting a field to the value it has stages nothing.
+
+### CUE-424
+`project.add_scene` MUST append a draft that cites an existing source, or put it after the scene named by `after`. Other scenes keep their order, recordings and edits. `project.scenes` lists active scenes in playback order, and there is no second order anywhere.
+
+### CUE-425
+A scene MUST be ready when it has a title, a source, a beat and at least one spoken line, and every line has a direction of its own or a voice with one. Otherwise it is a draft, and `scene.blockers` names each thing that is missing.
+
+### CUE-426
+Effects, ambience and music MUST have a description, and pauses a positive duration. Effects without a duration count as 1,000 ms, while ambience and music need one. Any of them may have a start time, and none becomes speech. An invalid value fails and names the cue.
+
+### CUE-427
+Retiring a scene MUST take it out of active work and keep its ID, script, recordings, history and place. Restoring puts it back there. Retiring twice, restoring an active scene or reusing a retired ID fails.
+
+### CUE-428
+The impact of a change MUST name the changed fields and the affected scenes, and nothing else. Each later kind of impact follows the same rule.
+
+### CUE-429
+One script MUST be able to add a source, voices and an ordered scene with dialogue, directions, sounds and pauses. A new process then reads back exactly those values.
+
+### CUE-430
+An unknown voice, a duplicate cue ID, an invalid duration or a cue that `before` or `after` doesn't find MUST fail the whole run and name the cue.
+
+### CUE-431
+`scene.script.text` MUST return the scene's cues in the script format, including staged edits. Passing it back to `set_script` stages nothing.
+
+### CUE-432
+`scene.set_script(text)` MUST replace the scene's cues. A cue whose ID stays keeps its identity, recordings and anchors when only its words change. A cue without an ID gets one, which `script.text` then shows.
+
+### CUE-433
+An unknown voice, a malformed line, a duplicate ID or an invalid duration in a script text MUST fail with the line number and the offending text, and stage nothing. Every bad line is reported at once.
+
+### CUE-434
+`project.set_script(text)` MUST accept several scenes in one text. It adds the new ones in the order given and updates the others. Scenes that the text doesn't mention stay as they are. A new scene uses the project's only source. If there are several, it stays a draft until `set_source`.
+
+### CUE-435
+A saved change to one scene MUST stay applicable after another scene, voice or source is added or edited. A change whose script looped over `project.scenes` is refused with `STALE_CHANGE` after a scene is added or retired. Calling `project.impact()` doesn't count as reading the project.
+
+### CUE-436
+`project.source(id).set_text(text)` MUST stage a new revision of that source under the same ID and in the same collection position. The working source shows the new text immediately and the base keeps the committed text. Applying preserves the exact Unicode and line endings across restarts. Empty text fails, identical text stages nothing, and `add_source` with different text under an existing ID still fails with `SOURCE_EXISTS`.
+
+### CUE-437
+A scene MUST cite the source revision chosen when it was created or last given a source. After a source edit, `scene.source.revision` and `scene.source.text` still return the cited revision and its exact text, including after retirement, restoration and a restart. New scenes given the current source cite its latest revision. Calling `scene.set_source(project.source(id))` updates only that scene's citation and leaves its script unchanged.
+
+### CUE-438
+Applying a saved change that read or edited the current version of a source MUST fail with `STALE_CHANGE` and name that source if a newer revision has been committed. Reading only an earlier revision through a scene's pinned citation does not depend on the latest revision.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -248,3 +299,7 @@ Cue MUST ship the four strategies and describe each with its layout, provider, c
 - intake-and-strategy: A new project has no selected strategy. After the story and brief answers are committed, `cue next` asks the producer to select one.
 
 - intake-and-strategy: Updating structured answers keeps any replacement Markdown. The update still records a brief version when the answers change.
+
+- write-scenes: In screenplay output, sound descriptions with no ending punctuation are displayed as sentences. Setting the generated screenplay back on the same cue preserves the original description, including its exact punctuation.
+
+- write-scenes: Cue IDs assigned by the screenplay parser use the next available `cue-N` in that scene. The parser reserves the IDs already in the scene and any explicit IDs in the replacement text.
