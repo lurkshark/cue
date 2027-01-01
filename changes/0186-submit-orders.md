@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20270101T104225-56da714fae8bb807d8604368
 ---
 
@@ -79,4 +79,8 @@ A fresh targeted run on the pre-submit baseline built with CGO disabled and prov
 ## Provenance
 
 - evals 2027-01-01T10:47:19.718041976Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=915 failing=37 passing=860
+- audit 2027-01-01T10:47:50.803474935Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-591, CUE-592, CUE-593, CUE-594, CUE-595, CUE-596, CUE-597, CUE-598, CUE-599
