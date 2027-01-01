@@ -143,7 +143,6 @@ func Test_CUE_599_SettledFalQueueBlocksUntilReportedCompleteWithoutAResult(t *te
 		authorizeSubmit(t, root, order, *order.Estimate)
 	}
 	const falKey = "offline-fal-queue-key"
-	const queue = "https://queue.fal.run/bytedance/seed-audio-1.5"
 	const jobID = "fixture-job-one"
 	var mutex sync.Mutex
 	var posts int
@@ -154,20 +153,20 @@ func Test_CUE_599_SettledFalQueueBlocksUntilReportedCompleteWithoutAResult(t *te
 		defer mutex.Unlock()
 		if req.Header.Get("Authorization") == "Key "+falKey {
 			switch req.Method + " " + req.URL.String() {
-			case "POST " + queue:
+			case "POST " + falOrderQueue:
 				posts++
 				id := jobID
 				if posts > 1 {
 					id = "fixture-job-two"
 				}
 				return speechResponse(http.StatusOK, "application/json", []byte(`{"request_id":"`+id+`"}`)), nil
-			case "GET " + queue + "/requests/" + jobID + "/status":
+			case "GET " + falOrderRequests + jobID + "/status":
 				state := "IN_QUEUE"
 				if completed {
 					state = "COMPLETED"
 				}
 				return speechResponse(http.StatusOK, "application/json", []byte(`{"request_id":"`+jobID+`","status":"`+state+`"}`)), nil
-			case "GET " + queue + "/requests/" + jobID:
+			case "GET " + falOrderRequests + jobID:
 				resultFetched = true
 				return speechResponse(http.StatusOK, "application/json", []byte(`{"request_id":"`+jobID+`"}`)), nil
 			}

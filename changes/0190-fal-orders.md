@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20270101T124059-ec23f31d6d3924942813f1ab
 ---
 
 ## Motivation
@@ -12,22 +14,22 @@ fal queues a request and delivers later. An order has to be able to hold parts f
 
 ## Added
 
-### new:was-cue-202
+### CUE-628
 A part for fal MUST be queued once under the same grant, budget and reference checks. Its request ID is stored, and nothing is ever queued a second time for it.
 
-### new:was-cue-203
+### CUE-629
 `cue sync` MUST leave a queued or running part `pending`, and fetch the result only when fal reports that it is complete. An unknown state or another request's ID is reported and changes nothing.
 
-### new:was-cue-204
+### CUE-630
 A result MUST be downloaded only over HTTPS from `fal.media` or one of its subdomains, without a redirect and without sending the key. Its size is limited, and it is checked like any other recording. Its charge stays open until it is reported.
 
-### new:was-cue-219
+### CUE-631
 If fal refuses the finished request with HTTP 400 or 422, the part MUST be `failed` with that status. Any other error leaves it `pending`, so that a later sync can collect it.
 
-### new:was-cue-220
+### CUE-632
 `cue sync` MUST keep collecting a fal part after its charge is settled, until its recording arrives or fal refuses it. A recording that arrives then is kept as a take and never replaces a selection. If fal reported the part complete but gave no usable result, and its charge is settled, a new order with a new grant MUST be able to send the request again.
 
-### new:was-cue-221
+### CUE-633
 If a provider accepted a queued request and the catalog couldn't store its ID, the ID MUST be kept and recovered in the same way, so the request is never sent again.
 
 ## Modified
@@ -39,3 +41,13 @@ If a provider accepted a queued request and the catalog couldn't store its ID, t
 - The fal statuses `IN_QUEUE` and `IN_PROGRESS` both mean that a job is still queued.
 
 ## Notes
+
+The cue evals use public commands through injected offline transports for queue, polling, result, media and pricing traffic. They cover the frozen request and permission, durable holds, mixed-provider waiting, queue states and mismatched IDs, media checks, refusals and retries, collecting after settlement, and recovering an accepted ID after a catalog write failure. The earlier CUE-599 gate still skips before `submit --wait` is available. Its transport now uses the full model endpoint for the POST and the queue request path for status and result reads. The existing CUE-620 and CUE-621 pricing cases pass on the baseline.
+
+The public reference setter rejects clips outside 2–30 seconds before an order can reserve money and prepares a stereo PCM16 WAV smaller than fal's byte limit. The cue eval also queues a reference at the two-second boundary. The providers evals PRV-003, PRV-009 and PRV-010 pass on the baseline and exercise wire limits and endpoints directly.
+
+With CGO disabled and both provider keys unset, the targeted cue run failed on the baseline for CUE-628 through CUE-633. The fixtures reached submission with the expected historical estimates and grant reserves. The baseline refuses the fal route and rejects `submit --wait`, so it never attempts the expected queue exchanges. The retained implementation paths for these behaviors are under `internal/command` and `internal/project`.
+## Provenance
+
+- evals 2027-01-01T12:55:39.468948533Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1008 failing=15 passing=992
+
