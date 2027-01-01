@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/mix"
@@ -21,6 +22,11 @@ const renderPlaybackStage = "rendered"
 
 type RenderedScene struct {
 	Identity
+	RenderedAudio
+	Stems map[string]RenderedAudio `json:"stems,omitempty"`
+}
+
+type RenderedAudio struct {
 	Ref        string  `json:"ref"`
 	Digest     string  `json:"digest"`
 	Frames     int64   `json:"frames"`
@@ -41,9 +47,10 @@ type PerformanceCutWarning struct {
 	SuggestedFrame *int64 `json:"suggested_frame,omitempty"`
 }
 
-func (p *Project) RenderScene(ctx context.Context, id string) (RenderedScene, error) {
+func (p *Project) RenderScene(ctx context.Context, id string, keepStems bool) (RenderedScene, error) {
 	var result RenderedScene
 	var audio ScriptAudio
+	var stems map[string]mix.Value
 	var finishedMix bool
 	err := p.ReadInspection(func(view *Inspection) error {
 		result.Identity = view.Identity
@@ -72,12 +79,33 @@ func (p *Project) RenderScene(ctx context.Context, id string) (RenderedScene, er
 		if err != nil {
 			return err
 		}
-		if recordedMix.Ref != "" {
+		if keepStems && !recordedMix.Layered {
+			strategy, err := view.tx.recordingStrategy()
+			if err != nil {
+				return err
+			}
+			if strategy.Layout != layeredLayout {
+				return sceneProblem(ErrMixStrategy, scene.Ref, "stems require a layered scene")
+			}
+			run := NewChangeRun(view, p, time.Time{})
+			recordedMix, err = run.makeMixRecord(id, recordedMix.Settings, true)
+			if err != nil {
+				return err
+			}
+		}
+		if recordedMix.Ref != "" || keepStems {
+			if err := recordedMix.checkGapEvidence(view.tx, scene.Scene, chosen); err != nil {
+				return err
+			}
 			if chosen.Peak == 0 {
 				return sceneProblem(ErrSilentAudio, take, "select a usable performance recording containing a signal")
 			}
 			finishedMix = true
-			audio, err = recordedMix.open(p.openEditSource)
+			if keepStems {
+				audio, stems, err = recordedMix.openLayered(p.openEditSource, mix.ReadOptions{BeforeDecode: func(int64) error { return ctx.Err() }}, true)
+			} else {
+				audio, err = recordedMix.open(p.openEditSource)
+			}
 			return err
 		}
 		raw, err := p.openEditSource(assetForTake(chosen))
@@ -103,32 +131,61 @@ func (p *Project) RenderScene(ctx context.Context, id string) (RenderedScene, er
 	if audio.Value.Frames() == 0 {
 		return RenderedScene{}, sceneProblem(ErrTakeMissing, ScenePrefix+id, "the selected recording is missing usable audio")
 	}
+	if keepStems {
+		staged := make(map[string]string, len(stems))
+		result.Stems = make(map[string]RenderedAudio, len(stems))
+		for _, name := range []string{media.DialogueStem, media.EffectsStem, media.AmbienceStem, media.MusicStem, media.UnscoredStem, media.MasterStem} {
+			stage := "render-stage-" + rand.Text()
+			defer p.metadata.Remove(stage)
+			rendered, err := p.stageSceneValue(ctx, id, stage, stems[name], true)
+			if err != nil {
+				return RenderedScene{}, fmt.Errorf("%s stem: %w", name, err)
+			}
+			result.Stems[name], staged[name] = rendered, stage
+		}
+		for name, stem := range result.Stems {
+			if err := p.publishMedia(staged[name], renderWAVName(stem.Digest), stem.Digest); err != nil {
+				return RenderedScene{}, err
+			}
+		}
+		result.RenderedAudio = result.Stems[media.MasterStem]
+		return result, nil
+	}
 	stage := "render-stage-" + rand.Text()
-	hash := sha256.New()
-	reader := scenePCMReader{ctx: ctx, value: audio.Value, finishedMix: finishedMix, firstOverload: -1}
 	defer p.metadata.Remove(stage)
-	err = p.stageMedia(stage, func(file *os.File) error {
-		return media.WriteStereoWAV(io.MultiWriter(file, hash), audio.Value.Frames(), &reader)
+	result.RenderedAudio, err = p.stageSceneValue(ctx, id, stage, audio.Value, finishedMix)
+	if err != nil {
+		return RenderedScene{}, err
+	}
+	if err := p.publishMedia(stage, renderWAVName(result.Digest), result.Digest); err != nil {
+		return RenderedScene{}, err
+	}
+	return result, nil
+}
+
+func (p *Project) stageSceneValue(ctx context.Context, id, stage string, value mix.Value, finishedMix bool) (RenderedAudio, error) {
+	var result RenderedAudio
+	hash := sha256.New()
+	reader := scenePCMReader{ctx: ctx, value: value, finishedMix: finishedMix, firstOverload: -1}
+	err := p.stageMedia(stage, func(file *os.File) error {
+		return media.WriteStereoWAV(io.MultiWriter(file, hash), value.Frames(), &reader)
 	})
 	if err != nil {
 		switch {
 		case errors.Is(err, mix.ErrMixOverload):
-			return RenderedScene{}, sceneProblem(mix.ErrMixOverload, ScenePrefix+id, "the scene overloads; reduce the edit's level and render again")
+			return RenderedAudio{}, sceneProblem(mix.ErrMixOverload, ScenePrefix+id, "the scene overloads; reduce the edit's level and render again")
 		case errors.Is(err, mix.ErrDecode), errors.Is(err, mix.ErrChangedSource), errors.Is(err, mix.ErrTruncated), errors.Is(err, mix.ErrMissing):
-			return RenderedScene{}, sceneProblem(ErrStaleAudio, ScenePrefix+id, "the recording is damaged: "+err.Error())
+			return RenderedAudio{}, sceneProblem(ErrStaleAudio, ScenePrefix+id, "the recording is damaged: "+err.Error())
 		}
-		return RenderedScene{}, err
+		return RenderedAudio{}, err
 	}
 	if reader.firstOverload >= 0 {
-		return RenderedScene{}, mixOverload(id, reader.firstOverload, reader.mixPeak)
+		return RenderedAudio{}, mixOverload(id, reader.firstOverload, reader.mixPeak)
 	}
 	result.Digest = fmt.Sprintf("%x", hash.Sum(nil))
 	result.Ref = RenderPrefix + result.Digest
-	result.Frames, result.DurationMS = audio.Value.Frames(), media.DurationMS(audio.Value.Frames(), mix.WorkingRate)
+	result.Frames, result.DurationMS = value.Frames(), media.DurationMS(value.Frames(), mix.WorkingRate)
 	result.Peak = reader.peak
-	if err := p.publishMedia(stage, renderWAVName(result.Digest), result.Digest); err != nil {
-		return RenderedScene{}, err
-	}
 	return result, nil
 }
 
@@ -242,7 +299,7 @@ func (p *Project) playbackEditRecord(h playbackHandle) (scriptEditRecord, error)
 	}
 	err := p.ReadInspection(func(view *Inspection) error {
 		var err error
-		record, err = view.tx.scriptEdit(strings.TrimPrefix(h.Source.Scene, ScenePrefix), h.Source.Revision)
+		record, err = view.tx.scriptEdit(strings.TrimPrefix(h.Source.Ref, EditPrefix), h.Source.Revision)
 		return err
 	})
 	if err != nil {

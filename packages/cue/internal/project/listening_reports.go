@@ -144,14 +144,9 @@ func (p *Project) verifyPlaybackBytes(ctx context.Context, h playbackHandle, sna
 			return err
 		}
 		var assets []audioAsset
-		for _, node := range record.Dry {
-			if node.Asset != nil {
-				assets = append(assets, *node.Asset)
-			}
-		}
-		for _, placement := range record.Settings.Placements {
-			assets = append(assets, mixSoundAsset(placement))
-		}
+		record.visitAssets(func(asset audioAsset) {
+			assets = append(assets, asset)
+		})
 		return verifyAudioAssets(ctx, p, assets, make(map[string]bool))
 	}
 	if h.Stage == EditReviewStage && h.Source.Revision != "" {

@@ -46,7 +46,8 @@ func (r *ChangeRun) authoringImpact() (ImpactSummary, error) {
 	if err != nil {
 		return summary, err
 	}
-	for id := range w.edits.scriptEdits {
+	for key := range w.edits.scriptEdits {
+		id, _ := splitScriptEditKey(key)
 		fields["edit"] = true
 		affected[ScenePrefix+id] = true
 	}
@@ -189,6 +190,9 @@ func (r *ChangeRun) authoringImpact() (ImpactSummary, error) {
 		if !slices.Equal(settings.Envelopes, committed.Settings.Envelopes) {
 			fields["envelopes"] = true
 		}
+		if !(SceneMixSettings{Gaps: settings.Gaps}).equal(SceneMixSettings{Gaps: committed.Settings.Gaps}) {
+			fields["gaps"] = true
+		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(mixes)) {
 		record := mixes[id]
@@ -197,6 +201,11 @@ func (r *ChangeRun) authoringImpact() (ImpactSummary, error) {
 		placements, envelopes := record.Settings.timingErrors(id)
 		summary.UnresolvedPlacements = append(summary.UnresolvedPlacements, placements...)
 		summary.UnresolvedEnvelopes = append(summary.UnresolvedEnvelopes, envelopes...)
+		for _, gap := range record.Settings.Gaps {
+			if gap.UnresolvedReason != "" {
+				summary.UnresolvedGaps = append(summary.UnresolvedGaps, UnresolvedGap{ScenePrefix + id, gap.ID, gap.UnresolvedReason})
+			}
+		}
 		for _, p := range record.Settings.Placements {
 			if p.ReplaceMS > 0 {
 				summary.MixWarnings = append(summary.MixWarnings, UnresolvedPlacement{ScenePrefix + id, p.ID, "This placement silences the dialogue underneath its replacement interval."})

@@ -38,6 +38,7 @@ type ImpactSummary struct {
 	MixWarnings                []UnresolvedPlacement         `json:"mix_warnings,omitempty"`
 	UnresolvedPlacements       []UnresolvedPlacement         `json:"unresolved_placements,omitempty"`
 	UnresolvedEnvelopes        []UnresolvedEnvelope          `json:"unresolved_envelopes,omitempty"`
+	UnresolvedGaps             []UnresolvedGap               `json:"unresolved_gaps,omitempty"`
 }
 
 type StrategyBinding struct {

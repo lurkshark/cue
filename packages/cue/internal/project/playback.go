@@ -193,7 +193,8 @@ func (p *Project) listenSource(ref string) (Identity, playbackHandle, []Cue, err
 		case strings.HasPrefix(ref, ScenePrefix), strings.HasPrefix(ref, EditPrefix), strings.HasPrefix(ref, TakePrefix):
 			takeRef := ref
 			if !strings.HasPrefix(ref, TakePrefix) {
-				sceneID := strings.TrimPrefix(strings.TrimPrefix(ref, ScenePrefix), EditPrefix)
+				editKey := strings.TrimPrefix(strings.TrimPrefix(ref, ScenePrefix), EditPrefix)
+				sceneID, job := splitScriptEditKey(editKey)
 				scene, err := v.Scene(sceneID)
 				if err != nil {
 					return err
@@ -214,14 +215,14 @@ func (p *Project) listenSource(ref string) (Identity, playbackHandle, []Cue, err
 						return nil
 					}
 				}
-				takeRef, err = v.tx.scriptTakeSelection(sceneID, performanceJob)
+				takeRef, err = v.tx.scriptTakeSelection(sceneID, job)
 				if err != nil {
 					return err
 				}
 				if takeRef == "" {
 					return sceneProblem(ErrTakeMissing, ref, "select a performance take for the scene")
 				}
-				record, err := v.tx.scriptEdit(sceneID, "")
+				record, err := v.tx.scriptEdit(editKey, "")
 				if err != nil {
 					return err
 				}

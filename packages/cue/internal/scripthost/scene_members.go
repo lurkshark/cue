@@ -13,6 +13,8 @@ func (h *host) sceneMembers() map[string]script.Operation {
 	members := map[string]script.Operation{}
 	h.bindRecordingScene(members)
 	bindSceneEdit(members)
+	bindSceneTrack(members)
+	h.bindSceneGaps(members)
 	h.bindSceneMix(members)
 	members["listening"] = h.sceneListening()
 	for _, field := range []struct {
