@@ -35,7 +35,9 @@ type ImpactSummary struct {
 	StaleDecisions             []string                      `json:"stale_decisions,omitempty"`
 	RetainedApprovals          []string                      `json:"retained_approvals,omitempty"`
 	Listening                  []ImpactJob                   `json:"listening,omitempty"`
+	MixWarnings                []UnresolvedPlacement         `json:"mix_warnings,omitempty"`
 	UnresolvedPlacements       []UnresolvedPlacement         `json:"unresolved_placements,omitempty"`
+	UnresolvedEnvelopes        []UnresolvedEnvelope          `json:"unresolved_envelopes,omitempty"`
 }
 
 type StrategyBinding struct {

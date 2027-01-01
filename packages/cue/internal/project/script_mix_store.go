@@ -1,0 +1,326 @@
+package project
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"maps"
+	"math"
+	"slices"
+	"strings"
+
+	"github.com/lurkshark/cue/packages/cue/internal/media"
+	"github.com/lurkshark/cue/packages/mix"
+)
+
+const scriptMixSchema = `
+CREATE TABLE IF NOT EXISTS script_scene_mixes (
+	position INTEGER PRIMARY KEY,
+	scene_id TEXT NOT NULL REFERENCES scene_book(id),
+	revision TEXT NOT NULL REFERENCES content_revisions(revision),
+	ref TEXT NOT NULL UNIQUE,
+	body BLOB NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS script_scene_mixes_scene ON script_scene_mixes (scene_id, position);`
+
+type scriptMixRecord struct {
+	Ref, Scene, Revision string `json:"-"`
+	Dry                  savedRecipe
+	DryPin               string
+	Settings             SceneMixSettings
+	Frames               int64
+}
+
+func (c *catalogTx) hasScriptMixes() (bool, error) {
+	if c == nil {
+		return false, nil
+	}
+	var exists bool
+	err := c.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'script_scene_mixes')").Scan(&exists)
+	return exists, err
+}
+
+func (c *catalogTx) scriptMixRecord(column, key string) (scriptMixRecord, error) {
+	var record scriptMixRecord
+	if exists, err := c.hasScriptMixes(); err != nil || !exists {
+		return record, err
+	}
+	var body []byte
+	err := c.QueryRow("SELECT scene_id, revision, ref, body FROM script_scene_mixes WHERE "+column+" = ? ORDER BY position DESC LIMIT 1", key).
+		Scan(&record.Scene, &record.Revision, &record.Ref, &body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return record, nil
+	}
+	if err != nil {
+		return record, err
+	}
+	return record, json.Unmarshal(body, &record)
+}
+
+func (r *ChangeRun) makeMixRecord(id string, settings SceneMixSettings, base bool) (scriptMixRecord, error) {
+	record := scriptMixRecord{Scene: id}
+	scene, err := r.Scene(id, base, true)
+	if err != nil {
+		return record, err
+	}
+	dry, err := r.mixDry(id, base)
+	if err != nil {
+		return record, err
+	}
+	record.Settings, err = settings.resolve(dry, scene.Cues)
+	if err != nil {
+		return record, err
+	}
+	record.DryPin, record.Frames = dry.pin, dry.frames
+	recipe := dry.recipe
+	if dry.take.Ref != "" && recipe == nil {
+		recipe = &AudioRecipe{Operation: "source", Asset: assetForTake(dry.take), Frames: dry.frames,
+			SourceFrames: dry.take.Frames, Rate: dry.take.SampleRate}
+	}
+	if recipe != nil {
+		record.Dry, err = recipe.saved()
+		if err != nil {
+			return record, err
+		}
+	}
+	for _, p := range record.Settings.Placements {
+		if p.HasTiming {
+			record.Frames = max(record.Frames, p.EndFrame)
+		}
+	}
+	return record, nil
+}
+
+func (r *ChangeRun) mixUpdateIDs() []string {
+	ids := make(map[string]bool)
+	for id := range r.work.edits.scriptMixSettings {
+		ids[id] = true
+	}
+	for id := range r.work.edits.scriptEdits {
+		ids[id] = true
+	}
+	for id := range r.work.edits.scenes {
+		ids[id] = true
+	}
+	for _, selection := range r.work.edits.takeSelections {
+		if selection.Job == performanceJob {
+			ids[strings.TrimPrefix(selection.Scene, ScenePrefix)] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(ids))
+}
+
+func (r *ChangeRun) mixUpdates() (map[string]scriptMixRecord, error) {
+	result := make(map[string]scriptMixRecord)
+	for _, id := range r.mixUpdateIDs() {
+		settings, committed, err := r.mixSettings(id, false)
+		if err != nil {
+			return nil, err
+		}
+		if settings.empty() && committed.Settings.empty() {
+			continue
+		}
+		record, err := r.makeMixRecord(id, settings, false)
+		if err != nil {
+			return nil, err
+		}
+		if committed.DryPin == record.DryPin && committed.Settings.equal(record.Settings) {
+			continue
+		}
+		result[id] = record
+	}
+	return result, nil
+}
+
+func (r *ChangeRun) captureMixInputs(records map[string]scriptMixRecord) {
+	for _, record := range records {
+		for _, node := range record.Dry {
+			if node.Asset != nil && r.audioStages[node.Asset.name()] == "" {
+				r.observeAudio(*node.Asset)
+			}
+		}
+		for _, p := range record.Settings.Placements {
+			asset := mixSoundAsset(p)
+			if r.audioStages[asset.name()] == "" {
+				r.observeAudio(asset)
+			}
+		}
+	}
+}
+
+func (e savedEdits) writeScriptMixes(tx *catalogTx, revision string) error {
+	if len(e.Mixes) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(scriptMixSchema); err != nil {
+		return err
+	}
+	for _, id := range slices.Sorted(maps.Keys(e.Mixes)) {
+		record := e.Mixes[id]
+		ref := PlacementMixPrefix + revision + ":" + id
+		body, err := json.Marshal(record)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO script_scene_mixes (scene_id, revision, ref, body)
+			VALUES (?, ?, ?, ?)`, id, revision, ref, body); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func mixSoundAsset(p ScenePlacement) audioAsset {
+	return audioAsset{Ref: SoundPrefix + p.SoundID, Digest: p.DryDigest, Format: "wav"}
+}
+
+func (record scriptMixRecord) source() PlaybackSource {
+	stage := MixReviewStage
+	if record.Ref == "" {
+		stage = previewPlaybackStage
+	}
+	return PlaybackSource{Ref: record.Ref, Scene: ScenePrefix + record.Scene, Revision: record.Revision,
+		Digest: fingerprint(record.Dry, record.Settings), Stage: stage, Frames: record.Frames, SampleRate: mix.WorkingRate}
+}
+
+func (record scriptMixRecord) open(openSource func(audioAsset) (ScriptAudio, error)) (ScriptAudio, error) {
+	if len(record.Dry) == 0 {
+		return ScriptAudio{}, sceneProblem(ErrTakeMissing, ScenePrefix+record.Scene, "select a performance take for this mix")
+	}
+	dry, err := record.Dry.open(openSource)
+	if err != nil {
+		return ScriptAudio{}, err
+	}
+	base := dry.Value
+	var envelopes []mix.EnvelopeInterval
+	for _, e := range record.Settings.Envelopes {
+		start, authoredEnd := e.frameBounds(base.Frames())
+		end := min(authoredEnd, base.Frames())
+		if start >= end {
+			continue
+		}
+		length := end - start
+		fadeIn := min(length, media.FrameAtMS(e.FadeInMS, mix.WorkingRate))
+		fadeOut := min(length-fadeIn, media.FrameAtMS(e.FadeOutMS, mix.WorkingRate))
+		envelopes = append(envelopes, mix.EnvelopeInterval{Start: start, End: end, FadeIn: fadeIn, FadeOut: fadeOut, Target: math.Pow(10, e.GainDB/20)})
+	}
+	if len(envelopes) != 0 {
+		base, err = base.Envelope(envelopes)
+		if err != nil {
+			return ScriptAudio{}, err
+		}
+	}
+	sounds := make([]mix.PlacedSound, 0, len(record.Settings.Placements))
+	positions := make(map[string]ReviewSpan, len(record.Settings.Placements))
+	for _, p := range record.Settings.Placements {
+		if !p.HasTiming {
+			continue
+		}
+		audio, err := openSource(mixSoundAsset(p))
+		if err != nil {
+			return ScriptAudio{}, err
+		}
+		item := mix.PlacedSound{Value: audio.Value, Start: p.StartFrame, GainDB: p.GainDB, Pan: p.Pan,
+			TrimStart: p.SourceStart, TrimEnd: audio.Value.Frames() - p.SourceEnd,
+			FadeIn: media.FrameAtMS(p.Treatment.FadeInMS, mix.WorkingRate), FadeOut: media.FrameAtMS(p.Treatment.FadeOutMS, mix.WorkingRate)}
+		if p.ReplaceMS > 0 {
+			end := min(base.Frames(), p.StartFrame+media.FrameAtMS(p.ReplaceMS, mix.WorkingRate))
+			if end > p.StartFrame {
+				item.SuppressBase = &mix.FrameInterval{Start: p.StartFrame, End: end}
+			}
+		}
+		sounds = append(sounds, item)
+		positions[p.ID] = ReviewSpan{p.StartFrame, p.EndFrame}
+	}
+	value, err := mix.Mix(base, sounds)
+	if err != nil {
+		return ScriptAudio{}, err
+	}
+	return ScriptAudio{Value: value, Origin: AudioOrigin{Kind: "edit"}, Playback: record.source(), PlacementPositions: positions}, nil
+}
+
+func (r *ChangeRun) RenderSceneMix(id string, base bool) (ScriptAudio, error) {
+	settings, committed, err := r.mixSettings(id, base)
+	if err != nil {
+		return ScriptAudio{}, err
+	}
+	record, err := r.makeMixRecord(id, settings, base)
+	if err != nil {
+		return ScriptAudio{}, err
+	}
+	if committed.Ref != "" && record.DryPin == committed.DryPin && record.Settings.equal(committed.Settings) {
+		record.Ref, record.Revision = committed.Ref, committed.Revision
+	}
+	return record.open(func(asset audioAsset) (ScriptAudio, error) {
+		return r.storedAudio(asset, AudioOrigin{Kind: "edit"}, base)
+	})
+}
+
+func meterScriptMix(check func() error, id string, value mix.Value) error {
+	first, peak := int64(-1), float64(0)
+	buffer := make([]mix.Frame, min(sceneReadBlock, value.Frames()))
+	for at := int64(0); at < value.Frames(); at += int64(len(buffer)) {
+		if err := check(); err != nil {
+			return err
+		}
+		levels, err := mix.ReadMix(value, at, buffer[:min(int64(len(buffer)), value.Frames()-at)],
+			mix.ReadOptions{BeforeDecode: func(int64) error { return check() }}, func(sample mix.ClippedSample) {
+				if first < 0 {
+					first = sample.Frame
+				}
+			})
+		if err != nil {
+			return err
+		}
+		peak = max(peak, levels.Peak)
+	}
+	if first >= 0 {
+		return mixOverload(id, first, peak)
+	}
+	return nil
+}
+
+func (p *Project) playbackMixRecord(source PlaybackSource) (scriptMixRecord, error) {
+	var record scriptMixRecord
+	if p == nil {
+		return record, ErrPlaybackUnavailable
+	}
+	err := p.ReadInspection(func(v *Inspection) error {
+		var err error
+		record, err = v.tx.scriptMixRecord("ref", source.Ref)
+		return err
+	})
+	if err != nil {
+		return record, err
+	}
+	if record.Ref == "" || record.Revision != source.Revision {
+		return record, ErrPlaybackUnavailable
+	}
+	return record, nil
+}
+
+func (p *Project) playbackScriptMix(h playbackHandle) ([]byte, string, error) {
+	record, err := p.playbackMixRecord(h.Source)
+	if err != nil {
+		return nil, "", err
+	}
+	audio, err := record.open(p.openEditSource)
+	if err != nil {
+		return nil, "", err
+	}
+	if audio.Playback.Digest != h.Source.Digest {
+		return nil, "", ErrPlaybackUnavailable
+	}
+	value, err := audio.Value.Clip(h.PhysicalStart, h.PhysicalEnd)
+	if err != nil {
+		return nil, "", err
+	}
+	var wav bytes.Buffer
+	if h.Stereo {
+		err = mix.WriteWAV(&wav, value, mix.ReadOptions{})
+		return wav.Bytes(), "stereo", err
+	}
+	method, err := mix.WriteListeningWAV(&wav, value, mix.ReadOptions{})
+	return wav.Bytes(), string(method), err
+}

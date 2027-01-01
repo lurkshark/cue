@@ -99,7 +99,7 @@ func summaryBinding(call *script.Call) (any, error) {
 // their indexing, iteration and other built-in operations stay native.
 func bindSummarySelectors(request *script.Request, expression bool, check func() error) error {
 	source := request.Source.Text
-	if !strings.Contains(source, "summary") {
+	if !strings.Contains(source, "summary") && !strings.Contains(source, "placements") {
 		return nil
 	}
 	var root syntax.Node
@@ -118,7 +118,7 @@ func bindSummarySelectors(request *script.Request, expression bool, check func()
 	}
 
 	identifiers := make(map[string]bool)
-	var selectors []*syntax.DotExpr
+	var selectors, filters []*syntax.DotExpr
 	syntax.Walk(root, func(node syntax.Node) bool {
 		if node != nil && err == nil {
 			err = check()
@@ -127,6 +127,10 @@ func bindSummarySelectors(request *script.Request, expression bool, check func()
 			return false
 		}
 		switch node := node.(type) {
+		case *syntax.CallExpr:
+			if member, ok := node.Fn.(*syntax.DotExpr); ok && member.Name.Name == "placements" {
+				filters = append(filters, member)
+			}
 		case *syntax.Ident:
 			identifiers[node.Name] = true
 		case *syntax.DotExpr:
@@ -136,7 +140,7 @@ func bindSummarySelectors(request *script.Request, expression bool, check func()
 		}
 		return true
 	})
-	if err != nil || len(selectors) == 0 {
+	if err != nil || len(selectors)+len(filters) == 0 {
 		return err
 	}
 	helper := "_cue_summary_receiver"
@@ -151,6 +155,9 @@ func bindSummarySelectors(request *script.Request, expression bool, check func()
 		}
 		start := receiverStart(selector.X, starts)
 		insertions = append(insertions, sourceInsertion{start, helper + "("}, sourceInsertion{selector.Dot, ")"})
+	}
+	for _, filter := range filters {
+		insertions = append(insertions, sourceInsertion{syntax.End(filter.Name), "_for_sound"})
 	}
 	request.Source.Text = insertSource(source, insertions)
 	// The command already checked the original source size. The generated

@@ -44,6 +44,7 @@ type PerformanceCutWarning struct {
 func (p *Project) RenderScene(ctx context.Context, id string) (RenderedScene, error) {
 	var result RenderedScene
 	var audio ScriptAudio
+	var finishedMix bool
 	err := p.ReadInspection(func(view *Inspection) error {
 		result.Identity = view.Identity
 		scene, err := view.Scene(id)
@@ -52,6 +53,13 @@ func (p *Project) RenderScene(ctx context.Context, id string) (RenderedScene, er
 		}
 		if scene.Retired || scene.Draft {
 			return sceneProblem(ErrTakeMissing, scene.Ref, "a usable recording is missing for this active, ready scene")
+		}
+		recordedMix, err := view.tx.scriptMixRecord("scene_id", id)
+		if err != nil {
+			return err
+		}
+		if err := recordedMix.Settings.checkTiming(id); err != nil {
+			return err
 		}
 		take, err := view.tx.scriptTakeSelection(id, performanceJob)
 		if err != nil {
@@ -62,6 +70,14 @@ func (p *Project) RenderScene(ctx context.Context, id string) (RenderedScene, er
 		}
 		chosen, err := view.tx.requireTake(take)
 		if err != nil {
+			return err
+		}
+		if recordedMix.Ref != "" {
+			if chosen.Peak == 0 {
+				return sceneProblem(ErrSilentAudio, take, "select a usable performance recording containing a signal")
+			}
+			finishedMix = true
+			audio, err = recordedMix.open(p.openEditSource)
 			return err
 		}
 		raw, err := p.openEditSource(assetForTake(chosen))
@@ -89,7 +105,7 @@ func (p *Project) RenderScene(ctx context.Context, id string) (RenderedScene, er
 	}
 	stage := "render-stage-" + rand.Text()
 	hash := sha256.New()
-	reader := scenePCMReader{ctx: ctx, value: audio.Value}
+	reader := scenePCMReader{ctx: ctx, value: audio.Value, finishedMix: finishedMix, firstOverload: -1}
 	defer p.metadata.Remove(stage)
 	err = p.stageMedia(stage, func(file *os.File) error {
 		return media.WriteStereoWAV(io.MultiWriter(file, hash), audio.Value.Frames(), &reader)
@@ -102,6 +118,9 @@ func (p *Project) RenderScene(ctx context.Context, id string) (RenderedScene, er
 			return RenderedScene{}, sceneProblem(ErrStaleAudio, ScenePrefix+id, "the recording is damaged: "+err.Error())
 		}
 		return RenderedScene{}, err
+	}
+	if reader.firstOverload >= 0 {
+		return RenderedScene{}, mixOverload(id, reader.firstOverload, reader.mixPeak)
 	}
 	result.Digest = fmt.Sprintf("%x", hash.Sum(nil))
 	result.Ref = RenderPrefix + result.Digest
@@ -132,11 +151,14 @@ func (p *Project) renderPlayback(digest string) (PlaybackSource, string, error) 
 // Buffer working PCM in bounded blocks while determining the exact retained
 // peak. The staged WAV is discarded if any block overloads.
 type scenePCMReader struct {
-	ctx     context.Context
-	value   mix.Value
-	at      int64
-	peak    float64
-	pending bytes.Reader
+	ctx           context.Context
+	value         mix.Value
+	at            int64
+	peak          float64
+	pending       bytes.Reader
+	finishedMix   bool
+	firstOverload int64
+	mixPeak       float64
 }
 
 const sceneReadBlock = 10 * mix.WorkingRate
@@ -150,11 +172,16 @@ func (r *scenePCMReader) Read(dst []byte) (int, error) {
 			return 0, io.EOF
 		}
 		frames := make([]mix.Frame, min(sceneReadBlock, r.value.Frames()-r.at))
-		levels, err := mix.ReadMix(r.value, r.at, frames, mix.ReadOptions{BeforeDecode: func(int64) error { return r.ctx.Err() }}, nil)
+		levels, err := mix.ReadMix(r.value, r.at, frames, mix.ReadOptions{BeforeDecode: func(int64) error { return r.ctx.Err() }}, func(sample mix.ClippedSample) {
+			if r.finishedMix && r.firstOverload < 0 {
+				r.firstOverload = sample.Frame
+			}
+		})
 		if err != nil {
 			return 0, err
 		}
-		if levels.Overloads != 0 {
+		r.mixPeak = max(r.mixPeak, levels.Peak)
+		if !r.finishedMix && levels.Overloads != 0 {
 			return 0, mix.ErrMixOverload
 		}
 		data := make([]byte, len(frames)*4)

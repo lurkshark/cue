@@ -41,6 +41,8 @@ type ScriptAudio struct {
 	Playback       PlaybackSource
 	PlaybackOffset int64
 	Segments       []PlaybackSegment
+
+	PlacementPositions map[string]ReviewSpan
 }
 
 // Stored names are fully determined by the digest, never by a caller path.

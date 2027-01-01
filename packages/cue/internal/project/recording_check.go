@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/mix"
@@ -227,9 +228,10 @@ func (c *catalogTx) recordingState() (Strategy, map[string]map[string]string, er
 
 type RecordingVerification struct {
 	Identity
-	Scene string            `json:"scene"`
-	Jobs  []RecordingJob    `json:"jobs"`
-	Edit  *PerformanceCheck `json:"edit,omitempty"`
+	Scene  string            `json:"scene"`
+	Jobs   []RecordingJob    `json:"jobs"`
+	Edit   *PerformanceCheck `json:"edit,omitempty"`
+	HasMix bool              `json:"-"`
 }
 
 func (p *Project) VerifySelectedRecordings(id string) (RecordingVerification, error) {
@@ -243,6 +245,34 @@ func (p *Project) VerifySelectedRecordings(id string) (RecordingVerification, er
 	if tx != nil {
 		defer tx.close()
 	}
+	return p.verifySelectedRecordings(tx, id)
+}
+
+func (p *Project) VerifyProjectRecordings() (Identity, []RecordingVerification, error) {
+	var identity Identity
+	reports := []RecordingVerification{}
+	err := p.ReadInspection(func(view *Inspection) error {
+		identity = view.Identity
+		scenes, err := view.Scenes()
+		if err != nil {
+			return err
+		}
+		for _, scene := range scenes {
+			if scene.Draft {
+				continue
+			}
+			report, err := p.verifySelectedRecordings(view.tx, strings.TrimPrefix(scene.Ref, ScenePrefix))
+			if err != nil {
+				return err
+			}
+			reports = append(reports, report)
+		}
+		return nil
+	})
+	return identity, reports, err
+}
+
+func (p *Project) verifySelectedRecordings(tx *catalogTx, id string) (RecordingVerification, error) {
 	scene, strategy, err := tx.readyRecordingScene(id)
 	if err != nil {
 		return RecordingVerification{}, err
@@ -256,6 +286,15 @@ func (p *Project) VerifySelectedRecordings(id string) (RecordingVerification, er
 		return RecordingVerification{}, err
 	}
 	report := RecordingVerification{Identity: identity, Scene: ScenePrefix + id, Jobs: make([]RecordingJob, 0, len(jobs))}
+	mixRecord, err := tx.scriptMixRecord("scene_id", id)
+	if err != nil {
+		return report, err
+	}
+	if err := mixRecord.Settings.checkTiming(id); err != nil {
+		return report, err
+	}
+	report.HasMix = mixRecord.Ref != ""
+
 	var pause *FinalPause
 	var lastSound Cue
 	if strategy.Layout == integratedLayout {
@@ -295,6 +334,15 @@ func (p *Project) VerifySelectedRecordings(id string) (RecordingVerification, er
 	for _, job := range report.Jobs {
 		if job.Job == performanceJob && job.Status != RecordingUsable {
 			return report, nil
+		}
+	}
+	if report.HasMix {
+		audio, err := mixRecord.open(p.openEditSource)
+		if err != nil {
+			return report, err
+		}
+		if err := meterScriptMix(tx.ctx.Err, id, audio.Value); err != nil {
+			return report, err
 		}
 	}
 	report.Edit, err = p.checkPerformance(tx, id)

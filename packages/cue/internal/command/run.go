@@ -85,6 +85,9 @@ func dispatch(args []string, in io.Reader, getenv func(string) string, now func(
 	case "attest":
 		return attestCommand(root, args[1:], getenv, now())
 	case "check":
+		if len(args) == 1 {
+			return checkRecordings(root, "")
+		}
 		if len(args) != 2 || !strings.HasPrefix(args[1], project.ScenePrefix) {
 			return nil, usage("Use cue check scene:ID to verify the selected recordings.")
 		}
@@ -216,23 +219,43 @@ func checkRecordings(root, id string) (any, *diagnostic) {
 		return nil, issue
 	}
 	defer p.Close()
+	if id == "" {
+		identity, reports, err := p.VerifyProjectRecordings()
+		if err != nil {
+			return nil, scriptDiagnostic(err)
+		}
+		result := struct {
+			project.Identity
+			Scenes []project.RecordingVerification `json:"scenes"`
+		}{identity, reports}
+		for i := range reports {
+			if issue := recordingCheckIssue(&reports[i]); issue != nil {
+				return result, issue
+			}
+		}
+		return result, nil
+	}
 	report, err := p.VerifySelectedRecordings(id)
 	if err != nil {
 		return nil, scriptDiagnostic(err)
 	}
+	return report, recordingCheckIssue(&report)
+}
+
+func recordingCheckIssue(report *project.RecordingVerification) *diagnostic {
 	for i := range report.Jobs {
 		job := &report.Jobs[i]
 		if pause := job.FinalPause; pause != nil {
 			pause.ListenArgs = []string{"listen", job.Take, "--start", strconv.FormatInt(pause.ListenStartMS, 10), "--end", strconv.FormatInt(pause.ListenEndMS, 10)}
 		}
 	}
-	if report.Edit != nil && report.Edit.Overloads != 0 {
-		return report, problem("MIX_OVERLOAD", "The performance edit overloads.", "Reduce the edit's level and check it again.")
+	if !report.HasMix && report.Edit != nil && report.Edit.Overloads != 0 {
+		return problem("MIX_OVERLOAD", "The performance edit overloads.", "Reduce the edit's level and check it again.")
 	}
 	for _, job := range report.Jobs {
 		if job.Status != project.RecordingUsable {
-			return report, problem("RECORDING_CHECK_FAILED", "Some selected recordings are missing or damaged.", "Review the jobs and add or select a usable take for each.")
+			return problem("RECORDING_CHECK_FAILED", "Some selected recordings are missing or damaged.", "Review the jobs and add or select a usable take for each.")
 		}
 	}
-	return report, nil
+	return nil
 }

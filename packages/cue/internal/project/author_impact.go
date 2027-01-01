@@ -174,6 +174,35 @@ func (r *ChangeRun) authoringImpact() (ImpactSummary, error) {
 			}
 		}
 	}
+	mixes, err := r.mixUpdates()
+	if err != nil {
+		return summary, err
+	}
+	for id, settings := range w.edits.scriptMixSettings {
+		committed, err := r.base.tx.scriptMixRecord("scene_id", id)
+		if err != nil {
+			return summary, err
+		}
+		if !((SceneMixSettings{Placements: settings.Placements}).equal(SceneMixSettings{Placements: committed.Settings.Placements})) {
+			fields["placements"] = true
+		}
+		if !slices.Equal(settings.Envelopes, committed.Settings.Envelopes) {
+			fields["envelopes"] = true
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(mixes)) {
+		record := mixes[id]
+		affected[ScenePrefix+id] = true
+		summary.Listening = append(summary.Listening, ImpactJob{Scene: ScenePrefix + id, Job: MixReviewStage})
+		placements, envelopes := record.Settings.timingErrors(id)
+		summary.UnresolvedPlacements = append(summary.UnresolvedPlacements, placements...)
+		summary.UnresolvedEnvelopes = append(summary.UnresolvedEnvelopes, envelopes...)
+		for _, p := range record.Settings.Placements {
+			if p.ReplaceMS > 0 {
+				summary.MixWarnings = append(summary.MixWarnings, UnresolvedPlacement{ScenePrefix + id, p.ID, "This placement silences the dialogue underneath its replacement interval."})
+			}
+		}
+	}
 	summary.ChangedFields = append(summary.ChangedFields, slices.Sorted(maps.Keys(fields))...)
 	// Scene references are stable even when their playback position changes.
 	summary.AffectedScenes = append(summary.AffectedScenes, slices.Sorted(maps.Keys(affected))...)

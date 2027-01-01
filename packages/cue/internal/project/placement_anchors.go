@@ -105,7 +105,7 @@ func (p Placement) resolveAnchor(take Take, cues []Cue, spans []media.AudioSpan)
 		reason = "Select a performance and confirm the source position."
 	case take.Ref != source.Take || take.Digest != source.Digest:
 		reason = "The selected performance changed. Confirm the position on the selected take and recreate the placement."
-	case p.Anchor == "after" && (!source.Confirmed || timingCue(cues, source.Name).Kind != "dialogue"):
+	case (p.Anchor == "after" || p.Anchor == "before") && (!source.Confirmed || timingCue(cues, source.Name).Kind != "dialogue"):
 		reason = "Confirm the dialogue span and recreate the placement."
 	case p.Anchor == "marker" && !source.Confirmed:
 		reason = "Confirm the point and recreate the placement."
@@ -118,11 +118,13 @@ func (p Placement) resolveAnchor(take Take, cues []Cue, spans []media.AudioSpan)
 			// A point follows the frame at its boundary, including at a cut.
 			end = start + 1
 		}
-		var position int64
-		position, reason = mapAnchor(take, spans, start, end)
+		var position, mappedStart int64
+		mappedStart, position, reason = mapAnchor(take, spans, start, end)
 		if reason == "" {
 			if p.Anchor == "marker" {
 				position--
+			} else if p.Anchor == "before" {
+				position = mappedStart
 			}
 			position += source.OffsetMS * (media.StereoRate / 1000)
 			if position < 0 || position > media.MaxStereoWAVFrames-extent {
@@ -138,7 +140,8 @@ func (p Placement) resolveAnchor(take Take, cues []Cue, spans []media.AudioSpan)
 
 // mapAnchor requires every source frame to contribute exactly once and in
 // order. A line end uses the exclusive end of its last retained contribution.
-func mapAnchor(take Take, spans []media.AudioSpan, start, end int64) (int64, string) {
+func mapAnchor(take Take, spans []media.AudioSpan, start, end int64) (int64, int64, string) {
+	var firstMapped int64
 	cursor, resultStart, resultEnd := start, int64(-1), int64(-1)
 	for _, span := range spans {
 		if span.SourceStart >= end {
@@ -152,22 +155,25 @@ func mapAnchor(take Take, spans []media.AudioSpan, start, end int64) (int64, str
 			continue
 		}
 		if first < cursor {
-			return 0, "The anchor is duplicated by the edit. Restore a single occurrence or remap the placement."
+			return 0, 0, "The anchor is duplicated by the edit. Restore a single occurrence or remap the placement."
 		}
 		if first > cursor {
 			break
 		}
 		offset := span.ResultStart - span.SourceStart
 		mappedStart, mappedEnd := first+offset, last+offset
+		if first == start {
+			firstMapped = mappedStart
+		}
 		if mappedStart < resultStart || mappedEnd < resultEnd {
-			return 0, "The edit reorders the anchor. Remap the placement."
+			return 0, 0, "The edit reorders the anchor. Remap the placement."
 		}
 		cursor, resultStart, resultEnd = last, mappedStart, mappedEnd
 	}
 	if cursor != end {
-		return 0, "The edit removes all or part of the anchor. Restore the source passage or remap the placement."
+		return 0, 0, "The edit removes all or part of the anchor. Restore the source passage or remap the placement."
 	}
-	return resultEnd, ""
+	return firstMapped, resultEnd, ""
 }
 
 func (v *Inspection) UnresolvedPlacements() ([]UnresolvedPlacement, error) {

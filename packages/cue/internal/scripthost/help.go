@@ -24,6 +24,9 @@ func OperationHelpPages() []OperationHelp {
 	operations := script.Operations(script.Request{Operations: h.operations(), Types: h.types()})
 	pages := make([]OperationHelp, 0, len(operations))
 	for _, op := range operations {
+		if op.Name == "scene.placements_for_sound" {
+			continue
+		}
 		example, requires, _ := strings.Cut(op.Example, "\x00")
 		effects := "Read-only"
 		if op.Effect {
