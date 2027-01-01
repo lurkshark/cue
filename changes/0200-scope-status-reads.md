@@ -3,7 +3,7 @@ fixes:
     - CUE-393
     - CUE-435
 module: cue
-phase: audit
+phase: impl
 run: 20270101T225231-ad59ad7c7413ec5a0e8867e0
 ---
 
@@ -42,4 +42,8 @@ The status inspection and saved dependency handling can be updated in `packages/
 ## Provenance
 
 - evals 2027-01-01T22:58:30.615349253Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1165 failing=8 passing=1157
+- audit 2027-01-01T22:59:02.671749001Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-393, CUE-435
