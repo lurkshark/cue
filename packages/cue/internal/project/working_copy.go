@@ -59,6 +59,9 @@ func (w *WorkingCopy) snapshot() *WorkingCopy {
 }
 
 type workingEdits struct {
+	scriptProgram    *scriptProgramPlan
+	scriptSceneOrder []string
+
 	scriptTakes    []Take
 	scriptSounds   []Sound
 	takeSelections map[string]takeSelection

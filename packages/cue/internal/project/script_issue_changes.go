@@ -234,7 +234,7 @@ func (c *catalogTx) checkSoundIssues(edits savedEdits) (issueCheckPlan, error) {
 			}
 			attributed = append(attributed, spans...)
 			for _, item := range items {
-				if item.Scene != ScenePrefix+scene || item.SupersededBy != "" {
+				if item.Stage == ProgramReviewStage || item.Scene != ScenePrefix+scene || item.SupersededBy != "" {
 					continue
 				}
 				window, err := c.affectedIssueWindow(item, op.Before, op.After, spans)
@@ -258,7 +258,7 @@ func (c *catalogTx) checkSoundIssues(edits savedEdits) (issueCheckPlan, error) {
 		if len(unattributed) != 0 {
 			covered = false
 			for _, item := range items {
-				if item.Scene != ScenePrefix+scene || item.SupersededBy != "" {
+				if item.Stage == ProgramReviewStage || item.Scene != ScenePrefix+scene || item.SupersededBy != "" {
 					continue
 				}
 				window, err := c.affectedIssueWindow(item, change.Before, change.After, unattributed)
@@ -553,9 +553,9 @@ type SceneCandidate struct {
 }
 
 func (r *ChangeRun) SceneCandidate(scene, label string, audio ScriptAudio, issue string) (SceneCandidate, error) {
-	work, changes := r.work, r.soundChanges
+	work, changes, programOps := r.work, r.soundChanges, r.programOperations
 	r.work, r.soundChanges = work.snapshot(), slices.Clone(changes)
-	defer func() { r.work, r.soundChanges = work, changes }()
+	defer func() { r.work, r.soundChanges, r.programOperations = work, changes, programOps }()
 	err := r.SoundChange(scene, issue, "edit", performanceJob, func() (string, error) {
 		return "", r.SetSceneEdit(scene, audio)
 	})

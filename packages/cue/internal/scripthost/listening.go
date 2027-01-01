@@ -78,6 +78,7 @@ listen(review.compare(a, a, start_ms=20, end_ms=40), label="Compare pauses")`, "
 report(review.find(a.clip(0, 50), a))`, namedAudioRequired+" Use at least 50 milliseconds of audible audio."))
 	h.bindPassageReview(members)
 	members["joins"] = reviewJoinsOperation()
+	members["occurrences"] = h.programOccurrences()
 	return script.ObjectType{Members: members}
 }
 
@@ -151,7 +152,12 @@ func (h *host) reviewCompare(call *script.Call) (any, error) {
 		defer h.pauseAudioClock(call)()
 		gains = make([]*float64, 0, len(clips))
 		for _, clip := range clips {
-			stats, err := mix.Measure(clip.Value, nil, mix.WorkOptions{Context: call.Context, ReadOptions: h.audioReadOptions(call, clip)})
+			options := h.audioReadOptions(call, clip)
+			value, err := clip.ValueForRead(0, clip.Value.Frames(), options)
+			if err != nil {
+				return nil, err
+			}
+			stats, err := mix.Measure(value, nil, mix.WorkOptions{Context: call.Context, ReadOptions: options})
 			if err != nil {
 				return nil, err
 			}
@@ -184,6 +190,17 @@ func (h *host) bindListeningProject(members map[string]script.Operation) {
 		coverage, err := h.changeRun.ListeningCoverage("", view.base, h.audioReadOptions(call, project.ScriptAudio{}))
 		if err != nil {
 			return nil, err
+		}
+		p, err := h.changeRun.Program(view.base)
+		if err != nil {
+			return nil, err
+		}
+		if len(p.Scenes) > 0 || p.Frames > 0 {
+			program, err := h.changeRun.ProgramListening(p, view.base, h.audioReadOptions(call, project.ScriptAudio{}))
+			if err != nil {
+				return nil, err
+			}
+			coverage = append(coverage, program)
 		}
 		return jsonScriptValue(map[string]any{"listening": coverage})
 	}}, "project.status()", "Read listening coverage for the project's recordings.", "dictionary", "Source frames", "report(project.status())")

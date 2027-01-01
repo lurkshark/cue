@@ -90,6 +90,10 @@ func (v *Inspection) SpendAttempts() ([]SpendAttempt, error) {
 }
 
 func (v *Inspection) Scenes() ([]InspectionScene, error) {
+	if v.edits != nil && v.edits.scriptSceneOrder != nil {
+		scenes, err := v.programSceneRoster()
+		return slices.DeleteFunc(scenes, func(s InspectionScene) bool { return s.Retired }), err
+	}
 	stored, err := v.tx.orderedScenes(true, v.edits != nil && (len(v.edits.membership) != 0 || len(v.edits.sceneAfter) != 0))
 	if err != nil {
 		return nil, err

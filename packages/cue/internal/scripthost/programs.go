@@ -38,6 +38,13 @@ for item in comparison["excerpts"]:
     listen(item["audio"], label=item["scene"] + " · " + item["cue"])
 `
 
+const compareSoundName = project.BuiltinRecipePrefix + "compare-sound"
+const compareSoundCode = `# cue {"api":1,"description":"Play a reel of a sound’s placements in the program.","args":{"sound":{"type":"string"}}}
+hits = review.occurrences(project.program.render(), project.sound(args["sound"]))
+if hits:
+    listen(review.reel([hit.excerpt(before_ms=40, after_ms=40, tail=True) for hit in hits], labels=["Occurrence at %d ms" % hit.at_ms for hit in hits]))
+`
+
 const reviewJoinsName = project.BuiltinRecipePrefix + "review-joins"
 
 const reviewJoinsCode = `# cue {"api":1,"description":"Play an excerpt across each join in the current scene edit.","args":{"scene":{"type":"string"}}}
@@ -48,6 +55,8 @@ for excerpt in review.joins(scene.edit.audio):
 
 func builtinRecipe(ref string) string {
 	switch ref {
+	case compareSoundName:
+		return compareSoundCode
 	case compareTermName:
 		return compareTermCode
 	case compareVoiceName:
@@ -61,7 +70,7 @@ func builtinRecipe(ref string) string {
 }
 
 func BuiltinRecipes() []project.RecipeSummary {
-	refs := []string{compareTermName, compareVoiceName, importStoryName, reviewJoinsName}
+	refs := []string{compareSoundName, compareTermName, compareVoiceName, importStoryName, reviewJoinsName}
 	recipes := make([]project.RecipeSummary, 0, len(refs))
 	for _, ref := range refs {
 		header, _ := project.ParseRecipeHeader(ref, builtinRecipe(ref), false)

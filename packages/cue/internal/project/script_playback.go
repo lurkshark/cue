@@ -47,7 +47,20 @@ func workingPlaybackRange(source PlaybackSource, start, end int64) PlaybackRange
 }
 
 func (a ScriptAudio) ClipForPlayback(value mix.Value, start, end int64) ScriptAudio {
-	clipped := ScriptAudio{Value: value, Origin: AudioOrigin{Kind: "edit"}, PlaybackOffset: a.PlaybackOffset + start, Playback: a.playbackSource(), sceneMix: a.sceneMix, issueID: a.issueID}
+	clipped := ScriptAudio{Value: value, Origin: AudioOrigin{Kind: "edit"}, PlaybackOffset: a.PlaybackOffset + start, Playback: a.playbackSource(), sceneMix: a.sceneMix, scriptProgram: a.scriptProgram, issueID: a.issueID}
+	if a.deferredValue != nil {
+		clipped.deferredValue = func(windows []ReviewSpan, options mix.ReadOptions) (mix.Value, error) {
+			shifted := make([]ReviewSpan, len(windows))
+			for i, span := range windows {
+				shifted[i] = ReviewSpan{span.StartFrame + start, span.EndFrame + start}
+			}
+			original, err := a.deferredValue(shifted, options)
+			if err != nil {
+				return mix.Value{}, err
+			}
+			return original.Clip(start, end)
+		}
+	}
 	clipped.Segments = clipPlaybackSegments(a.Segments, start, end)
 	if a.Recipe != nil {
 		clipped.Recipe = &AudioRecipe{Operation: "clip", Frames: value.Frames(), Inputs: []*AudioRecipe{a.Recipe},
@@ -99,23 +112,22 @@ func MakePlaybackReel(clips []ScriptAudio, labels []string, gains []*float64) (S
 		return ScriptAudio{}, ErrPlaybackRange
 	}
 	const gap = 180 * (mix.WorkingRate / 1000)
-	parts := make([]mix.JoinPart, 0, len(clips))
+	parts := make([]ScriptAudio, 0, len(clips))
 	segments := make([]PlaybackSegment, 0, len(clips))
-	inputs := make([]*AudioRecipe, 0, len(clips))
 	var cursor int64
 	for index, clip := range clips {
 		if clip.Value.Frames() <= 0 || strings.TrimSpace(labels[index]) == "" {
 			return ScriptAudio{}, ErrPlaybackRange
 		}
-		part := mix.JoinPart{Value: clip.Value}
-		recipe := clip.Recipe
+		part := clip
+		var spacing int64
 		if index != 0 {
-			part.Gap = gap
+			spacing = gap
 		}
-		if cursor > math.MaxInt64-part.Gap-clip.Value.Frames() {
+		if cursor > math.MaxInt64-spacing-clip.Value.Frames() {
 			return ScriptAudio{}, ErrPlaybackRange
 		}
-		cursor += part.Gap
+		cursor += spacing
 		segment := PlaybackSegment{
 			Label: labels[index], ReelRange: playbackRange(cursor, cursor+clip.Value.Frames(), mix.WorkingRate),
 			Source: clip.playbackSource(), SourceRange: clip.playbackRange(0, clip.Value.Frames()), Contributors: clip.Segments,
@@ -123,22 +135,22 @@ func MakePlaybackReel(clips []ScriptAudio, labels []string, gains []*float64) (S
 		if gains != nil {
 			segment.GainDB = gains[index]
 			var err error
-			part.Value, err = part.Value.Gain(*segment.GainDB)
+			part, err = BuildAudio("gain", nil, map[string]float64{"db": *segment.GainDB}, nil, []ScriptAudio{clip})
 			if err != nil {
 				return ScriptAudio{}, err
 			}
-			recipe = &AudioRecipe{Operation: "gain", Frames: clip.Value.Frames(), Inputs: []*AudioRecipe{recipe},
-				Numbers: map[string]float64{"db": *segment.GainDB}}
 		}
-		inputs = append(inputs, recipe)
 		parts = append(parts, part)
 		segments = append(segments, segment)
 		cursor += clip.Value.Frames()
 	}
-	value, err := mix.Concat(parts)
-	recipe := &AudioRecipe{Operation: "concat", Frames: value.Frames(), Inputs: inputs, Times: map[string]int64{"gap_ms": gap}}
-	return ScriptAudio{Value: value, Recipe: recipe, Origin: AudioOrigin{Kind: "edit"}, Segments: segments,
-		Playback: PlaybackSource{Stage: reelPlaybackStage, Digest: value.RecipeDigest(), SampleRate: mix.WorkingRate, Frames: value.Frames()}}, err
+	audio, err := BuildAudio("concat", map[string]int64{"gap_ms": gap}, nil, nil, parts)
+	if err != nil {
+		return ScriptAudio{}, err
+	}
+	audio.Segments = segments
+	audio.Playback = PlaybackSource{Stage: reelPlaybackStage, Digest: audio.Value.RecipeDigest(), SampleRate: mix.WorkingRate, Frames: audio.Value.Frames()}
+	return audio, nil
 }
 
 func snapshotName(wav []byte) string { return "script-" + byteDigest(wav) + ".wav" }
@@ -151,7 +163,11 @@ func PrepareScriptPlayback(store PlaybackStore, audio ScriptAudio, label string,
 	}
 	var wav bytes.Buffer
 	wav.Grow(media.WAVSize(frames, 2))
-	if err := mix.WriteWAV(&wav, audio.Value, options); err != nil {
+	value, err := audio.ValueForRead(0, frames, options)
+	if err != nil {
+		return PlaybackEntry{}, PreparedPlayback{}, err
+	}
+	if err := mix.WriteWAV(&wav, value, options); err != nil {
 		return PlaybackEntry{}, PreparedPlayback{}, err
 	}
 	snapshot := wav.Bytes()

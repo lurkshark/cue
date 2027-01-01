@@ -110,6 +110,9 @@ type changeReceiptRecord struct {
 // savedEdits describes only the reproducible edits. Apply overlays them on the
 // current inspection, preserving unrelated edits made since the preview.
 type savedEdits struct {
+	ProgramPlan       *scriptProgramPlan          `json:"program_plan,omitempty"`
+	SceneOrder        []string                    `json:"scene_order,omitempty"`
+	ProgramOperations []scriptProgramOperation    `json:"program_operations,omitempty"`
 	EditorialCaptured bool                        `json:"editorial_captured,omitempty"`
 	Decisions         []DecisionPreview           `json:"decisions,omitempty"`
 	DecisionPosition  int64                       `json:"decision_position,omitempty"`
@@ -154,6 +157,8 @@ func (w *WorkingCopy) savedEdits() savedEdits {
 		}
 	}
 	return savedEdits{
+		ProgramPlan:      w.edits.scriptProgram,
+		SceneOrder:       slices.Clone(w.edits.scriptSceneOrder),
 		PerformanceEdits: w.savedPerformanceEdits(),
 		TakeMarks:        marks, TakeTranscripts: slices.Clone(w.edits.takeTranscripts),
 		Takes: slices.Clone(w.edits.scriptTakes), Sounds: slices.Clone(w.edits.scriptSounds),
@@ -185,6 +190,7 @@ func (e savedEdits) install(work *WorkingCopy) error {
 			return err
 		}
 	}
+	work.edits.scriptProgram, work.edits.scriptSceneOrder = e.ProgramPlan, e.SceneOrder
 	work.edits.scenes, work.edits.newScenes = e.Scenes, e.NewScenes
 	work.edits.sceneAfter, work.edits.membership = e.SceneAfter, e.Membership
 	work.edits.voices, work.edits.newVoices = e.Voices, e.NewVoices
@@ -621,6 +627,13 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 	prior := view.Revision
 	result := ApplyResult{Identity: view.Identity}
 	if !edits.contentUnchanged() {
+		var previousProgram ScriptProgram
+		if edits.mayChangeProgram() {
+			previousProgram, err = programRun(view).Program(true)
+			if err != nil {
+				return ApplyResult{}, err
+			}
+		}
 		result.Revision = newContentRevision()
 		if err := edits.writeAssets(tx, result.Revision); err != nil {
 			return ApplyResult{}, err
@@ -642,6 +655,9 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 			return ApplyResult{}, err
 		}
 		if err := edits.writeTimingEvidence(tx); err != nil {
+			return ApplyResult{}, err
+		}
+		if err := edits.writeScriptProgram(p, tx, previousProgram, result.Revision, reason); err != nil {
 			return ApplyResult{}, err
 		}
 		if err := tx.recordEditorialEdits(scope, result.Revision); err != nil {

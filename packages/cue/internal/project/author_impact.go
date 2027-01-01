@@ -212,6 +212,29 @@ func (r *ChangeRun) authoringImpact() (ImpactSummary, error) {
 			}
 		}
 	}
+	if w.edits.scriptProgram != nil || w.edits.scriptSceneOrder != nil || len(mixes)+len(w.edits.scriptEdits)+len(w.edits.takeSelections)+len(w.edits.membership) != 0 {
+		quiet := *r
+		quiet.reads = make(map[string]string)
+		p, err := quiet.Program(false)
+		if err != nil {
+			return summary, err
+		}
+		before, err := quiet.Program(true)
+		if err != nil {
+			return summary, err
+		}
+		if w.edits.scriptProgram != nil || w.edits.scriptSceneOrder != nil {
+			fields["program"] = true
+		}
+		for _, ref := range programChangedScenes(before, p) {
+			affected[ref] = true
+		}
+		for _, item := range p.Placements {
+			if item.UnresolvedReason != "" {
+				summary.UnresolvedPlacements = append(summary.UnresolvedPlacements, UnresolvedPlacement{ScenePrefix + item.Position.Scene, item.ID, item.UnresolvedReason})
+			}
+		}
+	}
 	summary.ChangedFields = append(summary.ChangedFields, slices.Sorted(maps.Keys(fields))...)
 	// Scene references are stable even when their playback position changes.
 	summary.AffectedScenes = append(summary.AffectedScenes, slices.Sorted(maps.Keys(affected))...)

@@ -122,6 +122,8 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 	h.decisionHistoryTypes(types)
 	types["issue"] = h.issueType()
 	types["candidate"] = h.candidateType()
+	types["change"].Members["listen"] = h.programCandidateListen()
+	h.bindProgram(projectMembers, types)
 	bindSoundIssueMembers(types)
 	return types
 }
@@ -152,11 +154,22 @@ func (h *host) candidate(call *script.Call) (any, error) {
 	if _, err := call.ReserveMemory(int64(len(label)) + 1024); err != nil {
 		return nil, err
 	}
+	program, err := h.changeRun.Program(false)
+	if err != nil {
+		return nil, err
+	}
 	details, err := h.changeRun.Candidate(label)
 	if err != nil {
 		return nil, err
 	}
-	return changeObject(details, h.id.Revision)
+	obj, err := changeObject(details, h.id.Revision)
+	if err != nil {
+		return nil, err
+	}
+	view := obj.Data.(changeView)
+	view.program = &program
+	obj.Data = view
+	return obj, nil
 }
 
 func (h *host) change(call *script.Call) (any, error) {
@@ -242,6 +255,7 @@ func changeRecord(id, label, state string, expiresAt int64, needs []string) reco
 type changeView struct {
 	record
 	receipt any
+	program *project.ScriptProgram
 }
 
 func changeObject(details project.ChangeDetails, revision string) (*script.Object, error) {
@@ -268,7 +282,7 @@ func changeObject(details project.ChangeDetails, revision string) (*script.Objec
 	fields["decisions"] = decisions
 	fields["impact"], fields["previews"], fields["receipt"] = impact, scriptStrings(details.Previews), summaryReceipt
 	fields["ref"], fields["revision"] = details.ID, revision
-	return &script.Object{Type: "change", Key: details.ID, Data: changeView{fields, receipt}}, nil
+	return &script.Object{Type: "change", Key: details.ID, Data: changeView{record: fields, receipt: receipt}}, nil
 }
 
 func scriptStrings(values []string) []any {

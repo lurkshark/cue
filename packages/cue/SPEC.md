@@ -488,6 +488,45 @@ When audio under a closed issue changes, the issue MUST ask for a new check of t
 ### CUE-531
 `candidate.listen(start_ms, end_ms)` MUST play that range of the candidate's own mix, also after later edits in the script. The audio ID is in `previews` of that change, and the same frames of the applied scene are identical.
 
+### CUE-532
+The program MUST contain each active scene once, in the order of `project.scenes`, with its gaps. `add_scene(after=)` and `set_order` change that one order. Retiring a scene takes it out and keeps earlier programs playable. Restoring it puts it back in its place with its gap.
+
+### CUE-533
+`set_order`, `set_gap`, `overlap` and `place` MUST change only what they name. A gap and an overlap at the same join fail, and so do scenes that aren't neighbors, a missing or repeated scene, or an overlap longer than a scene.
+
+### CUE-534
+A sound placed after a scene MUST start at its offset from the end of that scene, and one placed before a scene at its offset from the scene's start. Offsets can be negative. Later changes to gaps, overlaps, order or length keep the offset.
+
+### CUE-535
+A sound that ends after the last scene MUST extend the program. A position before the program's start fails. When the scene that a sound is anchored to changes its audio, the timing is flagged as it is within a scene.
+
+### CUE-536
+A candidate MUST capture the whole program with its scenes, so that several arrangements can be compared and one applied. `listen` on a candidate from `project.candidate` plays its program, and on one from `scene.candidate` that scene's mix. The preview is the same audio as after applying.
+
+### CUE-537
+`program.history()` MUST list every committed arrangement with its reason and changed scenes, and `program.at(revision)` returns it with its audio.
+
+### CUE-538
+One scene's gap, overlaps and placements MUST be recoverable from an earlier arrangement with `program.restore(scene, revision)`, with everything else left as it is.
+
+### CUE-539
+Every placement of the sound MUST be found at its exact position, in the scene and in the program, with its treatment. This works on staged work and on an earlier arrangement.
+
+### CUE-540
+With `include_embedded=True`, places that only resemble the sound MUST be added in time order and marked as approximate with their score. A match inside a known placement or its tail isn't listed twice.
+
+### CUE-541
+Order, default gaps and absolute positions MUST be possible before every scene is recorded. An overlap with, or a placement anchored to, a scene without a recording fails and names the scene.
+
+### CUE-542
+Playing ten seconds of a program MUST decode only the scenes and sounds that are audible there, however long the program is, and equal the same ten seconds of the full render.
+
+### CUE-543
+A sound anchored to a retired scene MUST be listed as unresolved until it is moved or removed, and the program can't be rendered while there is one.
+
+### CUE-544
+Listening coverage MUST carry over between versions of the program by the same rule as in a scene, and between a scene and the program where the audio is identical.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -743,3 +782,17 @@ When audio under a closed issue changes, the issue MUST ask for a new check of t
 - issues: After a replacement recording arrives, the producer can still keep the earlier take. That decision replaces the choice to regenerate and has its own reason and recheck.
 
 - issues: The script approval-status list omits the version for pending entries. Recorded decisions and actual approvals keep their versions.
+
+- program: There is no gap before the first chapter unless one is set. A gap set for a chapter, including zero, replaces the default gap.
+
+- program: A transition overlaps two adjacent chapters with an equal-power stereo crossfade. It replaces the default gap and conflicts with a positive gap set at the same boundary.
+
+- program: An exported chapter is a slice of the mastered program, so it includes transitions, program placements and mastering.
+
+- program: `program.scene(id)` exposes `start_ms` and `end_ms` on the program clock. `program.at(revision)` accepts the commit revision from `program.history()` and uses the same `render()` method as the current arrangement.
+
+- program: An occurrence's `at_ms` is on the program clock and `scene_ms` is on the attributed scene's clock. Exact matches have method `placement` and expose the placement settings in `treatment`. Embedded matches have `approximate=True` and a numeric `score`.
+
+- program: Program listening coverage appears in `program.listening` and `project.status()` at stage `program`, using the same fields as scene listening coverage.
+
+- program: A program placement with `until="end"` repeats to the end of the chapter timeline before program placement tails. Program ducking uses the assembled dialogue with chapter gaps and crossfades.

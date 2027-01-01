@@ -28,7 +28,7 @@ func (r *ChangeRun) appendMixCoverage(items []ListeningCoverage, scene string, b
 		if err != nil {
 			return nil, err
 		}
-		if committed.Ref == "" && settings.empty() {
+		if committed.Ref == "" && settings.empty() && !hasReports {
 			continue
 		}
 		current, err := r.makeMixRecord(id, settings, base)
@@ -44,6 +44,16 @@ func (r *ChangeRun) appendMixCoverage(items []ListeningCoverage, scene string, b
 			if err != nil {
 				return nil, err
 			}
+			covered, err = r.programSceneListening(current, base, covered, options)
+			if err != nil {
+				return nil, err
+			}
+			if len(covered) == 0 && committed.Ref == "" && settings.empty() {
+				continue
+			}
+			if current.Ref == "" && len(covered) > 0 {
+				current.Ref = "scene:" + id + ":mix"
+			}
 		}
 		items = append(items, summarizeMixCoverage(current, covered))
 	}
@@ -52,7 +62,12 @@ func (r *ChangeRun) appendMixCoverage(items []ListeningCoverage, scene string, b
 
 func summarizeMixCoverage(current scriptMixRecord, covered []ReviewSpan) ListeningCoverage {
 	source := current.source()
-	item := ListeningCoverage{Digest: source.Digest, Ref: source.Ref, Scene: source.Scene, Stage: MixReviewStage,
+	source.Stage = MixReviewStage
+	return summarizeSignalCoverage(source, covered)
+}
+
+func summarizeSignalCoverage(source PlaybackSource, covered []ReviewSpan) ListeningCoverage {
+	item := ListeningCoverage{Digest: source.Digest, Ref: source.Ref, Scene: source.Scene, Stage: source.Stage,
 		Status: "unknown", TotalFrames: source.Frames}
 	var cursor int64
 	for _, span := range mergeEditSpans(covered) {

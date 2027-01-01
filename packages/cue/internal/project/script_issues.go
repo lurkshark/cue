@@ -13,9 +13,10 @@ import (
 )
 
 type scriptIssueEvidence struct {
-	Source PlaybackSource
-	Mix    *scriptMixRecord
-	Window ReviewSpan
+	Source  PlaybackSource
+	Mix     *scriptMixRecord
+	Program *ScriptProgram
+	Window  ReviewSpan
 }
 
 type ScriptIssueReport struct {
@@ -37,7 +38,7 @@ func (r *ChangeRun) FileScriptIssue(scene string, audio ScriptAudio, report Scri
 	if !catalogID.MatchString(report.ID) || !issueText(report.Expected, report.Observed) {
 		return Issue{}, sceneProblem(ErrInvalidIssue, target, "supply an issue ID, expectation and observation")
 	}
-	if source.Scene != ScenePrefix+scene || (source.Stage != RawReviewStage && source.Stage != EditReviewStage && audio.sceneMix == nil) {
+	if (source.Scene != ScenePrefix+scene || (source.Stage != RawReviewStage && source.Stage != EditReviewStage && audio.sceneMix == nil)) && (source.Stage != ProgramReviewStage || audio.scriptProgram == nil) {
 		return Issue{}, sceneProblem(ErrInvalidIssue, target, "cite retained audio from "+ScenePrefix+scene)
 	}
 	from, to, ok := workingIssueRange(report.StartMS, report.EndMS, audio.Value.Frames())
@@ -87,6 +88,14 @@ func (r *ChangeRun) FileScriptIssue(scene string, audio ScriptAudio, report Scri
 	if evidence.Mix != nil {
 		source = evidence.Mix.source()
 		source.Stage, source.Ref, source.Revision = MixReviewStage, "mix-evidence:"+source.Digest, ""
+		source.Scene = ScenePrefix + scene
+		evidence.Source = source
+	}
+	if audio.scriptProgram != nil && source.Stage == ProgramReviewStage {
+		if _, err := audio.scriptProgram.Scene(scene); err != nil {
+			return Issue{}, err
+		}
+		evidence.Program = audio.scriptProgram
 		source.Scene = ScenePrefix + scene
 		evidence.Source = source
 	}
@@ -180,6 +189,11 @@ func (r *ChangeRun) IssueAudio(issue Issue, base bool, options mix.ReadOptions) 
 	var audio ScriptAudio
 	var err error
 	switch issue.Stage {
+	case ProgramReviewStage:
+		if evidence.Program == nil {
+			return ScriptAudio{}, ErrReviewSource
+		}
+		audio, err = r.RenderProgram(*evidence.Program, true)
 	case RawReviewStage:
 		var take Take
 		take, err = r.Take(issue.Ref, base)
@@ -213,6 +227,11 @@ func (p *Project) verifyScriptIssueEvidence(tx *catalogTx, scene string, input i
 		return sceneProblem(ErrReviewSource, IssuePrefix+input.ID, "restore the exact audio or file a new report")
 	}
 	switch input.Stage {
+	case ProgramReviewStage:
+		if evidence.Program == nil || evidence.Program.source().Digest != input.AudioSHA256 {
+			return ErrReviewSource
+		}
+		return verifyIssueProgram(tx, p, *evidence.Program)
 	case RawReviewStage:
 		take, err := tx.requireTake(input.Ref)
 		if err != nil {
@@ -379,4 +398,19 @@ func (c *catalogTx) issueVersion(id string) (string, error) {
 		return "", nil
 	}
 	return issue.IssueVersion, err
+}
+
+func verifyIssueProgram(tx *catalogTx, p *Project, program ScriptProgram) error {
+	var assets []audioAsset
+	for _, scene := range program.Scenes {
+		scene.Mix.visitAssets(func(asset audioAsset) { assets = append(assets, asset) })
+	}
+	for _, placement := range program.Placements {
+		for _, node := range placement.Input {
+			if node.Asset != nil {
+				assets = append(assets, *node.Asset)
+			}
+		}
+	}
+	return verifyAudioAssets(tx.ctx, p, assets, make(map[string]bool))
 }
