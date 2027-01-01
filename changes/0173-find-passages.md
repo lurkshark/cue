@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: audit
+phase: impl
 run: 20270101T023916-547d51ee02c6d5ae9461bd96
 ---
 
@@ -95,7 +95,8 @@ Playing or measuring in a script MUST count only the audio decoded for that rang
 - evals 2027-01-01T02:50:33.740227323Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=488 failing=30 passing=446
 - audit 2027-01-01T02:51:10.120365725Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2027-01-01T02:54:36.039299085Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=490 failing=30 passing=446
+- audit 2027-01-01T02:54:57.348069497Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
 ## Audit
 
-- CUE-470: "A match is never treated as a placement, a mark or a decision." — The eval checks marks, staged changes and the project revision after `review.find`, but never asserts that placements and decisions remain unchanged. An approval can change without changing the content revision.
+No findings; checked CUE-468, CUE-469, CUE-470, CUE-471, CUE-472, CUE-473, CUE-474, CUE-475, CUE-476, CUE-477, CUE-478, CUE-479, CUE-480, CUE-481
