@@ -44,17 +44,31 @@ type savedProgramRender struct {
 
 // Every saved chapter is a section of the same finished PCM spool.
 type programSpool struct {
-	identity    Identity
-	manifest    ProgramManifest
-	pcm         *os.File
-	inputs      string
-	delivery    *deliveryInputs
-	cache       ProgramCacheStats
-	arrangement *ScriptProgram
+	identity            Identity
+	manifest            ProgramManifest
+	pcm                 *os.File
+	finished            io.ReaderAt
+	deliveryFiles       []*os.File
+	deliveryScratch     []*os.File
+	measured            bool
+	deliveryChapterKeys map[ReviewSpan]string
+	check               func() error
+	inputs              string
+	delivery            *deliveryInputs
+	cache               ProgramCacheStats
+	arrangement         *ScriptProgram
 }
 
 func (s *programSpool) close() {
-	removeProgramSpool(s.pcm)
+	if s.pcm != nil {
+		removeProgramSpool(s.pcm)
+	}
+	for _, file := range s.deliveryFiles {
+		file.Close()
+	}
+	for _, file := range s.deliveryScratch {
+		removeProgramSpool(file)
+	}
 }
 
 func removeProgramSpool(pcm *os.File) {
@@ -198,14 +212,25 @@ func (s *programSpool) recordMasterRange() {
 	s.cache.RecomputedRanges = append(s.cache.RecomputedRanges, ProgramCacheRange{ReviewSpan: ReviewSpan{EndFrame: s.manifest.Frames}})
 }
 
+func (s *programSpool) pcmReader(at, frames int64) io.Reader {
+	source := io.ReaderAt(s.pcm)
+	if s.finished != nil {
+		source = s.finished
+	}
+	var reader io.Reader = io.NewSectionReader(source, at*media.StereoFrameBytes, frames*media.StereoFrameBytes)
+	if s.check != nil {
+		reader = programCheckedReader{reader, s.check}
+	}
+	return reader
+}
+
 func (s *programSpool) writeMaster(w io.Writer) error {
-	return media.WriteStereoWAV(w, s.manifest.Frames,
-		io.NewSectionReader(s.pcm, 0, s.manifest.Frames*media.StereoFrameBytes))
+	return media.WriteStereoWAV(w, s.manifest.Frames, s.pcmReader(0, s.manifest.Frames))
 }
 
 func (s *programSpool) writeMeasuredMaster(w io.Writer) error {
 	meters := newProgramLoudnessMeter(s.manifest.Chapters, s.manifest.TruePeakDBTP)
-	pcm := io.NewSectionReader(s.pcm, 0, s.manifest.Frames*media.StereoFrameBytes)
+	pcm := s.pcmReader(0, s.manifest.Frames)
 	if err := media.WriteStereoWAV(w, s.manifest.Frames, io.TeeReader(pcm, meters)); err != nil {
 		return err
 	}
@@ -215,8 +240,7 @@ func (s *programSpool) writeMeasuredMaster(w io.Writer) error {
 
 func (s *programSpool) writeChapter(w io.Writer, chapter ProgramChapter) error {
 	frames := chapter.EndFrame - chapter.StartFrame
-	at := chapter.StartFrame * media.StereoFrameBytes
-	return media.WriteStereoWAV(w, frames, io.NewSectionReader(s.pcm, at, frames*media.StereoFrameBytes))
+	return media.WriteStereoWAV(w, frames, s.pcmReader(chapter.StartFrame, frames))
 }
 
 func (p *Project) CheckProgram(plan *ProgramPlan, profile MasterProfile, cache ProgramCacheOptions) (Identity, ProgramManifest, ProgramCacheStats, error) {
@@ -284,7 +308,20 @@ func (p *Project) retainProgram(spool *programSpool, plan *ProgramPlan) (Identit
 	// measured from the same PCM and can be added to an existing receipt.
 	artifactManifest := spool.manifest
 	artifactManifest.Chapters = slices.Clone(artifactManifest.Chapters)
-	digest, err := stage(spool.writeMeasuredMaster, false)
+	writeMaster := spool.writeMeasuredMaster
+	if spool.measured {
+		writeMaster = spool.writeMaster
+		artifactManifest.Loudness = nil
+		for i := range artifactManifest.Chapters {
+			artifactManifest.Chapters[i].Loudness = nil
+			artifactManifest.Chapters[i].Peak = 0
+		}
+	}
+	digest := spool.manifest.Digest
+	var err error
+	if !spool.measured || p.verifyMedia(mixWAVName(digest), digest) != nil {
+		digest, err = stage(writeMaster, false)
+	}
 	if err != nil {
 		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
@@ -311,23 +348,36 @@ func (p *Project) retainProgram(spool *programSpool, plan *ProgramPlan) (Identit
 	}
 	result.MixArtifactRef = artifact("", digest)
 	refs := []MixArtifactRef{result.MixArtifactRef}
+	chapterDigests := make(map[string]string)
 	for _, chapter := range result.Manifest.Chapters {
-		digest, err := stage(func(w io.Writer) error {
-			return spool.writeChapter(w, chapter)
-		}, spool.arrangement == nil)
-		if err != nil {
-			return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
+		key := spool.deliveryChapterKeys[ReviewSpan{chapter.StartFrame, chapter.EndFrame}]
+		digest := chapterDigests[key]
+		if digest == "" {
+			digest, err = stage(func(w io.Writer) error {
+				return spool.writeChapter(w, chapter)
+			}, spool.arrangement == nil)
+			if err != nil {
+				return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
+			}
+			if key != "" {
+				chapterDigests[key] = digest
+			}
 		}
 		id := strings.TrimPrefix(chapter.Scene, ScenePrefix)
 		ref := artifact(id, digest)
 		refs = append(refs, ref)
 		result.ChapterArtifacts[id] = ref
 	}
-	receipt, err := json.Marshal(savedProgramRender{ProgramRender: result, ExplicitPlan: plan, Inputs: spool.inputs, Delivery: spool.delivery, Arrangement: spool.arrangement})
-	if err != nil {
-		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
-	}
 	record := func(tx *catalogTx) error {
+		current, err := tx.identity(p.initial)
+		if err != nil {
+			return err
+		}
+		result.Stale = new(current.Revision != spool.identity.Revision)
+		receipt, err := json.Marshal(savedProgramRender{ProgramRender: result, ExplicitPlan: plan, Inputs: spool.inputs, Delivery: spool.delivery, Arrangement: spool.arrangement})
+		if err != nil {
+			return err
+		}
 		if err := tx.recordMixArtifacts(refs, "program", manifest); err != nil {
 			return err
 		}
@@ -338,7 +388,7 @@ func (p *Project) retainProgram(spool *programSpool, plan *ProgramPlan) (Identit
 			ON CONFLICT (ref) DO UPDATE SET receipt = excluded.receipt`, result.Ref, string(receipt)); err != nil {
 			return err
 		}
-		_, err := tx.Exec(`INSERT INTO latest_program_render (id, receipt) VALUES (1, ?)
+		_, err = tx.Exec(`INSERT INTO latest_program_render (id, receipt) VALUES (1, ?)
 			ON CONFLICT (id) DO UPDATE SET receipt = excluded.receipt`, string(receipt))
 		return err
 	}
@@ -409,6 +459,9 @@ func (tx *catalogTx) latestProgramRender() (savedProgramRender, error) {
 
 func (v *Inspection) programRenderStale(saved savedProgramRender) bool {
 	if saved.Arrangement != nil {
+		if saved.Stale != nil && *saved.Stale {
+			return true
+		}
 		current, err := programRun(v).Program(true)
 		if err != nil || current.deliveryFingerprint() != saved.Inputs {
 			return true

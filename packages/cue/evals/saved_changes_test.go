@@ -44,7 +44,26 @@ func runScriptProcess(clock string, args []string) int {
 		fmt.Fprintf(os.Stderr, "unexpected provider request: %s\n", req.URL.Redacted())
 		return nil, errors.New("offline script process")
 	})
-	return cue.RunWith(args, strings.NewReader(""), os.Stdout, os.Stderr, scriptEnvironment(""),
+	getenv := scriptEnvironment("")
+	var progress io.Writer = os.Stderr
+	if os.Getenv("CUE_EVAL_AUDIO_STATS") == "1" {
+		base := getenv
+		getenv = func(key string) string {
+			if key == "CUE_AUDIO_STATS" {
+				return "1"
+			}
+			return base(key)
+		}
+	}
+	if checkpoint := os.Getenv("CUE_EVAL_PROGRESS_CHECKPOINT"); checkpoint != "" && len(args) >= 3 && args[0] == "--project" {
+		gate, err := newDeliveryCheckpoint(args[1], checkpoint)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		progress = gate
+	}
+	return cue.RunWith(args, strings.NewReader(""), os.Stdout, progress, getenv,
 		func() time.Time { return time.UnixMilli(ms) }, transport)
 }
 

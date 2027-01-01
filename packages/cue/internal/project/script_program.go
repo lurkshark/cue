@@ -598,6 +598,10 @@ func (r *ChangeRun) programAudio(p ScriptProgram, base bool, positions map[strin
 }
 
 func (p ScriptProgram) programValue(open func(audioAsset) (ScriptAudio, error), windows []ReviewSpan, options mix.ReadOptions) (mix.Value, error) {
+	return p.programValueWithDelivery(open, windows, options, nil)
+}
+
+func (p ScriptProgram) programValueWithDelivery(open func(audioAsset) (ScriptAudio, error), windows []ReviewSpan, options mix.ReadOptions, delivery *deliveryProgramAudio) (mix.Value, error) {
 	var suppressed, ducked []ReviewSpan
 	end := p.chapterEnd()
 	for _, item := range p.Placements {
@@ -605,17 +609,27 @@ func (p ScriptProgram) programValue(open func(audioAsset) (ScriptAudio, error), 
 			suppressed = append(suppressed, ReviewSpan{span.Start, span.End})
 		}
 		if item.HasTiming && item.DuckDB != 0 {
-			ducked = append(ducked, intersectIssueSpans(windows, []ReviewSpan{{item.StartFrame, item.EndFrame}})...)
+			span := ReviewSpan{item.StartFrame, item.EndFrame}
+			selected := intersectIssueSpans(windows, []ReviewSpan{span})
+			if delivery != nil && len(selected) != 0 {
+				selected = []ReviewSpan{span}
+			}
+			ducked = append(ducked, selected...)
 		}
 	}
 	baseWindows := subtractIssueSpans(windows, mergeEditSpans(suppressed))
-	base, err := p.programChapters(open, baseWindows, options, false)
+	base, err := p.programChapters(open, baseWindows, options, false, delivery)
 	if err != nil {
 		return mix.Value{}, err
 	}
 	var speech []mix.FrameInterval
-	if regions := speechRegions(ducked, end); len(regions) != 0 {
-		dialogue, err := p.programChapters(open, regions, options, true)
+	if delivery != nil {
+		speech, err = delivery.speechFor(p, open, ducked, options)
+		if err != nil {
+			return mix.Value{}, err
+		}
+	} else if regions := speechRegions(ducked, end); len(regions) != 0 {
+		dialogue, err := p.programChapters(open, regions, options, true, nil)
 		if err != nil {
 			return mix.Value{}, err
 		}
@@ -649,7 +663,7 @@ func (p ScriptProgram) chapterEnd() int64 {
 	return p.Scenes[len(p.Scenes)-1].EndFrame
 }
 
-func (p ScriptProgram) programChapters(open func(audioAsset) (ScriptAudio, error), windows []ReviewSpan, options mix.ReadOptions, dialogueOnly bool) (mix.Value, error) {
+func (p ScriptProgram) programChapters(open func(audioAsset) (ScriptAudio, error), windows []ReviewSpan, options mix.ReadOptions, dialogueOnly bool, delivery *deliveryProgramAudio) (mix.Value, error) {
 	var end int64
 	parts := make([]mix.JoinPart, 0, len(p.Scenes))
 	for i, s := range p.Scenes {
@@ -667,6 +681,8 @@ func (p ScriptProgram) programChapters(open func(audioAsset) (ScriptAudio, error
 				tail, _ := mix.Silence(s.Mix.Frames - value.Frames())
 				value, err = mix.Concat([]mix.JoinPart{{Value: value}, {Value: tail}})
 			}
+		case len(local) != 0 && delivery != nil && s.hasDeliveryDucking():
+			value, err = delivery.duckedChapter(s, open, options)
 		case len(local) != 0:
 			value, err = s.Mix.valueForProgram(open, local, options)
 		}

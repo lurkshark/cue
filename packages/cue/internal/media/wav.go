@@ -6,18 +6,26 @@ import (
 	"io"
 )
 
+// StereoWAVHeader describes canonical working-rate PCM16 without its payload.
+func StereoWAVHeader(frames int64) ([wavHeader]byte, error) {
+	var header [wavHeader]byte
+	if frames < 0 || frames > MaxStereoWAVFrames {
+		return header, ErrWAVTooLarge
+	}
+	writeWAVHeader(header[:], frames*StereoFrameBytes, StereoRate, 2)
+	return header, nil
+}
+
 // WriteStereoWAV writes a canonical header and exactly frames of PCM16.
 func WriteStereoWAV(w io.Writer, frames int64, pcm io.Reader) error {
-	if frames < 0 || frames > MaxStereoWAVFrames {
-		return ErrWAVTooLarge
+	header, err := StereoWAVHeader(frames)
+	if err != nil {
+		return err
 	}
-	var header [wavHeader]byte
-	size := frames * StereoFrameBytes
-	writeWAVHeader(header[:], size, StereoRate, 2)
 	if _, err := w.Write(header[:]); err != nil {
 		return err
 	}
-	_, err := io.CopyN(w, pcm, size)
+	_, err = io.CopyN(w, pcm, frames*StereoFrameBytes)
 	return err
 }
 

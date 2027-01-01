@@ -279,6 +279,10 @@ func (r *ChangeRun) RenderSceneMix(id string, base bool, options mix.ReadOptions
 }
 
 func meterScriptMix(check func() error, id string, value mix.Value) error {
+	return meterScriptMixWithOptions(check, id, value, mix.ReadOptions{BeforeDecode: func(int64) error { return check() }})
+}
+
+func meterScriptMixWithOptions(check func() error, id string, value mix.Value, options mix.ReadOptions) error {
 	first, peak := int64(-1), float64(0)
 	buffer := make([]mix.Frame, min(sceneReadBlock, value.Frames()))
 	for at := int64(0); at < value.Frames(); at += int64(len(buffer)) {
@@ -286,7 +290,7 @@ func meterScriptMix(check func() error, id string, value mix.Value) error {
 			return err
 		}
 		levels, err := mix.ReadMix(value, at, buffer[:min(int64(len(buffer)), value.Frames()-at)],
-			mix.ReadOptions{BeforeDecode: func(int64) error { return check() }}, func(sample mix.ClippedSample) {
+			options, func(sample mix.ClippedSample) {
 				if first < 0 {
 					first = sample.Frame
 				}

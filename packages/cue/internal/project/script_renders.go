@@ -35,27 +35,36 @@ type ScriptRender struct {
 	program                       bool
 }
 
-func (p *Project) recordSceneRender(result RenderedScene, scene string, record scriptMixRecord) error {
+func (p *Project) recordSceneRender(result *RenderedScene, scene string, record scriptMixRecord) error {
 	receipt := savedSceneRender{
-		RenderedScene: result, Scene: scene, Inputs: fingerprint(record), Mix: record,
+		RenderedScene: *result, Scene: scene, Inputs: fingerprint(record), Mix: record,
 		Chapter: ProgramChapter{Scene: ScenePrefix + scene, SceneRevision: result.Revision, EndFrame: result.Frames, Peak: result.Peak, Takes: deliveryTakes(record)},
-	}
-	body, err := json.Marshal(receipt)
-	if err != nil {
-		return err
 	}
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
 		return err
 	}
 	defer tx.close()
+	current, err := tx.identity(p.initial)
+	if err != nil {
+		return err
+	}
+	result.Stale = new(current.Revision != result.Revision)
+	receipt.Stale, receipt.Cache = result.Stale, nil
+	body, err := json.Marshal(receipt)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(sceneRenderSchema); err != nil {
 		return err
 	}
 	// A plain repeat must preserve any stems already addressable from this master.
 	if _, err := tx.Exec(`INSERT INTO scene_renders (ref, receipt) VALUES (?, ?)
-		ON CONFLICT(ref) DO UPDATE SET receipt = excluded.receipt
-		WHERE json_type(excluded.receipt, '$.stems') = 'object'`, result.Ref, string(body)); err != nil {
+		ON CONFLICT(ref) DO UPDATE SET receipt = CASE
+			WHEN json_type(excluded.receipt, '$.stems') IS NULL AND json_type(scene_renders.receipt, '$.stems') = 'object'
+			THEN json_set(excluded.receipt, '$.stems', json_extract(scene_renders.receipt, '$.stems'))
+			ELSE excluded.receipt END
+		WHERE json_type(excluded.receipt, '$.stems') = 'object' OR json_type(excluded.receipt, '$.stale') = 'true'`, result.Ref, string(body)); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -138,7 +147,7 @@ func (r *ChangeRun) Renders(base bool) ([]ScriptRender, error) {
 			if err != nil {
 				return nil, err
 			}
-			stale := currentErr != nil || current.deliveryFingerprint() != saved.Inputs
+			stale := currentErr != nil || saved.Stale != nil && *saved.Stale || current.deliveryFingerprint() != saved.Inputs
 			if saved.Arrangement == nil {
 				stale = r.base.programRenderStale(saved)
 			} else if !stale {
@@ -164,7 +173,7 @@ func (r *ChangeRun) Renders(base bool) ([]ScriptRender, error) {
 		scene, sceneErr := r.Scene(saved.Scene, base, true)
 		out = append(out, ScriptRender{
 			Ref: ref, Digest: saved.Digest, Target: ScenePrefix + saved.Scene, Revision: saved.Revision,
-			Frames: saved.Frames, Stale: currentErr != nil || sceneErr != nil || scene.Retired || scene.Draft || fingerprint(current) != saved.Inputs,
+			Frames: saved.Frames, Stale: currentErr != nil || sceneErr != nil || saved.Stale != nil && *saved.Stale || scene.Retired || scene.Draft || fingerprint(current) != saved.Inputs,
 			Scenes: []ProgramChapter{saved.Chapter}, Stems: saved.Stems,
 			arrangement: &ScriptProgram{Frames: saved.Frames, Scenes: []ScriptProgramScene{{ID: saved.Scene, EndFrame: saved.Frames, Mix: saved.Mix}}},
 		})

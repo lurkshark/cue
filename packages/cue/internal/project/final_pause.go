@@ -37,6 +37,10 @@ func closingPause(cues []Cue) (*FinalPause, Cue) {
 }
 
 func (p *Project) checkSelectedRecording(tx *catalogTx, take Take, pause *FinalPause, lastSound Cue, integrity map[string]string) (RecordingJob, error) {
+	return p.checkSelectedRecordingWithOptions(tx, take, pause, lastSound, integrity, CompileOptions{})
+}
+
+func (p *Project) checkSelectedRecordingWithOptions(tx *catalogTx, take Take, pause *FinalPause, lastSound Cue, integrity map[string]string, options CompileOptions) (RecordingJob, error) {
 	entry := RecordingJob{Job: take.Job, Take: take.Ref}
 	if pause == nil {
 		entry.Status = p.originalIntegrity(take, integrity)
@@ -52,7 +56,7 @@ func (p *Project) checkSelectedRecording(tx *catalogTx, take Take, pause *FinalP
 	if mark == nil {
 		measureEnding = &ending
 	}
-	entry.Status, err = p.inspectOriginalEnding(take, CompileOptions{}, measureEnding)
+	entry.Status, err = p.inspectOriginalEnding(take, options, measureEnding)
 	if err != nil {
 		return RecordingJob{}, err
 	}

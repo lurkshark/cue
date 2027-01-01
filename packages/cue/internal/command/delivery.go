@@ -2,19 +2,35 @@ package command
 
 import (
 	"context"
+	"io"
+	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 )
 
-const checkUsage = "cue check [program | scene:ID ...]"
+const checkUsage = "cue check [program | scene:ID ...] | cue check render:ID --cold"
 const renderUsage = "cue render [program | scene:ID ...] [--stems]"
+
+type coldDeliveryCommandResult struct {
+	project.ColdDelivery
+	Error *diagnostic `json:"error"`
+}
+
+type sceneDeliveryCommandResult struct {
+	project.RenderedScene
+	NextArgs []string `json:"next_args"`
+}
 
 type deliveryCommandResult struct {
 	project.Identity
 	Ref              string                            `json:"ref,omitempty"`
 	Program          *project.ProgramManifest          `json:"program,omitempty"`
 	Problems         *[]project.ProgramProblem         `json:"problems,omitempty"`
+	Cache            *project.ProgramCacheStats        `json:"cache,omitempty"`
+	Stale            *bool                             `json:"stale,omitempty"`
 	ChapterArtifacts map[string]project.MixArtifactRef `json:"chapter_artifacts,omitempty"`
 	Checks           []any                             `json:"checks,omitempty"`
 	Renders          []any                             `json:"renders,omitempty"`
@@ -22,7 +38,7 @@ type deliveryCommandResult struct {
 	Error            *diagnostic                       `json:"error,omitempty"`
 }
 
-func deliveryCommand(root, verb string, args []string) (any, *diagnostic) {
+func deliveryCommand(root, verb string, args []string, errOut io.Writer, immediateProgress bool) (any, *diagnostic) {
 	keep := verb == "render"
 	syntax := checkUsage
 	if keep {
@@ -31,6 +47,8 @@ func deliveryCommand(root, verb string, args []string) (any, *diagnostic) {
 	if len(args) == 0 {
 		args = []string{"program"}
 	}
+	cold := !keep && len(args) == 2 && args[1] == "--cold" &&
+		strings.HasPrefix(args[0], project.RenderPrefix) && args[0] != project.RenderPrefix
 	stems := keep && args[len(args)-1] == "--stems"
 	if stems {
 		args = args[:len(args)-1]
@@ -39,6 +57,9 @@ func deliveryCommand(root, verb string, args []string) (any, *diagnostic) {
 		return nil, usage("Use " + syntax + ".")
 	}
 	for _, ref := range args {
+		if cold {
+			break
+		}
 		if ref != "program" && !strings.HasPrefix(ref, project.ScenePrefix) ||
 			ref == project.ScenePrefix || ref == "program" && stems {
 			return nil, usage("Use " + syntax + ". Stems require a scene reference.")
@@ -49,17 +70,39 @@ func deliveryCommand(root, verb string, args []string) (any, *diagnostic) {
 		return nil, issue
 	}
 	defer p.Close()
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	progress := startDeliveryProgress(errOut, verb, immediateProgress)
+	defer progress.finish()
+	view, err := p.BeginDelivery(ctx)
+	if err != nil {
+		return nil, scriptDiagnostic(err)
+	}
+	defer view.Close()
+	if cold {
+		result, err := view.CheckColdDelivery(ctx, args[0], progress.update)
+		if err != nil {
+			issue := scriptDiagnostic(err)
+			return coldDeliveryCommandResult{result, issue}, issue
+		}
+		progress.update("checked render", 1, true)
+		return result, nil
+	}
 	if len(args) == 1 {
-		result, _, issue := deliveryResult(p, root, args[0], keep, stems)
+		result, issue := deliveryResult(ctx, view, root, args[0], keep, stems, progress.update)
+		if issue == nil {
+			progress.update(verb+" complete", 1, true)
+		}
 		return result, issue
 	}
-	result := deliveryCommandResult{}
+	result := deliveryCommandResult{Identity: view.Identity}
 	var failure *diagnostic
-	for _, ref := range args {
-		entry, identity, issue := deliveryResult(p, root, ref, keep, stems)
-		if result.Project == "" {
-			result.Identity = identity
+	var sceneRenders, programRenders []string
+	for i, ref := range args {
+		itemProgress := func(part string, share float64, completed bool) {
+			progress.update(part, (float64(i)+share)/float64(len(args)), completed)
 		}
+		entry, issue := deliveryResult(ctx, view, root, ref, keep, stems, itemProgress)
 		if issue != nil {
 			if failure == nil {
 				failure = issue
@@ -76,16 +119,46 @@ func deliveryCommand(root, verb string, args []string) (any, *diagnostic) {
 			}
 		}
 		if keep {
+			if issue == nil {
+				switch report := entry.(type) {
+				case deliveryCommandResult:
+					programRenders = append(programRenders, report.Ref)
+				case sceneDeliveryCommandResult:
+					sceneRenders = append(sceneRenders, report.Ref)
+				}
+			}
 			result.Renders = append(result.Renders, entry)
 		} else {
 			result.Checks = append(result.Checks, entry)
 		}
 	}
+	if len(sceneRenders)+len(programRenders) != 0 {
+		stale, err := view.FinishRenders(ctx, sceneRenders, programRenders)
+		if err != nil && failure == nil {
+			failure = scriptDiagnostic(err)
+		}
+		if stale {
+			for i, entry := range result.Renders {
+				switch report := entry.(type) {
+				case deliveryCommandResult:
+					if report.Error == nil {
+						report.Stale = new(true)
+						result.Renders[i] = report
+					}
+				case sceneDeliveryCommandResult:
+					report.Stale = new(true)
+					result.Renders[i] = report
+				}
+			}
+		}
+	}
+	if failure == nil {
+		progress.update(verb+" complete", 1, true)
+	}
 	return result, failure
 }
 
-func deliveryResult(p *project.Project, root, ref string, keep, stems bool) (any, project.Identity, *diagnostic) {
-	ctx := context.Background()
+func deliveryResult(ctx context.Context, view *project.DeliverySnapshot, root, ref string, keep, stems bool, progress project.DeliveryProgress) (any, *diagnostic) {
 	next := func(args ...string) []string {
 		if root != "" {
 			return append([]string{"--project", root}, args...)
@@ -93,34 +166,31 @@ func deliveryResult(p *project.Project, root, ref string, keep, stems bool) (any
 		return args
 	}
 	if ref == "program" {
-		report, artifact, err := p.InspectDelivery(ctx, keep)
+		report, artifact, err := view.InspectDelivery(ctx, keep, progress)
 		result := deliveryCommandResult{
 			Identity: report.Identity, Program: &report.ProgramManifest, Problems: &report.Problems,
-			Ref: artifact.Ref, ChapterArtifacts: artifact.ChapterArtifacts,
+			Ref: artifact.Ref, ChapterArtifacts: artifact.ChapterArtifacts, Cache: &report.Cache, Stale: artifact.Stale,
 		}
 		if err != nil {
-			return result, report.Identity, scriptDiagnostic(err)
+			return result, scriptDiagnostic(err)
 		}
 		result.NextArgs = next("render", "program")
 		if keep {
 			result.NextArgs = next("listen", artifact.Ref)
 		}
-		return result, report.Identity, nil
+		return result, nil
 	}
 	id := strings.TrimPrefix(ref, project.ScenePrefix)
 	if !keep {
-		report, err := p.VerifySelectedRecordings(id)
+		report, err := view.VerifySelectedRecordings(ctx, id, progress)
 		if err != nil {
-			return nil, project.Identity{}, scriptDiagnostic(err)
+			return nil, scriptDiagnostic(err)
 		}
-		return report, report.Identity, recordingCheckIssue(&report)
+		return report, recordingCheckIssue(&report)
 	}
-	rendered, err := p.RenderScene(ctx, id, stems)
+	rendered, err := view.RenderScene(ctx, id, stems, progress)
 	if err != nil {
-		return nil, project.Identity{}, scriptDiagnostic(err)
+		return nil, scriptDiagnostic(err)
 	}
-	return struct {
-		project.RenderedScene
-		NextArgs []string `json:"next_args"`
-	}{rendered, next("listen", rendered.Ref)}, rendered.Identity, nil
+	return sceneDeliveryCommandResult{rendered, next("listen", rendered.Ref)}, nil
 }
