@@ -33,6 +33,9 @@ func supportedCommands(t *testing.T) []string {
 	if result := runCommand(t, "--project", root, "check", "scene:missing"); result.status != 0 && result.Error.Code == "SCENE_NOT_FOUND" {
 		commands = append(commands, "check")
 	}
+	if result := runCommand(t, "--project", root, "render", "scene:missing"); result.status != 0 && result.Error.Code == "SCENE_NOT_FOUND" {
+		commands = append(commands, "render")
+	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	sample, _ := recordingWAV(t, t.TempDir(), "command-probe.wav", 1, 480, 1000)
 	if result := callScript(t, root, "", previewTime, "", "listen", sample); result.status == 0 {
