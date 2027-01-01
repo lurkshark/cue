@@ -2,7 +2,6 @@ package project
 
 import (
 	"errors"
-	"net/http"
 
 	"github.com/lurkshark/cue/packages/providers"
 	"github.com/lurkshark/cue/packages/store"
@@ -26,7 +25,7 @@ func (p *Project) KeepFalAcknowledgment(sub ProviderSubmission) error {
 }
 
 func (v *Inspection) recoverFalEnqueue(attempt SpendAttempt) (Identity, SpendAttempt, error) {
-	if attempt.Status == "queued" && providers.ValidFalRequestID(attempt.RequestID) {
+	if providers.ValidFalRequestID(attempt.RequestID) {
 		return v.Identity, attempt, nil
 	}
 	invalid := sceneProblem(ErrSubmissionRecovery, attempt.Ref, "restore the original fal queue acknowledgment for this job")
@@ -38,11 +37,18 @@ func (v *Inspection) recoverFalEnqueue(attempt SpendAttempt) (Identity, SpendAtt
 	if err != nil {
 		return Identity{}, SpendAttempt{}, invalid
 	}
-	kept, _, err := readKeptResponse(root, v.Project, attempt)
-	root.Close()
+	kept, body, err := readKeptResponse(root, v.Project, attempt)
 	if err != nil || !providers.ValidFalRequestID(kept.RequestID) || kept.Digest != "" || kept.GenerationID != nil {
+		root.Close()
 		return Identity{}, SpendAttempt{}, invalid
 	}
+	proof, err := store.OpenFile(root, keptDeliveryAudioName(body, "ack"))
+	if err != nil {
+		root.Close()
+		return Identity{}, SpendAttempt{}, invalid
+	}
+	proof.Close()
+	root.Close()
 	tx := v.tx
 	quote, err := tx.recordingQuote(attempt.Quote, v.Project)
 	if err != nil || quote.summary.Provider != fal || quote.request.RequestSummary != kept.Request || quote.sceneID != kept.Scene {
@@ -118,7 +124,7 @@ func (p *Project) PrepareFalPoll(ref string) (ProviderSubmission, error) {
 	return sub, err
 }
 
-func (p *Project) RecordFalResultFailure(sub ProviderSubmission, code string, status int) (Identity, SpendAttempt, error) {
+func (p *Project) RecordFalResultFailure(sub ProviderSubmission, code string, status int, refused bool) (Identity, SpendAttempt, error) {
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
 		return Identity{}, SpendAttempt{}, err
@@ -144,7 +150,7 @@ func (p *Project) RecordFalResultFailure(sub ProviderSubmission, code string, st
 	if attempt.Status != "queued" {
 		return identity, attempt, nil
 	}
-	if status == http.StatusBadRequest || status == http.StatusUnprocessableEntity {
+	if refused {
 		if _, err := tx.Exec(`UPDATE spend_submissions SET status = 'failed' WHERE ref = ?`, sub.Ref); err != nil {
 			return Identity{}, SpendAttempt{}, err
 		}
@@ -153,11 +159,16 @@ func (p *Project) RecordFalResultFailure(sub ProviderSubmission, code string, st
 		}
 		attempt.Status = "failed"
 	}
-	if _, err := tx.Exec(`INSERT INTO spend_submission_failures (ref, failure_code, http_status) VALUES (?, ?, ?)
+	if _, err := tx.Exec(`INSERT INTO spend_submission_failures (ref, failure_code, http_status) VALUES (?, ?, NULLIF(?, 0))
 		ON CONFLICT(ref) DO UPDATE SET failure_code = excluded.failure_code, http_status = excluded.http_status`,
 		sub.Ref, code, status); err != nil {
 		return Identity{}, SpendAttempt{}, err
 	}
-	attempt.FailureCode, attempt.HTTPStatus = code, &status
+	attempt.FailureCode = code
+	if status != 0 {
+		attempt.HTTPStatus = &status
+	} else {
+		attempt.HTTPStatus = nil
+	}
 	return identity, attempt, tx.Commit()
 }

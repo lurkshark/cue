@@ -171,11 +171,14 @@ func (p *Project) manualChargeAllowed(tx *catalogTx, part OrderChargePart, attem
 	if attempt.BillingGenerationID() != "" && !attempt.NoUsableCost {
 		return useLookup
 	}
+	if attempt.Provider == fal && attempt.RequestID != "" {
+		return nil
+	}
 	if part.State != "pending" && part.State != "uncertain" {
 		return nil
 	}
 	// A complete kept response may exist before its ID is in the catalog.
-	kept, err := p.hasKeptDelivery(attempt.Ref)
+	kept, err := p.hasKeptDelivery(attempt)
 	if err != nil {
 		return err
 	}

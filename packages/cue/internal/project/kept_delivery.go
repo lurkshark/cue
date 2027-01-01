@@ -50,8 +50,16 @@ func keptDeliveryAudioName(receipt []byte, format string) string {
 	return fmt.Sprintf("%x.%s", sha256.Sum256(receipt), format)
 }
 
-func (p *Project) hasKeptDelivery(ref string) (bool, error) {
-	name := keptDeliveryDir(ref)
+func keptResponseDir(attempt SpendAttempt) string {
+	name := keptDeliveryDir(attempt.Ref)
+	if name != "" && attempt.Provider == fal && attempt.RequestID != "" {
+		return "fal-result-" + name
+	}
+	return name
+}
+
+func (p *Project) hasKeptDelivery(attempt SpendAttempt) (bool, error) {
+	name := keptResponseDir(attempt)
 	if name == "" {
 		return false, nil
 	}
@@ -63,7 +71,10 @@ func (p *Project) hasKeptDelivery(ref string) (bool, error) {
 }
 
 func (p *Project) keepProviderResponse(sub ProviderSubmission, data []byte, digest, format string, generationID *string) error {
-	name := keptDeliveryDir(sub.Ref)
+	name := keptResponseDir(sub.SpendAttempt)
+	if data == nil {
+		name = keptDeliveryDir(sub.Ref)
+	}
 	if name == "" {
 		return ErrSubmissionDelivery
 	}
@@ -105,6 +116,8 @@ func (p *Project) keepProviderResponse(sub ProviderSubmission, data []byte, dige
 		}); err != nil {
 			return err
 		}
+	} else if err := store.Stage(root, keptDeliveryAudioName(receipt, "ack"), func(*os.File) error { return nil }); err != nil {
+		return err
 	}
 	return store.PublishDirectory(p.metadata, stage, name)
 }
@@ -127,10 +140,10 @@ func readKeptResponse(root *os.Root, projectID string, attempt SpendAttempt) (ke
 
 func (v *Inspection) recordKeptDelivery(attempt *SpendAttempt) (bool, string, error) {
 	p, tx := v.project, v.tx
-	if kept, err := p.hasKeptDelivery(attempt.Ref); !kept || err != nil {
+	if kept, err := p.hasKeptDelivery(*attempt); !kept || err != nil {
 		return false, "", err
 	}
-	name := keptDeliveryDir(attempt.Ref)
+	name := keptResponseDir(*attempt)
 	var hasReceipt, hasRecordedTable bool
 	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM spend_delivery_receipts WHERE ref = ?),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_recorded_deliveries')`, attempt.Ref).
@@ -147,7 +160,8 @@ func (v *Inspection) recordKeptDelivery(attempt *SpendAttempt) (bool, string, er
 			return false, "", nil
 		}
 	}
-	if hasReceipt || attempt.Take != "" || attempt.Status != "reserved" && attempt.Status != "uncertain" {
+	canRecord := attempt.Status == "reserved" || attempt.Status == "uncertain" || attempt.Provider == fal && attempt.Status == "queued"
+	if hasReceipt || attempt.Take != "" || !canRecord {
 		return false, "", nil
 	}
 	invalid := sceneProblem(ErrSubmissionRecovery, attempt.Ref, "the kept response needs its original bytes, job and generation ID")
@@ -157,19 +171,19 @@ func (v *Inspection) recordKeptDelivery(attempt *SpendAttempt) (bool, string, er
 	}
 	defer root.Close()
 	kept, body, err := readKeptResponse(root, v.Project, *attempt)
-	if err != nil || kept.RequestID != "" || !validMediaDigest(kept.Digest) {
+	if err != nil || kept.RequestID != attempt.RequestID || !validMediaDigest(kept.Digest) {
 		return false, "", invalid
 	}
 	// If the catalog recorded the failure, it also recorded the observed ID.
 	// With a locked catalog the kept response is the only source of that ID.
-	if attempt.FailureCode != "" || attempt.GenerationID != nil {
+	if attempt.Provider == fal || attempt.FailureCode != "" || attempt.GenerationID != nil {
 		if (kept.GenerationID == nil) != (attempt.GenerationID == nil) ||
 			kept.GenerationID != nil && *kept.GenerationID != *attempt.GenerationID {
 			return false, "", invalid
 		}
 	}
 	quote, err := tx.recordingQuote(attempt.Quote, v.Project)
-	if err != nil || quote.summary.Provider != openRouter || quote.request.RequestSummary != kept.Request || quote.sceneID != kept.Scene {
+	if err != nil || quote.summary.Provider != attempt.Provider || quote.request.RequestSummary != kept.Request || quote.sceneID != kept.Scene {
 		return false, "", invalid
 	}
 	if !quote.matchesDeliveryScene(tx, kept.SceneRevision) {
@@ -207,7 +221,7 @@ func (v *Inspection) recordKeptDelivery(attempt *SpendAttempt) (bool, string, er
 	if _, err := tx.Exec(`UPDATE spend_submissions SET generation_id = ? WHERE ref = ?`, kept.GenerationID, attempt.Ref); err != nil {
 		return false, "", err
 	}
-	if err := tx.insertDeliveryReceipt(attempt.Ref, kept.SceneRevision, openRouter, kept.Digest, format, kept.GenerationID, quote); err != nil {
+	if err := tx.insertDeliveryReceipt(attempt.Ref, kept.SceneRevision, attempt.Provider, kept.Digest, format, kept.GenerationID, quote); err != nil {
 		return false, "", err
 	}
 	if _, err := tx.Exec(recordedDeliverySchema); err != nil {

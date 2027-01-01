@@ -299,7 +299,7 @@ func (v *Inspection) replayOrderPart(part OrderPart, ref string, now int64) (Ord
 			result.Part.GenerationID = nil
 			return result, err
 		}
-	case "reserved", "uncertain":
+	case "reserved", "uncertain", "queued":
 		recoverable, err := v.hasOrderDelivery(attempt)
 		if err != nil {
 			return result, err
@@ -310,7 +310,7 @@ func (v *Inspection) replayOrderPart(part OrderPart, ref string, now int64) (Ord
 }
 
 func (v *Inspection) hasOrderDelivery(attempt SpendAttempt) (bool, error) {
-	kept, err := v.project.hasKeptDelivery(attempt.Ref)
+	kept, err := v.project.hasKeptDelivery(attempt)
 	if err != nil || kept || !v.tx.hasSpendDelivery {
 		return kept, err
 	}
@@ -322,8 +322,6 @@ func (v *Inspection) hasOrderDelivery(attempt SpendAttempt) (bool, error) {
 func (tx *catalogTx) applyOrderAttempt(part *OrderPart, attempt SpendAttempt, now int64) error {
 	state := attempt.Status
 	switch state {
-	case "ready":
-		state = "recorded"
 	case "reserved":
 		var err error
 		state, err = tx.orderReservationState(part.ID, now)
@@ -347,16 +345,26 @@ func (tx *catalogTx) orderReservationState(partID string, now int64) (string, er
 }
 
 func (part *OrderPart) SetOrderAttempt(attempt SpendAttempt, state string) {
+	switch state {
+	case "ready":
+		state = "recorded"
+	case "queued":
+		state = "pending"
+	}
 	part.State, part.Take = state, attempt.Take
 	part.HoldMicros, part.ChargeMicros = attempt.HoldMicros, attempt.ChargeMicros
 	part.Attempt, part.FailureCode, part.FailureReason, part.HTTPStatus = attempt.Ref, attempt.FailureCode, attempt.FailureReason, attempt.HTTPStatus
 	part.attemptRef = attempt.Ref
 	part.GenerationID = attempt.GenerationID
+	part.RequestID = attempt.RequestID
 	switch state {
 	case "recorded":
 		part.Guidance = "Listen to the retained recording."
-	case "pending", "queued":
+	case "pending":
 		part.Guidance = "Run submit again to check this part."
+		if part.RequestID != "" {
+			part.Guidance = "Run cue sync to collect this queued recording."
+		}
 	case "uncertain":
 		part.Guidance = "Check the provider for the outcome of this request before making another purchase."
 	case "failed":

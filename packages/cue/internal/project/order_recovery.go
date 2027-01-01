@@ -1,10 +1,11 @@
 package project
 
 type OrderRecordingRecovery struct {
-	Part    string
-	Attempt string
-	Take    string
-	Err     error
+	Part      string
+	Attempt   string
+	RequestID string
+	Take      string
+	Err       error
 }
 
 // RecoverOrderRecordings publishes complete local responses even if other
@@ -19,6 +20,7 @@ func (p *Project) RecoverOrderRecordings() ([]OrderRecordingRecovery, error) {
 		if recovery.Err == nil {
 			_, attempt, err := p.RecoverProviderDelivery(recovery.Attempt)
 			recovery.Take, recovery.Err = attempt.Take, err
+			recovery.RequestID = attempt.RequestID
 		}
 	}
 	return recoveries, nil
@@ -36,13 +38,17 @@ func (p *Project) pendingOrderRecordings() ([]OrderRecordingRecovery, error) {
 	if exists, err := tx.hasTable("recording_order_parts"); err != nil || !exists {
 		return nil, err
 	}
-	rows, err := tx.Query(`SELECT part.id, s.ref, r.ref IS NOT NULL
+	requestID := `''`
+	if tx.hasFalQueue {
+		requestID = `COALESCE((SELECT request_id FROM spend_fal_queue WHERE ref = s.ref), '')`
+	}
+	rows, err := tx.Query(`SELECT part.id, s.ref, s.provider, `+requestID+`, r.ref IS NOT NULL
 		FROM recording_order_parts part
 		JOIN recording_orders o ON o.id = part.order_id
 		JOIN spend_submissions s ON s.ref = part.attempt_ref
 		LEFT JOIN spend_delivery_receipts r ON r.ref = s.ref
-		WHERE o.project_id = ? AND s.provider = ? AND s.status IN ('reserved', 'uncertain')
-		ORDER BY o.position, part.position`, tx.projectID, openRouter)
+		WHERE o.project_id = ? AND s.status = 'reserved'
+		ORDER BY o.position, part.position`, tx.projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -50,15 +56,17 @@ func (p *Project) pendingOrderRecordings() ([]OrderRecordingRecovery, error) {
 	var recoveries []OrderRecordingRecovery
 	for rows.Next() {
 		var recovery OrderRecordingRecovery
+		var attempt SpendAttempt
 		var hasReceipt bool
-		if err := rows.Scan(&recovery.Part, &recovery.Attempt, &hasReceipt); err != nil {
+		if err := rows.Scan(&recovery.Part, &attempt.Ref, &attempt.Provider, &attempt.RequestID, &hasReceipt); err != nil {
 			return nil, err
 		}
+		recovery.Attempt, recovery.RequestID = attempt.Ref, attempt.RequestID
 		if hasReceipt {
 			recoveries = append(recoveries, recovery)
 			continue
 		}
-		kept, err := p.hasKeptDelivery(recovery.Attempt)
+		kept, err := p.hasKeptDelivery(attempt)
 		if kept || err != nil {
 			recovery.Err = err
 			recoveries = append(recoveries, recovery)

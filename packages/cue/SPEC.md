@@ -776,6 +776,24 @@ If a part later turns out to have an ID that was reported as an outside charge, 
 ### CUE-627
 `project.delivery_report` MUST also list the confirmed charges and open holds of the recordings in the delivery. An open hold never makes intact audio fail.
 
+### CUE-628
+A part for fal MUST be queued once under the same grant, budget and reference checks. Its request ID is stored, and nothing is ever queued a second time for it.
+
+### CUE-629
+`cue sync` MUST leave a queued or running part `pending`, and fetch the result only when fal reports that it is complete. An unknown state or another request's ID is reported and changes nothing.
+
+### CUE-630
+A result MUST be downloaded only over HTTPS from `fal.media` or one of its subdomains, without a redirect and without sending the key. Its size is limited, and it is checked like any other recording. Its charge stays open until it is reported.
+
+### CUE-631
+If fal refuses the finished request with HTTP 400 or 422, the part MUST be `failed` with that status. Any other error leaves it `pending`, so that a later sync can collect it.
+
+### CUE-632
+`cue sync` MUST keep collecting a fal part after its charge is settled, until its recording arrives or fal refuses it. A recording that arrives then is kept as a take and never replaces a selection. If fal reported the part complete but gave no usable result, and its charge is settled, a new order with a new grant MUST be able to send the request again.
+
+### CUE-633
+If a provider accepted a queued request and the catalog couldn't store its ID, the ID MUST be kept and recovered in the same way, so the request is never sent again.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -1149,3 +1167,9 @@ If a part later turns out to have an ID that was reported as an outside charge, 
 - sync-charges: A charge from outside Cue is the amount the caller reports after checking with the provider. Cue doesn't look it up.
 
 - sync-charges: If a job and an outside charge describe the same provider request, count only the job. It has the hold, the request and a cost that Cue can look up.
+
+- fal-orders: The fal statuses `IN_QUEUE` and `IN_PROGRESS` both mean that a job is still queued.
+
+- fal-orders: `cue submit --wait` starts its collection window after the order's submission attempts finish. A wait of zero seconds makes one collection pass.
+
+- fal-orders: A fal recording collected after its charge was settled stays unselected even when the job has no current selection.
