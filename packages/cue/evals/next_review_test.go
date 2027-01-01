@@ -357,6 +357,125 @@ func Test_CUE_637_NextKeepsTheLatestPlayableDeliveryAndHandlesDamage(t *testing.
 	}
 }
 
+const (
+	reviseRenderedDialogue = `project.scene("07").line("opening").set_text("The lantern has gone out.")`
+	reviseOtherDialogue    = `project.scene("08").line("opening").set_text("The signal has failed.")`
+	retireRenderedScene    = `project.scene("07").retire("Hold the first chapter")`
+)
+
+type renderDelivery struct {
+	Ref           string
+	Current       *bool
+	ChangedScenes []string `json:"changed_scenes"`
+	PlayArgs      []string `json:"play_args"`
+}
+
+func requireRenderDelivery(t *testing.T, raw json.RawMessage, ref string, current bool, changed ...string) []string {
+	t.Helper()
+	var delivery renderDelivery
+	requireOK(t, json.Unmarshal(raw, &delivery))
+	if delivery.Ref != ref || delivery.Current == nil || *delivery.Current != current || !slices.Equal(delivery.ChangedScenes, changed) {
+		t.Errorf("delivery = %s, want ref %s, current %t, changed_scenes %v", raw, ref, current, changed)
+	}
+	if len(delivery.PlayArgs) == 0 {
+		t.Fatalf("delivery did not provide playback arguments: %s", raw)
+	}
+	return delivery.PlayArgs
+}
+
+func renderFirstChapter(t *testing.T, root string) retainedSceneRender {
+	t.Helper()
+	result := callScript(t, root, "", previewTime, "", "render", "scene:07")
+	render := successJSON[retainedSceneRender](t, result)
+	if !strings.HasPrefix(render.Ref, "render:") || render.Digest == "" {
+		t.Fatalf("fixture requires a retained scene render with a digest: %s", result.body)
+	}
+	return render
+}
+
+func Test_CUE_637_NextTracksSceneRenderRevisions(t *testing.T) {
+	root := nextPriorityProject(t, 2)
+	program := programRenderRef(t, renderProgram(t, root))
+	_, next := readNext(t, root)
+	requireRenderDelivery(t, next.Delivery, program, true)
+
+	render := renderFirstChapter(t, root)
+	original := playbackWAV(t, listenAt(t, root, previewTime, render.Ref).Audio)
+	selected := evalAt[string](t, root, previewTime, selectedPerformance+".digest")
+	_, next = readNext(t, root)
+	requireRenderDelivery(t, next.Delivery, render.Ref, true)
+	commitIntake(t, root, reviseOtherDialogue, "Revise the other chapter")
+	for _, scope := range [][]string{nil, {"scene:07"}} {
+		_, next = readNext(t, root, scope...)
+		requireRenderDelivery(t, next.Delivery, render.Ref, true)
+	}
+
+	commitIntake(t, root, reviseRenderedDialogue, "Revise the recorded dialogue")
+	if got := evalAt[string](t, root, previewTime, selectedPerformance+".digest"); got != selected || got == "" {
+		t.Fatalf("the script edit changed the selected recording digest from %q to %q", selected, got)
+	}
+	for _, scope := range [][]string{nil, {"scene:07"}} {
+		_, next = readNext(t, root, scope...)
+		play := requireRenderDelivery(t, next.Delivery, render.Ref, false, "scene:07")
+		page := decodeListeningPage(t, callInNewProcess(t, "", previewTime, play...))
+		assertSamples(t, playbackWAV(t, page.Audio).PCM, original.PCM)
+	}
+
+	fresh := renderFirstChapter(t, root)
+	if fresh.Digest != render.Digest {
+		t.Fatalf("re-rendering the script-only edit changed the audio digest from %q to %q", render.Digest, fresh.Digest)
+	}
+	_, next = readNext(t, root)
+	requireRenderDelivery(t, next.Delivery, fresh.Ref, true)
+	if !containsExactValue(next.Review, "scene:07") {
+		t.Fatalf("fixture needs outstanding listening work for scene:07, got %s", next.Review)
+	}
+
+	commitIntake(t, root, retireRenderedScene, "Retire the first chapter")
+	result, next := readNext(t, root)
+	play := requireRenderDelivery(t, next.Delivery, fresh.Ref, false, "scene:07")
+	page := decodeListeningPage(t, callInNewProcess(t, "", previewTime, play...))
+	assertSamples(t, playbackWAV(t, page.Audio).PCM, original.PCM)
+	if containsExactValue(next.Review, "scene:07") || containsExactValue(next.Editorial, "scene:07") ||
+		containsExactValue(next.Approvals, "scene:07") || slices.Contains(next.NextArgs, "scene:07") {
+		t.Errorf("retired scene still has work in next: %s", result.body)
+	}
+}
+
+func statusRenderDelivery(t *testing.T, raw json.RawMessage) json.RawMessage {
+	t.Helper()
+	var production struct{ Delivery json.RawMessage }
+	requireOK(t, json.Unmarshal(decodeNextStatus(t, raw).Production, &production))
+	return production.Delivery
+}
+
+func Test_CUE_640_StatusTracksSceneRenderRevisionsInTheRequestedView(t *testing.T) {
+	for _, test := range []struct {
+		name, edit, args string
+		changed          []string
+	}{
+		{"dialogue in project status", reviseRenderedDialogue, "", []string{"scene:07"}},
+		{"dialogue in scene status", reviseRenderedDialogue, `ref="scene:07"`, []string{"scene:07"}},
+		{"unrelated dialogue in scene status", reviseOtherDialogue, `ref="scene:07"`, nil},
+		{"retirement in project status", retireRenderedScene, "", []string{"scene:07"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := nextPriorityProject(t, 2)
+			programRenderRef(t, renderProgram(t, root))
+			render := renderFirstChapter(t, root)
+			status := "project.status(" + test.args + ")"
+			code := test.edit + "\nreport(" + status + ")\nreport(project.base.status(" + test.args + "))"
+			_, staged := preview(t, root, previewTime, code)
+			onlyChange(t, staged)
+			requireAuthoringReports(t, staged, 2)
+			requireRenderDelivery(t, statusRenderDelivery(t, staged.Reports[0]), render.Ref, len(test.changed) == 0, test.changed...)
+			requireRenderDelivery(t, statusRenderDelivery(t, staged.Reports[1]), render.Ref, true)
+			committed := evalAt[json.RawMessage](t, root, previewTime, status)
+			requireRenderDelivery(t, statusRenderDelivery(t, committed), render.Ref, true)
+		})
+	}
+}
+
 func requireDeliveryFirst(t *testing.T, result commandResult, next nextGuidance, delivery, render string) {
 	t.Helper()
 	decoder := json.NewDecoder(bytes.NewReader(result.body))
