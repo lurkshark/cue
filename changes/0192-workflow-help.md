@@ -1,6 +1,5 @@
 ---
 audit_rounds: 2
-blocked: evals hosted attempt allowance exhausted
 module: cue
 phase: evals
 run: 20270101T142211-9de14552629ff04b069af102
@@ -70,3 +69,9 @@ After the audit corrections, the focused test command still failed first for all
 ## Audit
 
 - CUE-645: "with one correct and one corrected example." — Only the corrected example is checked against the recording strategy. The other script need only differ and run successfully, so it can still produce a recording blocker or contain no recording example at all.
+## Recovery
+
+- Recovered evals from attempt 1 (dfe3690cc1f29d846eb81a159e0a38f96aba0584).
+  Blocked reason: evals hosted attempt allowance exhausted
+  Rationale: Require the standalone correct example to produce a strategy-valid request, as well as testing the corrected example under CUE-645.
+
