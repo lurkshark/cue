@@ -131,7 +131,9 @@ func (tx *catalogTx) spendBudget() (SpendBudget, error) {
 	if err != nil {
 		return SpendBudget{}, err
 	}
-	budget.ConfirmedMicros += budget.ExternalMicros
+	if !addProductionAmount(&budget.ConfirmedMicros, budget.ExternalMicros) {
+		return SpendBudget{}, ErrChargeRange
+	}
 	// Floor after each deduction so the sum of charges and holds cannot overflow.
 	budget.AvailableMicros = max(0, max(0, budget.LimitMicros-budget.ConfirmedMicros)-budget.HeldMicros)
 	return budget, nil

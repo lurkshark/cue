@@ -20,3 +20,11 @@ func Run(args []string, in io.Reader, out, errOut io.Writer) int {
 func RunWith(args []string, in io.Reader, out, errOut io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper) int {
 	return command.Run(args, in, out, errOut, getenv, now, transport)
 }
+
+// RunWithRates supplies a host's historical rate availability for orders.
+// A nil callback uses Cue's built-in rates. A false result makes the rate for
+// that provider and model unavailable. Cue still applies range checks and
+// spending controls.
+func RunWithRates(args []string, in io.Reader, out, errOut io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper, historicalRateAvailable func(provider, model string) bool) int {
+	return command.RunWithRates(args, in, out, errOut, getenv, now, transport, historicalRateAvailable)
+}

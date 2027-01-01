@@ -186,6 +186,11 @@ func (p *Project) Answer(answers []Answer, reason string) (Production, error) {
 		if err := tx.reopenSelectedIssues(); err != nil {
 			return Production{}, err
 		}
+		if i.Policy().Policy == "consultative" {
+			if err := tx.endOrderGrants(); err != nil {
+				return Production{}, err
+			}
+		}
 	}
 	return state, tx.Commit()
 }

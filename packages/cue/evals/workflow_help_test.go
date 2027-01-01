@@ -48,6 +48,12 @@ func supportedCommands(t *testing.T) []string {
 	if result.status != 0 && result.Error.Code == "OBSERVATION_NOT_FOUND" {
 		commands = append(commands, "attest")
 	}
+	if result := callScript(t, root, "", previewTime, "", "budget"); result.status == 0 {
+		commands = append(commands, "budget")
+	}
+	if result := callScript(t, root, "", previewTime, "", "grant", "order_missing", "--reserve", "1", "--reason", "Probe command availability"); result.status != 0 && result.Error.Code == "ORDER_NOT_FOUND" {
+		commands = append(commands, "grant")
+	}
 	return commands
 }
 

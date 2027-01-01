@@ -349,6 +349,7 @@ type PreparedChanges struct {
 	reads       []changeDependency
 	audioStages map[string]string
 	playback    []PreparedPlayback
+	orders      []Order
 }
 
 func (p *PreparedChanges) AddPlayback(playback []PreparedPlayback) {
@@ -380,7 +381,7 @@ func (p PreparedChanges) Save(ctx context.Context, pages ResultPages, inputs Sav
 		}
 		return nil
 	}
-	if len(p.candidates) == 0 && len(pages.Pages) == 0 && len(p.playback) == 0 {
+	if len(p.candidates) == 0 && len(pages.Pages) == 0 && len(p.playback) == 0 && len(p.orders) == 0 {
 		return nil
 	}
 	tx, err := p.project.beginCatalogContext(ctx, catalogWrite)
@@ -457,13 +458,16 @@ func (p PreparedChanges) Save(ctx context.Context, pages ResultPages, inputs Sav
 	if err := tx.saveResultPages(ctx, pages); err != nil {
 		return err
 	}
+	run := "run_" + rand.Text()
+	if err := tx.writeOrders(p.orders, run); err != nil {
+		return err
+	}
 	if len(p.candidates) == 0 {
 		return tx.Commit()
 	}
 	if _, err := tx.ExecContext(ctx, savedChangesSchema); err != nil {
 		return err
 	}
-	run := "run_" + rand.Text()
 	reads, err := json.Marshal(p.reads)
 	if err != nil {
 		return err

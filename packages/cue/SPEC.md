@@ -638,6 +638,33 @@ The recorded length MUST be the length the scene has in the program, with its ed
 ### CUE-581
 Changing the strategy MUST keep the script, voices and selected recordings, and list the recording jobs whose request changes in the impact. Changing only guidance affects no job. No provider is contacted.
 
+### CUE-582
+An order MUST freeze its requests with the model, the provider, the exact text and the references of each. Every part has an ID, `part:p_28`. Repeated requests are one part.
+
+### CUE-583
+A part MUST be sent only while it matches the committed project and its order hasn't expired. If a change makes one part out of date, the others can still be sent. A script that has staged edits which change a part returns an estimate without an ID, and says to apply the change first. An order expires after seven days.
+
+### CUE-584
+`cue budget` MUST show the limit, confirmed charges, holds, what is available and any overrun, in whole micros. The limit starts at zero. Setting it to zero stops new purchases and keeps every hold and charge.
+
+### CUE-585
+A grant MUST cover one order with its exact parts and references, up to the reserve, until it expires. It never sends anything, and scripts can't create one.
+
+### CUE-586
+A grant MUST be refused when the reserve is below the estimate, more than is available, or the order has expired or none of its unsent parts still match. The error says which. A part without a price needs `--unpriced MICROS`, the amount to hold for each such part.
+
+### CUE-587
+Withdrawing permission for a reference MUST stop every order that contains it, also after a grant and also if the same recording is permitted again. Other orders stay valid.
+
+### CUE-588
+`production.order` MUST work only in `cue run`, and `cue eval` refuses it. A run that fails leaves no order. Preparing an order takes no hold and changes nothing in the production.
+
+### CUE-589
+Each part MUST have its own hold. It is the part's suggested reserve, reduced toward its estimate by the same share for every part when the grant is smaller than the sum. A part without a price holds the amount given for it. When a part is sent, confirmed charges and open holds under the grant MUST NOT exceed its reserve. The order shows each part's hold.
+
+### CUE-590
+A new grant for the same order MUST replace the earlier one. It covers only the parts that were never sent, and its reserve is compared with their estimate alone. Holds and charges of parts already sent stay as they are. Without `--expires`, a grant lasts as long as its order. Switching to the consultative policy ends every open grant.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -953,3 +980,27 @@ Changing the strategy MUST keep the script, voices and selected recordings, and 
 - plan-recordings: An estimate checks the number of voices. The length and size of a fal voice clip are checked before submission, and a failure sends no request and takes no hold.
 
 - plan-recordings: An explicit scene selection plans the selected scenes in program order. Export looks up a digest against committed, active scenes and uses the current permissions.
+
+- orders-and-grants: A job can't be ordered if its estimate or suggested reservation doesn't fit the integer micros range.
+
+- orders-and-grants: An order's total counts only new work. Reused recordings and duplicates may show their price but add nothing.
+
+- orders-and-grants: Requests with the same digest are bought once.
+
+- orders-and-grants: The expiry of an order stops new submissions only. Its frozen requests can still be inspected.
+
+- orders-and-grants: Available funds are the limit minus confirmed charges and outstanding holds, and never below zero. An overrun is the part of a job's confirmed charge that exceeds its hold.
+
+- orders-and-grants: A grant freezes the exact requests, provider, attachments and the permission revision of each attachment. It is no longer valid from the moment of its deadline.
+
+- orders-and-grants: Buying a request that has no usable price requires explicit acknowledgment and a positive reservation.
+
+- orders-and-grants: A Go host can supply historical rate availability by provider and model through `cue.RunWithRates`. A nil callback uses built-in rates. An order freezes this availability when prepared, while range checks and spending controls still apply.
+
+- orders-and-grants: Block new orders while a provider cost is unsettled and has no hold.
+
+- orders-and-grants: Warn about an outdated supplier but don't block the order. Cue can't check offline whether the provider would accept it.
+
+- orders-and-grants: The first occurrence of a request digest supplies the part's scene, job, and references. The part keeps that identity when the order is inspected later.
+
+- orders-and-grants: Round each proportional hold down to whole micros. Any remainder stays unallocated within the grant.

@@ -26,11 +26,12 @@ var (
 
 type Input struct {
 	script.Source
-	Arguments  map[string]string
-	Files      map[string]NamedFile
-	AudioStats bool
-	Recipe     string
-	Getenv     func(string) string
+	Arguments     map[string]string
+	Files         map[string]NamedFile
+	AudioStats    bool
+	Recipe        string
+	Getenv        func(string) string
+	RateAvailable func(provider, model string) bool
 }
 
 type InputError struct {

@@ -180,22 +180,31 @@ func (r *ChangeRun) productionJobs(scene InspectionScene, inputs productionInput
 			job.Action, job.Reason = "unpriced", "The job has no historical price."
 		default:
 			job.Action = "record"
-			reserve := request.estimate.Micros
-			if request.estimate.Basis == requests.DurationBasis {
-				half := reserve/2 + reserve%2
-				if half > math.MaxInt64-reserve {
-					job.Action, job.Reason = "unpriced", "The suggested reserve exceeds the supported price range."
-				} else {
-					reserve += half
-				}
-			}
-			if job.Action == "record" {
+			if _, reserve, valid := productionRequestPrice(request); valid {
 				job.ReserveMicros = &reserve
+			} else {
+				job.Action, job.Reason = "unpriced", "The suggested reserve exceeds the supported price range."
 			}
 		}
 		jobs = append(jobs, job)
 	}
 	return jobs, nil
+}
+
+func productionRequestPrice(request CompiledRequest) (estimate, reserve int64, valid bool) {
+	if request.estimate == nil {
+		return 0, 0, false
+	}
+	estimate = request.estimate.Micros
+	reserve = estimate
+	if request.estimate.Basis == requests.DurationBasis {
+		margin := estimate/2 + estimate%2
+		if margin > math.MaxInt64-estimate {
+			return estimate, 0, false
+		}
+		reserve += margin
+	}
+	return estimate, reserve, true
 }
 
 func (r *ChangeRun) PlanProduction(refs []string, base bool, options CompileOptions) (ProductionPlan, error) {
