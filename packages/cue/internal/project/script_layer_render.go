@@ -79,7 +79,7 @@ func validateSceneCut(id string, cut int64, dialogue mix.Value, inserted bool, o
 	return invalidMixGap(id, reason)
 }
 
-func (record scriptMixRecord) layeredDialogue(openSource func(audioAsset) (ScriptAudio, error), options mix.ReadOptions) (mix.Value, error) {
+func (record scriptMixRecord) layeredDialogue(openSource func(audioAsset) (ScriptAudio, error), options mix.ReadOptions, windows []ReviewSpan) (mix.Value, error) {
 	if len(record.Dry) == 0 {
 		return mix.Value{}, sceneProblem(ErrTakeMissing, ScenePrefix+record.Scene, "select a dialogue recording")
 	}
@@ -88,6 +88,9 @@ func (record scriptMixRecord) layeredDialogue(openSource func(audioAsset) (Scrip
 		return mix.Value{}, err
 	}
 	dry := audio.Value
+	if len(record.Settings.Gaps) == 0 {
+		return sceneMixEnvelopes(dry, record.Settings.Envelopes)
+	}
 	parts := make([]mix.JoinPart, 0, 2*len(record.Settings.Gaps)+1)
 	start := int64(0)
 	inserted := make(map[string]bool, len(record.Settings.Gaps))
@@ -100,8 +103,12 @@ func (record scriptMixRecord) layeredDialogue(openSource func(audioAsset) (Scrip
 		if gap.UnresolvedReason != "" {
 			continue
 		}
-		if err := validateSceneCut(gap.ID, gap.CutFrame, dry, inserted[gap.ID], options); err != nil {
-			return mix.Value{}, err
+		if windows == nil || slices.ContainsFunc(windows, func(span ReviewSpan) bool {
+			return span.StartFrame <= gap.EndFrame && gap.StartFrame < span.EndFrame
+		}) {
+			if err := validateSceneCut(gap.ID, gap.CutFrame, dry, inserted[gap.ID], options); err != nil {
+				return mix.Value{}, err
+			}
 		}
 		if gap.CutFrame > start {
 			value, err := dry.Clip(start, gap.CutFrame)
@@ -149,7 +156,7 @@ func (r *ChangeRun) MixDuckingIntervals(id, placement string, base bool, options
 		return nil, InvalidPlacement(placement, "choose a placement in this scene")
 	}
 	p := record.Settings.Placements[i]
-	dialogue, err := record.layeredDialogue(r.mixAudioOpener(base), options)
+	dialogue, err := record.layeredDialogue(r.mixAudioOpener(base), options, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -167,16 +174,26 @@ func (r *ChangeRun) MixDuckingIntervals(id, placement string, base bool, options
 }
 
 func (record scriptMixRecord) openLayered(openSource func(audioAsset) (ScriptAudio, error), options mix.ReadOptions, keepStems bool) (ScriptAudio, map[string]mix.Value, error) {
-	dialogue, err := record.layeredDialogue(openSource, options)
+	return record.openLayeredRanges(openSource, options, keepStems, nil)
+}
+
+func (record scriptMixRecord) valueForProgram(openSource func(audioAsset) (ScriptAudio, error), windows []ReviewSpan, options mix.ReadOptions) (mix.Value, error) {
+	if record.Layered {
+		audio, _, err := record.openLayeredRanges(openSource, options, false, windows)
+		return audio.Value, err
+	}
+	audio, err := record.openWithOptions(openSource, options)
+	return audio.Value, err
+}
+
+func (record scriptMixRecord) openLayeredRanges(openSource func(audioAsset) (ScriptAudio, error), options mix.ReadOptions, keepStems bool, windows []ReviewSpan) (ScriptAudio, map[string]mix.Value, error) {
+	dialogue, err := record.layeredDialogue(openSource, options, windows)
 	if err != nil {
 		return ScriptAudio{}, nil, err
 	}
-	var speech []mix.FrameInterval
-	if slices.ContainsFunc(record.Settings.Placements, func(p ScenePlacement) bool { return p.HasTiming && p.Layer.DuckDB != 0 }) {
-		speech, err = mix.SpeechIntervals(dialogue, options)
-		if err != nil {
-			return ScriptAudio{}, nil, err
-		}
+	speech, err := record.layerSpeech(dialogue, windows, options)
+	if err != nil {
+		return ScriptAudio{}, nil, err
 	}
 	positions := make(map[string]ReviewSpan)
 	groups := map[string][]mix.PlacedSound{}
@@ -215,6 +232,58 @@ func (record scriptMixRecord) openLayered(openSource func(audioAsset) (ScriptAud
 	set.Groups[media.UnscoredStem] = set.Unscored
 	set.Groups[media.MasterStem] = set.Whole
 	return result, set.Groups, nil
+}
+
+func (record scriptMixRecord) layerSpeech(dialogue mix.Value, windows []ReviewSpan, options mix.ReadOptions) ([]mix.FrameInterval, error) {
+	var ducked []ReviewSpan
+	for _, p := range record.Settings.Placements {
+		if !p.HasTiming || p.Layer.DuckDB == 0 {
+			continue
+		}
+		if windows == nil {
+			return mix.SpeechIntervals(dialogue, options)
+		}
+		ducked = append(ducked, intersectIssueSpans(windows, []ReviewSpan{{p.StartFrame, p.EndFrame}})...)
+	}
+	return measureSpeechRegions(dialogue, speechRegions(ducked, dialogue.Frames()), options)
+}
+
+const (
+	speechBlock   = 20 * mixFramesPerMS
+	speechContext = 500 * mixFramesPerMS
+)
+
+func speechRegions(ducked []ReviewSpan, frames int64) []ReviewSpan {
+	// Keep the speech detector's 20 ms grid and at least one full merge gap
+	// on either side. This also covers the attack and release of the ducking.
+	var regions []ReviewSpan
+	for _, span := range ducked {
+		start := max(0, span.StartFrame-speechContext) / speechBlock * speechBlock
+		last := min(frames, span.EndFrame)
+		end := last + min(frames-last, speechContext+(speechBlock-last%speechBlock)%speechBlock)
+		if start < end {
+			regions = append(regions, ReviewSpan{start, end})
+		}
+	}
+	return mergeEditSpans(regions)
+}
+
+func measureSpeechRegions(dialogue mix.Value, regions []ReviewSpan, options mix.ReadOptions) ([]mix.FrameInterval, error) {
+	var speech []mix.FrameInterval
+	for _, span := range regions {
+		clip, err := dialogue.Clip(span.StartFrame, span.EndFrame)
+		if err != nil {
+			return nil, err
+		}
+		found, err := mix.SpeechIntervals(clip, options)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range found {
+			speech = append(speech, mix.FrameInterval{Start: span.StartFrame + item.Start, End: span.StartFrame + item.End})
+		}
+	}
+	return speech, nil
 }
 
 func (p ScenePlacement) layerSound(openSource func(audioAsset) (ScriptAudio, error), dryFrames int64, speech []mix.FrameInterval) (mix.PlacedSound, error) {

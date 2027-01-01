@@ -306,6 +306,17 @@ func (w *WorkingCopy) saveCommand() (Identity, error) {
 }
 
 func (w *WorkingCopy) writeEdits(tx *catalogTx, interview Interview, revision string) error {
+	var order []string
+	if w.edits.scriptSceneOrder != nil {
+		scenes, err := w.programSceneRoster()
+		if err != nil {
+			return err
+		}
+		order = make([]string, 0, len(scenes))
+		for _, scene := range scenes {
+			order = append(order, programSceneID(scene.Ref))
+		}
+	}
 	var interviewBody *string
 	if w.Title != w.base.Title {
 		interview.Answers["title"] = w.Title
@@ -391,6 +402,9 @@ func (w *WorkingCopy) writeEdits(tx *catalogTx, interview Interview, revision st
 		if err := tx.saveSceneMembership(id, revision, event.Action, event.Reason); err != nil {
 			return err
 		}
+	}
+	if err := tx.writeScriptSceneOrder(order); err != nil {
+		return err
 	}
 	return tx.writeGlossaryEdits(w.edits, revision)
 }

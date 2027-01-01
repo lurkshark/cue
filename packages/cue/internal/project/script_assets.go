@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -312,7 +313,7 @@ func (e savedEdits) empty() bool {
 }
 
 func (e savedEdits) contentUnchanged() bool {
-	return len(e.Mixes) == 0 && !e.intakeChanged() && !e.authoringChanged() && len(e.Sources) == 0 && len(e.SourceHistory) == 0 && len(e.Programs) == 0 &&
+	return e.ProgramPlan == nil && e.SceneOrder == nil && len(e.Mixes) == 0 && !e.intakeChanged() && !e.authoringChanged() && len(e.Sources) == 0 && len(e.SourceHistory) == 0 && len(e.Programs) == 0 &&
 		len(e.Readings) == 0 && len(e.GlossaryNotes) == 0 && len(e.Takes) == 0 && len(e.Sounds) == 0 && len(e.TakeSelections) == 0 &&
 		len(e.TakeMarks) == 0 && len(e.TakeTranscripts) == 0 && len(e.PerformanceEdits) == 0
 }
@@ -323,7 +324,8 @@ func (e savedEdits) intakeChanged() bool {
 }
 
 func (e savedEdits) equal(other savedEdits) bool {
-	return slices.EqualFunc(e.IssueChanges, other.IssueChanges, func(a, b issueChange) bool { return a.ID == b.ID && a.Version == b.Version }) && slices.EqualFunc(e.Decisions, other.Decisions, func(a, b DecisionPreview) bool {
+	return reflect.DeepEqual(e.ProgramPlan, other.ProgramPlan) && slices.Equal(e.SceneOrder, other.SceneOrder) &&
+		slices.EqualFunc(e.IssueChanges, other.IssueChanges, func(a, b issueChange) bool { return a.ID == b.ID && a.Version == b.Version }) && slices.EqualFunc(e.Decisions, other.Decisions, func(a, b DecisionPreview) bool {
 		return a.Target == b.Target && a.Version == b.Version && a.Verdict == b.Verdict && a.Reason == b.Reason
 	}) && maps.EqualFunc(e.Mixes, other.Mixes, func(a, b scriptMixRecord) bool {
 		return a.sameSettings(b)
@@ -345,6 +347,12 @@ func pointerEqual(a, b *string) bool {
 
 func (e savedEdits) refs() []string {
 	var refs []string
+	if e.ProgramPlan != nil {
+		refs = append(refs, programDependency)
+	}
+	if e.SceneOrder != nil {
+		refs = append(refs, "scenes")
+	}
 	if e.Title != nil {
 		refs = append(refs, "title")
 	}

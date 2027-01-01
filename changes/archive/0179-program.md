@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20270101T061144-33fee82519be8e49bc31c01e
 ---
 
@@ -76,6 +76,8 @@ Listening coverage MUST carry over between versions of the program by the same r
 
 - Program listening coverage appears in `program.listening` and `project.status()` at stage `program`, using the same fields as scene listening coverage.
 
+- A program placement with `until="end"` repeats to the end of the chapter timeline before program placement tails. Program ducking uses the assembled dialogue with chapter gaps and crossfades.
+
 ## Notes
 
 Moving a scene or changing a gap can change the sound under an open issue, so the rule from the issues change applies here too.
@@ -91,10 +93,16 @@ Moving a scene or changing a gap can change the sound under an open issue, so th
 
 - The prior implementation disputed the CUE-538 scene order assertion because it expected scenes 07 through 10 after restoring scene 08. Review of the fixture confirmed it creates and records scenes 07 through 11, never retires any of them, and checks that scene 11 spans 1705 to 2105 ms after the restore. CUE-532 requires the program to contain each active scene in `project.scenes` order, and CUE-538 preserves the arrangement outside the named scene. The expected order now includes scene 11. The case retains all assertions, including the exact order and scene 11 range.
 - On the restarted 0178 baseline at `ceddbe2`, `go test ./packages/cue/evals -run '^Test_CUE_(393|53[2-9]|54[0-4])_' -count=1 -v` compiled and produced 15 expected `SCRIPT_ERROR` failures for missing `project.program`, covering all 13 assigned IDs. It also reported six passes and three prerequisite skips. The run used `CGO_ENABLED=0` with `OPENROUTER_API_KEY` and `FAL_KEY` unset.
+- The focused implementation run passed CUE-532 through CUE-544 and the existing CUE-393 scene-order case. The chapter delivery and spending checks remain gated on their later changes.
+- A separate two-chapter playback probe combined a dialogue gap and a ducked scene sound in the first chapter. A 100 ms excerpt of the second chapter decoded exactly 4,800 frames under a 4,800-frame budget and matched the full stereo render. Clips through the first chapter's gap and ducking matched the corresponding full-render samples as well. Program placement probes verified range-limited ducking and that `until="end"` follows a changed chapter gap.
+- A separate coverage probe used canceling stereo layers to change the recipe while preserving the exact samples. It retained 6,000 heard frames after the chapter moved and retained no frames when a layer's gain changed the samples. Coverage also followed identical audio in both directions between the scene and program. Arrangement saves and applies reported zero decoded frames with a one-frame budget.
+- Use `scene.place` for live tracks, scene gaps and take markers. Program placements take retained audio with an absolute position or a scene boundary.
+
 ## Provenance
 
 - evals 2027-01-01T06:14:28.429142104Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=711 failing=15 passing=690
 - audit 2027-01-01T06:15:01.097230439Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T06:32:59.620187041Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=719 failing=0 passing=714
 
 ## Audit
 

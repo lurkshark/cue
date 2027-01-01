@@ -3,6 +3,7 @@ package project
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/lurkshark/cue/packages/mix"
 )
@@ -146,8 +147,61 @@ func BuildAudio(op string, times map[string]int64, numbers map[string]float64, r
 	} else if len(inputs) > 0 && op != "concat" {
 		audio = inputs[0].EditedForPlayback(value)
 	}
+	if op != "clip" && slices.ContainsFunc(inputs, func(a ScriptAudio) bool { return a.deferredValue != nil }) {
+		audio.deferredValue = recipe.deferred(inputs)
+	}
 	audio.Recipe = recipe
 	return audio, nil
+}
+
+func (r AudioRecipe) deferred(inputs []ScriptAudio) func([]ReviewSpan, mix.ReadOptions) (mix.Value, error) {
+	// Use the existing edit clock mapper to select the required window of each
+	// immediate input, even if that input has no persistent edit recipe.
+	r.Inputs = make([]*AudioRecipe, len(inputs))
+	positions := make(map[*AudioRecipe]int, len(inputs))
+	for i, input := range inputs {
+		part := &AudioRecipe{Frames: input.Value.Frames()}
+		r.Inputs[i], positions[part] = part, i
+	}
+	return func(windows []ReviewSpan, options mix.ReadOptions) (mix.Value, error) {
+		needed := make([][]ReviewSpan, len(inputs))
+		for _, window := range windows {
+			err := r.windows(window.StartFrame, window.EndFrame, func(part recipeWindow) error {
+				i, found := positions[part.input]
+				if !found || inputs[i].deferredValue == nil {
+					return nil
+				}
+				start := max(window.StartFrame, part.start) - part.start
+				end := min(window.EndFrame-part.start, part.frames)
+				if r.Operation == "lowpass" || r.Operation == "highpass" || part.reflection != nil && part.reflection.Lowpass != nil {
+					// The mix filter warms up from an earlier half-second boundary.
+					const history = mix.WorkingRate / 2
+					start = max(0, start/history-1) * history
+				}
+				needed[i] = append(needed[i], ReviewSpan{start + part.offset, end + part.offset})
+				if len(needed[i]) > editMapWorkLimit {
+					return ErrEditMapSize
+				}
+				return nil
+			})
+			if err != nil {
+				return mix.Value{}, err
+			}
+		}
+		values := make([]mix.Value, len(inputs))
+		for i, input := range inputs {
+			values[i] = input.Value
+			if len(needed[i]) == 0 {
+				continue
+			}
+			var err error
+			values[i], err = input.deferredValue(mergeEditSpans(needed[i]), options)
+			if err != nil {
+				return mix.Value{}, err
+			}
+		}
+		return applyAudioRecipe(r.Operation, r.Times, r.Numbers, r.Reflections, values)
+	}
 }
 
 func applyAudioRecipe(op string, t map[string]int64, n map[string]float64, taps []RecipeReflection, inputs []mix.Value) (mix.Value, error) {

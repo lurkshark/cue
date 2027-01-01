@@ -61,7 +61,12 @@ func (h *host) reviewAnalyze(call *script.Call) (any, error) {
 		}
 	}
 	defer h.pauseAudioClock(call)()
-	analysis, err := mix.Analyze(audio.Value, &interval, h.audioReadOptions(call, audio))
+	options := h.audioReadOptions(call, audio)
+	value, err := audio.ValueForRead(interval.Start, interval.End, options)
+	if err != nil {
+		return nil, err
+	}
+	analysis, err := mix.Analyze(value, &interval, options)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +101,12 @@ func (h *host) reviewWindows(call *script.Call) (any, error) {
 		return nil, fmt.Errorf("focus must be endings, attacks, tones or quiet")
 	}
 	defer h.pauseAudioClock(call)()
-	analysis, err := mix.Analyze(audio.Value, nil, h.audioReadOptions(call, audio))
+	options := h.audioReadOptions(call, audio)
+	value, err := audio.ValueForRead(0, audio.Value.Frames(), options)
+	if err != nil {
+		return nil, err
+	}
+	analysis, err := mix.Analyze(value, nil, options)
 	if err != nil {
 		return nil, err
 	}
@@ -139,10 +149,18 @@ func passageClip(audio project.ScriptAudio, start, end int64) (*script.Object, e
 }
 
 func (h *host) reviewFind(call *script.Call) (any, error) {
-	sample := passageAudio(call.Arguments["sample"]).Value
+	input := passageAudio(call.Arguments["sample"])
 	target := passageAudio(call.Arguments["audio"])
 	defer h.pauseAudioClock(call)()
 	options := h.audioReadOptions(call, target)
+	sample, err := input.ValueForRead(0, input.Value.Frames(), options)
+	if err != nil {
+		return nil, err
+	}
+	value, err := target.ValueForRead(0, target.Value.Frames(), options)
+	if err != nil {
+		return nil, err
+	}
 	debit := options.BeforeDecode
 	releaseMemory := func() {}
 	defer func() { releaseMemory() }()
@@ -164,7 +182,7 @@ func (h *host) reviewFind(call *script.Call) (any, error) {
 		}
 		return err
 	}
-	matches, err := mix.SearchSound(target.Value, sample, nil, options)
+	matches, err := mix.SearchSound(value, sample, nil, options)
 	if err != nil {
 		return nil, err
 	}

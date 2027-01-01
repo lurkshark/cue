@@ -44,7 +44,21 @@ type ScriptAudio struct {
 
 	PlacementPositions map[string]ReviewSpan
 	sceneMix           *scriptMixRecord
+	scriptProgram      *ScriptProgram
+	deferredValue      func([]ReviewSpan, mix.ReadOptions) (mix.Value, error)
 	issueID            string
+}
+
+// ValueForRead prepares the given window while preserving the audio's clock.
+// A program and audio derived from it may have silent placeholders outside it.
+func (a ScriptAudio) ValueForRead(start, end int64, options mix.ReadOptions) (mix.Value, error) {
+	if a.deferredValue == nil {
+		return a.Value, nil
+	}
+	if start < 0 || end > a.Value.Frames() || end <= start {
+		return mix.Value{}, ErrPlaybackRange
+	}
+	return a.deferredValue([]ReviewSpan{{start, end}}, options)
 }
 
 // Stored names are fully determined by the digest, never by a caller path.
@@ -215,7 +229,12 @@ func (r *ChangeRun) materializeAudio(ctx context.Context, ref string, audio Scri
 		} else {
 			hash := sha256.New()
 			output := &measuredWAV{writer: io.MultiWriter(file, hash), ctx: ctx}
-			if err := mix.WriteWAV(output, audio.Value, mix.ReadOptions{BeforeDecode: beforeDecode}); err != nil {
+			options := mix.ReadOptions{BeforeDecode: beforeDecode}
+			value, err := audio.ValueForRead(0, audio.Value.Frames(), options)
+			if err != nil {
+				return err
+			}
+			if err := mix.WriteWAV(output, value, options); err != nil {
 				return err
 			}
 			frames := audio.Value.Frames()

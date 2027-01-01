@@ -307,7 +307,7 @@ func (r *ChangeRun) ListeningCoverage(scene string, base bool, options mix.ReadO
 			})
 			for _, source := range sources {
 				key := recordingKey{source.Ref, source.Stage, source.Digest}
-				if source.Ref == "" || source.Stage == RawReviewStage || source.Stage == SoundStage || source.Stage == EditReviewStage || source.Stage == MixReviewStage || seen[key] || (scene != "" && ScenePrefix+scene != source.Scene) {
+				if source.Ref == "" || source.Stage == RawReviewStage || source.Stage == SoundStage || source.Stage == EditReviewStage || source.Stage == MixReviewStage || source.Stage == ProgramReviewStage && source.Ref == programDependency || seen[key] || (scene != "" && ScenePrefix+scene != source.Scene) {
 					continue
 				}
 				seen[key] = true

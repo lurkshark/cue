@@ -38,6 +38,8 @@ type ChangeRun struct {
 	audioReads    map[string]audioAsset
 	audioStages   map[string]string
 	soundChanges  []soundChange
+
+	programOperations []scriptProgramOperation
 }
 
 func NewChangeRun(base *Inspection, storage *Project, now time.Time) *ChangeRun {
@@ -266,6 +268,7 @@ func (r *ChangeRun) Candidate(label string) (ChangeDetails, error) {
 func (r *ChangeRun) captureWithMixes() (savedEdits, error) {
 	edits := r.captureEdits()
 	edits.Decisions = slices.Clone(r.decisions)
+	edits.ProgramOperations = slices.Clone(r.programOperations)
 	edits.EditorialCaptured = true
 	var err error
 	edits.Mixes, err = r.mixUpdates()
@@ -307,6 +310,9 @@ func (r *ChangeRun) capture(label string, edits savedEdits) (savedCandidate, err
 	}
 	policy, err := r.base.EditorialPolicy()
 	if err != nil {
+		return savedCandidate{}, err
+	}
+	if err := r.validateProgramIssues(edits); err != nil {
 		return savedCandidate{}, err
 	}
 	plan, err := r.base.tx.checkSoundIssues(edits)
@@ -407,6 +413,8 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 		var count int64
 		err := c.QueryRow(`SELECT count(DISTINCT id) FROM voices`).Scan(&count)
 		return strconv.FormatInt(count, 10), err
+	case programDependency:
+		return c.scriptProgramVersion()
 	case "scenes":
 		if c == nil || !c.hasSceneBook {
 			return "", nil
@@ -415,7 +423,20 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 		err := c.QueryRow(`SELECT
 			(SELECT coalesce(max(position), 0) FROM scene_book) || ':' ||
 			(SELECT coalesce(max(position), 0) FROM scene_membership)`).Scan(&version)
-		return version, err
+		if err != nil {
+			return "", err
+		}
+		if exists, err := c.hasScriptProgramHistory(); err != nil {
+			return "", err
+		} else if exists {
+			var order string
+			err := c.QueryRow("SELECT coalesce(max(position),0) FROM script_program_history WHERE order_changed").Scan(&order)
+			if order != "0" {
+				version += ":" + order
+			}
+			return version, err
+		}
+		return version, nil
 	case "changes":
 		position, err := c.changeCollectionVersion(ownRun)
 		return strconv.FormatInt(position, 10), err

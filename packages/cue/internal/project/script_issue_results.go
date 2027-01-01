@@ -31,9 +31,10 @@ CREATE TABLE IF NOT EXISTS script_issue_revisions (
 ) STRICT;`
 
 type scriptIssueResult struct {
-	Window ReviewSpan
-	Mix    scriptMixRecord
-	Ref    string
+	Window  ReviewSpan
+	Mix     scriptMixRecord
+	Program *ScriptProgram `json:",omitempty"`
+	Ref     string
 }
 
 func (c *catalogTx) hasTable(name string) (bool, error) {
@@ -127,6 +128,22 @@ func (p *Project) verifyScriptIssueResult(tx *catalogTx, issue Issue, check *Iss
 		if !linked || selected == prior {
 			return sceneProblem(ErrVerificationResult, target, "select a replacement linked to this issue")
 		}
+	}
+	if issue.Result.Program != nil {
+		program := *issue.Result.Program
+		from, to, ok := workingIssueRange(check.StartMS, check.EndMS, program.Frames)
+		if needed := issue.Result.Window; !ok || from > needed.StartFrame || to < needed.EndFrame {
+			return sceneProblem(ErrVerificationResult, target, "cover the entire check range on the committed program clock")
+		}
+		digest := program.source().Digest
+		if check.Ref != "" && (check.Ref != programDependency || check.AudioSHA256 != digest) {
+			return sceneProblem(ErrVerificationResult, target, "use the committed program for this issue")
+		}
+		if err := verifyIssueProgram(tx, p, program); err != nil {
+			return err
+		}
+		check.Ref, check.AudioSHA256, check.Stage = programDependency, digest, ProgramReviewStage
+		return nil
 	}
 	record := issue.Result.Mix
 	from, to, ok := workingIssueRange(check.StartMS, check.EndMS, record.Frames)
