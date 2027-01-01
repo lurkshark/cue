@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: impl
+phase: applied
 run: 20270101T014003-ab1d6db9d62784122f7fd644
 set:
     depends_on:
@@ -98,6 +98,10 @@ Adding a take or a sound MUST read its audio once to check it, without counting 
 
 - Setting `CUE_AUDIO_STATS=1` adds an `audio_work` object to successful `run` and `apply` results. `decoded_frames` counts actual native source frames, including budget-exempt checks, and `validation_passes` counts full asset validation reads, including validation performed while writing an edited sound or take.
 
+- A take added without an explicit ID receives a generated ID scoped by scene and recording job.
+
+- The default script audio ceiling is 2,880,000 native frames. Opening an audio description and validating an asset for a take or sound are outside this ceiling.
+
 ## Notes
 
 Delete `packages/cue/internal/media` once nothing uses it. Its replacements are in `mix`. Audio that a script makes from operations is stored as its recipe. It becomes a file only when it is added as a take or a sound, and `cue run` writes that file before it saves the change, so `cue apply` has nothing left to compute.
@@ -109,12 +113,17 @@ The audio probes exercise the command boundary with a one-frame decode budget, a
 The CUE-453 audit correction exercises `project.add_sound` with a ten-minute stereo WAV under a 100 ms script time limit. The eval requires the script to continue after adding the sound, one full validation pass during `run`, and no decoding during `apply` after deleting the source. The targeted eval compiled on the baseline with `CGO_ENABLED=0` and provider keys unset, then failed because the named input exceeded the baseline `file_bytes` limit.
 
 The missing command, script methods, and persistence can be implemented in the writable `internal/command`, `internal/scripthost`, and `internal/project` zones. The existing public command facade is sufficient for the evals.
+
+The implementation uses `mix` for lazy audio descriptions and for import, render and check decoding. Named inputs use random-access file handles for audio, with the byte ceiling applied when reading text or JSON. A preview links its validated audio into the project and records the byte digests needed to apply it. Save and apply verify those digests without decoding. Existing callers still use `internal/media`.
+
+Focused evals passed for CUE-444 through CUE-453, CUE-018 and CUE-383 with `CGO_ENABLED=0` and provider keys unset. All four previously skipped take gates named above ran and passed.
 ## Provenance
 
 - evals 2027-01-01T01:51:12.010705596Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=359 failing=21 passing=325
 - audit 2027-01-01T01:51:42.659556139Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2027-01-01T01:54:35.22113055Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=360 failing=22 passing=325
 - audit 2027-01-01T01:54:57.093343924Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T02:07:47.647668361Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=410 failing=0 passing=401
 
 ## Audit
 

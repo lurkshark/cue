@@ -102,27 +102,33 @@ type ChangeReceipt struct {
 // savedEdits describes only the reproducible edits. Apply overlays them on the
 // current inspection, preserving unrelated edits made since the preview.
 type savedEdits struct {
-	Title         *string                    `json:"title,omitempty"`
-	BriefAnswers  map[string]string          `json:"brief_answers,omitempty"`
-	BriefText     *string                    `json:"brief_text,omitempty"`
-	Strategy      string                     `json:"strategy,omitempty"`
-	Strategies    []Strategy                 `json:"strategies,omitempty"`
-	Sources       []stagedSource             `json:"sources,omitempty"`
-	SourceHistory []stagedSource             `json:"source_history,omitempty"`
-	Scenes        map[string]InspectionScene `json:"scenes,omitempty"`
-	NewScenes     []string                   `json:"new_scenes,omitempty"`
-	SceneAfter    map[string]string          `json:"scene_after,omitempty"`
-	Membership    map[string]SceneEvent      `json:"membership,omitempty"`
-	Voices        map[string]Voice           `json:"voices,omitempty"`
-	NewVoices     []string                   `json:"new_voices,omitempty"`
-	Readings      map[string]*string         `json:"readings,omitempty"`
-	GlossaryNotes []PronunciationNote        `json:"glossary_notes,omitempty"`
-	Programs      map[string]scriptProgram   `json:"programs,omitempty"`
+	Takes          []Take                     `json:"takes,omitempty"`
+	Sounds         []Sound                    `json:"sounds,omitempty"`
+	TakeSelections []takeSelection            `json:"take_selections,omitempty"`
+	AudioSources   []audioAsset               `json:"audio_sources,omitempty"`
+	Title          *string                    `json:"title,omitempty"`
+	BriefAnswers   map[string]string          `json:"brief_answers,omitempty"`
+	BriefText      *string                    `json:"brief_text,omitempty"`
+	Strategy       string                     `json:"strategy,omitempty"`
+	Strategies     []Strategy                 `json:"strategies,omitempty"`
+	Sources        []stagedSource             `json:"sources,omitempty"`
+	SourceHistory  []stagedSource             `json:"source_history,omitempty"`
+	Scenes         map[string]InspectionScene `json:"scenes,omitempty"`
+	NewScenes      []string                   `json:"new_scenes,omitempty"`
+	SceneAfter     map[string]string          `json:"scene_after,omitempty"`
+	Membership     map[string]SceneEvent      `json:"membership,omitempty"`
+	Voices         map[string]Voice           `json:"voices,omitempty"`
+	NewVoices      []string                   `json:"new_voices,omitempty"`
+	Readings       map[string]*string         `json:"readings,omitempty"`
+	GlossaryNotes  []PronunciationNote        `json:"glossary_notes,omitempty"`
+	Programs       map[string]scriptProgram   `json:"programs,omitempty"`
 }
 
 func (w *WorkingCopy) savedEdits() savedEdits {
 	return savedEdits{
-		BriefAnswers: maps.Clone(w.edits.briefAnswers), BriefText: w.edits.bible,
+		Takes: slices.Clone(w.edits.scriptTakes), Sounds: slices.Clone(w.edits.scriptSounds),
+		TakeSelections: w.edits.orderedTakeSelections(),
+		BriefAnswers:   maps.Clone(w.edits.briefAnswers), BriefText: w.edits.bible,
 		Strategy: w.edits.strategy, Strategies: slices.Clone(w.edits.strategies),
 		Scenes: maps.Clone(w.edits.scenes), NewScenes: slices.Clone(w.edits.newScenes),
 		SceneAfter: maps.Clone(w.edits.sceneAfter), Membership: maps.Clone(w.edits.membership),
@@ -295,9 +301,10 @@ func (c *catalogTx) changeSummaries(now int64, add func(ChangeSummary) error) (i
 func changeNotFound(id string) error { return fmt.Errorf("%w: %q", ErrChangeNotFound, id) }
 
 type PreparedChanges struct {
-	project    *Project
-	candidates []savedCandidate
-	reads      []changeDependency
+	project     *Project
+	candidates  []savedCandidate
+	reads       []changeDependency
+	audioStages map[string]string
 }
 
 func (p PreparedChanges) Previews() []ChangePreview {
@@ -321,6 +328,35 @@ func (p PreparedChanges) Save(ctx context.Context, pages ResultPages, inputs Sav
 		return ErrMissingCatalog
 	}
 	defer tx.close()
+	var published []string
+	defer func() {
+		for _, name := range published {
+			p.project.metadata.Remove(name)
+		}
+	}()
+	verified := make(map[string]bool)
+	for _, candidate := range p.candidates {
+		if err := verifyAudioAssets(ctx, p.project, candidate.edits.AudioSources, verified); err != nil {
+			return err
+		}
+	}
+	for _, candidate := range p.candidates {
+		for _, asset := range candidate.edits.newAudioAssets() {
+			name := asset.name()
+			if !verified[name] {
+				created, err := p.project.linkMedia(p.audioStages[name], name, asset.Digest)
+				if err != nil {
+					return sceneProblem(ErrStaleAudio, asset.Ref, err.Error())
+				}
+				if created {
+					published = append(published, name)
+				}
+				if err := verifyAudioAssets(ctx, p.project, []audioAsset{asset}, verified); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	if err := tx.saveResultPages(ctx, pages); err != nil {
 		return err
 	}
@@ -352,7 +388,11 @@ func (p PreparedChanges) Save(ctx context.Context, pages ResultPages, inputs Sav
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	published = nil
+	return nil
 }
 
 func (c *catalogTx) saveCandidate(ctx context.Context, run string, candidate savedCandidate) error {
@@ -376,7 +416,8 @@ func (c *catalogTx) saveCandidate(ctx context.Context, run string, candidate sav
 
 type ApplyResult struct {
 	Identity
-	Receipt ChangeReceipt `json:"receipt"`
+	Receipt   ChangeReceipt `json:"receipt"`
+	AudioWork *AudioWork    `json:"audio_work,omitempty"`
 }
 
 func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now func() time.Time) (ApplyResult, error) {
@@ -443,6 +484,13 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 	if err := json.Unmarshal(data, &edits); err != nil {
 		return ApplyResult{}, err
 	}
+	verified := make(map[string]bool)
+	if err := verifyAudioAssets(ctx, p, edits.AudioSources, verified); err != nil {
+		return ApplyResult{}, err
+	}
+	if err := verifyAudioAssets(ctx, p, edits.newAudioAssets(), verified); err != nil {
+		return ApplyResult{}, err
+	}
 	view, err := p.inspectCatalog(tx)
 	if err != nil {
 		return ApplyResult{}, err
@@ -476,7 +524,14 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 		if err := edits.writeAssets(tx, result.Revision); err != nil {
 			return ApplyResult{}, err
 		}
+		takeRevisions, err := edits.writeRecordingRevisions(tx)
+		if err != nil {
+			return ApplyResult{}, err
+		}
 		if err := work.writeEdits(tx, interview, result.Revision); err != nil {
+			return ApplyResult{}, err
+		}
+		if err := edits.writeAudio(tx, takeRevisions); err != nil {
 			return ApplyResult{}, err
 		}
 	}

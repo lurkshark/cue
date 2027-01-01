@@ -1,6 +1,7 @@
 ---
 depends_on:
     - audio
+    - mix
     - providers
     - requests
     - script
@@ -223,6 +224,36 @@ A note MUST record that one voice says a term differently on purpose, with a rea
 ### CUE-443
 Readings set in one script MUST be applied together. The impact shows each affected line as it is spoken before and after, once per line, however many readings touch it.
 
+### CUE-444
+`scene.add_take` MUST keep the file's exact bytes and format, so the take plays after the original file is gone. An added take is marked as imported and never gets a request, a receipt or a cost.
+
+### CUE-445
+The first take added for a job MUST become the selected one. A later take is kept next to it and changes nothing. A silent or damaged recording, a job the scene doesn't have, or an ID in use for other audio fails.
+
+### CUE-446
+`cue check scene:ID` MUST report for each job whether its selected take is missing, damaged or usable. It exits nonzero if any is missing or damaged, and never uses another take in its place.
+
+### CUE-447
+A take MUST keep the scene text it was recorded from in `take.script`. Passing that text to `set_script` and selecting the take brings back an earlier performance together with its words.
+
+### CUE-448
+`scene.select_take` MUST accept any take of the same scene and job, and keep all others. The impact shows whether the take was recorded from the scene's current text.
+
+### CUE-449
+Script times MUST be whole milliseconds, or exact frames through `frames(n)`, wherever a time is accepted. Clipping a clip gives the same frames as clipping the source once. An empty or invalid range fails and states the allowed range.
+
+### CUE-450
+`project.add_sound` MUST store exactly the given audio as a stereo sound with its origin, whether it comes from a file, a take or an edit. Silence fails. A later change to where it came from doesn't affect the sound.
+
+### CUE-451
+Saving an edit and applying any change MUST NOT decode audio, however long the project is. Both check that the stored files they refer to are present with their digests, and fail with `STALE_AUDIO_SOURCE` if one isn't.
+
+### CUE-452
+`files["NAME"].audio` MUST accept WAV and MP3, recognized by content. A damaged or unsupported file fails with its own code and names the file, before anything is staged.
+
+### CUE-453
+Adding a take or a sound MUST read its audio once to check it, without counting that toward the script's audio or time limits. An hour-long file can be added. Audio made from operations is written to a file by `cue run`, so applying the change decodes nothing.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -336,3 +367,33 @@ Readings set in one script MUST be applied together. The impact shows each affec
 - glossary: A pronunciation note can be added for an existing voice before the term appears in dialogue. Adding a note stages a `pronunciation_note` field change.
 
 - glossary: Reading impact shows each case variant's working reading, including variants updated in the same batch.
+
+- takes-and-sounds: An integrated scene needs one recording of the complete performance. A layered scene needs a dialogue performance and one recording for each effect, ambience and music cue.
+
+- takes-and-sounds: Adding a take again with the same ID, scene, job and original bytes returns the existing take. Its first source path remains its provenance.
+
+- takes-and-sounds: A sound cue in a layered scene can't be named `performance`, because that ID belongs to the scene's dialogue recording.
+
+- takes-and-sounds: A strategy change that removes a recording job keeps the take that was selected for it.
+
+- takes-and-sounds: An imported performance belongs to the scene script in effect when it was first added.
+
+- takes-and-sounds: Restoring a named performance also restores the scene script it was recorded from, so evidence and approvals tied to that script can apply again.
+
+- takes-and-sounds: A layered sound cue still needs a recording when its strategy has no generation route for that kind of sound.
+
+- takes-and-sounds: Exporting a take copies its original bytes without conversion.
+
+- takes-and-sounds: `cue check scene:ID` returns `scene` and `jobs`. Each job includes `job`, `status` (`missing`, `damaged`, or `usable`) and its selected `take` ref when one exists.
+
+- takes-and-sounds: Selection impact lists affected selections in `take_selections`. Each entry has `scene`, `job`, `take` and the boolean `script_matches`.
+
+- takes-and-sounds: A take summary shows `origin`, `format` and `source_path`, and scripts can explicitly read `take.source_path`. A sound summary reports structured `origin` with `kind` (`file`, `take`, or `edit`), the file `path` or originating `take` ref when applicable.
+
+- takes-and-sounds: Named audio read failures use `DAMAGED_AUDIO` for malformed recordings and `UNSUPPORTED_AUDIO` for unrecognized formats. The script's native decoded-frame ceiling is `audio_frames` in `CUE_HOST_LIMITS` and `cue help limits`.
+
+- takes-and-sounds: Setting `CUE_AUDIO_STATS=1` adds an `audio_work` object to successful `run` and `apply` results. `decoded_frames` counts actual native source frames, including budget-exempt checks, and `validation_passes` counts full asset validation reads, including validation performed while writing an edited sound or take.
+
+- takes-and-sounds: A take added without an explicit ID receives a generated ID scoped by scene and recording job.
+
+- takes-and-sounds: The default script audio ceiling is 2,880,000 native frames. Opening an audio description and validating an asset for a take or sound are outside this ceiling.

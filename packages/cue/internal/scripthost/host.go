@@ -13,26 +13,30 @@ import (
 )
 
 type host struct {
-	changeRun *project.ChangeRun
-	view      *project.Inspection
-	id        project.Identity
-	limits    Limits
-	reports   []capturedResult
-	pages     project.ResultPages
-	captured  int64
-	start     time.Time
-	usedFiles map[string][]byte
-	versions  project.ProgramVersions
+	changeRun     *project.ChangeRun
+	view          *project.Inspection
+	id            project.Identity
+	limits        Limits
+	reports       []capturedResult
+	pages         project.ResultPages
+	captured      int64
+	start         time.Time
+	usedFiles     map[string][]byte
+	usedFileBytes int64
+	namedAudio    map[string]*script.Object
+	audioWork     project.AudioWork
+	audioStats    bool
+	versions      project.ProgramVersions
 }
 
-func newHost(view *project.Inspection, now time.Time, limits Limits) *host {
+func newHost(view *project.Inspection, storage *project.Project, now time.Time, limits Limits) *host {
 	h := &host{
-		view: view, limits: limits, usedFiles: make(map[string][]byte),
+		view: view, limits: limits, usedFiles: make(map[string][]byte), namedAudio: make(map[string]*script.Object),
 		pages: project.ResultPages{Created: now}, start: time.Now(),
 	}
 	if view != nil {
 		h.id = view.Identity
-		h.changeRun = project.NewChangeRun(view, now)
+		h.changeRun = project.NewChangeRun(view, storage, now)
 	}
 	return h
 }
@@ -48,7 +52,7 @@ func Eval(ctx context.Context, p *project.Project, input Input, now func() time.
 	var output json.RawMessage
 	var pages project.ResultPages
 	err := readInspection(p, func(view *project.Inspection) error {
-		h := newHost(view, now(), limits)
+		h := newHost(view, p, now(), limits)
 		request, err := h.request(ctx, input, true)
 		if err != nil {
 			return executionError("eval", err)
@@ -97,11 +101,19 @@ func Eval(ctx context.Context, p *project.Project, input Input, now func() time.
 
 func Run(ctx context.Context, p *project.Project, input Input, now func() time.Time, limits Limits) (json.RawMessage, error) {
 	var prepared project.PreparedChanges
+	var active *project.ChangeRun
+	defer func() {
+		if active != nil {
+			active.RemoveAudioStages()
+		}
+	}()
 	var inputs project.SavedRunInputs
 	var output json.RawMessage
 	var pages project.ResultPages
 	err := readInspection(p, func(view *project.Inspection) error {
-		h := newHost(view, now(), limits)
+		h := newHost(view, p, now(), limits)
+		active = h.changeRun
+		h.audioStats = input.AudioStats
 		request, err := h.request(ctx, input, false)
 		if err != nil {
 			return executionError("run", err)
@@ -141,6 +153,9 @@ func (h *host) finishRun(ctx context.Context, previews []project.ChangePreview) 
 	envelope := map[string]any{
 		"project": h.id.Project, "revision": h.id.Revision, "reports": noRows,
 		"audio": []any{}, "changes": previews,
+	}
+	if h.audioStats {
+		envelope["audio_work"] = h.audioWork
 	}
 	budget, err := h.available(envelope, check)
 	if err != nil {
@@ -233,7 +248,7 @@ func (h *host) reserveCaptured(bytes int64) error {
 func (h *host) request(ctx context.Context, input Input, expression bool) (script.Request, error) {
 	request := script.Request{
 		Source: input.Source, Limits: h.limits.engine(),
-		Values:     map[string]any{"files": h.fileValues(input)},
+		Values:     map[string]any{"files": h.fileValues(input), "audio": &script.Object{Type: "audio", Key: "audio"}},
 		Operations: h.operations(), Types: h.types(),
 	}
 	// Native effects and access to project state remain disabled while any
@@ -250,8 +265,8 @@ func (h *host) request(ctx context.Context, input Input, expression bool) (scrip
 		request.Values["project"] = h.projectObject(false)
 	}
 	var inputBytes int64
-	for name, data := range input.Files {
-		inputBytes += int64(len(data) + len(name) + 128)
+	for name, file := range input.Files {
+		inputBytes += int64(len(file.Path) + len(name) + 128)
 	}
 	request.Limits.MemoryBytes -= inputBytes
 	if request.Limits.MemoryBytes <= 0 {
@@ -283,6 +298,7 @@ func afterLibraryInit(name string, op script.Operation) script.Operation {
 
 func (h *host) operations() map[string]script.Operation {
 	return map[string]script.Operation{
+		"frames": framesOperation(),
 		"report": document(script.Operation{
 			Effect: true, Parameters: []script.Parameter{{Name: "value"}, fieldsParameter}, Invoke: h.report,
 		}, "report(value, fields=None)", "Return a value or select fields for a table in the preview.", "None",
@@ -314,4 +330,13 @@ func (h *host) report(call *script.Call) (any, error) {
 	}
 	h.reports = append(h.reports, report)
 	return nil, nil
+}
+
+func (h *host) pauseAudioClock(call *script.Call) func() {
+	resume := call.PauseClock()
+	started := time.Now()
+	return func() {
+		h.start = h.start.Add(time.Since(started))
+		resume()
+	}
 }

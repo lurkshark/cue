@@ -7,23 +7,29 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"os"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/lurkshark/cue/packages/cue/internal/project"
+	"github.com/lurkshark/cue/packages/mix"
 	"github.com/lurkshark/cue/packages/script"
 )
 
 var (
-	ErrNoProject    = errors.New("this script operation needs a Cue project")
-	ErrFileEncoding = errors.New("named file is not UTF-8")
-	ErrFileJSON     = errors.New("named file is not valid JSON")
+	ErrNoProject             = errors.New("this script operation needs a Cue project")
+	ErrFileEncoding          = errors.New("named file is not UTF-8")
+	ErrFileJSON              = errors.New("named file is not valid JSON")
+	ErrDamagedInputAudio     = errors.New("named file contains damaged audio")
+	ErrUnsupportedInputAudio = errors.New("named file has an unsupported audio format")
 )
 
 type Input struct {
 	script.Source
-	Arguments map[string]string
-	Files     map[string][]byte
-	Recipe    string
+	Arguments  map[string]string
+	Files      map[string]NamedFile
+	AudioStats bool
+	Recipe     string
 }
 
 type InputError struct {
@@ -38,10 +44,20 @@ func (e *InputError) Error() string {
 
 func (e *InputError) Unwrap() error { return e.Kind }
 
+type NamedFile struct {
+	File *os.File
+	Path string
+	Size int64
+}
+
 type namedInput struct {
 	name string
-	data []byte
+	NamedFile
 }
+
+type namedAudioReader struct{ io.ReaderAt }
+
+func (namedAudioReader) Close() error { return nil }
 
 func (f namedInput) result() (any, error) { return map[string]any{"name": f.name}, nil }
 
@@ -55,6 +71,8 @@ func (h *host) fileValues(input Input) map[string]any {
 
 func (h *host) fileMembers() map[string]script.Operation {
 	return map[string]script.Operation{
+		"audio": document(memberProperty(h.readFileAudio), "file.audio", "Open named WAV or MP3 audio by its contents.", "Audio", audioUnits,
+			requiring(`report(files["recording"].audio.frames)`, namedAudioRequired), "DAMAGED_AUDIO", "UNSUPPORTED_AUDIO"),
 		"text": document(memberProperty(h.readFileText), "file.text", "Read a named input as exact UTF-8 text.", "string", unitless,
 			requiring(`report(files["story"].text)`, "Pass a UTF-8 file with --file story=PATH, replacing PATH with its path."), "FILE_ENCODING"),
 		"json": document(memberProperty(h.readFileJSON), "file.json", "Decode a named input as JSON data.", "JSON value", unitless,
@@ -62,36 +80,85 @@ func (h *host) fileMembers() map[string]script.Operation {
 	}
 }
 
-func (h *host) readFileText(call *script.Call) (any, error) {
+const namedAudioRequired = "Pass a WAV or MP3 with --file recording=PATH, replacing PATH with its path."
+
+func (h *host) readFileAudio(call *script.Call) (any, error) {
 	file := call.Receiver.Data.(namedInput)
-	if !utf8.Valid(file.data) {
-		return nil, &InputError{file.name, ErrFileEncoding, "use a UTF-8 input"}
+	if result := h.namedAudio[file.name]; result != nil {
+		return result, nil
 	}
-	if _, err := call.ReserveMemory(int64(len(file.data))); err != nil {
+	defer h.pauseAudioClock(call)()
+	source := mix.Source{Name: file.name, Open: func() (mix.SourceReader, int64, error) {
+		return namedAudioReader{file.File}, file.Size, nil
+	}}
+	facts, value, err := mix.Open(source, mix.OpenOptions{})
+	if err != nil {
+		kind := ErrDamagedInputAudio
+		if errors.Is(err, mix.ErrUnsupported) {
+			kind = ErrUnsupportedInputAudio
+		}
+		return nil, &InputError{file.name, kind, err.Error()}
+	}
+	result := audioObject(project.ScriptAudio{Source: &source, Value: value, Facts: facts, Origin: project.AudioOrigin{Kind: "file", Path: file.Path}})
+	h.namedAudio[file.name] = result
+	return result, nil
+}
+
+func (h *host) fileData(call *script.Call, file namedInput) ([]byte, error) {
+	if data, ok := h.usedFiles[file.name]; ok {
+		return data, nil
+	}
+	if file.Size > h.limits.FileBytes-h.usedFileBytes {
+		return nil, &InputError{file.name, FileLimit, "use a smaller file for text or JSON access"}
+	}
+	if _, err := call.ReserveMemory(file.Size); err != nil {
+		return nil, &InputError{file.name, err, "use a smaller file for text or JSON access"}
+	}
+	data := make([]byte, file.Size)
+	if _, err := io.ReadFull(io.NewSectionReader(file.File, 0, file.Size), data); err != nil {
 		return nil, err
 	}
-	h.usedFiles[file.name] = file.data
-	return string(file.data), nil
+	h.usedFileBytes += file.Size
+	h.usedFiles[file.name] = data
+	return data, nil
+}
+
+func (h *host) readFileText(call *script.Call) (any, error) {
+	file := call.Receiver.Data.(namedInput)
+	data, err := h.fileData(call, file)
+	if err != nil {
+		return nil, err
+	}
+	if !utf8.Valid(data) {
+		return nil, &InputError{file.name, ErrFileEncoding, "use a UTF-8 input"}
+	}
+	if _, err := call.ReserveMemory(int64(len(data))); err != nil {
+		return nil, err
+	}
+	return string(data), nil
 }
 
 func (h *host) readFileJSON(call *script.Call) (any, error) {
 	file := call.Receiver.Data.(namedInput)
-	if !utf8.Valid(file.data) {
+	data, err := h.fileData(call, file)
+	if err != nil {
+		return nil, err
+	}
+	if !utf8.Valid(data) {
 		return nil, &InputError{file.name, ErrFileJSON, "JSON must be UTF-8"}
 	}
-	release, err := call.ReserveMemory(2 * int64(len(file.data)))
+	release, err := call.ReserveMemory(2 * int64(len(data)))
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-	dec := json.NewDecoder(bytes.NewReader(file.data))
+	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 	value, err := decodeInputJSON(call, dec, 0)
 	if err == nil {
 		if _, err = dec.Token(); err == nil {
 			err = errors.New("expected one JSON value")
 		} else if err == io.EOF {
-			h.usedFiles[file.name] = file.data
 			return value, nil
 		}
 	}

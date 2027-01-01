@@ -33,10 +33,13 @@ type ChangeRun struct {
 	sources       []stagedSource
 	sourceHistory map[string]stagedSource
 	programs      map[string]scriptProgram
+	storage       *Project
+	audioReads    map[string]audioAsset
+	audioStages   map[string]string
 }
 
-func NewChangeRun(base *Inspection, now time.Time) *ChangeRun {
-	return &ChangeRun{base: base, work: base.WorkingCopy(), startedAt: now, reads: make(map[string]string), programs: make(map[string]scriptProgram), sourceHistory: make(map[string]stagedSource)}
+func NewChangeRun(base *Inspection, storage *Project, now time.Time) *ChangeRun {
+	return &ChangeRun{base: base, storage: storage, work: base.WorkingCopy(), startedAt: now, reads: make(map[string]string), programs: make(map[string]scriptProgram), sourceHistory: make(map[string]stagedSource)}
 }
 
 func (r *ChangeRun) Title(base bool) (string, error) {
@@ -299,6 +302,9 @@ func (r *ChangeRun) Prepare() (PreparedChanges, error) {
 		reads = append(reads, changeDependency{Ref: ref, Version: r.reads[ref]})
 	}
 	for i := range candidates {
+		for _, name := range slices.Sorted(maps.Keys(r.audioReads)) {
+			candidates[i].edits.AudioSources = append(candidates[i].edits.AudioSources, r.audioReads[name])
+		}
 		for _, ref := range candidates[i].edits.refs() {
 			if _, observed := r.reads[ref]; observed {
 				continue
@@ -310,13 +316,15 @@ func (r *ChangeRun) Prepare() (PreparedChanges, error) {
 			candidates[i].writes = append(candidates[i].writes, changeDependency{Ref: ref, Version: version})
 		}
 	}
-	return PreparedChanges{project: r.base.project, candidates: candidates, reads: reads}, nil
+	return PreparedChanges{project: r.storage, candidates: candidates, reads: reads, audioStages: r.audioStages}, nil
 }
 
 // The catalog supplies independent versions for content objects and ordered
 // collections. Project revision and observation ledgers are not dependencies.
 func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error) {
 	switch ref {
+	case "takes", "sounds":
+		return c.audioVersion(ref)
 	case "title":
 		return c.titleVersion()
 	case briefRef:
@@ -342,6 +350,9 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 		position, err := c.changeCollectionVersion(ownRun)
 		return strconv.FormatInt(position, 10), err
 	default:
+		if strings.HasPrefix(ref, TakePrefix) || strings.HasPrefix(ref, SoundPrefix) || strings.HasPrefix(ref, takeSelectionPrefix) {
+			return c.audioVersion(ref)
+		}
 		if ref == glossaryReadingsRef || strings.HasPrefix(ref, glossaryReadingPrefix) {
 			return c.glossaryReadingVersion(ref)
 		}

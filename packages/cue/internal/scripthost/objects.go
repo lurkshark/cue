@@ -77,6 +77,7 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 	h.bindAssets(projectMembers)
 	h.bindStrategies(projectMembers)
 	h.bindAuthoring(projectMembers)
+	h.bindRecordingProject(projectMembers)
 	changeMembers := map[string]script.Operation{
 		"id":         changeProperty("id", "Read the saved change ID.", "string", unitless),
 		"label":      changeProperty("label", "Read the label attached to the change.", "string", unitless),
@@ -107,6 +108,7 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 			"Pass a file with --file story=PATH, replacing PATH with its path.")),
 	}
 	h.authoringTypes(types)
+	h.audioTypes(types)
 	return types
 }
 

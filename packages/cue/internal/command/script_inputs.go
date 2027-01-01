@@ -1,8 +1,9 @@
 package command
 
 import (
-	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/scripthost"
@@ -89,28 +90,51 @@ func parseScriptOperands(args []string, expression bool) (scriptOperands, *diagn
 	return operands, nil
 }
 
-func readNamedFiles(operands []namedFile, limits scripthost.Limits) (map[string][]byte, *diagnostic) {
-	files := make(map[string][]byte, len(operands))
-	remaining := min(limits.FileBytes, limits.MemoryBytes)
-	for _, file := range operands {
-		data, err := readBoundedFile(file.path, remaining)
-		if errors.Is(err, errFileTooLarge) {
-			limit := scripthost.FileLimit
-			if limits.MemoryBytes < limits.FileBytes {
-				limit = scripthost.Limit(script.MemoryLimit)
-			}
-			problem := scriptDiagnostic(limit)
-			problem.Subject = file.name
-			return nil, problem
+func readNamedFiles(operands []namedFile) (map[string]scripthost.NamedFile, func(), *diagnostic) {
+	files := make(map[string]scripthost.NamedFile, len(operands))
+	closeFiles := func() {
+		for _, file := range files {
+			file.File.Close()
 		}
+	}
+	for _, file := range operands {
+		input, err := openNamedFile(file.path)
 		if err != nil {
+			closeFiles()
 			problem := problem("FILE_INPUT", fmt.Sprintf("Cannot read file %q: %s", file.name, err),
 				"Supply a readable regular file with --file NAME=PATH.")
 			problem.Subject = file.name
-			return nil, problem
+			return nil, nil, problem
 		}
-		files[file.name] = data
-		remaining -= int64(len(data))
+		files[file.name] = input
 	}
-	return files, nil
+	return files, closeFiles, nil
+}
+
+func openNamedFile(path string) (scripthost.NamedFile, error) {
+	absolute := path
+	if !filepath.IsAbs(path) {
+		dir, err := os.Getwd()
+		if err != nil {
+			return scripthost.NamedFile{}, err
+		}
+		absolute = dir + string(filepath.Separator) + path
+	}
+	info, err := os.Stat(absolute)
+	if err != nil {
+		return scripthost.NamedFile{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return scripthost.NamedFile{}, fmt.Errorf("path %q must name a regular file", path)
+	}
+	file, err := os.Open(absolute)
+	if err != nil {
+		return scripthost.NamedFile{}, err
+	}
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		file.Close()
+		return scripthost.NamedFile{}, fmt.Errorf("file %q changed while opening it", path)
+	}
+	return scripthost.NamedFile{File: file, Path: absolute, Size: opened.Size()}, nil
 }
