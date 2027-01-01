@@ -30,6 +30,7 @@ type Input struct {
 	Files      map[string]NamedFile
 	AudioStats bool
 	Recipe     string
+	Getenv     func(string) string
 }
 
 type InputError struct {
@@ -99,7 +100,7 @@ func (h *host) readFileAudio(call *script.Call) (any, error) {
 		}
 		return nil, &InputError{file.name, kind, err.Error()}
 	}
-	result := audioObject(project.ScriptAudio{Source: &source, Value: value, Facts: facts, Origin: project.AudioOrigin{Kind: "file", Path: file.Path}})
+	result := audioObject(project.ScriptAudio{Source: &source, Value: value, Facts: facts, Origin: project.AudioOrigin{Kind: "file", Path: file.Path}, Playback: project.FilePlaybackSource(file.Path, facts)})
 	h.namedAudio[file.name] = result
 	return result, nil
 }

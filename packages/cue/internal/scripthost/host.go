@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -27,6 +28,9 @@ type host struct {
 	audioWork     project.AudioWork
 	audioStats    bool
 	versions      project.ProgramVersions
+	playbackStore project.PlaybackStore
+	audioEntries  []project.PlaybackEntry
+	preparedAudio []project.PreparedPlayback
 }
 
 func newHost(view *project.Inspection, storage *project.Project, now time.Time, limits Limits) *host {
@@ -100,6 +104,12 @@ func Eval(ctx context.Context, p *project.Project, input Input, now func() time.
 }
 
 func Run(ctx context.Context, p *project.Project, input Input, now func() time.Time, limits Limits) (json.RawMessage, error) {
+	startedAt := now()
+	getenv := input.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	playback := project.NewPlaybackStore(getenv, startedAt)
 	var prepared project.PreparedChanges
 	var active *project.ChangeRun
 	defer func() {
@@ -111,7 +121,8 @@ func Run(ctx context.Context, p *project.Project, input Input, now func() time.T
 	var output json.RawMessage
 	var pages project.ResultPages
 	err := readInspection(p, func(view *project.Inspection) error {
-		h := newHost(view, p, now(), limits)
+		h := newHost(view, p, startedAt, limits)
+		h.playbackStore = playback
 		active = h.changeRun
 		h.audioStats = input.AudioStats
 		request, err := h.request(ctx, input, false)
@@ -128,6 +139,7 @@ func Run(ctx context.Context, p *project.Project, input Input, now func() time.T
 			}
 			inputs = project.SavedRunInputs{Files: h.usedFiles, Versions: h.versions}
 		}
+		prepared.AddPlayback(h.preparedAudio)
 		output, err = h.finishRun(ctx, prepared.Previews())
 		if err != nil {
 			return executionError("run", err)
@@ -138,7 +150,7 @@ func Run(ctx context.Context, p *project.Project, input Input, now func() time.T
 	if err != nil {
 		return nil, err
 	}
-	if err := prepared.Save(ctx, pages, inputs); err != nil {
+	if err := prepared.Save(ctx, pages, inputs, playback); err != nil {
 		return nil, err
 	}
 	return output, nil
@@ -150,9 +162,13 @@ func (h *host) finishRun(ctx context.Context, previews []project.ChangePreview) 
 	}
 	check := h.check(ctx)
 	reports := make([]json.RawMessage, len(h.reports))
+	audio := h.audioEntries
+	if audio == nil {
+		audio = []project.PlaybackEntry{}
+	}
 	envelope := map[string]any{
 		"project": h.id.Project, "revision": h.id.Revision, "reports": noRows,
-		"audio": []any{}, "changes": previews,
+		"audio": audio, "changes": previews,
 	}
 	if h.audioStats {
 		envelope["audio_work"] = h.audioWork
@@ -248,7 +264,10 @@ func (h *host) reserveCaptured(bytes int64) error {
 func (h *host) request(ctx context.Context, input Input, expression bool) (script.Request, error) {
 	request := script.Request{
 		Source: input.Source, Limits: h.limits.engine(),
-		Values:     map[string]any{"files": h.fileValues(input), "audio": &script.Object{Type: "audio", Key: "audio"}},
+		Values: map[string]any{
+			"files": h.fileValues(input), "audio": &script.Object{Type: "audio", Key: "audio"},
+			"review": &script.Object{Type: "review", Key: "review"},
+		},
 		Operations: h.operations(), Types: h.types(),
 	}
 	// Native effects and access to project state remain disabled while any
@@ -258,7 +277,7 @@ func (h *host) request(ctx context.Context, input Input, expression bool) (scrip
 			request.Types[kind].Members[name] = afterLibraryInit(kind+"."+name, op)
 		}
 	}
-	for _, name := range []string{"page", "report"} {
+	for _, name := range []string{"page", "report", "listen"} {
 		request.Operations[name] = afterLibraryInit(name, request.Operations[name])
 	}
 	if h.view != nil {
@@ -299,6 +318,7 @@ func afterLibraryInit(name string, op script.Operation) script.Operation {
 func (h *host) operations() map[string]script.Operation {
 	return map[string]script.Operation{
 		"frames": framesOperation(),
+		"listen": h.listenOperation(),
 		"report": document(script.Operation{
 			Effect: true, Parameters: []script.Parameter{{Name: "value"}, fieldsParameter}, Invoke: h.report,
 		}, "report(value, fields=None)", "Return a value or select fields for a table in the preview.", "None",

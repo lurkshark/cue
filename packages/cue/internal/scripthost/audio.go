@@ -165,8 +165,16 @@ func audioTransform(signature, description, units, example string, params []scri
 		if _, err := call.ReserveMemory(256); err != nil {
 			return nil, err
 		}
-		value := call.Receiver.Data.(audioValue).Value
-		return editedAudio(transform(value, call.Arguments))
+		audio := call.Receiver.Data.(audioValue).ScriptAudio
+		value, err := transform(audio.Value, call.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		if signature == "clip(start_ms, end_ms)" {
+			start, end, _ := framesPair(call.Arguments, "start_ms", "end_ms")
+			return audioObject(audio.ClipForPlayback(value, start, end)), nil
+		}
+		return audioObject(audio.EditedForPlayback(value)), nil
 	}), "Audio."+signature, description, "Audio", units, audioExample(example))
 }
 

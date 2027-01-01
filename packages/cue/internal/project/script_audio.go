@@ -33,10 +33,13 @@ type AudioWork struct {
 }
 
 type ScriptAudio struct {
-	Value  mix.Value
-	Facts  mix.Facts
-	Source *mix.Source
-	Origin AudioOrigin
+	Value          mix.Value
+	Facts          mix.Facts
+	Source         *mix.Source
+	Origin         AudioOrigin
+	Playback       PlaybackSource
+	PlaybackOffset int64
+	Segments       []PlaybackSegment
 }
 
 // Stored names are fully determined by the digest, never by a caller path.
@@ -139,11 +142,19 @@ func assetForSound(sound Sound) audioAsset {
 }
 
 func (r *ChangeRun) TakeAudio(take Take, base bool) (ScriptAudio, error) {
-	return r.storedAudio(assetForTake(take), AudioOrigin{Kind: "take", Take: take.Ref}, base)
+	asset := assetForTake(take)
+	audio, err := r.storedAudio(asset, AudioOrigin{Kind: "take", Take: take.Ref}, base)
+	audio.Playback = sourceForTake(take)
+	if !base && r.audioStages[asset.name()] != "" {
+		audio.Playback.Stage = previewPlaybackStage
+	}
+	return audio, err
 }
 
 func (r *ChangeRun) SoundAudio(sound Sound, base bool) (ScriptAudio, error) {
-	return r.storedAudio(assetForSound(sound), AudioOrigin{Kind: "edit"}, base)
+	audio, err := r.storedAudio(assetForSound(sound), AudioOrigin{Kind: "edit"}, base)
+	audio.Playback = sourceForSound(sound)
+	return audio, err
 }
 
 func (r *ChangeRun) RemoveAudioStages() {

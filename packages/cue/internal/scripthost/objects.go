@@ -78,6 +78,7 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 	h.bindStrategies(projectMembers)
 	h.bindAuthoring(projectMembers)
 	h.bindRecordingProject(projectMembers)
+	h.bindListeningProject(projectMembers)
 	changeMembers := map[string]script.Operation{
 		"id":         changeProperty("id", "Read the saved change ID.", "string", unitless),
 		"label":      changeProperty("label", "Read the label attached to the change.", "string", unitless),
@@ -109,6 +110,7 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 	}
 	h.authoringTypes(types)
 	h.audioTypes(types)
+	types["review"] = h.reviewType()
 	return types
 }
 

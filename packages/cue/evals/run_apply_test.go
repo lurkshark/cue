@@ -56,7 +56,9 @@ func callScript(t *testing.T, root, input string, now time.Time, limits string, 
 
 func callScriptWithEnvironment(t *testing.T, root, input string, now time.Time, getenv func(string) string, args ...string) commandResult {
 	t.Helper()
-	args = append([]string{"--project", root}, args...)
+	if root != "" {
+		args = append([]string{"--project", root}, args...)
+	}
 	var out, errOut bytes.Buffer
 	status := cue.RunWith(args, strings.NewReader(input), &out, &errOut, getenv,
 		func() time.Time { return now },
@@ -74,6 +76,8 @@ func scriptEnvironment(limits string) func(string) string {
 			return limits
 		case "OPENROUTER_API_KEY", "FAL_KEY":
 			return "synthetic-provider-test-value"
+		case "XDG_CACHE_HOME", "TMPDIR":
+			return os.Getenv(name)
 		default:
 			return ""
 		}

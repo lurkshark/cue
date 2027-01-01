@@ -12,6 +12,7 @@ import (
 func (h *host) sceneMembers() map[string]script.Operation {
 	members := map[string]script.Operation{}
 	h.bindRecordingScene(members)
+	members["listening"] = sceneListening()
 	for _, field := range []struct {
 		name, description, example string
 		read                       func(project.InspectionScene) string
