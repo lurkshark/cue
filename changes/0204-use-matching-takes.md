@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20270101T234524-7b4a69a1c409aa897fafb933
 ---
 
 ## Motivation
@@ -14,16 +16,16 @@ For an unfilled job with a verified match, `cue next` can offer the reuse script
 
 ## Added
 
-### new:reuse-matched-take
+### CUE-665
 `scene.reuse_take` MUST stage a local take with the original audio and verified request when that request matches the destination job. Reuse makes no provider call, order, hold or charge.
 
-### new:reuse-selection
+### CUE-666
 Applying reuse MUST select the first take for an empty job and leave an existing selection alone. The source scene and the new scene keep independent selections, edits and approvals.
 
-### new:check-reuse-inputs
+### CUE-667
 Reuse MUST reject a missing or damaged source, an unverified recording or a mismatched request, name the take and job and leave the destination unchanged. A change to the destination request after preview makes the saved change stale. A missing or damaged recording at apply time gives `STALE_AUDIO_SOURCE`.
 
-### new:guide-matched-take
+### CUE-668
 For a missing selection with a verified reusable recording, `cue next` MUST offer a working script to use the matching take before requesting an external file. A pending request alone never counts as a recording.
 
 ## Modified
@@ -39,3 +41,11 @@ Reproduced at `395386e` with an offline transport and two layered scenes. Give s
 The second job reports `reuse`, `matched` and the first take. `cue next scene:08` asks for a WAV or MP3. Passing the returned take to `select_take("echo", take)` fails with `INVALID_RECORDING_JOB`. Using `add_take("echo", take.audio, id="reused")` makes a playable import whose `request` is `None`.
 
 Follow the proposed script through apply and a fresh process. Compare the retained bytes and request with the source, check scene 08, then switch one selection without affecting the other. Include a changed description, an unrelated imported take and a source damaged after preview. Reject any provider traffic during reuse.
+
+The focused offline eval run used `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_66[5-8]_'` with provider keys unset. CUE-665 through CUE-667 reached the missing `scene.reuse_take` operation. CUE-668 reached the fallback file import despite a verified match. Its pending-request case passed.
+
+The script operation can be added in `internal/scripthost/recordings.go`. The recording, receipt and saved change code under `internal/project` can stage and apply the local take. The recording guidance lives in `internal/project/work_guidance.go`.
+## Provenance
+
+- evals 2027-01-01T23:52:29.44721218Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1206 failing=9 passing=1197
+
