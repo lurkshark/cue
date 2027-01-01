@@ -9,6 +9,7 @@ import (
 var ErrPartChargeMissing = errors.New("the part has no submitted charge in this project")
 
 type OrderChargePart struct {
+	Historical    bool    `json:"-"`
 	ID            string  `json:"id"`
 	Attempt       string  `json:"attempt"`
 	Provider      string  `json:"provider"`
@@ -65,7 +66,7 @@ func (tx *catalogTx) orderChargeParts(now int64) ([]OrderChargePart, error) {
 	if err != nil || !exists {
 		return parts, err
 	}
-	rows, err := tx.Query(`SELECT p.attempt_ref, p.id FROM recording_order_parts p
+	rows, err := tx.Query(`SELECT p.attempt_ref, p.id, o.id FROM recording_order_parts p
 		JOIN recording_orders o ON o.id = p.order_id
 		WHERE o.project_id = ? AND p.attempt_ref IS NOT NULL`, tx.projectID)
 	if err != nil {
@@ -73,12 +74,14 @@ func (tx *catalogTx) orderChargeParts(now int64) ([]OrderChargePart, error) {
 	}
 	defer rows.Close()
 	ids := map[string]string{}
+	orders := map[string]string{}
 	for rows.Next() {
-		var ref, id string
-		if err := rows.Scan(&ref, &id); err != nil {
+		var ref, id, order string
+		if err := rows.Scan(&ref, &id, &order); err != nil {
 			return nil, err
 		}
 		ids[ref] = id
+		orders[ref] = order
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -93,6 +96,10 @@ func (tx *catalogTx) orderChargeParts(now int64) ([]OrderChargePart, error) {
 			continue
 		}
 		part, err := tx.chargePartState(id, attempt, now)
+		if err != nil {
+			return nil, err
+		}
+		part.Historical, err = tx.inheritedOrder(orders[attempt.Ref])
 		if err != nil {
 			return nil, err
 		}

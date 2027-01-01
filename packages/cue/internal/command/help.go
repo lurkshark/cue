@@ -27,7 +27,7 @@ type helpPage struct {
 var helpCommands = []struct {
 	name, usage, summary string
 }{
-	{"init", "cue init PATH", "Create a Cue project in a new or empty directory."},
+	{"init", "cue init PATH", "Create a Cue project in a new or empty directory. Use " + initUsage + " to make an independent copy of a committed project."},
 	{"next", "cue [--project PATH] next [REF]", "Show the latest playable output, the next action, and the remaining work. Use a scene, issue, voice, order, or change reference to focus the guidance."},
 	{"eval", "cue eval EXPR [--file NAME=PATH] [--arg NAME=VALUE]", "Return the JSON value of one expression without staging edits or producing reports or audio."},
 	{"run", "cue run FILE | - | -e CODE | @project/NAME | @builtin/NAME [--file NAME=PATH] [--arg NAME=VALUE]", "Preview a Starlark script or a named recipe."},
@@ -41,6 +41,7 @@ var helpCommands = []struct {
 	{"check", checkUsage, "Check the whole program by default. Report the finished levels and chapter ranges, or verify selected recordings and scene mixes for the scenes named. Use --cold with a saved render reference to recompute from its originals. Long work reports progress on stderr. CUE_AUDIO_STATS=1 shows progress immediately."},
 	{"render", renderUsage, "Keep the finished program and its chapters by default, or render the scenes named. Use --stems to retain the stems of layered scenes. Long work reports progress on stderr. CUE_AUDIO_STATS=1 shows progress immediately."},
 	{"export", exportUsage, "Write a fresh copy of a render, scene mix, original take, sound, delivery, brief, script, voice, transcript, or compiled request."},
+	{"storage", storageUsage, "Report project and playback sizes. Verify retained recordings, sounds, references, renders and evidence offline, or clear recomputable finished parts and expired playback. A backup keeps the same project identity and spending history. Only one project should keep ordering recordings because each has its own spending ledger."},
 	{"help", "cue help [NAME | WORDS]", "Describe a command, workflow topic, namespace or script operation, or search the available help."},
 	{"--version", "cue --version", "Show version and build information for this executable."},
 }

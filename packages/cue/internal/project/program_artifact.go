@@ -292,6 +292,9 @@ func (p *Project) retainProgram(spool *programSpool, plan *ProgramPlan) (Identit
 		temp := filepath.Join(stageDir, rand.Text())
 		digest := sha256.New()
 		if err := p.stageMedia(temp, func(f *os.File) error {
+			if err := f.Chmod(0o600); err != nil {
+				return err
+			}
 			return write(io.MultiWriter(f, digest))
 		}); err != nil {
 			return "", fmt.Errorf("%w: %w", ErrMixArtifactStore, err)

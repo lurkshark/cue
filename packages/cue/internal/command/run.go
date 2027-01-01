@@ -44,6 +44,8 @@ func RunWithRates(args []string, in io.Reader, out, errOut io.Writer, getenv fun
 		case submitCommandResult:
 			report.Error = problem
 			result = report
+		case storageFailureResult:
+			result = report
 		case syncCommandResult:
 			report.Error = problem
 			result = report
@@ -81,10 +83,17 @@ func dispatch(args []string, in io.Reader, errOut io.Writer, getenv func(string)
 	}
 	switch args[0] {
 	case "init":
-		if len(args) != 2 || args[1] == "" || root != "" {
-			return nil, usage("Use cue init PATH to create a project.")
+		if root == "" && len(args) >= 2 && args[1] != "" {
+			if len(args) == 2 {
+				return initProject(args[1])
+			}
+			if len(args) == 4 && args[2] == "--from" && args[3] != "" {
+				return copyProject(args[1], args[3])
+			}
 		}
-		return initProject(args[1])
+		return nil, usage("Use " + initUsage + ".")
+	case "storage":
+		return storageCommand(root, args[1:], getenv, now)
 	case "next":
 		if len(args) > 2 || len(args) == 2 && (args[1] == "" || args[1][0] == '-') {
 			return nil, usage("Use cue [--project PATH] next [REF].")

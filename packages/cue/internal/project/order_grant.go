@@ -54,6 +54,9 @@ func (p *Project) IssueOrderGrant(id string, terms OrderGrantTerms, now func() t
 	if err != nil {
 		return Identity{}, OrderGrant{}, err
 	}
+	if err := tx.requireLocalOrder(id); err != nil {
+		return Identity{}, OrderGrant{}, err
+	}
 	clock := now().UnixMilli()
 	if clock >= order.ExpiresAt {
 		return Identity{}, OrderGrant{}, sceneProblem(ErrOrderExpired, id, "prepare a new order")
