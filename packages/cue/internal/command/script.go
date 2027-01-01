@@ -203,6 +203,16 @@ func scriptDiagnostic(err error) *diagnostic {
 		result = problem("PEAK_LIMIT", err.Error(), "Set the indicated gain or lower the mix level and check the program again.")
 	case errors.Is(err, project.ErrLoudnessUnreachable):
 		result = problem("LOUDNESS_UNREACHABLE", err.Error(), "Set a reachable loudness target or revise the mix dynamics.")
+	case errors.Is(err, project.ErrRenderNotPublishable):
+		result = problem("RENDER_NOT_PUBLISHABLE", err.Error(), "Use cue render program and select its stored render from project.renders.")
+	case errors.Is(err, project.ErrStaleProgramRender):
+		result = problem("STALE_RENDER", err.Error(), "Render the current project before staging publication.")
+	case errors.Is(err, project.ErrPublicationBlocked):
+		result = problem("PUBLICATION_BLOCKED", err.Error(), "Resolve the listed issues and record current scene approvals.")
+	case errors.Is(err, project.ErrDeliveryMissing):
+		result = objectLookupProblem("DELIVERY_NOT_FOUND", err, "Find published references in project.deliveries.")
+	case errors.Is(err, project.ErrMixArtifactStore):
+		result = problem("STALE_AUDIO_SOURCE", err.Error(), "Restore the exact retained WAV or render the current program again.")
 	case errors.Is(err, project.ErrProgramInputs):
 		result = problem("PROGRAM_CHECK_FAILED", err.Error(), "Review the reported problems and restore or replace the affected audio.")
 	case errors.Is(err, project.ErrProgramEmpty):
@@ -221,7 +231,17 @@ func scriptDiagnostic(err error) *diagnostic {
 		result = objectLookupProblem("EDIT_NOT_FOUND", err, "Use scene.edit.history() to find a committed edit revision.")
 	case errors.Is(err, project.ErrEditMapSize):
 		result = problem("EDIT_MAP_TOO_LARGE", err.Error(), "Inspect a shorter clip of the edit.")
-	case errors.Is(err, project.ErrStaleAudio):
+	case errors.Is(err, project.ErrStaleExport):
+		result = problem("STALE_EXPORT", err.Error(), "Export the current document and reapply your edits.")
+	case errors.Is(err, project.ErrExportExists):
+		result = problem("EXPORT_EXISTS", err.Error(), "Choose a new destination.")
+	case errors.Is(err, project.ErrExportPath):
+		result = problem("EXPORT_PATH", err.Error(), "Choose a writable destination outside project metadata.")
+	case errors.Is(err, project.ErrDocumentRef):
+		result = problem("EXPORT_REF", err.Error(), "See cue help export for supported references.")
+	case errors.Is(err, project.ErrTranscriptMissing):
+		result = problem("TRANSCRIPT_NOT_FOUND", err.Error(), "Add a transcript to the take and export it again.")
+	case errors.Is(err, project.ErrStaleAudio), errors.Is(err, project.ErrReviewSource):
 		result = problem("STALE_AUDIO_SOURCE", err.Error(), "Restore the exact retained audio or make a new preview.")
 	case errors.Is(err, project.ErrSilentAudio):
 		result = problem("SILENT_AUDIO", err.Error(), "Supply audio containing a signal.")

@@ -50,6 +50,13 @@ func (p *Project) AttestDecision(target, verdict, reason, reviewed string, now t
 		default:
 			err = ErrDecisionAction
 		}
+	case strings.HasPrefix(target, DeliveryPrefix):
+		switch verdict {
+		case "approve", "revise":
+			status, err = p.currentApproval(tx, target)
+		default:
+			err = ErrDecisionAction
+		}
 	case strings.HasPrefix(target, "change_"):
 		var change ChangeDetails
 		change, err = tx.changeDetails(target, now.UnixMilli())

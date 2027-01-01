@@ -110,6 +110,7 @@ type changeReceiptRecord struct {
 // savedEdits describes only the reproducible edits. Apply overlays them on the
 // current inspection, preserving unrelated edits made since the preview.
 type savedEdits struct {
+	Publications      []publication               `json:"publications,omitempty"`
 	ProgramPlan       *scriptProgramPlan          `json:"program_plan,omitempty"`
 	SceneOrder        []string                    `json:"scene_order,omitempty"`
 	ProgramOperations []scriptProgramOperation    `json:"program_operations,omitempty"`
@@ -686,6 +687,15 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 	}
 	if err := tx.commitAgentDecisions(p, result.Identity, edits.Decisions, time.UnixMilli(instant)); err != nil {
 		return ApplyResult{}, err
+	}
+	if len(edits.Publications) > 0 {
+		publicationView, err := p.inspectCatalog(tx)
+		if err != nil {
+			return ApplyResult{}, err
+		}
+		if err := edits.writeDeliveries(publicationView); err != nil {
+			return ApplyResult{}, err
+		}
 	}
 	if err := tx.consumeRevisionRequests(scope); err != nil {
 		return ApplyResult{}, err

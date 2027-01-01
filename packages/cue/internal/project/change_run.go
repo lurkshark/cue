@@ -30,6 +30,7 @@ type ChangeRun struct {
 	startedAt     time.Time
 	candidates    []savedCandidate
 	decisions     []DecisionPreview
+	publications  []publication
 	reads         map[string]string
 	sources       []stagedSource
 	sourceHistory map[string]stagedSource
@@ -68,6 +69,20 @@ func (r *ChangeRun) UpdateBrief(answers map[string]string) error {
 }
 
 func (r *ChangeRun) ReplaceBrief(text string) error {
+	if strings.HasPrefix(text, textExportPrefix) {
+		base, err := r.BriefText(true)
+		if err != nil {
+			return err
+		}
+		working, err := r.BriefText(false)
+		if err != nil {
+			return err
+		}
+		text, err = r.checkTextExport(text, briefRef, r.reads[briefRef], working != base)
+		if err != nil {
+			return err
+		}
+	}
 	return r.work.ReplaceBrief(text)
 }
 
@@ -268,6 +283,7 @@ func (r *ChangeRun) Candidate(label string) (ChangeDetails, error) {
 func (r *ChangeRun) captureWithMixes() (savedEdits, error) {
 	edits := r.captureEdits()
 	edits.Decisions = slices.Clone(r.decisions)
+	edits.Publications = slices.Clone(r.publications)
 	edits.ProgramOperations = slices.Clone(r.programOperations)
 	edits.EditorialCaptured = true
 	var err error
@@ -287,6 +303,9 @@ func (r *ChangeRun) captureWithMixes() (savedEdits, error) {
 }
 
 func (r *ChangeRun) capture(label string, edits savedEdits) (savedCandidate, error) {
+	if len(edits.Publications) > 0 && !edits.contentUnchanged() {
+		return savedCandidate{}, sceneProblem(ErrPublicationBlocked, edits.Publications[0].Render, "apply content edits and render again before staging publication")
+	}
 	impact, err := r.authoringImpact()
 	if err != nil {
 		return savedCandidate{}, err
@@ -415,6 +434,8 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 		return strconv.FormatInt(count, 10), err
 	case programDependency:
 		return c.scriptProgramVersion()
+	case deliveryCollection:
+		return c.deliveryVersion()
 	case renderCollection:
 		return c.renderVersion()
 	case "scenes":

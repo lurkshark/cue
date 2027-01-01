@@ -38,6 +38,13 @@ func (r *ChangeRun) authoringImpact() (ImpactSummary, error) {
 	fields, affected := make(map[string]bool), make(map[string]bool)
 	w := r.work
 	var err error
+	if len(r.publications) != 0 {
+		fields["deliveries"] = true
+		summary.Deliveries, err = r.publicationImpact()
+		if err != nil {
+			return summary, err
+		}
+	}
 	summary.TakeSelections, err = r.selectionImpact()
 	if err != nil {
 		return summary, err

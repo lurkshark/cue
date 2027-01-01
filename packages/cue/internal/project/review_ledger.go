@@ -87,7 +87,7 @@ type DecisionHistory struct {
 	Observations      *[]ReviewObservation `json:"observations,omitempty"`
 	Receipts          *[]RecordingReceipt  `json:"receipts,omitempty"`
 	RecordingSwitches []RecordingSwitch    `json:"recording_switches,omitempty"`
-	Deliveries        *[]DeliveryRef       `json:"deliveries,omitempty"`
+	Deliveries        *[]Delivery          `json:"deliveries,omitempty"`
 	Approval          *ApprovalStatus      `json:"approval,omitempty"`
 }
 
