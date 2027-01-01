@@ -68,6 +68,30 @@ A value MUST report each hard cut that falls in sound that isn't quiet, with its
 ### MIX-019
 Reading a late range of a treated value MUST equal the same range of the whole, and decode only the range and the earlier audio that can still be heard in it. For each treatment that is never more than two seconds.
 
+### MIX-020
+A placed sound MUST start at its exact frame, including before other sounds end, and sounds that overlap add up. The result is long enough for the last tail.
+
+### MIX-021
+Changing one placed sound MUST change only the frames where the old or the new sound is audible.
+
+### MIX-022
+A sound MAY suppress the base for an interval. Exactly that interval of the base MUST be silent, with everything else in the base unchanged.
+
+### MIX-023
+A looping sound MUST repeat with equal-power overlaps and end exactly at the requested frame. A loop needs at least three overlap lengths of material, or it fails.
+
+### MIX-024
+Ducking MUST lower only its own sound, by the given level, during the given intervals. Breaks shorter than 500 ms are joined. The level starts to fall up to 120 ms before speech and returns over 400 ms.
+
+### MIX-025
+Stems MUST all have the same length, and their sum MUST equal the whole mix exactly, sample by sample, when nothing is clipped.
+
+### MIX-026
+Reading a mix MUST report where its samples exceed full scale and by how much, and never clip or lower the level silently.
+
+### MIX-027
+Memory use MUST depend on the sounds that are heard at the same time, not on the length of the mix or the distance between sounds. A one-hour mix with 200 placed sounds works within 128 MiB.
+
 ## Decisions
 
 - read-audio: An MP3 can't be entered at any point without earlier frames. The package keeps an index of frame positions so that a late range doesn't decode the start of the file. The caller can store the index and pass it back.
@@ -115,3 +139,27 @@ Reading a late range of a treated value MUST equal the same range of the whole, 
 - shape-audio: Gain and reflection levels use decibels, and envelopes use a nonnegative linear target with zero for mute. A reflection uses the source's equal-weight stereo average before its own filter, level and pan.
 
 - shape-audio: Removing the entire range produces a zero-frame value. A repeat count gives the number of copies, with any specified overlap applied between copies.
+
+- combine-audio: Speech intervals for ducking are found in windows of 20 ms.
+
+- combine-audio: Count overloads as individual channel samples above full scale, measured before PCM16 encoding. Preview audio encodes those samples at the PCM16 limits.
+
+- combine-audio: Normalize a layer's peak on its trimmed direct signal, before fades, gain, pan and room treatment. The target is above zero and at most full scale, and the signal can't be silent.
+
+- combine-audio: Ducking anticipates speech by the full 120 ms when the chapter has that much audio before it. Without a ducking amount, the layer keeps its level.
+
+- combine-audio: Normalize a loop from its trimmed source and treat the whole looped span as one signal. Reflections keep their ordinary decay after the loop ends.
+
+- combine-audio: Speech is active at −50 dBFS RMS or above in either dry dialogue channel, after boundary fades. Ducking ramps linearly in amplitude, uses the stronger attenuation where ramps meet and can only lower the layer.
+
+- combine-audio: Every stem covers the whole chapter clock. An empty group produces a silent stem.
+
+- combine-audio: Every sum of stems, including the unscored mix and the master, must fit the signed PCM16 range. Otherwise refuse the mix.
+
+- combine-audio: Stems and committed layered mixes use the same grouped PCM16 encoding, so the stems add up exactly to the master.
+
+- combine-audio: Placement trims count inward from the ends of the dry sound, before any treatment.
+
+- combine-audio: A mix preview reports amplitudes above absolute full scale through `ReadMix`. A read with a clipping callback reports signed PCM16 saturation, including positive 32768. Reads and writes without a report refuse saturation.
+
+- combine-audio: Stem group names must be nonempty and unique. The base and unscored selections reference named groups, and each group can appear at most once in the unscored selection.

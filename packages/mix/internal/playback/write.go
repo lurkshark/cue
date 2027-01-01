@@ -21,7 +21,7 @@ func WriteWAV(output io.Writer, value Value, options ReadOptions) error {
 		return err
 	}
 	defer session.close()
-	reader := &previewReader{input: value.openSamples(session, selected)}
+	reader := &previewReader{input: value.openSamples(session, selected), strict: value.strictMixPCM()}
 	return writePCM(output, header, reader, value.frames, 2)
 }
 
@@ -46,12 +46,13 @@ func WriteListeningWAV(output io.Writer, value Value, options ReadOptions) (List
 		return "", err
 	}
 	defer session.close()
-	first := &previewReader{input: value.openSamples(session, selected)}
+	strict := value.strictMixPCM()
+	first := &previewReader{input: value.openSamples(session, selected), strict: strict}
 	channel, err := listeningChannel(first, value.frames)
 	if err != nil {
 		return "", err
 	}
-	var reader frameReader = &previewReader{input: value.openSamples(session, selected)}
+	var reader frameReader = &previewReader{input: value.openSamples(session, selected), strict: strict}
 	if length > 0 {
 		reader = newConverter(reader, clock, listeningRate, frameRange{0, length}, 1, channel)
 	}

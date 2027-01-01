@@ -23,8 +23,10 @@ type sampleReader interface {
 // First walk the requested ranges to check every source and reserve the entire
 // decode cost. The same recipe is then streamed using those verified readers.
 type readSession struct {
-	sources map[*mediaSource]SourceReader
-	cost    int64
+	sources  map[*mediaSource]SourceReader
+	peaks    map[*normalizeShape]float64
+	cost     int64
+	peakCost int64
 }
 
 func (s *readSession) close() {
@@ -52,10 +54,11 @@ func (v Value) prepareRead(selected frameRange, options ReadOptions, passes int6
 	s := &readSession{sources: make(map[*mediaSource]SourceReader)}
 	err := v.scan(s, selected)
 	if err == nil {
-		if s.cost > math.MaxInt64/passes {
+		streamCost := s.cost - s.peakCost
+		if streamCost > (math.MaxInt64-s.peakCost)/passes {
 			err = fmt.Errorf("%w: decode frame count exceeds %d", ErrInvalidRange, int64(math.MaxInt64))
 		} else {
-			err = reserve(options.BeforeDecode, s.cost*passes)
+			err = reserve(options.BeforeDecode, s.peakCost+streamCost*passes)
 		}
 	}
 	if err != nil {
@@ -122,9 +125,24 @@ func (r *sourceSamples) fill() error {
 }
 
 type previewReader struct {
-	input  sampleReader
-	at     int64
-	onClip func(ClippedSample)
+	input   sampleReader
+	at      int64
+	onClip  func(ClippedSample)
+	measure func(ClippedSample)
+	strict  bool
+}
+
+func (v Value) strictMixPCM() bool {
+	shape, ok := v.shape.(interface{ strictMixPCM() bool })
+	return ok && shape.strictMixPCM()
+}
+
+func outsidePCM16(sample float64) bool {
+	return sample > math.MaxInt16 || sample < math.MinInt16 || math.IsNaN(sample)
+}
+
+func mixOverload(name string, frame int64, channel int, sample float64) error {
+	return fmt.Errorf("%w: %s at frame %d channel %d has sample %g", ErrMixOverload, name, frame, channel, sample)
 }
 
 func (p *previewReader) readFrames(dst []Frame) error {
@@ -134,11 +152,21 @@ func (p *previewReader) readFrames(dst []Frame) error {
 			return err
 		}
 		for channel, sample := range samples {
-			if p.onClip != nil && (sample > 32767 || sample < -32768) {
-				p.onClip(ClippedSample{Frame: p.at, Channel: channel, Sample: sample})
+			position := ClippedSample{Frame: p.at, Channel: channel, Sample: sample}
+			if outsidePCM16(sample) {
+				nonNumeric := math.IsNaN(sample)
+				if (p.strict && (p.onClip == nil || nonNumeric)) || (nonNumeric && p.measure != nil) {
+					return mixOverload("mix", p.at, channel, sample)
+				}
+				if p.onClip != nil && !nonNumeric {
+					p.onClip(position)
+				}
 			}
-			dst[i][channel] = quantizePCM16(sample)
+			if p.measure != nil {
+				p.measure(position)
+			}
 		}
+		dst[i] = Frame{quantizePCM16(samples[0]), quantizePCM16(samples[1])}
 		p.at++
 	}
 	return nil

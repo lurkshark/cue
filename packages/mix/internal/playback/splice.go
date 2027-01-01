@@ -35,7 +35,15 @@ type sequenceShape struct {
 type repetition struct {
 	value         Value
 	count, stride int64
+	limit         int64 // Optional cut at the loop's requested end.
 	fade          crossfade
+}
+
+func (s *sequenceShape) strictMixPCM() bool {
+	if s.repeat != nil {
+		return s.repeat.value.strictMixPCM()
+	}
+	return slices.ContainsFunc(s.parts, func(part sequencePart) bool { return part.value.strictMixPCM() })
 }
 
 func Concat(parts []JoinPart) (Value, error) {
@@ -240,6 +248,8 @@ func (s *sequenceShape) part(i int64) sequencePart {
 	}
 	if i+1 < r.count {
 		part.fadeOut = r.fade
+	} else if r.limit != 0 {
+		part.value.frames = min(part.value.frames, r.limit-part.start)
 	}
 	return part
 }

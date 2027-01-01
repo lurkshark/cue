@@ -23,6 +23,8 @@ func (s dryShape) joins(out []Join, selected frameRange) []Join {
 	return s.input.appendingJoins(out, selected)
 }
 
+func (s dryShape) strictMixPCM() bool { return s.input.strictMixPCM() }
+
 type sampleEffect func(int64, stereoSample) stereoSample
 
 type pointShape struct {
@@ -145,28 +147,49 @@ func (v Value) Pan(start float64, end *float64) (Value, error) {
 	if !v.valid() {
 		return Value{}, invalidValue("value")
 	}
-	if err := checkNumber("start pan", start, -1, 1); err != nil {
+	pan, err := checkedPan(start, end)
+	if err != nil {
 		return Value{}, err
+	}
+	return v.withPan(pan), nil
+}
+
+type stereoPan struct{ start, end float64 }
+
+func checkedPan(start float64, end *float64) (stereoPan, error) {
+	if err := checkNumber("start pan", start, -1, 1); err != nil {
+		return stereoPan{}, err
 	}
 	finish := start
 	if end != nil {
 		finish = *end
 		if err := checkNumber("end pan", finish, -1, 1); err != nil {
-			return Value{}, err
+			return stereoPan{}, err
 		}
 	}
+	return stereoPan{start, finish}, nil
+}
+
+func (v Value) withPan(pan stereoPan) Value {
 	recipe := recipeFor("pan")
 	recipe.input(v)
-	recipe.number(start)
-	recipe.number(finish)
+	recipe.number(pan.start)
+	recipe.number(pan.end)
 	return recipe.value(pointShape{dryShape{v}, func(at int64, sample stereoSample) stereoSample {
-		last := v.frames - 1
-		if at == last && last > 0 {
-			return balanceStereo(sample, finish)
-		}
-		pan := start + (finish-start)*(float64(at)/float64(max(1, last)))
-		return balanceStereo(sample, pan)
-	}}, v.frames), nil
+		return pan.apply(sample, at, v.frames)
+	}}, v.frames)
+}
+
+func (p stereoPan) apply(sample stereoSample, at, frames int64) stereoSample {
+	if p == (stereoPan{}) {
+		return sample
+	}
+	last := frames - 1
+	if at == last && last > 0 {
+		return balanceStereo(sample, p.end)
+	}
+	pan := p.start + (p.end-p.start)*(float64(at)/float64(max(1, last)))
+	return balanceStereo(sample, pan)
 }
 
 func balanceStereo(sample stereoSample, pan float64) stereoSample {

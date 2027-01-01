@@ -19,6 +19,7 @@ type reflectionShape struct {
 	dryShape
 	returns []returnSettings
 	tail    int64
+	pan     stereoPan
 }
 
 // Reflections adds the supplied delayed returns and retains the final tail.
@@ -26,12 +27,16 @@ func (v Value) Reflections(reflections []Reflection) (Value, error) {
 	if !v.valid() {
 		return Value{}, invalidValue("value")
 	}
+	return v.room(reflections, stereoPan{})
+}
+
+func (v Value) room(reflections []Reflection, pan stereoPan) (Value, error) {
 	if err := checkInteger("reflection count", int64(len(reflections)), 0, maxReflections); err != nil {
 		return Value{}, err
 	}
 	recipe := recipeFor("reflections")
 	recipe.input(v)
-	shape := &reflectionShape{dryShape: dryShape{v}, returns: make([]returnSettings, 0, len(reflections))}
+	shape := &reflectionShape{dryShape: dryShape{v}, returns: make([]returnSettings, 0, len(reflections)), pan: pan}
 	for _, reflection := range reflections {
 		if err := checkInteger("reflection delay in ms", reflection.DelayMS, 1, 500); err != nil {
 			return Value{}, err
@@ -56,6 +61,10 @@ func (v Value) Reflections(reflections []Reflection) (Value, error) {
 		recipe.number(reflection.GainDB)
 		recipe.number(reflection.Pan)
 		recipe.number(hz)
+	}
+	if pan != (stereoPan{}) {
+		recipe.number(pan.start)
+		recipe.number(pan.end)
 	}
 	if v.frames == 0 {
 		shape.tail = 0
@@ -132,7 +141,7 @@ func (s *reflectionShape) open(session *readSession, selected frameRange) sample
 	return &reflectionReader{
 		source: s.input, session: session, taps: taps, inputs: inputs,
 		queue:    make([]stereoSample, min(s.tail, selected.length()-1)+1),
-		selected: selected, at: selected.start,
+		selected: selected, at: selected.start, pan: s.pan,
 	}
 }
 
@@ -147,6 +156,7 @@ type reflectionReader struct {
 	queue    []stereoSample
 	selected frameRange
 	at       int64
+	pan      stereoPan
 }
 
 func (r *reflectionReader) next() (stereoSample, error) {
@@ -195,7 +205,7 @@ func (r *reflectionReader) feed(at int64, direct stereoSample) {
 		}
 	}
 	if at >= r.selected.start {
-		r.add(at, direct)
+		r.add(at, r.pan.apply(direct, at, r.source.frames))
 	}
 }
 

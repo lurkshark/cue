@@ -97,6 +97,10 @@ func (v Value) Read(start int64, dst []Frame, options ReadOptions) error {
 // ReadWithClipping fills dst as Read does and calls onClip once per clipped channel
 // sample if supplied. Reported positions are on the value's working clock.
 func (v Value) ReadWithClipping(start int64, dst []Frame, options ReadOptions, onClip func(ClippedSample)) error {
+	return v.readPreview(start, dst, options, previewReader{onClip: onClip, strict: v.strictMixPCM()})
+}
+
+func (v Value) readPreview(start int64, dst []Frame, options ReadOptions, reader previewReader) error {
 	if !v.valid() {
 		return invalidValue("value")
 	}
@@ -115,7 +119,8 @@ func (v Value) ReadWithClipping(start int64, dst []Frame, options ReadOptions, o
 		return err
 	}
 	defer session.close()
-	reader := previewReader{input: v.openSamples(session, selected), at: start, onClip: onClip}
+	reader.input = v.openSamples(session, selected)
+	reader.at = start
 	return reader.readFrames(dst)
 }
 
