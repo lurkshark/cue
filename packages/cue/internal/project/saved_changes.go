@@ -341,6 +341,47 @@ func (c *catalogTx) changeSummaries(now int64, add func(ChangeSummary) error) (i
 	return position, rows.Err()
 }
 
+// A scene's waiting work can change when a preview is saved, applied, retired,
+// or expires. Pending previews are immutable, so their ordered IDs suffice.
+func (c *catalogTx) pendingSceneChanges(scene, excludeRun string, consultative bool, now int64) ([]ChangeDetails, error) {
+	exists, err := c.hasSavedChanges()
+	if err != nil || !exists {
+		return nil, err
+	}
+	bareID := programSceneID(scene)
+	rows, err := c.Query(`SELECT preview FROM saved_changes
+		WHERE project_id = ? AND run_id != ? AND NOT retired AND receipt IS NULL AND expires_at > ?
+		AND (? OR json_array_length(CAST(preview AS TEXT), '$.needs') > 0)
+		AND (EXISTS (SELECT 1 FROM json_each(CAST(preview AS TEXT), '$.impact.affected_scenes') WHERE value IN (?, ?))
+			OR EXISTS (SELECT 1 FROM json_each(CAST(preview AS TEXT), '$.impact.added_scenes') WHERE value IN (?, ?)))
+		ORDER BY position`, c.projectID, excludeRun, now, consultative, scene, bareID, scene, bareID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var changes []ChangeDetails
+	for rows.Next() {
+		var preview []byte
+		if err := rows.Scan(&preview); err != nil {
+			return nil, err
+		}
+		change := ChangeDetails{State: "pending"}
+		if err := json.Unmarshal(preview, &change.ChangePreview); err != nil {
+			return nil, err
+		}
+		changes = append(changes, change)
+	}
+	return changes, rows.Err()
+}
+
+func pendingSceneChangeVersion(changes []ChangeDetails) string {
+	ids := make([]string, 0, len(changes))
+	for _, change := range changes {
+		ids = append(ids, change.ID)
+	}
+	return fingerprint(ids)
+}
+
 func changeNotFound(id string) error { return fmt.Errorf("%w: %q", ErrChangeNotFound, id) }
 
 type PreparedChanges struct {
@@ -770,6 +811,14 @@ func (c *catalogTx) compareChangeDependencies(dependencies []changeDependency, r
 				ref = VoicePrefix + id
 			} else if id, ok := strings.CutPrefix(ref, voiceReferencePrefix); ok {
 				ref = VoicePrefix + id
+			} else if strings.HasPrefix(ref, sceneWaitingChangesPrefix) {
+				ref = "changes"
+			} else if strings.HasPrefix(ref, sceneStatusIssuesPrefix) {
+				ref = "issues"
+			} else if strings.HasPrefix(ref, sceneStatusRendersPrefix) {
+				ref = renderCollection
+			} else if strings.HasPrefix(ref, sceneStatusTakesPrefix) {
+				ref = "takes"
 			}
 			ref = strings.TrimPrefix(ref, decisionReadPrefix)
 			if ref == "" {

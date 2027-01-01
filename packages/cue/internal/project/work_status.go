@@ -212,11 +212,17 @@ func (r *ChangeRun) WorkStatus(ref string, base bool, options mix.ReadOptions) (
 		Editorial:  WorkEditorial{Items: []WorkItem{}},
 		Approvals:  WorkApprovals{Blocking: []string{}},
 	}
-	scenes, err := r.Scenes(base, true)
+	sceneScoped := strings.HasPrefix(ref, ScenePrefix) || catalogID.MatchString(ref)
+	scenes, err := r.Scenes(base, !sceneScoped)
 	if err != nil {
 		return out, err
 	}
-	issues, err := r.Issues(base)
+	var issues []Issue
+	if sceneScoped {
+		issues, err = r.workSceneIssues(programSceneID(ref), base)
+	} else {
+		issues, err = r.Issues(base)
+	}
 	if err != nil {
 		return out, err
 	}
@@ -288,6 +294,28 @@ func (r *ChangeRun) WorkStatus(ref string, base bool, options mix.ReadOptions) (
 	}
 	out.compactFinishedWork()
 	return out, nil
+}
+
+func (r *ChangeRun) workSceneIssues(scene string, base bool) ([]Issue, error) {
+	issues, err := r.base.tx.issuesForScene("", scene, false)
+	if err != nil {
+		return nil, err
+	}
+	r.reads[sceneStatusIssuesPrefix+scene] = sceneStatusIssueVersion(issues)
+	if !base {
+		issues = overlayIssues(issues, r.work.edits.issueChanges, r.work.edits.issues)
+	}
+	return issues, nil
+}
+
+func sceneStatusIssueVersion(issues []Issue) string {
+	versions := make([]string, 0, len(issues))
+	for _, issue := range issues {
+		if openDeliveryIssue(issue) {
+			versions = append(versions, issue.IssueVersion)
+		}
+	}
+	return fingerprint(versions)
 }
 
 func (r *ChangeRun) readWorkIntake(out *WorkStatus, base bool) error {
@@ -389,7 +417,9 @@ func (r *ChangeRun) isStagedWorkTake(ref string) bool {
 }
 
 func (r *ChangeRun) readWorkOrders(out *WorkStatus, base bool) error {
-	return r.Orders(base, func(order Order) error {
+	// A scene lists only submitted parts here. Their unsettled state comes
+	// from the spending ledger, which does not invalidate a preview.
+	return r.visitOrders(base, out.scope.kind != "scene", func(order Order) error {
 		if out.scope.kind == "order" && order.ID != out.scope.ref || out.scope.kind == "issue" || out.scope.kind == "change" {
 			return nil
 		}
@@ -532,23 +562,34 @@ func (r *ChangeRun) readWorkChanges(out *WorkStatus, base bool) error {
 	}
 	consultative := out.Policy.Policy == "consultative"
 	ownScope := scope.kind == "change"
-	var candidates []string
-	if err := r.Changes(base, func(change ChangeSummary) error {
-		if change.State == "pending" && (!ownScope || scope.ref == change.ID) && (ownScope || consultative || len(change.Needs) != 0) {
-			candidates = append(candidates, change.ID)
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	for _, id := range candidates {
-		change, err := r.Change(id, base)
+	var candidates []ChangeDetails
+	if scope.kind == "scene" {
+		var err error
+		candidates, err = r.sceneWaitingChanges(scope.ref, base, consultative)
 		if err != nil {
 			return err
 		}
-		if !scope.change(change) {
-			continue
+	} else {
+		var ids []string
+		if err := r.Changes(base, func(change ChangeSummary) error {
+			if change.State == "pending" && (!ownScope || scope.ref == change.ID) && (ownScope || consultative || len(change.Needs) != 0) {
+				ids = append(ids, change.ID)
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
+		for _, id := range ids {
+			change, err := r.Change(id, base)
+			if err != nil {
+				return err
+			}
+			if scope.change(change) {
+				candidates = append(candidates, change)
+			}
+		}
+	}
+	for _, change := range candidates {
 		needs, ready, err := r.workChangeNeeds(change, out.Policy.Policy, base, ownScope)
 		if err != nil {
 			return err
@@ -569,7 +610,7 @@ func (r *ChangeRun) readWorkChanges(out *WorkStatus, base bool) error {
 				}
 			}
 		}
-		out.Editorial.Items = append(out.Editorial.Items, WorkItem{Kind: "waiting_change", Ref: id, Needs: needs})
+		out.Editorial.Items = append(out.Editorial.Items, WorkItem{Kind: "waiting_change", Ref: change.ID, Needs: needs})
 	}
 	return nil
 }

@@ -18,7 +18,13 @@ func (r *ChangeRun) readWorkListening(out *WorkStatus, base bool, options mix.Re
 		}
 	} else {
 		for _, scene := range out.scenes {
-			entries, err := r.ListeningCoverage(programSceneID(scene.Ref), base, options)
+			id := programSceneID(scene.Ref)
+			if out.scope.kind == "scene" {
+				if err := r.observe(sceneStatusTakesPrefix + id); err != nil {
+					return err
+				}
+			}
+			entries, err := r.ListeningCoverage(id, base, options)
 			if err != nil {
 				return err
 			}

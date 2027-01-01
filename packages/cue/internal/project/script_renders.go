@@ -90,12 +90,13 @@ func (tx *catalogTx) sceneRender(ref string) (savedSceneRender, error) {
 	return result, err
 }
 
-func (tx *catalogTx) sceneRenderRefs() ([]string, error) {
+func (tx *catalogTx) sceneRenderRefs(scene string) ([]string, error) {
 	exists, err := tx.hasDeliveryTable("scene_renders")
 	if err != nil || !exists {
 		return nil, err
 	}
-	rows, err := tx.Query("SELECT ref FROM scene_renders ORDER BY rowid DESC")
+	rows, err := tx.Query(`SELECT ref FROM scene_renders
+		WHERE ? = '' OR json_extract(receipt, '$.Scene') = ? ORDER BY rowid DESC`, scene, programSceneID(scene))
 	if err != nil {
 		return nil, err
 	}
@@ -112,11 +113,11 @@ func (tx *catalogTx) sceneRenderRefs() ([]string, error) {
 }
 
 func (tx *catalogTx) renderVersion() (string, error) {
-	program, err := tx.programRenderRefs()
+	program, err := tx.programRenderRefs("")
 	if err != nil {
 		return "", err
 	}
-	scene, err := tx.sceneRenderRefs()
+	scene, err := tx.sceneRenderRefs("")
 	if err != nil {
 		return "", err
 	}
@@ -133,11 +134,11 @@ func (r *ChangeRun) Renders(base bool) ([]ScriptRender, error) {
 		return nil, err
 	}
 	tx := r.base.tx
-	programs, err := tx.programRenderRefs()
+	programs, err := tx.programRenderRefs("")
 	if err != nil {
 		return nil, err
 	}
-	scenes, err := tx.sceneRenderRefs()
+	scenes, err := tx.sceneRenderRefs("")
 	if err != nil {
 		return nil, err
 	}

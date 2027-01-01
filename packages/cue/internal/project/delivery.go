@@ -335,12 +335,14 @@ func (r *ChangeRun) Deliveries(base bool) ([]Delivery, error) {
 	return deliveries, nil
 }
 
-func (tx *catalogTx) programRenderRefs() ([]string, error) {
+func (tx *catalogTx) programRenderRefs(scene string) ([]string, error) {
 	exists, err := tx.hasDeliveryTable("program_renders")
 	if err != nil || !exists {
 		return nil, err
 	}
-	rows, err := tx.Query(`SELECT ref FROM program_renders ORDER BY rowid DESC`)
+	rows, err := tx.Query(`SELECT ref FROM program_renders
+		WHERE ? = '' OR EXISTS (SELECT 1 FROM json_each(receipt, '$.manifest.chapters')
+			WHERE json_extract(value, '$.scene') = ?) ORDER BY rowid DESC`, scene, scene)
 	if err != nil {
 		return nil, err
 	}

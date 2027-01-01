@@ -162,7 +162,7 @@ func (p *Project) loadDeliveryHandoff(tx *catalogTx, state *Production) error {
 	if invalid != nil {
 		ref := deliveryRef(state.Project, latest.Ref)
 		state.DeliveryDiagnostic = sceneProblem(ErrMixArtifactStore, ref, invalid.Error())
-		refs, err := tx.programRenderRefs()
+		refs, err := tx.programRenderRefs("")
 		if err != nil {
 			return err
 		}

@@ -342,10 +342,17 @@ func (cache *orderRequestCache) workingRequests(id string) ([]CompiledRequest, e
 }
 
 func (r *ChangeRun) Order(id string, base bool) (Order, error) {
+	order, err := r.readOrder(id, base)
+	if err == nil {
+		r.reads[id] = fingerprint(order)
+	}
+	return order, err
+}
+
+func (r *ChangeRun) readOrder(id string, base bool) (Order, error) {
 	if !base {
 		for _, order := range r.orders {
 			if order.ID == id {
-				r.reads[id] = fingerprint(order)
 				return order, nil
 			}
 		}
@@ -357,22 +364,30 @@ func (r *ChangeRun) Order(id string, base bool) (Order, error) {
 	if err := order.inspect(r.base.tx, r.startedAt.UnixMilli()); err != nil {
 		return Order{}, err
 	}
-	r.reads[id] = fingerprint(order)
 	return order, nil
 }
 
 func (r *ChangeRun) Orders(base bool, visit func(Order) error) error {
-	if err := r.observe(orderCollection); err != nil {
-		return err
+	return r.visitOrders(base, true, visit)
+}
+
+func (r *ChangeRun) visitOrders(base, observe bool, visit func(Order) error) error {
+	if observe {
+		if err := r.observe(orderCollection); err != nil {
+			return err
+		}
 	}
 	ids, err := r.base.tx.orderIDs()
 	if err != nil {
 		return err
 	}
 	for _, id := range ids {
-		order, err := r.Order(id, base)
+		order, err := r.readOrder(id, base)
 		if err != nil {
 			return err
+		}
+		if observe {
+			r.reads[order.ID] = fingerprint(order)
 		}
 		if err := visit(order); err != nil {
 			return err
@@ -380,7 +395,9 @@ func (r *ChangeRun) Orders(base bool, visit func(Order) error) error {
 	}
 	if !base {
 		for _, order := range r.orders {
-			r.reads[order.ID] = fingerprint(order)
+			if observe {
+				r.reads[order.ID] = fingerprint(order)
+			}
 			if err := visit(order); err != nil {
 				return err
 			}
