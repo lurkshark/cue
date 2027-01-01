@@ -38,6 +38,36 @@ Before decoding, the package MUST tell the caller how many frames it needs. If t
 ### MIX-009
 Writing a value MUST produce a stereo PCM16 WAV at 48 kHz with the same samples for the same recipe on every run. A mono 16 kHz form for listening uses the stronger channel, and says so, where the mix would cancel.
 
+### MIX-010
+Every operation MUST return a new value and decode nothing. Using one value in two alternatives leaves both independent.
+
+### MIX-011
+Joins without a crossfade MUST keep every frame of both sides. A crossfade uses the overlap once, with equal power unless asked otherwise, and shortens the result by the overlap.
+
+### MIX-012
+An insertion MUST add the length of the material minus twice its crossfade, and leave every frame outside the two joins as it was. `Remove` and `Replace` close exactly the given range.
+
+### MIX-013
+A range outside the value, an overlap or fade longer than its material, or a number that isn't finite MUST fail with the argument and the allowed range, before anything is decoded.
+
+### MIX-014
+A result MUST map each of its frames to the source frames it came from, including repeated material, both sides of a crossfade, and silence that has no source.
+
+### MIX-015
+Filters and stereo width MUST affect only the returned value, on both channels. Cutoffs run from 20 Hz to 20 kHz. Width runs from 0 to 2 and keeps the middle. Pan runs from -1 to 1, lowers the opposite channel and can move in a straight line to an end position.
+
+### MIX-016
+Up to twelve reflections MUST sound at their exact delays of 1 to 500 ms, each with its own level, pan and low-pass, without delaying the direct sound. The result includes the last tail.
+
+### MIX-017
+An envelope MUST change the level only inside its interval, with straight ramps in amplitude at each end. Muting reaches exact zero. Overlapping intervals and ramps longer than the interval fail.
+
+### MIX-018
+A value MUST report each hard cut that falls in sound that isn't quiet, with its position and a quieter boundary nearby if there is one. It measures only the audio around the cut.
+
+### MIX-019
+Reading a late range of a treated value MUST equal the same range of the whole, and decode only the range and the earlier audio that can still be heard in it. For each treatment that is never more than two seconds.
+
 ## Decisions
 
 - read-audio: An MP3 can't be entered at any point without earlier frames. The package keeps an index of frame positions so that a late range doesn't decode the start of the file. The caller can store the index and pass it back.
@@ -61,3 +91,27 @@ Writing a value MUST produce a stereo PCM16 WAV at 48 kHz with the same samples 
 - read-audio: A saved MP3 index is reusable for the same source bytes. A stale or invalid index may be ignored and rebuilt.
 
 - read-audio: When cancellation requires choosing one stereo channel and both have the same peak, listening uses the left channel.
+
+- shape-audio: Fades are linear in amplitude, and gain on previewed audio saturates at the PCM16 limits.
+
+- shape-audio: Material inserted at either end of a recording has one crossfade, because it has only one neighbor.
+
+- shape-audio: A one-frame overlap uses the midpoint of the equal-power curve. For an abrupt cut, suggest a quieter point within 10 ms across both channels if there is one, but leave the cut where it was requested.
+
+- shape-audio: A join has either a gap or a crossfade. A crossfade can't reuse frames that the preceding join already overlapped.
+
+- shape-audio: Omitted filters bypass processing. A band with two cutoffs must have the lower one as its high-pass. Pan uses linear stereo balance with unity gain on the favored channel.
+
+- shape-audio: Cutoffs use first-order filters on the 48 kHz working clock. Reflections are delayed copies of the filtered source extent, so the output ends after the source's final frame plus the longest configured delay.
+
+- shape-audio: Room treatment rounds and saturates the summed result once for PCM16 and reports clipping. A one-frame signal uses the starting pan.
+
+- shape-audio: Scene volume fades are linear and reach both endpoints within their fade frames. The fade-in and fade-out together must fit inside the interval.
+
+- shape-audio: A nonempty gap records a hard join at each boundary with adjacent material. Joins and warnings use the returned value's frame coordinates. A warning has no suggested frame when all nearby boundaries are equally loud or louder.
+
+- shape-audio: Crossfades also support an explicit linear curve. Both sides of a crossfade are retained as origins across the entire overlap, including its endpoints. Explicit silence returns an empty origin list.
+
+- shape-audio: Gain and reflection levels use decibels, and envelopes use a nonnegative linear target with zero for mute. A reflection uses the source's equal-weight stereo average before its own filter, level and pan.
+
+- shape-audio: Removing the entire range produces a zero-frame value. A repeat count gives the number of copies, with any specified overlap applied between copies.

@@ -1,6 +1,9 @@
 package playback
 
-import "errors"
+import (
+	"fmt"
+	"math"
+)
 
 type CrossfadeCurve uint8
 
@@ -42,69 +45,50 @@ type ClippedSample struct {
 	Sample  float64 // Unclamped sample on the PCM16 scale.
 }
 
-var errShapePending = errors.New("audio shaping is pending")
-
-func Silence(frames int64) (Value, error) { return Value{}, errShapePending }
-
-func Concat(parts []JoinPart) (Value, error) { return Value{}, errShapePending }
-
-// Gain applies a decibel change to both channels.
-func (v Value) Gain(db float64) (Value, error) { return Value{}, errShapePending }
-
-// Fade applies amplitude-linear fades of the supplied lengths in frames.
-func (v Value) Fade(inFrames, outFrames int64) (Value, error) { return Value{}, errShapePending }
-
-// Repeat plays count copies, with an optional equal-power overlap in frames.
-func (v Value) Repeat(count, overlap int64) (Value, error) { return Value{}, errShapePending }
-
-// Insert places material at a frame boundary, overlapping each existing neighbor.
-func (v Value) Insert(at int64, material Value, overlap int64) (Value, error) {
-	return Value{}, errShapePending
+func invalidValue(name string) error {
+	return fmt.Errorf("%w: %s must be an audio value", ErrInvalidRange, name)
 }
 
-// Remove deletes the half-open range and closes the resulting gap.
-func (v Value) Remove(start, end int64) (Value, error) { return Value{}, errShapePending }
-
-// Replace substitutes material for the half-open range without overlaps.
-func (v Value) Replace(start, end int64, material Value) (Value, error) {
-	return Value{}, errShapePending
+func checkInteger(name string, value, low, high int64) error {
+	if value < low || value > high {
+		return fmt.Errorf("%w: %s = %d, allowed range %d to %d", ErrInvalidRange, name, value, low, high)
+	}
+	return nil
 }
 
-// Lowpass applies a first-order low-pass filter to both channels.
-func (v Value) Lowpass(hz float64) (Value, error) { return Value{}, errShapePending }
-
-// Highpass applies a first-order high-pass filter to both channels.
-func (v Value) Highpass(hz float64) (Value, error) { return Value{}, errShapePending }
-
-// Filter applies a high-pass followed by a low-pass. Nil bypasses that stage.
-func (v Value) Filter(highpassHz, lowpassHz *float64) (Value, error) {
-	return Value{}, errShapePending
+func checkNumber(name string, value, low, high float64) error {
+	if math.IsNaN(value) || math.IsInf(value, 0) || value < low || value > high {
+		return fmt.Errorf("%w: %s = %g, allowed range %g to %g (finite)", ErrInvalidRange, name, value, low, high)
+	}
+	return nil
 }
 
-// Width scales the stereo side signal while preserving the middle.
-func (v Value) Width(width float64) (Value, error) { return Value{}, errShapePending }
-
-// Pan balances both channels starting at start and moving linearly to end if supplied.
-func (v Value) Pan(start float64, end *float64) (Value, error) { return Value{}, errShapePending }
-
-// Reflections adds the supplied delayed returns and retains the final tail.
-func (v Value) Reflections(reflections []Reflection) (Value, error) {
-	return Value{}, errShapePending
+func checkFades(name string, in, out, frames int64) error {
+	if err := checkInteger(name+" in", in, 0, frames); err != nil {
+		return err
+	}
+	if err := checkInteger(name+" out", out, 0, frames); err != nil {
+		return err
+	}
+	if out > frames-in {
+		return fmt.Errorf("%w: %s in and out must total at most %d frames, allowed %s out range 0 to %d", ErrInvalidRange, name, frames, name, frames-in)
+	}
+	return nil
 }
 
-// Envelope applies level changes within the supplied intervals.
-func (v Value) Envelope(intervals []EnvelopeInterval) (Value, error) {
-	return Value{}, errShapePending
-}
+type silentShape struct{}
 
-// Joins returns the transitions in the value's frame coordinates.
-func (v Value) Joins() []Join { return nil }
+func (silentShape) scan(*readSession, frameRange) error        { return nil }
+func (silentShape) open(*readSession, frameRange) sampleReader { return silentShape{} }
+func (silentShape) origins(out []Origin, _ int64) []Origin     { return out }
+func (silentShape) joins(out []Join, _ frameRange) []Join      { return out }
+func (silentShape) next() (stereoSample, error)                { return stereoSample{}, nil }
 
-// CutWarnings measures the audio near hard cuts using the caller's decode budget.
-func (v Value) CutWarnings(options ReadOptions) ([]CutWarning, error) { return nil, errShapePending }
-
-// ReadWithClipping fills dst as Read does and calls onClip once per clipped channel
-// sample if supplied. Reported positions are on the value's working clock.
-func (v Value) ReadWithClipping(start int64, dst []Frame, options ReadOptions, onClip func(ClippedSample)) error {
-	return errShapePending
+func Silence(frames int64) (Value, error) {
+	if err := checkInteger("frames", frames, 0, math.MaxInt64); err != nil {
+		return Value{}, err
+	}
+	recipe := recipeFor("silence")
+	recipe.integer(frames)
+	return recipe.value(silentShape{}, frames), nil
 }

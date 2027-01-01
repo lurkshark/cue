@@ -1,6 +1,6 @@
 ---
 module: mix
-phase: impl
+phase: applied
 run: 20270101T004655-983af40de8b73d959bdfc1f8
 ---
 
@@ -83,10 +83,15 @@ The retained facade delegates to `packages/mix/internal/playback`. Shape stubs a
 Targeted fail-first verification ran `CGO_ENABLED=0 go test ./packages/mix/evals -count=1 -run '^Test_MIX_01[0-9]_'` with provider keys unset. The evals compiled and each of MIX-010 through MIX-019 reported behavioral failures on the pre-implementation checkout.
 
 `fireweed verify shape-audio` passed with CGO disabled and provider keys unset after moving clipping reports to `ReadWithClipping`. Fireweed reported advisory case-count warnings for MIX-010 and MIX-013.
+The implementation streams immutable values through a shared read path. It verifies contributing sources and reserves native decode frames before publishing samples. Filters warm up on fixed half-second boundaries, and reflections share overlapping dry input ranges.
+
+`CGO_ENABLED=0 go test ./packages/mix/... -count=1` passed with provider keys unset. A synthetic 44.1 kHz source also matched a whole read across split ranges after filtering, looping, crossfading and reflections. A two-frame clip at the end of a maximum-length repeat remained readable.
+
 ## Provenance
 
 - evals 2027-01-01T00:54:55.580306886Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=122 failing=72 passing=50
 - audit 2027-01-01T00:55:22.738602758Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T01:04:07.527460819Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=145 failing=0 passing=145
 
 ## Audit
 
