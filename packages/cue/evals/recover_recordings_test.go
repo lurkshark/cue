@@ -157,13 +157,19 @@ func requireLocalSync(t *testing.T, root string, generations ...string) commandR
 
 func recoverySyncRead(req *http.Request) *http.Response {
 	billing, enabled := os.LookupEnv(recoverySyncBillingEnv)
-	if !enabled || req.Method != http.MethodGet || req.URL.Scheme != "https" || req.URL.Host != "openrouter.ai" {
+	if !enabled || req.Method != http.MethodGet || req.Body != nil || req.URL.Scheme != "https" || req.URL.Host != "openrouter.ai" {
 		return nil
 	}
 	switch req.URL.Path {
 	case "/api/v1/models":
-		return speechResponse(http.StatusOK, "application/json", []byte(`{"data":[]}`))
+		if req.URL.String() == openRouterPriceURL && req.Header.Get("Authorization") == "" {
+			response, _ := syncPriceCatalog().response()
+			return response
+		}
 	case "/api/v1/generation":
+		if req.Header.Get("Authorization") != "Bearer "+scriptEnvironment("")("OPENROUTER_API_KEY") || len(req.URL.Query()) != 1 {
+			return nil
+		}
 		id := req.URL.Query().Get("id")
 		for _, allowed := range strings.Split(billing, ",") {
 			if id != "" && id == allowed {
