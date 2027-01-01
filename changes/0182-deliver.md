@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20270101T081317-b901751a6d0c9a903edc7894
 ---
 
 ## Motivation
@@ -14,25 +16,25 @@ A delivery is a finished render that the producer can accept. Publishing it, acc
 
 ## Added
 
-### new:was-cue-016
+### CUE-560
 `cue export` MUST write a new file and return its path, format, digest and the project's revision. The brief comes out in the form that `project.brief.replace` accepts, a script in the form of `scene.set_script`, and a voice or a transcript as JSON. An existing path or one inside `.cue` fails, and no partial file is left.
 
-### new:was-cue-140
+### CUE-561
 `project.publish` MUST accept only a stored, intact render of the current revision, and record its settings and digest. It fails while an issue in an active scene is open or a scene lacks a current approval, and lists them. Publishing the same render again stages nothing.
 
-### new:was-cue-142
+### CUE-562
 A producer's decision about a delivery MUST be tied to that exact audio. It approves no scene, take or voice, and theirs don't approve it. A later program is a new delivery without a decision.
 
-### new:was-cue-211
+### CUE-563
 `project.delivery_report(delivery)` MUST list each scene with its take and digest, open issues, ranges not heard and approvals. It is the same after a restart and changes nothing.
 
-### new:was-cue-212
+### CUE-564
 The report MUST tell apart a damaged file, a missing scene, an old selection and a stale approval, and name each target. Intact audio is never described as approved.
 
-### new:was-cue-297
+### CUE-565
 Exporting a take MUST write its exact original bytes, for any take the project has. If the stored file is missing or altered, it fails with `STALE_AUDIO_SOURCE` and writes nothing.
 
-### new:stale-export
+### CUE-566
 Exported text of the brief or a script MUST name the revision it came from. Passing it back fails with `STALE_EXPORT` if that object has changed since. Text without a revision is accepted. The revision line is never part of the stored text.
 
 ## Modified
@@ -48,3 +50,11 @@ Exported text of the brief or a script MUST name the revision it came from. Pass
 ## Notes
 
 The producer can hear and judge a render before it is published, with `cue listen render:ID` or an exported file. Passages that nobody has heard are listed in the impact and don't block publishing.
+
+The offline eval run `go test ./packages/cue/evals -run '^Test_CUE_(018|383|518|532|56[0-6])_' -count=1 -v` built successfully with `CGO_ENABLED=0` and provider keys unset. CUE-560, CUE-565 and CUE-566 failed because `cue export` is unavailable. CUE-561 through CUE-564 failed because `project.publish` is unavailable, which also prevents creating the delivery needed by the report and decision evals. The reachable CUE-018, CUE-383, CUE-518 and CUE-532 cases passed. The existing CUE-518 delivery decision and CUE-532 chapter export cases skipped until this change supplies their routes.
+
+Fixture checks confirmed that the two peak ceilings yield the same master digest, the approval prerequisites can be satisfied, and hearing the first 90 ms of a 400 ms chapter leaves [90, 400) unheard. The current export and publication behavior can be added in the implementation-writable command, project and script host files under `packages/cue/internal/`.
+## Provenance
+
+- evals 2027-01-01T08:24:30.430197686Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=807 failing=20 passing=781
+
