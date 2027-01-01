@@ -1,6 +1,7 @@
 ---
+audit_rounds: 1
 module: cue
-phase: audit
+phase: evals
 run: 20270101T014003-ab1d6db9d62784122f7fd644
 set:
     depends_on:
@@ -109,4 +110,8 @@ The missing command, script methods, and persistence can be implemented in the w
 ## Provenance
 
 - evals 2027-01-01T01:51:12.010705596Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=359 failing=21 passing=325
+- audit 2027-01-01T01:51:42.659556139Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+- CUE-453: "Adding a take or a sound MUST read its audio once to check it, without counting that toward the script's audio or time limits." — Only the take import runs under a reduced time limit. The sound evals check the frame budget and validation count but never assert that `project.add_sound` excludes validation time from the script’s time limit.
