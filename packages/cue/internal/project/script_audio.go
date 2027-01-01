@@ -43,6 +43,8 @@ type ScriptAudio struct {
 	Segments       []PlaybackSegment
 
 	PlacementPositions map[string]ReviewSpan
+	sceneMix           *scriptMixRecord
+	issueID            string
 }
 
 // Stored names are fully determined by the digest, never by a caller path.
@@ -265,4 +267,15 @@ func takeFacts(f mix.Facts) media.ProbeResult {
 		result.EndTrimFrames = &f.Trim.EncoderPaddingFrames
 	}
 	return result
+}
+
+func (a ScriptAudio) VerificationSource() (string, string) {
+	if a.sceneMix != nil {
+		digest := a.sceneMix.source().Digest
+		return "mix-result:" + digest, digest
+	}
+	if a.Playback.Stage == RawReviewStage || a.Playback.Stage == EditReviewStage {
+		return a.Playback.Ref, a.Playback.Digest
+	}
+	return "uncommitted audio", ""
 }

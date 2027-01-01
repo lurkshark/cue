@@ -290,6 +290,7 @@ func (r *ChangeRun) ReadProgram(ref string, maxBytes int64) (text, digest string
 
 func (r *ChangeRun) captureEdits() savedEdits {
 	edits := r.work.savedEdits()
+	edits.IssueChanges = slices.Clone(r.work.edits.issueChanges)
 	edits.Sources = slices.Clone(r.sources)
 	current := make(map[string]bool, len(r.sources))
 	for _, source := range r.sources {
@@ -307,7 +308,7 @@ func (r *ChangeRun) captureEdits() savedEdits {
 }
 
 func (e savedEdits) empty() bool {
-	return len(e.Decisions) == 0 && e.contentUnchanged()
+	return len(e.Decisions)+len(e.IssueChanges) == 0 && e.contentUnchanged()
 }
 
 func (e savedEdits) contentUnchanged() bool {
@@ -322,7 +323,7 @@ func (e savedEdits) intakeChanged() bool {
 }
 
 func (e savedEdits) equal(other savedEdits) bool {
-	return slices.EqualFunc(e.Decisions, other.Decisions, func(a, b DecisionPreview) bool {
+	return slices.EqualFunc(e.IssueChanges, other.IssueChanges, func(a, b issueChange) bool { return a.ID == b.ID && a.Version == b.Version }) && slices.EqualFunc(e.Decisions, other.Decisions, func(a, b DecisionPreview) bool {
 		return a.Target == b.Target && a.Version == b.Version && a.Verdict == b.Verdict && a.Reason == b.Reason
 	}) && maps.EqualFunc(e.Mixes, other.Mixes, func(a, b scriptMixRecord) bool {
 		return a.sameSettings(b)

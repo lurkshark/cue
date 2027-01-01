@@ -34,6 +34,13 @@ func (p *Project) AttestDecision(target, verdict, reason, reviewed string, now t
 	if err != nil {
 		return Identity{}, DecisionEvent{}, err
 	}
+	if strings.HasPrefix(target, IssuePrefix) {
+		event, err := p.attestScriptIssue(tx, identity, target, verdict, reason, reviewed, now)
+		if err != nil {
+			return Identity{}, DecisionEvent{}, err
+		}
+		return identity, event, tx.Commit()
+	}
 	status := ApprovalStatus{Target: target}
 	switch {
 	case target == policyTarget:
@@ -139,6 +146,16 @@ func (c *catalogTx) checkReviewedDecision(initial, reviewed, target string) erro
 			query += ` UNION ALL SELECT 1 FROM (` + native + `) v
 				JOIN content_revisions r USING (revision) WHERE r.position > ?`
 			args = append(args, id, position)
+		}
+	}
+	if strings.HasPrefix(target, IssuePrefix) {
+		exists, err := c.hasTable("script_issue_revisions")
+		if err != nil {
+			return err
+		}
+		if exists {
+			query += " UNION ALL SELECT 1 FROM script_issue_revisions i LEFT JOIN content_revisions r USING (revision) WHERE i.target = ? AND COALESCE(r.position, 0) >= ?"
+			args = append(args, target, position)
 		}
 	}
 	var changed bool

@@ -166,6 +166,37 @@ func next(root string) (any, *diagnostic) {
 	if err != nil {
 		return nil, catalogDiagnostic(err)
 	}
+	if issue, found, err := view.NextIssue(); err != nil {
+		return nil, catalogDiagnostic(err)
+	} else if found {
+		task := "Review issue " + issue.ID + " and choose a remedy."
+		expression := "project.issue(" + quote(issue.ID) + ")"
+		nextArgs := []string{"eval", expression}
+		switch {
+		case issue.UnavailableEvidence != "":
+			task = "Restore the exact audio for issue " + issue.ID + " or file a new report."
+		case issue.State == "verify":
+			task = "Check the committed audio for issue " + issue.ID + " over the indicated range."
+			audio := expression + ".audio"
+			if issue.Result != nil {
+				audio = "project.scene(" + quote(strings.TrimPrefix(issue.Scene, project.ScenePrefix)) + ").mix.render()"
+				audio += ".clip(" + strconv.FormatInt(issue.CheckRange.StartMS, 10) + ", " + strconv.FormatInt(issue.CheckRange.EndMS, 10) + ")"
+			}
+			nextArgs = []string{"run", "-e", "listen(" + audio + ")"}
+		case issue.State == "chosen":
+			task = "Carry out the chosen remedy for issue " + issue.ID + " and check the committed result."
+		}
+		if root != "" {
+			nextArgs = append([]string{"--project", root}, nextArgs...)
+		}
+		return struct {
+			projectResult
+			Stage  string                `json:"stage"`
+			Task   string                `json:"task"`
+			Policy string                `json:"policy"`
+			Issue  project.IssueGuidance `json:"issue"`
+		}{projectResult{view.Identity, nextArgs}, "issues", task, policy.Policy, issue}, nil
+	}
 	nextArgs := []string{"help", "brief.update"}
 	switch question.Field {
 	case "story":

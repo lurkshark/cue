@@ -1,6 +1,7 @@
 package command
 
 import (
+	"strings"
 	"time"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
@@ -41,6 +42,8 @@ func attestDecision(root string, args []string, now time.Time) (any, *diagnostic
 	next := []string{"eval", "project.decisions"}
 	if args[0] == "policy" {
 		next = []string{"next"}
+	} else if strings.HasPrefix(args[0], project.IssuePrefix) {
+		next = []string{"eval", "project.issue(" + quote(strings.TrimPrefix(args[0], project.IssuePrefix)) + ")"}
 	} else if args[1] == "choose" {
 		next = []string{"apply", args[0], "--reason", "TEXT"}
 	}

@@ -180,7 +180,13 @@ func (r *ChangeRun) ApprovalStatuses(base bool) ([]ApprovalStatus, error) {
 			return nil, err
 		}
 	}
-	return view.statusesFor(targets)
+	statuses, err := view.statusesFor(targets)
+	for i := range statuses {
+		if statuses[i].State == ApprovalPending {
+			statuses[i].Version = ""
+		}
+	}
+	return statuses, err
 }
 
 func (r *ChangeRun) decisionView(base bool) (*approvalView, error) {

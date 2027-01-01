@@ -17,6 +17,7 @@ func (h *host) sceneMembers() map[string]script.Operation {
 	h.bindSceneGaps(members)
 	h.bindSceneMix(members)
 	members["listening"] = h.sceneListening()
+	h.bindSceneIssues(members)
 	for _, field := range []struct {
 		name, description, example string
 		read                       func(project.InspectionScene) string

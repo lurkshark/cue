@@ -174,6 +174,10 @@ func (r *ChangeRun) reuseMixListening(current scriptMixRecord, base bool, option
 }
 
 func (record scriptMixRecord) signals() ([]editSignalSpan, error) {
+	return record.mapSignals(false)
+}
+
+func (record scriptMixRecord) mapSignals(plainSilence bool) ([]editSignalSpan, error) {
 	if len(record.Dry) == 0 {
 		return nil, nil
 	}
@@ -189,7 +193,7 @@ func (record scriptMixRecord) signals() ([]editSignalSpan, error) {
 		base = slices.DeleteFunc(base, func(span editSignalSpan) bool { return span.Key == "silence" })
 	}
 	for i, span := range base {
-		if span.Key == "silence" {
+		if !plainSilence && span.Key == "silence" {
 			var before, after string
 			if i > 0 {
 				left := base[i-1]
@@ -261,15 +265,22 @@ func (record scriptMixRecord) signals() ([]editSignalSpan, error) {
 	var previous editSignalSpan
 	for _, span := range mixed {
 		if cursor < span.StartFrame {
-			result = append(result, mixGap(cursor, span.StartFrame, previous, span))
+			result = append(result, issueMixGap(cursor, span.StartFrame, previous, span, plainSilence))
 		}
 		result = append(result, span)
 		previous, cursor = span, span.EndFrame
 	}
 	if cursor < record.Frames {
-		result = append(result, mixGap(cursor, record.Frames, previous, editSignalSpan{}))
+		result = append(result, issueMixGap(cursor, record.Frames, previous, editSignalSpan{}, plainSilence))
 	}
 	return result, nil
+}
+
+func issueMixGap(start, end int64, before, after editSignalSpan, plain bool) editSignalSpan {
+	if plain {
+		return editSignalSpan{ReviewSpan: ReviewSpan{start, end}, Key: "silence"}
+	}
+	return mixGap(start, end, before, after)
 }
 
 func mixGap(start, end int64, before, after editSignalSpan) editSignalSpan {

@@ -18,26 +18,34 @@ func (h *host) listenOperation() script.Operation {
 func (h *host) listen(call *script.Call) (any, error) {
 	audio := call.Arguments["audio"].(*script.Object).Data.(audioValue).ScriptAudio
 	label, _ := call.Arguments["label"].(string)
+	return nil, h.listenAudio(call, audio, label, "")
+}
+
+func (h *host) listenAudio(call *script.Call, audio project.ScriptAudio, label, candidate string) error {
 	frames := audio.Value.Frames()
 	if frames > h.limits.AudioFrames-h.returnedAudio {
-		return nil, audioFrameLimit(audio)
+		return audioFrameLimit(audio)
 	}
 	bytes := 4*frames + int64(len(label)) + 256
 	if _, err := call.ReserveMemory(bytes); err != nil {
-		return nil, err
+		return err
 	}
 	if err := h.reserveCaptured(bytes); err != nil {
-		return nil, err
+		return err
 	}
 	defer h.pauseAudioClock(call)()
 	entry, prepared, err := project.PrepareScriptPlayback(h.playbackStore, audio, label, h.audioReadOptions(call, audio))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	h.returnedAudio += frames
-	h.audioEntries = append(h.audioEntries, entry)
+	if candidate == "" {
+		h.audioEntries = append(h.audioEntries, entry)
+	} else {
+		prepared.BindCandidate(candidate)
+	}
 	h.preparedAudio = append(h.preparedAudio, prepared)
-	return nil, nil
+	return nil
 }
 
 func (h *host) reviewType() script.ObjectType {

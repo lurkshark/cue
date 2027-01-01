@@ -330,3 +330,19 @@ func (c *catalogTx) checkLaterRemedies(targets map[string]struct{}, after int64)
 	}
 	return nil
 }
+
+func (scope editorialScope) applyIssueCoverage(edits savedEdits, covered map[string]bool) {
+	for scene, covered := range covered {
+		if !covered || edits.Strategy != "" || edits.Membership[scene].Action != "" {
+			continue
+		}
+		if _, changed := edits.Scenes[scene]; changed {
+			continue
+		}
+		ref := ScenePrefix + scene
+		scope.choices[ref] = slices.DeleteFunc(scope.choices[ref], func(choice string) bool { return choice == ref })
+		if len(scope.choices[ref]) == 0 {
+			delete(scope.choices, ref)
+		}
+	}
+}

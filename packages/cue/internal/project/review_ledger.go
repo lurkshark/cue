@@ -54,7 +54,7 @@ const (
 type ApprovalStatus struct {
 	Target   string   `json:"target"`
 	Token    string   `json:"-"`
-	Version  string   `json:"version"`
+	Version  string   `json:"version,omitempty"`
 	State    string   `json:"state"`
 	Blockers []string `json:"blockers"`
 

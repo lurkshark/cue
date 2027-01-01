@@ -37,6 +37,7 @@ type ChangeRun struct {
 	storage       *Project
 	audioReads    map[string]audioAsset
 	audioStages   map[string]string
+	soundChanges  []soundChange
 }
 
 func NewChangeRun(base *Inspection, storage *Project, now time.Time) *ChangeRun {
@@ -276,6 +277,9 @@ func (r *ChangeRun) captureWithMixes() (savedEdits, error) {
 			}
 		}
 	}
+	if err == nil {
+		err = r.captureSoundChanges(&edits)
+	}
 	return edits, err
 }
 
@@ -305,6 +309,11 @@ func (r *ChangeRun) capture(label string, edits savedEdits) (savedCandidate, err
 	if err != nil {
 		return savedCandidate{}, err
 	}
+	plan, err := r.base.tx.checkSoundIssues(edits)
+	if err != nil {
+		return savedCandidate{}, err
+	}
+	scope.applyIssueCoverage(edits, plan.covered)
 	id := "change_" + rand.Text()
 	_, missing, err := r.base.tx.editorialChoices(scope, policy.Policy, id)
 	if err != nil {
@@ -366,6 +375,24 @@ func (r *ChangeRun) Prepare() (PreparedChanges, error) {
 // collections. Project revision and observation ledgers are not dependencies.
 func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error) {
 	switch ref {
+	case "issues":
+		if c == nil || !c.hasIssues {
+			return "", nil
+		}
+		rows, err := c.Query("SELECT id FROM review_issues ORDER BY position")
+		if err != nil {
+			return "", err
+		}
+		defer rows.Close()
+		var ids []string
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return "", err
+			}
+			ids = append(ids, id)
+		}
+		return fingerprint(ids), rows.Err()
 	case "takes", "sounds":
 		return c.audioVersion(ref)
 	case "title":
@@ -393,6 +420,9 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 		position, err := c.changeCollectionVersion(ownRun)
 		return strconv.FormatInt(position, 10), err
 	default:
+		if id, ok := strings.CutPrefix(ref, IssuePrefix); ok {
+			return c.issueVersion(id)
+		}
 		if target, ok := strings.CutPrefix(ref, decisionReadPrefix); ok {
 			return c.decisionReadVersion(target)
 		}
