@@ -32,6 +32,7 @@ type Input struct {
 	Recipe        string
 	Getenv        func(string) string
 	RateAvailable func(provider, model string) bool
+	CaptureAudio  func(id string, wav []byte)
 }
 
 type InputError struct {

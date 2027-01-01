@@ -31,6 +31,7 @@ type host struct {
 	audioStats    bool
 	versions      project.ProgramVersions
 	playbackStore project.PlaybackStore
+	captureAudio  func(string, []byte)
 	audioEntries  []project.PlaybackEntry
 	preparedAudio []project.PreparedPlayback
 	rateAvailable func(provider, model string) bool
@@ -127,6 +128,7 @@ func Run(ctx context.Context, p *project.Project, input Input, now func() time.T
 	err := readInspection(p, func(view *project.Inspection) error {
 		h := newHost(view, p, startedAt, limits)
 		h.playbackStore = playback
+		h.captureAudio = input.CaptureAudio
 		h.rateAvailable = input.RateAvailable
 		active = h.changeRun
 		h.audioStats = input.AudioStats

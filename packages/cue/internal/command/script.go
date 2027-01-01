@@ -16,7 +16,7 @@ import (
 	"github.com/lurkshark/cue/packages/script"
 )
 
-func executeScript(root string, args []string, in io.Reader, getenv func(string) string, now func() time.Time, rateAvailable func(string, string) bool) (any, *diagnostic) {
+func executeScript(ctx context.Context, root string, args []string, in io.Reader, getenv func(string) string, now func() time.Time, rateAvailable func(string, string) bool, captureAudio func(string, []byte)) (any, *diagnostic) {
 	expression := args[0] == "eval"
 	operands, issue := parseScriptOperands(args[1:], expression)
 	if issue != nil {
@@ -44,6 +44,7 @@ func executeScript(root string, args []string, in io.Reader, getenv func(string)
 	}
 	defer closeFiles()
 	input := scripthost.Input{Source: operands.Source, Files: files, Arguments: operands.argument, Getenv: getenv, AudioStats: getenv("CUE_AUDIO_STATS") == "1", RateAvailable: rateAvailable}
+	input.CaptureAudio = captureAudio
 	var err error
 	switch {
 	case operands.inline:
@@ -74,7 +75,7 @@ func executeScript(root string, args []string, in io.Reader, getenv func(string)
 	if expression {
 		run = scripthost.Eval
 	}
-	result, err := run(context.Background(), p, input, now, limits)
+	result, err := run(ctx, p, input, now, limits)
 	if err != nil {
 		return nil, scriptDiagnostic(err)
 	}

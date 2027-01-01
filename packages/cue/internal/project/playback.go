@@ -473,7 +473,7 @@ func indexedMP3Playback(input playbackReader, h playbackHandle, digest string, r
 	return wav, method, nil
 }
 
-func (p *Project) Listen(ctx context.Context, store PlaybackStore, ref string, options PlaybackOptions) (PlaybackPage, error) {
+func (p *Project) Listen(ctx context.Context, store PlaybackStore, ref string, options PlaybackOptions, captureAudio func(string, []byte)) (PlaybackPage, error) {
 	var id Identity
 	var h playbackHandle
 	var snapshot []byte
@@ -520,6 +520,9 @@ func (p *Project) Listen(ctx context.Context, store PlaybackStore, ref string, o
 	page := PlaybackPage{Identity: id, Audio: h.PlaybackEntry, Page: h.Page, Pages: h.Pages, CueIDs: h.CueIDs}
 	if isID && h.Page < h.Pages && !h.PageSnapshot && (save || h.Snapshot != "") {
 		page.MoreArgs = playbackPageArgs(ref, h.Page+1, options)
+	}
+	if captureAudio != nil {
+		captureAudio(h.ID, wav)
 	}
 	return page, nil
 }

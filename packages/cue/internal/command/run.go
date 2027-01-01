@@ -1,6 +1,7 @@
 package command
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,12 +23,29 @@ type diagnostic struct {
 	Changed   []string `json:"changed,omitempty"`
 }
 
+const projectFlagUsage = "Use --project PATH before a command."
+
 func Run(args []string, in io.Reader, out, errOut io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper) int {
 	return RunWithRates(args, in, out, errOut, getenv, now, transport, nil)
 }
 
 func RunWithRates(args []string, in io.Reader, out, errOut io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper, rateAvailable func(string, string) bool) int {
+	return runCommand(args, in, out, errOut, getenv, now, transport, rateAvailable, defaultMCPAudioLimit)
+}
+
+func RunWithMCPAudioLimit(args []string, in io.Reader, out, errOut io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper, audioByteLimit int64) int {
+	return runCommand(args, in, out, errOut, getenv, now, transport, nil, audioByteLimit)
+}
+
+func runCommand(args []string, in io.Reader, out, errOut io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper, rateAvailable func(string, string) bool, audioByteLimit int64) int {
+	if len(args) == 1 && args[0] == "mcp" {
+		return serveMCP(in, out, errOut, getenv, now, rateAvailable, audioByteLimit)
+	}
 	result, problem := dispatch(args, in, errOut, getenv, now, transport, rateAvailable)
+	return writeCommandResult(out, result, problem)
+}
+
+func writeCommandResult(out io.Writer, result any, problem *diagnostic) int {
 	status := 0
 	if problem != nil {
 		switch report := result.(type) {
@@ -66,7 +84,7 @@ func dispatch(args []string, in io.Reader, errOut io.Writer, getenv func(string)
 	var root string
 	if len(args) > 0 && args[0] == "--project" {
 		if len(args) < 3 || args[1] == "" {
-			return nil, usage("Use --project PATH before a command.")
+			return nil, usage(projectFlagUsage)
 		}
 		root, args = args[1], args[2:]
 	}
@@ -104,7 +122,7 @@ func dispatch(args []string, in io.Reader, errOut io.Writer, getenv func(string)
 		}
 		return next(root, ref, now)
 	case "eval", "run":
-		return executeScript(root, args, in, getenv, now, rateAvailable)
+		return executeScript(context.Background(), root, args, in, getenv, now, rateAvailable, nil)
 	case "budget":
 		return budgetCommand(root, args[1:])
 	case "grant":
@@ -118,7 +136,9 @@ func dispatch(args []string, in io.Reader, errOut io.Writer, getenv func(string)
 	case "export":
 		return exportCommand(root, args[1:])
 	case "listen":
-		return listeningCommand(root, args[1:], getenv, now())
+		return listeningCommand(context.Background(), root, args[1:], getenv, now(), nil)
+	case "mcp":
+		return nil, usage("Use cue mcp.")
 	case "attest":
 		return attestCommand(root, args[1:], getenv, now())
 	case "check", "render":
