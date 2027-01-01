@@ -47,15 +47,15 @@ CREATE TABLE IF NOT EXISTS spend_attempts (
 ) STRICT;`
 
 type SpendBudget struct {
-	ExternalMicros     int64 `json:"external_micros"`
-	HasExternalCharges bool  `json:"-"`
-	LimitMicros        int64 `json:"limit_micros"`
-	ConfirmedMicros    int64 `json:"confirmed_micros"`
-	HeldMicros         int64 `json:"held_micros"`
-	UnreservedUnknowns int64 `json:"unreserved_unknowns"`
-	AvailableMicros    int64 `json:"available_micros"`
-	Pending            int64 `json:"pending"`
-	OverrunMicros      int64 `json:"overrun_micros"`
+	ExternalMicros     int64            `json:"external_micros"`
+	ExternalCharges    []ExternalCharge `json:"external_charges"`
+	LimitMicros        int64            `json:"limit_micros"`
+	ConfirmedMicros    int64            `json:"confirmed_micros"`
+	HeldMicros         int64            `json:"held_micros"`
+	UnreservedUnknowns int64            `json:"unreserved_unknowns"`
+	AvailableMicros    int64            `json:"available_micros"`
+	Pending            int64            `json:"pending"`
+	OverrunMicros      int64            `json:"overrun_micros"`
 }
 
 func (p *Project) Budget() (Identity, SpendBudget, error) {
@@ -105,7 +105,7 @@ func (p *Project) SetBudget(limit int64) (Identity, SpendBudget, error) {
 }
 
 func (tx *catalogTx) spendBudget() (SpendBudget, error) {
-	var budget SpendBudget
+	budget := SpendBudget{ExternalCharges: []ExternalCharge{}}
 	if tx == nil || !tx.hasSpendLedger {
 		return budget, nil
 	}
@@ -126,17 +126,25 @@ func (tx *catalogTx) spendBudget() (SpendBudget, error) {
 	if err != nil {
 		return SpendBudget{}, err
 	}
-	err = tx.QueryRow(`SELECT COALESCE(SUM(charge_micros), 0), COUNT(*) > 0`+unmatchedExternalCharges, tx.projectID).
-		Scan(&budget.ExternalMicros, &budget.HasExternalCharges)
+	budget.ExternalCharges, err = tx.externalCharges()
 	if err != nil {
 		return SpendBudget{}, err
 	}
-	if !addProductionAmount(&budget.ConfirmedMicros, budget.ExternalMicros) {
-		return SpendBudget{}, ErrChargeRange
+	for _, charge := range budget.ExternalCharges {
+		if !addProductionAmount(&budget.ConfirmedMicros, charge.ChargeMicros) {
+			return SpendBudget{}, ErrChargeRange
+		}
+		budget.ExternalMicros += charge.ChargeMicros
 	}
 	// Floor after each deduction so the sum of charges and holds cannot overflow.
 	budget.AvailableMicros = max(0, max(0, budget.LimitMicros-budget.ConfirmedMicros)-budget.HeldMicros)
 	return budget, nil
+}
+
+// Budget reads spending from the script's catalog snapshot. Spending changes
+// do not participate in an editorial change's dependency checks.
+func (r *ChangeRun) Budget() (SpendBudget, error) {
+	return r.base.tx.spendBudget()
 }
 
 type SpendAttempt struct {

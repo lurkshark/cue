@@ -9,15 +9,23 @@ import (
 )
 
 type DeliveryReport struct {
-	Ref      string                `json:"ref"`
-	Render   string                `json:"render"`
-	Revision string                `json:"revision"`
-	Digest   string                `json:"digest"`
-	Settings MasterProfile         `json:"settings"`
-	Media    string                `json:"media"`
-	Approval ApprovalStatus        `json:"approval"`
-	Scenes   []DeliveryReportScene `json:"scenes"`
-	Findings []AuditFinding        `json:"findings"`
+	Ref              string                  `json:"ref"`
+	Render           string                  `json:"render"`
+	Revision         string                  `json:"revision"`
+	Digest           string                  `json:"digest"`
+	Settings         MasterProfile           `json:"settings"`
+	Media            string                  `json:"media"`
+	Approval         ApprovalStatus          `json:"approval"`
+	Scenes           []DeliveryReportScene   `json:"scenes"`
+	Findings         []AuditFinding          `json:"findings"`
+	ConfirmedCharges []DeliveryRecordingCost `json:"confirmed_charges"`
+	OpenHolds        []DeliveryRecordingCost `json:"open_holds"`
+}
+
+type DeliveryRecordingCost struct {
+	Take         string `json:"take"`
+	ChargeMicros *int64 `json:"charge_micros,omitempty"`
+	HoldMicros   *int64 `json:"hold_micros,omitempty"`
 }
 
 type DeliveryReportScene struct {
@@ -111,7 +119,40 @@ func (r *ChangeRun) DeliveryReport(delivery Delivery, base bool) (DeliveryReport
 		}
 		report.Scenes = append(report.Scenes, entry)
 	}
-	return report, nil
+	err = r.base.tx.reportDeliveryCosts(&report, delivery.Selections)
+	return report, err
+}
+
+func (tx *catalogTx) reportDeliveryCosts(report *DeliveryReport, selections map[string][]takeSelection) error {
+	report.ConfirmedCharges = []DeliveryRecordingCost{}
+	report.OpenHolds = []DeliveryRecordingCost{}
+	takes := map[string]bool{}
+	for _, scene := range report.Scenes {
+		for _, take := range scene.Takes {
+			takes[take.Ref] = true
+		}
+		for _, selection := range selections[scene.Scene] {
+			takes[selection.Take] = true
+		}
+	}
+	if len(takes) == 0 {
+		return nil
+	}
+	attempts, err := tx.spendAttempts()
+	if err != nil {
+		return err
+	}
+	for _, attempt := range attempts {
+		if !takes[attempt.Take] {
+			continue
+		}
+		if attempt.ChargeMicros != nil {
+			report.ConfirmedCharges = append(report.ConfirmedCharges, DeliveryRecordingCost{Take: attempt.Take, ChargeMicros: attempt.ChargeMicros})
+		} else if attempt.HoldMicros != nil {
+			report.OpenHolds = append(report.OpenHolds, DeliveryRecordingCost{Take: attempt.Take, HoldMicros: attempt.HoldMicros})
+		}
+	}
+	return nil
 }
 
 func (r *ChangeRun) reportDeliveryTakes(report *DeliveryReport, entry *DeliveryReportScene, chapter ProgramChapter, saved savedProgramRender, index int, verified map[string]error) error {

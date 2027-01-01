@@ -159,10 +159,11 @@ func sendOrderPart(p *project.Project, client *providers.Client, submission proj
 	}
 	attempt := send.SpendAttempt
 	attempt.FailureCode, attempt.FailureReason = failure.Code, failure.Reason
+	attempt.GenerationID = generationID(failure.GenerationID)
 	if failure.HTTPStatus != 0 {
 		attempt.HTTPStatus = &failure.HTTPStatus
 	}
-	err := p.FailSubmission(send.Ref, failure.Code, failure.Reason, attempt.HTTPStatus, generationID(failure.GenerationID), failure.Rejected)
+	err := p.FailSubmission(send.Ref, failure.Code, failure.Reason, attempt.HTTPStatus, attempt.GenerationID, failure.Rejected)
 	state := "uncertain"
 	if failure.Rejected {
 		state = "failed"

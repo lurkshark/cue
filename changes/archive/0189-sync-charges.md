@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20270101T120920-615b5903e025f47b1b916541
 ---
 
@@ -81,10 +81,14 @@ If a part later turns out to have an ID that was reported as an outside charge, 
 - CUE-018, CUE-383, CUE-401, and CUE-611 through CUE-614 passed on the baseline. A temporary Go overlay bypassed only the availability check to verify earlier gated fixtures. CUE-393 reached the missing `project.budget()` operation, and CUE-584, CUE-589, CUE-596, CUE-599 and CUE-606 reached the missing `cue attest charge` command. Their original guards and assertions remain. The fal queue case still waits for `fal-orders`.
 - The recover-recordings process transport now serves valid offline price catalogs and leaves its known billing lookups open so recovery still checks the original hold. The fal queue fixture also serves the offline price routes for the later phase.
 - The existing command, project and script host disposable packages can implement the missing behavior through the current public interface.
+- Sync recovers local responses before billing. The provider client validates identifiers, amounts and catalog data, and the ledger applies confirmed amounts in write transactions. A completed no-cost lookup remains evidence for the same generation when a later request cannot reach the provider.
+- Delivery costs use the render's pinned takes and the selections stored in the published delivery receipt. This covers the selected effect in CUE-627, which was absent from the rendered chapter's take list.
+- With CGO disabled and provider keys unset, the final targeted eval run passed 51 tests covering CUE-615 through CUE-627, CUE-611 through CUE-614, the activated earlier spending and apply gates, CUE-018, CUE-383, CUE-401, and CUE-563/564. The fal queue eval retained its `fal-orders` prerequisite. Two temporary offline overlay cases also passed for a pricing body blocked until the five-second deadline and a settled interrupted reservation purchased again with a new grant.
 ## Provenance
 
 - evals 2027-01-01T12:24:11.212818757Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=990 failing=26 passing=957
 - audit 2027-01-01T12:24:43.268556619Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T12:40:46.487471172Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=990 failing=0 passing=989
 
 ## Audit
 

@@ -94,7 +94,7 @@ func (p *Project) PrepareOrderPart(order Order, part OrderPart, now func() time.
 		}
 		return result, tx.Commit()
 	}
-	if err := view.checkOrderRequestBlocker(part, state, now().UnixMilli()); err != nil {
+	if err := view.checkOrderRequestBlocker(part, state); err != nil {
 		if state.pending.Ref != "" {
 			result.Part.State = "pending"
 		}
@@ -148,7 +148,7 @@ func (p *Project) PrepareOrderPart(order Order, part OrderPart, now func() time.
 	return result, nil
 }
 
-func (v *Inspection) checkOrderRequestBlocker(part OrderPart, state requestAvailability, now int64) error {
+func (v *Inspection) checkOrderRequestBlocker(part OrderPart, state requestAvailability) error {
 	tx := v.tx
 	if !tx.hasSpendSubmissions {
 		return nil
@@ -165,12 +165,6 @@ func (v *Inspection) checkOrderRequestBlocker(part OrderPart, state requestAvail
 		err := tx.QueryRow(`SELECT id FROM recording_order_parts WHERE attempt_ref = ?`, attempt.Ref).Scan(&partID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
-		}
-		if attempt.Status == "reserved" && attempt.ChargeMicros != nil && partID != "" {
-			attempt.Status, err = tx.orderReservationState(partID, now)
-			if err != nil {
-				return err
-			}
 		}
 		blocks, err := v.blocksNewSubmission(attempt)
 		if err != nil {
@@ -357,10 +351,9 @@ func (part *OrderPart) SetOrderAttempt(attempt SpendAttempt, state string) {
 	part.HoldMicros, part.ChargeMicros = attempt.HoldMicros, attempt.ChargeMicros
 	part.Attempt, part.FailureCode, part.FailureReason, part.HTTPStatus = attempt.Ref, attempt.FailureCode, attempt.FailureReason, attempt.HTTPStatus
 	part.attemptRef = attempt.Ref
-	part.GenerationID = nil
+	part.GenerationID = attempt.GenerationID
 	switch state {
 	case "recorded":
-		part.GenerationID = attempt.GenerationID
 		part.Guidance = "Listen to the retained recording."
 	case "pending", "queued":
 		part.Guidance = "Run submit again to check this part."
