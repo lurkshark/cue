@@ -7,10 +7,10 @@ import (
 )
 
 type sceneDeliveryInputs struct {
-	key    string
-	frames int64
-	record scriptMixRecord
-	assets []audioAsset
+	key, sceneRevision string
+	frames             int64
+	record             scriptMixRecord
+	assets             []audioAsset
 }
 
 func (v *DeliverySnapshot) sceneDeliveryInputs(id string) (sceneDeliveryInputs, error) {
@@ -19,6 +19,7 @@ func (v *DeliverySnapshot) sceneDeliveryInputs(id string) (sceneDeliveryInputs, 
 	if err != nil {
 		return inputs, err
 	}
+	inputs.sceneRevision = scene.Revision
 	record, err := programRun(v.Inspection).soundRecord(id, true)
 	if err != nil {
 		return inputs, err

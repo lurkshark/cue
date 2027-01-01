@@ -35,10 +35,10 @@ type ScriptRender struct {
 	program                       bool
 }
 
-func (p *Project) recordSceneRender(result *RenderedScene, scene string, record scriptMixRecord) error {
+func (p *Project) recordSceneRender(result *RenderedScene, scene, sceneRevision string, record scriptMixRecord) error {
 	receipt := savedSceneRender{
 		RenderedScene: *result, Scene: scene, Inputs: fingerprint(record), Mix: record,
-		Chapter: ProgramChapter{Scene: ScenePrefix + scene, SceneRevision: result.Revision, EndFrame: result.Frames, Peak: result.Peak, Takes: deliveryTakes(record)},
+		Chapter: ProgramChapter{Scene: ScenePrefix + scene, SceneRevision: sceneRevision, EndFrame: result.Frames, Peak: result.Peak, Takes: deliveryTakes(record)},
 	}
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
@@ -87,7 +87,29 @@ func (tx *catalogTx) sceneRender(ref string) (savedSceneRender, error) {
 	if err == nil {
 		err = json.Unmarshal([]byte(receipt), &result)
 	}
+	if err == nil && result.Chapter.SceneRevision == result.Revision {
+		// Older receipts used the project revision for both fields. Resolve
+		// the scene document that was active at the render's snapshot.
+		err = tx.sceneRenderRevision(&result)
+	}
 	return result, err
+}
+
+func (tx *catalogTx) sceneRenderRevision(saved *savedSceneRender) error {
+	query := `SELECT d.revision FROM scene_documents AS d
+		JOIN content_revisions AS authored ON authored.revision = d.revision
+		WHERE d.scene_id = ? AND authored.position <= (SELECT position FROM content_revisions WHERE revision = ?)
+		ORDER BY authored.position DESC LIMIT 1`
+	if tx.hasRecordingSwitches {
+		query = `SELECT scene_revision FROM scene_document_activations
+			WHERE scene_id = ? AND position <= (SELECT position FROM content_revisions WHERE revision = ?)
+			ORDER BY position DESC LIMIT 1`
+	}
+	err := tx.QueryRow(query, saved.Scene, saved.Revision).Scan(&saved.Chapter.SceneRevision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	return err
 }
 
 func (tx *catalogTx) sceneRenderRefs(scene string) ([]string, error) {
@@ -175,11 +197,13 @@ func (r *ChangeRun) Renders(base bool) ([]ScriptRender, error) {
 		}
 		current, currentErr := r.soundRecord(saved.Scene, base)
 		scene, sceneErr := r.Scene(saved.Scene, base, true)
+		_, staged := r.work.edits.scenes[saved.Scene]
 		out = append(out, ScriptRender{
 			Ref: ref, Digest: saved.Digest, Target: ScenePrefix + saved.Scene, Revision: saved.Revision,
-			Frames: saved.Frames, Stale: currentErr != nil || sceneErr != nil || saved.Stale != nil && *saved.Stale || scene.Retired || scene.Draft || fingerprint(current) != saved.Inputs,
+			Frames: saved.Frames, Stale: currentErr != nil || sceneErr != nil || saved.Stale != nil && *saved.Stale ||
+				scene.Retired || scene.Draft || scene.Revision != saved.Chapter.SceneRevision || !base && staged || fingerprint(current) != saved.Inputs,
 			Scenes: []ProgramChapter{saved.Chapter}, Stems: saved.Stems,
-			arrangement: &ScriptProgram{Frames: saved.Frames, Scenes: []ScriptProgramScene{{ID: saved.Scene, EndFrame: saved.Frames, Mix: saved.Mix}}},
+			arrangement: &ScriptProgram{Frames: saved.Frames, Scenes: []ScriptProgramScene{{ID: saved.Scene, Revision: saved.Chapter.SceneRevision, EndFrame: saved.Frames, Mix: saved.Mix}}},
 		})
 	}
 	return out, nil

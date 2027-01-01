@@ -80,7 +80,7 @@ func sceneStatusRenderVersion(programs, renders []string, positions map[string]i
 }
 
 func (r *ChangeRun) readWorkDelivery(out *WorkStatus, base bool) error {
-	if r.base.tx == nil || out.scope.kind == "order" || out.scope.kind != "" && len(out.scenes) == 0 {
+	if r.base.tx == nil || out.scope.kind == "order" || out.scope.kind != "" && out.scope.kind != "scene" && len(out.scenes) == 0 {
 		return nil
 	}
 	tx := r.base.tx
@@ -269,12 +269,12 @@ func (s WorkStatus) outputChanges(item workOutput, scopeScene, revision string) 
 		}
 		old, found := byID[scene.Ref]
 		delete(byID, scene.Ref)
-		if !found || item.program != nil && old.Revision != "" && old.Revision != scene.Revision ||
+		if !found || old.Revision != "" && old.Revision != scene.Revision || item.scene != "" && scene.documentStaged ||
 			len(old.Mix.Dry) != 0 && !old.Mix.sameSettings(scene.mix) {
 			changed = append(changed, scene.Ref)
 		}
 	}
-	if scopeScene == "" {
+	if scopeScene == "" || item.scene != "" {
 		changed = append(changed, slices.Sorted(maps.Keys(byID))...)
 	}
 	current := len(changed) == 0 && (item.program == nil || scopeScene != "" || item.revision == revision)

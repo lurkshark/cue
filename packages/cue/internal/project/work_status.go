@@ -78,13 +78,14 @@ type WorkApprovals struct {
 
 type workScene struct {
 	InspectionScene
-	blockers   []string
-	jobs       []string
-	missing    []WorkItem
-	selected   []Take
-	mix        scriptMixRecord
-	flags      []WorkItem
-	recovering bool
+	documentStaged bool
+	blockers       []string
+	jobs           []string
+	missing        []WorkItem
+	selected       []Take
+	mix            scriptMixRecord
+	flags          []WorkItem
+	recovering     bool
 }
 
 type workScope struct {
@@ -358,8 +359,9 @@ func (r *ChangeRun) readWorkIntake(out *WorkStatus, base bool) error {
 }
 
 func (r *ChangeRun) describeWorkScene(scene InspectionScene, strategy Strategy, base bool) (workScene, error) {
-	item := workScene{InspectionScene: scene}
 	id := programSceneID(scene.Ref)
+	_, staged := r.work.edits.scenes[id]
+	item := workScene{InspectionScene: scene, documentStaged: !base && staged}
 	var err error
 	item.blockers, err = r.SceneBlockers(scene.Scene, base)
 	if err != nil {

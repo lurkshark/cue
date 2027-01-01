@@ -1300,3 +1300,5 @@ A failed command MUST return a tool error with the same JSON that the command pr
 - guide-draft-casting: When the cast is empty, preview the new voice and the draft's first spoken line together. Ask separately for the voice's delivery direction and the line's acting direction.
 
 - recover-selected-takes: An unavailable selection appears in `production.missing_recordings` as `unavailable_selected_take` with the scene, job, and selected take reference. Guidance offers the first intact alternative in import order as an example and accepts the director's choice of take ID.
+
+- track-scene-render-revisions: A scene render has a distinct retained reference for each scene document revision, even when those renders share the same WAV digest. Retained receipts that stored the project revision derive their scene document revision from the original project snapshot.

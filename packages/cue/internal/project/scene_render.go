@@ -62,7 +62,7 @@ func (v *DeliverySnapshot) RenderScene(ctx context.Context, id string, keepStems
 		if saved, ok := v.cachedSceneRender(ctx, cache, key, id, keepStems, inputs); ok {
 			work.deliveryRange(ScenePrefix+id, ReviewSpan{EndFrame: saved.Frames}, true)
 			saved.Cache = &work
-			err := p.recordSceneRender(&saved, id, inputs.record)
+			err := p.recordSceneRender(&saved, id, inputs.sceneRevision, inputs.record)
 			progress.report(ScenePrefix+id, 0.98, true)
 			return saved, err
 		}
@@ -102,7 +102,7 @@ func (v *DeliverySnapshot) cachedSceneRender(ctx context.Context, cache *deliver
 			return RenderedScene{}, false
 		}
 		if name == media.MasterStem {
-			part.Ref = sceneRenderRef(id, inputs.record, part.Digest)
+			part.Ref = sceneRenderRef(id, inputs.sceneRevision, inputs.record, part.Digest)
 			result.RenderedAudio = part
 		}
 		if keepStems {
@@ -119,6 +119,7 @@ func (v *DeliverySnapshot) renderScene(ctx context.Context, id string, keepStems
 	var stems map[string]mix.Value
 	var finishedMix bool
 	var sourceRecord scriptMixRecord
+	var sceneRevision string
 	options := mix.ReadOptions{BeforeDecode: func(n int64) error {
 		work.DrySourceDecodedFrames += n
 		return ctx.Err()
@@ -132,6 +133,7 @@ func (v *DeliverySnapshot) renderScene(ctx context.Context, id string, keepStems
 		if scene.Retired || scene.Draft {
 			return sceneProblem(ErrTakeMissing, scene.Ref, "a usable recording is missing for this active, ready scene")
 		}
+		sceneRevision = scene.Revision
 		sourceRecord, err = programRun(view).soundRecord(id, true)
 		if err != nil {
 			return err
@@ -268,16 +270,16 @@ func (v *DeliverySnapshot) renderScene(ctx context.Context, id string, keepStems
 			return RenderedScene{}, err
 		}
 	}
-	result.Ref = sceneRenderRef(id, sourceRecord, result.Digest)
+	result.Ref = sceneRenderRef(id, sceneRevision, sourceRecord, result.Digest)
 	if keepStems {
 		result.Stems[media.MasterStem] = result.RenderedAudio
 	}
-	err = p.recordSceneRender(&result, id, sourceRecord)
+	err = p.recordSceneRender(&result, id, sceneRevision, sourceRecord)
 	return result, err
 }
 
-func sceneRenderRef(id string, inputs scriptMixRecord, digest string) string {
-	return RenderPrefix + fingerprint("scene-render", id, inputs, digest)
+func sceneRenderRef(id, sceneRevision string, inputs scriptMixRecord, digest string) string {
+	return RenderPrefix + fingerprint("scene-render", id, sceneRevision, inputs, digest)
 }
 
 func (p *Project) stageSceneValue(ctx context.Context, id, stage string, value mix.Value, finishedMix bool, options mix.ReadOptions) (RenderedAudio, error) {
