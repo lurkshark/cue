@@ -36,9 +36,15 @@ func resultOf(value any) (any, error) {
 }
 
 func projectFields(value, fields any, reserve func(int64) (func(), error), check func() error) (any, error) {
-	value, err := resultOf(value)
-	if err != nil || fields == nil {
-		return value, err
+	if fields == nil {
+		return resultOf(value)
+	}
+	if object, ok := value.(*script.Object); ok && object.Type != "request" {
+		var err error
+		value, err = resultOf(value)
+		if err != nil {
+			return nil, err
+		}
 	}
 	columns, ok := fields.([]any)
 	if !ok {
@@ -61,6 +67,14 @@ func projectFields(value, fields any, reserve func(int64) (func(), error), check
 		if err := check(); err != nil {
 			return nil, err
 		}
+		var selector interface {
+			selectResultField(string) (any, bool, error)
+		}
+		if object, ok := item.(*script.Object); ok {
+			selector, _ = object.Data.(interface {
+				selectResultField(string) (any, bool, error)
+			})
+		}
 		item, err := resultOf(item)
 		if err != nil {
 			return nil, err
@@ -71,7 +85,17 @@ func projectFields(value, fields any, reserve func(int64) (func(), error), check
 		}
 		row := make([]any, len(columns))
 		for j, column := range columns {
-			row[j] = summary[column.(string)]
+			name := column.(string)
+			row[j] = summary[name]
+			if selector != nil {
+				selected, found, err := selector.selectResultField(name)
+				if err != nil {
+					return nil, err
+				}
+				if found {
+					row[j] = selected
+				}
+			}
 		}
 		rows[i] = row
 	}

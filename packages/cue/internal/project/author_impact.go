@@ -33,7 +33,7 @@ func (e savedEdits) authoringRefs() []string {
 	return slices.Sorted(maps.Keys(refs))
 }
 
-func (r *ChangeRun) authoringImpact() (ImpactSummary, error) {
+func (r *ChangeRun) authoringImpact(track bool) (ImpactSummary, error) {
 	summary := EmptyImpact()
 	fields, affected := make(map[string]bool), make(map[string]bool)
 	w := r.work
@@ -254,7 +254,8 @@ func (r *ChangeRun) authoringImpact() (ImpactSummary, error) {
 	summary.ChangedFields = append(summary.ChangedFields, slices.Sorted(maps.Keys(fields))...)
 	// Scene references are stable even when their playback position changes.
 	summary.AffectedScenes = append(summary.AffectedScenes, slices.Sorted(maps.Keys(affected))...)
-	return summary, nil
+	err = r.recordingImpact(&summary, track)
+	return summary, err
 }
 
 func addSceneFields(fields map[string]bool, original, scene Scene) {

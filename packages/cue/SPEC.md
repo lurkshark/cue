@@ -611,6 +611,33 @@ A generation reference MUST be 2 to 30 seconds of sound that isn't silent, taken
 ### CUE-572
 `voice.generation_ref.digest` MUST be the digest of the audio as it is sent to a provider. The original file is kept with its own digest.
 
+### CUE-573
+`production.compile` MUST return the same requests as an order for the same project would send, with the model-facing text and the digests of the references. Audio data is left out unless it is exported. Nothing is sent.
+
+### CUE-574
+The impact of a change MUST list the jobs whose request changes and those that stay reusable, and the approvals that become stale.
+
+### CUE-575
+A job with a reason that stops it, such as a missing reference or too many speaking voices, MUST be `blocked` with that reason and left out of the totals to buy. If its text is complete it still has an estimate. `forecast_micros` MUST add the estimates of all jobs, blocked or not, so that a directed script has a forecast before casting. If a job has none, the forecast is marked as incomplete.
+
+### CUE-576
+The plan MUST list each job once with `record`, `duplicate`, `kept`, `import`, `blocked` or `unpriced`. A request that an earlier scene already records is a `duplicate`. A job whose selected take was imported is `kept`, and a layered music cue without a take is `import`. Neither counts in the totals or makes them incomplete. Drafts are `blocked`, and retired scenes are left out.
+
+### CUE-577
+The totals MUST count only the jobs to `record`, with the estimate and a suggested reserve. The reserve is 50 percent higher for jobs priced by duration and exact otherwise. If a job has no price or a scene is blocked, the total is marked as incomplete.
+
+### CUE-578
+Jobs stopped for one reason MUST share one entry in `blockers`, with the scenes it affects.
+
+### CUE-579
+The plan MUST give the program's estimated length and its current length, which uses the recorded length of each scene that has one. A scene whose length is unknown is counted, so that a partial sum isn't taken for the whole.
+
+### CUE-580
+The recorded length MUST be the length the scene has in the program, with its edit and placed sounds.
+
+### CUE-581
+Changing the strategy MUST keep the script, voices and selected recordings, and list the recording jobs whose request changes in the impact. Changing only guidance affects no job. No provider is contacted.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -916,3 +943,13 @@ A generation reference MUST be 2 to 30 seconds of sound that isn't silent, taken
 - voice-references: A withdrawal adds the original to listening samples if that recording is not already there. Repeated explicit sample entries keep their separate labels and positions.
 
 - voice-references: The consultative policy still governs edits to recorded scenes' voices. A withdrawal can take effect without a producer's editorial choice.
+
+- plan-recordings: An estimate with unpriced jobs has a known subtotal and no total. Priced jobs still count when another job in the scene is blocked.
+
+- plan-recordings: A script forecast excludes casting, tests and retakes, and labels its rates as offline and historical.
+
+- plan-recordings: A scene's length comes from its current take, edit and placements, as in the program, and never from an older saved mix.
+
+- plan-recordings: An estimate checks the number of voices. The length and size of a fal voice clip are checked before submission, and a failure sends no request and takes no hold.
+
+- plan-recordings: An explicit scene selection plans the selected scenes in program order. Export looks up a digest against committed, active scenes and uses the current permissions.

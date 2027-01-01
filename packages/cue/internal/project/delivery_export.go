@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path/filepath"
 	"strings"
 
@@ -36,6 +37,8 @@ func (p *Project) Export(ctx context.Context, ref, path, scene, stem string) (Ex
 	result := ExportResult{Identity: view.Identity, Path: absolute}
 	var body any
 	switch kind, id, _ := strings.Cut(ref, ":"); {
+	case kind == "request":
+		return view.exportRequest(result, ref, id, path)
 	case ref == briefRef:
 		version, err := view.tx.briefVersion()
 		if err != nil {
@@ -151,9 +154,13 @@ func (s exportSource) Read(p []byte) (int, error) {
 }
 
 func (r ExportResult) write(path, format, ref, digest string, write func(io.Writer) error) (ExportResult, error) {
+	return r.writeMode(path, format, ref, digest, 0o644, write)
+}
+
+func (r ExportResult) writeMode(path, format, ref, digest string, mode fs.FileMode, write func(io.Writer) error) (ExportResult, error) {
 	hash := sha256.New()
 	r.Format = format
-	err := WriteAudioExport(path, func(out io.Writer) error {
+	err := writeStagedExport(path, mode, func(out io.Writer) error {
 		if err := write(io.MultiWriter(out, hash)); err != nil {
 			return err
 		}

@@ -298,7 +298,7 @@ func (v *Inspection) forecastPerformance(scene Scene, route strategyRoute, readi
 		}
 		return forecastSeedDuration(performanceJob, duration)
 	case drama:
-		turns, err := v.directDramaPerformance(scene, route.Template, readings, nil, false)
+		turns, err := v.forecastDramaPerformance(scene, route.Template, readings)
 		if err != nil {
 			return scriptForecastJob{}, err
 		}

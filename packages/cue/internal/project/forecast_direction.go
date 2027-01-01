@@ -15,46 +15,12 @@ type DramaTurn struct {
 	Text  string `json:"text"`
 }
 
-func (v *Inspection) compileLayeredScene(scene Scene, strategy Strategy, readings readingMatcher, check func() error) ([]CompiledRequest, error) {
-	performance, err := v.compileDramaPerformance(scene, strategy.Performance, readings, check)
-	var requests []CompiledRequest
-	if err == nil {
-		requests = append(requests, performance)
-	} else if !isCompileBlocker(err) {
-		return nil, err
-	}
-	for _, cue := range scene.Cues {
-		if check != nil {
-			if err := check(); err != nil {
-				return nil, err
-			}
-		}
-		if route := strategy.soundRoute(cue.Kind); route.Adapter == seedSound {
-			requests = append(requests, compileSeedSound(cue, route))
-		}
-	}
-	return requests, err
-}
-
-func (v *Inspection) compileDramaPerformance(scene Scene, route strategyRoute, readings readingMatcher, check func() error) (CompiledRequest, error) {
-	turns, err := v.directDramaPerformance(scene, route.Template, readings, check, true)
-	if err != nil {
-		return CompiledRequest{}, err
-	}
-	return CompiledRequest{Turns: turns}.withIdentity(performanceJob, route), nil
-}
-
-func (v *Inspection) directDramaPerformance(scene Scene, template string, readings readingMatcher, check func() error, requireFishID bool) ([]DramaTurn, error) {
+func (v *Inspection) forecastDramaPerformance(scene Scene, template string, readings readingMatcher) ([]DramaTurn, error) {
 	deliveries := scene.deliveries()
 	voices := make(map[string]Voice)
 	var turns []DramaTurn
 	var foregroundStart int64
 	for _, cue := range scene.Cues {
-		if check != nil {
-			if err := check(); err != nil {
-				return nil, err
-			}
-		}
 		if cue.Kind == "music" {
 			continue
 		}
@@ -65,14 +31,11 @@ func (v *Inspection) directDramaPerformance(scene Scene, template string, readin
 			continue
 		}
 		voice, ok := voices[cue.Voice]
-		if !ok && (cue.Voice != "" || requireFishID) {
+		if !ok && cue.Voice != "" {
 			var err error
 			voice, err = v.Voice(cue.Voice)
 			if err != nil {
 				return nil, sceneProblem(err, cue.Voice, "choose an existing voice card")
-			}
-			if requireFishID && strings.TrimSpace(voice.FishID) == "" {
-				return nil, sceneProblem(ErrFishIDRequired, cue.Voice, "set fish_id on the speaking voice card")
 			}
 			voices[cue.Voice] = voice
 		}

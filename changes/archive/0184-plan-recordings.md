@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: impl
+phase: applied
 run: 20270101T090635-2b1e729b8055f404a439c1d7
 ---
 
@@ -59,6 +59,8 @@ Changing the strategy MUST keep the script, voices and selected recordings, and 
 
 - An estimate checks the number of voices. The length and size of a fal voice clip are checked before submission, and a failure sends no request and takes no hold.
 
+- An explicit scene selection plans the selected scenes in program order. Export looks up a digest against committed, active scenes and uses the current permissions.
+
 ## Notes
 
 Delete the compiler files in `packages/cue/internal/project` that `requests` replaces.
@@ -74,12 +76,17 @@ The targeted CGO-disabled run on the baseline built successfully and recorded fa
 Implementation can add the script operations and their help in `packages/cue/internal/scripthost`, implement request-digest export in `packages/cue/internal/project` behind the existing export command, and use that project package for the working-copy planner, length calculation, and impact diff. These are disposable paths, so the evals need no frozen interface stub.
 
 The audit correction checks exact reusable request membership for the staged line edit and strategy switch. The full two-scene plan now checks a forecast of 2,870 micros, a purchase subtotal and total of 1,410 micros, and a reserve of 1,910 micros. The offline requests compiler confirmed the fixture's dialogue estimates of 460 and 410 micros, the matching bell request digests at 1,000 micros per scene, and the absence of a music request. The targeted CGO-disabled run built and failed at the missing `production` namespace for every ID from CUE-573 through CUE-581. The future order parity case retained its existing prerequisite skip.
+Implementation uses the shared requests compiler for scene inputs and the provider encoder for export. Working-copy plans read the current scene program's frame counts, and working-copy impacts compare request digests and approval inputs. The previous scene prompt compilers were removed. A pending generation replacement or withdrawal prevents the working-copy request from carrying the old clip until the permission decision takes effect.
+
+The focused CGO-disabled Cue evals passed for CUE-573 through CUE-581, CUE-401, CUE-420 and CUE-567 through CUE-572. All matched request compiler evals and PRV-003 also passed. The export passed against the injected transport that rejects any provider call. The future order parity case kept its prerequisite skip. No real provider credentials or requests were used.
+
 ## Provenance
 
 - evals 2027-01-01T09:17:40.251224581Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=838 failing=14 passing=818
 - audit 2027-01-01T09:18:32.012107641Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2027-01-01T09:23:33.12645317Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=838 failing=14 passing=818
 - audit 2027-01-01T09:23:57.98268421Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T09:36:35.344118528Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=840 failing=0 passing=836
 
 ## Audit
 

@@ -4,6 +4,11 @@ import (
 	"database/sql"
 	"errors"
 	"math"
+	"time"
+
+	"github.com/lurkshark/cue/packages/cue/internal/media"
+	"github.com/lurkshark/cue/packages/providers"
+	"github.com/lurkshark/cue/packages/requests"
 	"strings"
 )
 
@@ -32,6 +37,8 @@ type CompiledRequest struct {
 	durationMS int64
 	audition   *AuditionSource
 	guidance   string
+	estimate   *requests.Estimate
+	blockers   []requestBlocker
 }
 
 func (r CompiledRequest) withIdentity(job string, route strategyRoute) CompiledRequest {
@@ -44,18 +51,21 @@ func (r CompiledRequest) digest(route strategyRoute) string {
 	switch route.Adapter {
 	case seedLineTest:
 		return fingerprint(seedLineTest, r.Via, route.Supplier, r.Model, r.Prompt, r.referenceSummaries())
-	case seedScene:
-		digests := make([]string, 0, len(r.References))
+	case seedScene, drama, seedSound:
+		// Match the requests module's wire identity when verifying stored quotes
+		// and receipts. Only attachment slots and digests enter the identity.
+		type attachment struct{ Slot, Digest string }
+		attachments := make([]attachment, 0, len(r.References))
 		for _, ref := range r.References {
-			digests = append(digests, ref.Digest)
+			attachments = append(attachments, attachment{ref.Slot, ref.Digest})
 		}
-		return fingerprint(r.Via, route.Supplier, r.Model, r.Prompt, digests)
-	case drama:
-		return fingerprint(r.Via, route.Supplier, r.Model, r.Turns)
+		var turns []providers.Turn
+		for _, turn := range r.Turns {
+			turns = append(turns, providers.Turn(turn))
+		}
+		return fingerprint(route.Adapter, r.Via, r.Model, route.Supplier, r.Prompt, turns, attachments)
 	case seedAudition:
 		return fingerprint(seedAudition, r.Via, route.Supplier, r.Model, r.Prompt)
-	case seedSound:
-		return fingerprint(route, r.Prompt)
 	default:
 		return ""
 	}
@@ -86,6 +96,7 @@ type CompileOptions struct {
 	Check        func() error
 	DebitFrames  func(int64) error
 	references   map[string]bool
+	observeAudio func(audioAsset)
 }
 
 // CompileScene uses the same snapshot for the script, route, voice cards,
@@ -112,16 +123,144 @@ func (v *Inspection) CompileScene(id string, options CompileOptions) ([]Compiled
 	return v.compileRequests(scene.Scene, strategy, compileReadings(readings), options)
 }
 
+type requestBlocker struct {
+	reason string
+	err    error
+}
+
 func (v *Inspection) compileRequests(scene Scene, strategy Strategy, readings readingMatcher, options CompileOptions) ([]CompiledRequest, error) {
-	route := strategy.Performance
-	switch {
-	case strategy.Layout == integratedLayout && route.Adapter == seedScene:
-		return v.compileSeedScene(scene, route, readings, options)
-	case strategy.Layout == layeredLayout && route.Adapter == drama:
-		return v.compileLayeredScene(scene, strategy, readings, options.Check)
-	default:
-		return nil, sceneProblem(ErrCompileStrategy, strings.TrimPrefix(scene.Ref, ScenePrefix), "select an integrated Seed or layered Drama strategy")
+	all, err := v.sceneRequests(scene, strategy, readings, options, nil)
+	if err != nil {
+		return nil, err
 	}
+	var blocked error
+	ready := make([]CompiledRequest, 0, len(all))
+	for _, request := range all {
+		switch {
+		case len(request.blockers) == 0:
+			ready = append(ready, request)
+		case blocked == nil:
+			blocked = request.blockers[0].err
+		}
+	}
+	return ready, blocked
+}
+
+func (v *Inspection) sceneRequests(scene Scene, strategy Strategy, readings readingMatcher, options CompileOptions, generationEdits map[string]stagedGenerationEdit) ([]CompiledRequest, error) {
+	input := requests.Scene{ID: scene.Ref, Beat: scene.Beat, Notes: scene.Notes, Location: scene.Location, Exterior: scene.Exterior}
+	deliveries := scene.deliveries()
+	references := make(map[string]CompiledReference)
+	type soundInput struct {
+		route      strategyRoute
+		durationMS int64
+	}
+	sounds := make(map[string]soundInput)
+	referenceErrors := make(map[string]error)
+	var voices []requests.Voice
+	for _, id := range scene.speakingVoices() {
+		voice, err := v.Voice(id)
+		if err != nil && !errors.Is(err, ErrVoiceMissing) {
+			return nil, err
+		}
+		inputVoice := requests.Voice{ID: id, Name: voice.Name, Direction: voice.Direction, ProviderVoiceID: voice.FishID}
+		if strategy.Performance.Adapter == seedScene {
+			// Only committed bindings have permission. A staged withdrawal or
+			// replacement removes the previous clip from the working request.
+			if _, staged := generationEdits[id]; !staged {
+				ref, err := v.compileReference(id, seedSlot(len(voices)+1), options)
+				switch {
+				case err == nil:
+					references[id] = ref
+					inputVoice.Generation = &requests.Clip{Digest: ref.Digest, Duration: time.Duration(ref.frames) * time.Second / media.StereoRate}
+				case isCompileBlocker(err):
+					referenceErrors[id] = err
+				default:
+					return nil, err
+				}
+			}
+		}
+		voices = append(voices, inputVoice)
+	}
+	for _, cue := range scene.Cues {
+		if options.Check != nil {
+			if err := options.Check(); err != nil {
+				return nil, err
+			}
+		}
+		if route := strategy.soundRoute(cue.Kind); route.Adapter != "" {
+			sounds[cue.ID] = soundInput{route, cue.DurationMS}
+		}
+		input.Cues = append(input.Cues, requests.Cue{
+			ID: cue.ID, Kind: cue.Kind, Voice: cue.Voice, Text: cue.Text, Delivery: deliveries[cue.ID],
+			Description: cue.Description, DurationMS: cue.DurationMS, StartMS: cue.StartMS,
+		})
+	}
+	var entries []requests.Reading
+	for _, matches := range readings {
+		for _, entry := range matches {
+			entries = append(entries, requests.Reading{Term: entry.Term, Reading: entry.Reading})
+		}
+	}
+	compiled, err := requests.CompileScene(input, voices, requests.CompileReadings(entries), strategy.requestDefinition())
+	if err != nil {
+		return nil, sceneProblem(ErrCompileStrategy, scene.Ref, err.Error())
+	}
+	result := make([]CompiledRequest, 0, len(compiled))
+	for _, item := range compiled {
+		route := strategy.Performance
+		if item.Job != performanceJob {
+			route = sounds[item.Job].route
+		}
+		request := CompiledRequest{
+			RequestSummary: RequestSummary{Job: item.Job, RequestDigest: item.Digest},
+			Via:            item.Provider, Model: item.Model, Prompt: item.Prompt, route: route, estimate: item.Estimate,
+		}
+		if item.Estimate != nil {
+			request.durationMS = item.Estimate.DurationMS
+		}
+		for _, turn := range item.Turns {
+			request.Turns = append(request.Turns, DramaTurn(turn))
+		}
+		for _, ref := range item.References {
+			request.References = append(request.References, references[ref.Voice])
+		}
+		for _, blocker := range item.Blockers {
+			if route.Adapter == seedSound && item.Estimate == nil && strings.Contains(blocker.Message, "price range") {
+				continue
+			}
+			reason := blocker.Message
+			var cause error
+			switch blocker.Code {
+			case requests.MissingGenerationClip:
+				reason = "Generation reference for " + blocker.Subject + ": " + reason
+				cause = referenceErrors[blocker.Subject]
+				if cause == nil {
+					cause = sceneProblem(ErrGenerationReferenceRequired, blocker.Subject, reason)
+				} else if errors.Is(cause, ErrInvalidGenerationReference) {
+					reason = blocker.Subject + ": " + cause.Error()
+				}
+			case requests.MissingProviderVoiceID:
+				cause = sceneProblem(ErrFishIDRequired, blocker.Subject, "set fish_id on the speaking voice card")
+			default:
+				kind := ErrSeedDirection
+				if route.Adapter == drama {
+					kind = ErrDramaDirection
+				}
+				cause = sceneProblem(kind, blocker.Subject, reason)
+			}
+			row := requestBlocker{reason, cause}
+			if blocker.Code == requests.VoiceLimitExceeded {
+				request.blockers = append([]requestBlocker{row}, request.blockers...)
+			} else {
+				request.blockers = append(request.blockers, row)
+			}
+		}
+		if route.Adapter == seedSound && item.Estimate == nil {
+			request.durationMS = sounds[item.Job].durationMS
+		}
+		result = append(result, request)
+	}
+	return result, nil
 }
 
 // A blocked generation request does not prevent inspecting local audio or

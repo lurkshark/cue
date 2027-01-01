@@ -187,7 +187,7 @@ func (r *ChangeRun) Impact(base bool) (ImpactSummary, error) {
 	if base {
 		return r.base.WorkingCopy().Impact()
 	}
-	return r.authoringImpact()
+	return r.authoringImpact(true)
 }
 
 func (r *ChangeRun) observe(ref string) error {
@@ -308,7 +308,7 @@ func (r *ChangeRun) capture(label string, edits savedEdits) (savedCandidate, err
 	if len(edits.Publications) > 0 && !edits.contentUnchanged() {
 		return savedCandidate{}, sceneProblem(ErrPublicationBlocked, edits.Publications[0].Render, "apply content edits and render again before staging publication")
 	}
-	impact, err := r.authoringImpact()
+	impact, err := r.authoringImpact(false)
 	if err != nil {
 		return savedCandidate{}, err
 	}

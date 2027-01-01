@@ -160,9 +160,6 @@ func Run(ctx context.Context, p *project.Project, input Input, now func() time.T
 }
 
 func (h *host) finishRun(ctx context.Context, previews []project.ChangePreview) (json.RawMessage, error) {
-	for i := range previews {
-		previews[i].Impact = impactResult(previews[i].Impact)
-	}
 	check := h.check(ctx)
 	reports := make([]json.RawMessage, len(h.reports))
 	audio := h.audioEntries
@@ -279,7 +276,7 @@ func (h *host) request(ctx context.Context, input Input, expression bool) (scrip
 	}
 	// Native effects and access to project state remain disabled while any
 	// library initializes, including calls through a transitive library.
-	for _, kind := range []string{"project", "brief", "glossary", "change", "recipe", "source", "file"} {
+	for _, kind := range []string{"project", "brief", "glossary", "change", "recipe", "source", "file", "production"} {
 		for name, op := range request.Types[kind].Members {
 			request.Types[kind].Members[name] = afterLibraryInit(kind+"."+name, op)
 		}
@@ -289,6 +286,7 @@ func (h *host) request(ctx context.Context, input Input, expression bool) (scrip
 	}
 	if h.view != nil {
 		request.Values["project"] = h.projectObject(false)
+		request.Values["production"] = &script.Object{Type: "production", Key: "production"}
 	}
 	var inputBytes int64
 	for name, file := range input.Files {

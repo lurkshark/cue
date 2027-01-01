@@ -31,6 +31,7 @@ type ImpactSummary struct {
 	AddedScenes                []string                      `json:"added_scenes,omitempty"`
 	AddedVoices                []string                      `json:"added_voices,omitempty"`
 	AddedSounds                []string                      `json:"added_sounds,omitempty"`
+	ReusableRequests           []ImpactJob                   `json:"reusable_requests,omitempty"`
 	Recordings                 []ImpactRecording             `json:"recordings,omitempty"`
 	MissingBindings            []StrategyBinding             `json:"missing_bindings,omitempty"`
 	StaleDecisions             []string                      `json:"stale_decisions,omitempty"`
