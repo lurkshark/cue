@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20270101T050105-dc6b91fb8a80176bec967a76
 ---
 
@@ -86,4 +86,8 @@ A change lists each decision with its target, its reason, what has been heard of
 ## Provenance
 
 - evals 2027-01-01T05:03:55.579355678Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=622 failing=51 passing=554
+- audit 2027-01-01T05:04:22.550025347Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-509, CUE-510, CUE-511, CUE-512, CUE-513, CUE-514, CUE-515, CUE-516, CUE-517, CUE-518, CUE-519, CUE-520
