@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20270101T112506-b54aff1d7aaa72f11eb0d900
 ---
 
 ## Motivation
@@ -18,37 +20,37 @@ A recording that was paid for should be found again whenever the same request co
 
 ## Added
 
-### new:was-cue-171
+### CUE-600
 A recording MUST match a request only if its receipt and its bytes both check out. Each job is reported as recorded, missing, out of date or damaged. An imported take is playable, and its match is unknown.
 
-### new:was-cue-172
+### CUE-601
 Going back to an earlier text or direction MUST find the recording that was made from it. Changing a listening sample or an edit leaves every match alone. Changing a generation reference lists exactly the scenes in which that voice speaks.
 
-### new:was-cue-179
+### CUE-602
 An audition MUST contain one spoken line with its direction and readings, and no reference, scene sound or other voice. It works for a voice without any scene. An empty line or one over 25 words fails, and fewer than 6 words gives a warning.
 
-### new:was-cue-181
+### CUE-603
 A line test MUST use the voice's permitted reference. With `term`, it takes a phrase around that use, also from a line that is too long.
 
-### new:was-cue-182
+### CUE-604
 `production.plan` MUST list terms that several voices speak, with the recordings that already contain them, and suggest a test only for voices without one. Tests are never part of the total.
 
-### new:was-cue-332
+### CUE-605
 `voice.auditions` MUST list every audition of that voice, oldest first, with the exact text and direction sent, its state and its take. Later changes to the voice or the glossary don't alter the list.
 
-### new:was-cue-333
+### CUE-606
 An audition MUST NOT change a scene, readiness or the program. Its hold and charge count in the budget.
 
-### new:reuse-and-pending
+### CUE-607
 A job with a matching recording MUST be `reuse`, and one with an unsettled request `pending`. Neither adds to an estimate or is sent again, also when it comes from another scene and also when something would block a new request.
 
-### new:reference-audit
+### CUE-608
 `scene.selected_takes` MUST list the selected take of each job. `take.request` is the request a recording was made from, or `None` for an imported take. Its `voice_refs` maps each voice to the digest of the reference that was sent.
 
-### new:damaged-paid-recording
+### CUE-609
 A job whose paid recording is damaged or missing MUST be `blocked` and name the file to put back, and never be `record`. Only an order with `replace_damaged=True` buys it again, once, and `cue submit` lets that order through.
 
-### new:retake-orders
+### CUE-610
 While an issue's `regenerate` choice is open, a part that records that performance again MUST be sent only if the grant was given under that choice, the request differs from the earlier recording's, and no other retake for that choice is open or delivered. Under the delegated and consultative policies the choice MUST be the producer's. A choice that changed after the grant stops only that part.
 
 ## Modified
@@ -66,3 +68,15 @@ While an issue's `regenerate` choice is open, a part that records that performan
 - An audition for a role belongs to the voice. Never store it as a hidden scene, because scenes count toward the forecast, readiness and the program.
 
 ## Notes
+
+- With `CGO_ENABLED=0` and both provider keys unset, `go test ./packages/cue/evals -run '^Test_CUE_60[0-9]_|^Test_CUE_610_' -count=1 -v` built against `3266aba` and failed on the missing behavior for every assigned ID. The baseline recorded, selected and played fixtures through the public commands. Its plan omitted receipt status and pronunciation evidence, compile treated intact, pending and damaged purchases as new work, Starlark lacked the audition, line test and take-request operations, and submit sent performance parts without the matching regeneration choice or despite an existing retake. The existing producer-only choice checks passed under delegated and consultative policy.
+- The charge settlement case uses the existing `requireSubmitSettlement` guard because `sync-charges` supplies the later `cue attest charge` route. CUE-606 also has active coverage for the audition hold and unchanged scene, readiness and program. The changed-choice fixture moves from consultative to delegated policy so the separate rule ending grants on entry to consultative policy does not interfere.
+- The public boundary needs no changes to `packages/cue/api.go`. The implementation can extend `internal/project/production_plan.go`, `request_reuse.go`, `recording_receipt.go`, `orders.go`, `order_grant.go`, `order_submission.go`, `regeneration.go`, `casting.go`, `line_test_quote.go`, `pronunciation_checks.go`, and `role_auditions.go`, with bindings under `internal/scripthost`. These are implementation-writable and need no eval-phase stub.
+- The existing CUE-545 and CUE-567–599 eval subset passed on the same baseline with `go test ./packages/cue/evals -run '^Test_CUE_(545|56[7-9]|57[0-9]|58[0-9]|59[0-9])_' -count=1`. No earlier assertions needed edits. A separate baseline fixture check confirmed that the synthetic MP3 with a new ID3 tag is accepted, retained under a different digest and playable.
+- The previous implementation attempt at `811a070` reported a 13,750-micro estimate for the first CUE-605 order and 12,500 micros for the CUE-606 hold order. The earlier Seed pricing uses 500 milliseconds per spoken word plus one second at 2,500 micros per second. CUE-586 requires refusing reserves below the estimate. Both fixtures now assert `INSUFFICIENT_RESERVE` for the previous 10,000-micro grant, then grant the positive estimate returned by the order.
+- The CUE-609 fixture previously tried to reselect the already selected original and expected a saved change. CUE-592 preserves the existing selection when a new take is delivered. After restoring the original bytes, both damage cases now verify the original remained selected, select the replacement and then run the existing reselect and remaining assertions.
+- The same offline fail-first command was rerun against `3266aba` after the fixture corrections. It built and failed on missing behavior for every ID from CUE-600 through CUE-610. The producer-choice case passed and the guarded settlement case skipped as before.
+## Provenance
+
+- evals 2027-01-01T11:31:42.936818083Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=950 failing=27 passing=915
+
