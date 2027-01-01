@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: evals
+phase: audit
 run: 20270101T014003-ab1d6db9d62784122f7fd644
 set:
     depends_on:
@@ -106,11 +106,14 @@ Targeted baseline evals compiled with `CGO_ENABLED=0` and provider keys unset. E
 
 The audio probes exercise the command boundary with a one-frame decode budget, a sparse hour-long WAV that first has activity in its final frame, and missing or altered copies of retained files. They check actual frame and validation-pass counts. Derived PCM is observed before apply and its stored digest is checked again at apply.
 
+The CUE-453 audit correction exercises `project.add_sound` with a ten-minute stereo WAV under a 100 ms script time limit. The eval requires the script to continue after adding the sound, one full validation pass during `run`, and no decoding during `apply` after deleting the source. The targeted eval compiled on the baseline with `CGO_ENABLED=0` and provider keys unset, then failed because the named input exceeded the baseline `file_bytes` limit.
+
 The missing command, script methods, and persistence can be implemented in the writable `internal/command`, `internal/scripthost`, and `internal/project` zones. The existing public command facade is sufficient for the evals.
 ## Provenance
 
 - evals 2027-01-01T01:51:12.010705596Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=359 failing=21 passing=325
 - audit 2027-01-01T01:51:42.659556139Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- evals 2027-01-01T01:54:35.22113055Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=360 failing=22 passing=325
 
 ## Audit
 

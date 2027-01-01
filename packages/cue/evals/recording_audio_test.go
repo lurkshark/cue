@@ -347,20 +347,26 @@ func Test_CUE_452_AudioDiagnosticsNameInputAndLeaveNoChange(t *testing.T) {
 	}
 }
 
+func sparseValidationWAV(t *testing.T, rate, channels, frames int) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "long.wav")
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_EXCL, 0o600)
+	requireOK(t, err)
+	_, err = file.Write(recordingWAVHeader(rate, channels, frames))
+	requireOK(t, err)
+	// The recording is sparse, with an audible sample only in its last frame.
+	// An existence or short initial-range check would classify it incorrectly.
+	_, err = file.WriteAt([]byte{0x00, 0x40}, int64(44+2*(channels*frames-1)))
+	requireOK(t, err)
+	requireOK(t, file.Close())
+	return path
+}
+
 func Test_CUE_453_HourLongRecordingBypassesScriptAudioAndTimeBudgets(t *testing.T) {
 	root := recordingProject(t, "integrated-scene@2", "")
 	assertLowDecodeLimit(t, root)
 	const rate, seconds = 8000, 60 * 60
-	path := filepath.Join(t.TempDir(), "hour.wav")
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_EXCL, 0o600)
-	requireOK(t, err)
-	_, err = file.Write(recordingWAVHeader(rate, 1, rate*seconds))
-	requireOK(t, err)
-	// The recording is sparse, with an audible sample only in its last frame.
-	// An existence or short initial-range check would classify it incorrectly.
-	_, err = file.WriteAt([]byte{0x00, 0x40}, 44+2*(rate*seconds-1))
-	requireOK(t, err)
-	requireOK(t, file.Close())
+	path := sparseValidationWAV(t, rate, 1, rate*seconds)
 	const limits = `{"audio_frames":1,"time_ms":100}`
 	const code = authoringScene + `.add_take("performance", files["hour"].audio, id="hour")`
 	result := callWithAudioStats(t, root, limits, recordingScriptArguments(code, []string{"hour=" + path})...)
@@ -429,4 +435,29 @@ func Test_CUE_453_SoundChecksBypassAudioBudget(t *testing.T) {
 	}
 	assertEqualJSON(t, evalAt[json.RawMessage](t, root, previewTime,
 		`[project.sound("whole").audio.frames, project.sound("cut").audio.frames]`), []byte(`[153600, 153400]`))
+}
+
+func Test_CUE_453_LongSoundValidationBypassesScriptTimeBudget(t *testing.T) {
+	root := authoringProject(t)
+	const rate = 48000
+	const frames = rate * 10 * 60
+	path := sparseValidationWAV(t, rate, 2, frames)
+	const limits = `{"time_ms":100}`
+	if got := readHostLimits(t, root, limits)["time_ms"]; got != 100 {
+		t.Fatalf("test requires a 100 ms script time budget, got %d ms", got)
+	}
+	const code = `project.add_sound("long", files["source"].audio)
+report("sound staged")`
+	result := callWithAudioStats(t, root, limits, recordingScriptArguments(code, []string{"source=" + path})...)
+	assertAudioWork(t, result, audioWork{DecodedFrames: frames, ValidationPasses: 1})
+	output := decodePreview(t, result)
+	assertScriptReports(t, output, `"sound staged"`)
+	change := onlyChange(t, output)
+	requireOK(t, os.Remove(path))
+	applied := callWithAudioStats(t, root, limits, "apply", change.ID, "--reason", "Commit the validated long sound")
+	receiptOf(t, applied)
+	assertAudioWork(t, applied, audioWork{})
+	if got := evalAt[int64](t, root, previewTime, `project.sound("long").audio.frames`); got != frames {
+		t.Errorf("the retained sound has %d frames, want %d", got, frames)
+	}
 }
