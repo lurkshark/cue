@@ -1,7 +1,9 @@
 ---
-module: cue
 fixes:
-  - CUE-520
+    - CUE-520
+module: cue
+phase: audit
+run: 20270101T215207-9a02bf96608d8c1410860c9b
 ---
 
 ## Motivation
@@ -27,3 +29,13 @@ After a conflicting edit or decision, the suggested command must return `STALE_D
 Reproduced at `395386e` under the consultative policy. Add a voice named Bob without assigning it to a scene. Save `cue next voice:bob`, then apply `project.voice("bob").set_name("Changed role")`. Substitute a reason in the saved `next_args`. It records `approve` for the changed role. Passing the saved response's `revision` explicitly first rejects exactly this command.
 
 For a recorded scene, file an issue and inspect both `cue next issue:signal` and `cue eval 'project.issue("signal")'`. The suggested producer commands for `edit`, `regenerate` and `accept` lack the revision. Exercise a changed issue and a still-current approval through the printed arguments. Include a delivery approval and a project selected by `--project`.
+
+The CUE-520 evals ran against the current implementation with `CGO_ENABLED=0` and provider keys unset. The new voice and issue evals observed missing revisions, successful attestations after conflicting work, and added history entries. The delivery approval omitted its reviewed revision. The saved-change choice eval passed and confirmed it uses the saved preview's base revision after an unrelated commit.
+
+`fireweed verify pin-producer-guidance` passed the evals phase and accepted the fail-first evidence.
+
+The implementation can update approval and issue guidance in `packages/cue/internal/project/work_guidance.go` and `packages/cue/internal/project/script_issues.go`. The script result in `packages/cue/internal/scripthost/issues.go` and the status reader in `packages/cue/internal/project/work_status.go` also use issue guidance. These files are in implementation-writable locations.
+## Provenance
+
+- evals 2027-01-01T22:00:29.581310913Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1124 failing=6 passing=1118
+
