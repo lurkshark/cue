@@ -692,6 +692,39 @@ Before sending each part, `cue submit` MUST check the grant, the expiry of the g
 ### CUE-599
 Just before sending a part, `cue submit` MUST look for the same request in every order of the project. If a verified recording exists, the part is `reused`. If another part with that request is pending, has an unsettled charge or waits for recovery, or its paid recording is damaged, the part isn't sent, takes no hold and names the other one. This check and storing the hold MUST be one transaction.
 
+### CUE-600
+A recording MUST match a request only if its receipt and its bytes both check out. Each job is reported as recorded, missing, out of date or damaged. An imported take is playable, and its match is unknown.
+
+### CUE-601
+Going back to an earlier text or direction MUST find the recording that was made from it. Changing a listening sample or an edit leaves every match alone. Changing a generation reference lists exactly the scenes in which that voice speaks.
+
+### CUE-602
+An audition MUST contain one spoken line with its direction and readings, and no reference, scene sound or other voice. It works for a voice without any scene. An empty line or one over 25 words fails, and fewer than 6 words gives a warning.
+
+### CUE-603
+A line test MUST use the voice's permitted reference. With `term`, it takes a phrase around that use, also from a line that is too long.
+
+### CUE-604
+`production.plan` MUST list terms that several voices speak, with the recordings that already contain them, and suggest a test only for voices without one. Tests are never part of the total.
+
+### CUE-605
+`voice.auditions` MUST list every audition of that voice, oldest first, with the exact text and direction sent, its state and its take. Later changes to the voice or the glossary don't alter the list.
+
+### CUE-606
+An audition MUST NOT change a scene, readiness or the program. Its hold and charge count in the budget.
+
+### CUE-607
+A job with a matching recording MUST be `reuse`, and one with an unsettled request `pending`. Neither adds to an estimate or is sent again, also when it comes from another scene and also when something would block a new request.
+
+### CUE-608
+`scene.selected_takes` MUST list the selected take of each job. `take.request` is the request a recording was made from, or `None` for an imported take. Its `voice_refs` maps each voice to the digest of the reference that was sent.
+
+### CUE-609
+A job whose paid recording is damaged or missing MUST be `blocked` and name the file to put back, and never be `record`. Only an order with `replace_damaged=True` buys it again, once, and `cue submit` lets that order through.
+
+### CUE-610
+While an issue's `regenerate` choice is open, a part that records that performance again MUST be sent only if the grant was given under that choice, the request differs from the earlier recording's, and no other retake for that choice is open or delivered. Under the delegated and consultative policies the choice MUST be the producer's. A choice that changed after the grant stops only that part.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -1043,3 +1076,11 @@ Just before sending a part, `cue submit` MUST look for the same request in every
 - submit-orders: Report a provider's failure reason as the provider's own text and never as advice from Cue.
 
 - submit-orders: After committing a part's hold, `cue submit` writes progress to stderr before entering the provider transport for that part.
+
+- reuse-and-auditions: When several intact recordings match, prefer the selected take and then the earliest one.
+
+- reuse-and-auditions: A pronunciation test has at most 25 spoken words, is always optional and leaves the script's canonical line unchanged.
+
+- reuse-and-auditions: Suggest a pronunciation check for a term only when at least two voices speak it across active scenes.
+
+- reuse-and-auditions: An audition for a role belongs to the voice. Never store it as a hidden scene, because scenes count toward the forecast, readiness and the program.

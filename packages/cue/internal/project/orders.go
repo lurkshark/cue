@@ -66,29 +66,29 @@ type OrderPart struct {
 	request    CompiledRequest
 	permission []string
 	attemptRef string
+	replaces   string
 }
 
 func (part OrderPart) Request() ProductionJob {
 	action := "record"
-	if part.EstimateMicros == nil {
+	switch {
+	case part.State == "reused":
+		action = "reuse"
+	case part.State == "pending" && part.attemptRef == "":
+		action = "pending"
+	case part.EstimateMicros == nil:
 		action = "unpriced"
 	}
 	return ProductionJob{Job: part.Job, Action: action, Digest: part.RequestDigest, EstimateMicros: part.EstimateMicros,
 		ReserveMicros: part.ReserveMicros, Request: part.request, Reason: part.Guidance}
 }
 
-func (r *ChangeRun) PrepareOrder(requests []OrderRequest, label string, rateAvailable func(string, string) bool, opts CompileOptions) (Order, error) {
+func (r *ChangeRun) PrepareOrder(requests []OrderRequest, label string, replaceDamaged bool, rateAvailable func(string, string) bool, opts CompileOptions) (Order, error) {
 	if len(requests) == 0 {
 		return Order{}, ErrOrderRequest
 	}
 	if !utf8.ValidString(label) || strings.ContainsRune(label, 0) {
 		return Order{}, ErrOrderLabel
-	}
-	if err := r.observe(orderSpendDependency); err != nil {
-		return Order{}, err
-	}
-	if r.reads[orderSpendDependency] == "blocked" {
-		return Order{}, ErrUnreservedSpend
 	}
 	strategy, err := r.Strategy(false)
 	if err != nil {
@@ -110,29 +110,67 @@ func (r *ChangeRun) PrepareOrder(requests []OrderRequest, label string, rateAvai
 	working := orderRequestCache{view: r.view(false), opts: opts, generationEdits: r.voiceGeneration}
 	for _, item := range requests {
 		job, request := item.Job, item.Job.Request
-		estimate, reserve, err := orderRequestPrice(job)
-		if err != nil {
-			return Order{}, err
+		if job.Digest == "" || job.Action == "import" {
+			return Order{}, sceneProblem(ErrOrderRequest, job.Job, job.Reason)
 		}
 		if seen[job.Digest] {
 			continue
 		}
 		seen[job.Digest] = true
-		scene, err := r.Scene(item.Scene, false, true)
-		if err != nil && !errors.Is(err, ErrSceneMissing) {
-			return Order{}, err
+		var sceneRef, selected string
+		if item.Scene != "" {
+			sceneRef = ScenePrefix + item.Scene
 		}
-		if err == nil {
+		if request.audition == nil {
+			scene, err := r.Scene(item.Scene, false, true)
+			if err != nil {
+				return Order{}, err
+			}
 			if err := r.observeRequestScene(scene, strategy); err != nil {
+				return Order{}, err
+			}
+			selected, err = r.takeSelection(item.Scene, job.Job, false)
+			if err != nil {
 				return Order{}, err
 			}
 		}
 		part := OrderPart{
-			Scene: ScenePrefix + item.Scene, Job: job.Job, Provider: request.Via, Model: request.Model,
+			Scene: sceneRef, Job: job.Job, Provider: request.Via, Model: request.Model,
 			RequestDigest: job.Digest, References: request.referenceSummaries(), State: "ready",
-			EstimateMicros: &estimate, ReserveMicros: &reserve,
 			request: request, Guidance: request.route.supplierWarning(),
 		}
+		state, err := r.productionAvailability(item.Scene, selected, request, integrity, opts)
+		if err != nil {
+			return Order{}, err
+		}
+		switch {
+		case state.RequestStatus == requestMatched:
+			part.State, part.Take = "reused", state.RequestTake
+			part.Guidance = "Listen to the verified recording."
+		case state.pending.Ref != "":
+			part.State, part.Guidance = "pending", "Check the outstanding request "+state.pending.Ref+"."
+		case state.damagedTake.Ref != "":
+			if !replaceDamaged || state.paid.Ref == "" {
+				return Order{}, sceneProblem(ErrOrderRequest, job.Job, state.damageReason())
+			}
+			part.replaces = state.paid.Ref
+		}
+		if !part.needsGrant() {
+			part.permission = make([]string, len(part.References))
+			order.Parts = append(order.Parts, part)
+			continue
+		}
+		if err := r.observe(orderSpendDependency); err != nil {
+			return Order{}, err
+		}
+		if r.reads[orderSpendDependency] == "blocked" {
+			return Order{}, ErrUnreservedSpend
+		}
+		estimate, reserve, err := orderRequestPrice(job, part.replaces != "")
+		if err != nil {
+			return Order{}, err
+		}
+		part.EstimateMicros, part.ReserveMicros = &estimate, &reserve
 		if rateAvailable != nil {
 			key := [2]string{part.Provider, part.Model}
 			available, found := rates[key]
@@ -163,21 +201,7 @@ func (r *ChangeRun) PrepareOrder(requests []OrderRequest, label string, rateAvai
 				return Order{}, err
 			}
 		}
-		if err := r.observe(orderReuseDependency + job.Digest); err != nil {
-			return Order{}, err
-		}
-		reuse, err := r.base.inspectRequestReuse(item.Scene, "", request, integrity, true, opts)
-		if err != nil {
-			return Order{}, err
-		}
 		switch {
-		case reuse.RequestStatus == requestMatched:
-			take, err := r.Take(reuse.RequestTake, true)
-			if err != nil {
-				return Order{}, err
-			}
-			r.observeAudio(assetForTake(take))
-			part.State, part.Take = "reused", reuse.RequestTake
 		case part.EstimateMicros == nil:
 			order.UnpricedParts++
 		case !addProductionAmount(&order.EstimateMicros, *part.EstimateMicros) ||
@@ -196,8 +220,8 @@ func (r *ChangeRun) PrepareOrder(requests []OrderRequest, label string, rateAvai
 	return order, nil
 }
 
-func orderRequestPrice(job ProductionJob) (int64, int64, error) {
-	if job.Digest == "" || job.Action == "blocked" || job.Action == "import" {
+func orderRequestPrice(job ProductionJob, replacing bool) (int64, int64, error) {
+	if job.Action == "blocked" && (!replacing || !job.damaged || len(job.Request.blockers) != 0) {
 		return 0, 0, sceneProblem(ErrOrderRequest, job.Job, job.Reason)
 	}
 	estimate, reserve, valid := productionRequestPrice(job.Request)
@@ -230,6 +254,9 @@ func newOrderPermissionError(voice string) error {
 
 func (order Order) checkPermissions(tx *catalogTx) error {
 	for _, part := range order.Parts {
+		if part.State == "reused" || part.State == "pending" && part.attemptRef == "" {
+			continue
+		}
 		if err := part.checkPermissions(tx); err != nil {
 			return err
 		}
@@ -259,6 +286,19 @@ type orderRequestCache struct {
 
 func (cache *orderRequestCache) matches(part OrderPart) (bool, error) {
 	id := strings.TrimPrefix(part.Scene, ScenePrefix)
+	if part.request.audition != nil {
+		if part.request.route.Adapter == seedLineTest {
+			if _, staged := cache.generationEdits[part.request.audition.Voice]; staged {
+				return false, nil
+			}
+		}
+		request, err := cache.view.currentQuoteRequest(id, part.request, cache.opts)
+		if err != nil && !isQuoteInputBlocker(err) {
+			return false, err
+		}
+		return err == nil && request.Job == part.Job && request.RequestDigest == part.RequestDigest &&
+			slices.Equal(request.referenceSummaries(), part.References), nil
+	}
 	if cache.scenes == nil {
 		cache.scenes = make(map[string][]CompiledRequest)
 	}

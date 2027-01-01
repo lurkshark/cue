@@ -17,6 +17,10 @@ type ProductionJob struct {
 	EstimateMicros *int64          `json:"estimate_micros,omitempty"`
 	ReserveMicros  *int64          `json:"reserve_micros,omitempty"`
 	Request        CompiledRequest `json:"-"`
+	RequestStatus  string          `json:"request_status,omitempty"`
+	RequestTake    string          `json:"request_take,omitempty"`
+	Attempt        string          `json:"attempt,omitempty"`
+	damaged        bool
 }
 
 type ProductionScene struct {
@@ -27,17 +31,18 @@ type ProductionScene struct {
 }
 
 type ProductionPlan struct {
-	Scenes             []ProductionScene   `json:"scenes"`
-	Blockers           []ProductionBlocker `json:"blockers"`
-	RatePreset         string              `json:"rate_preset"`
-	Exclusions         []string            `json:"exclusions"`
-	ForecastMicros     int64               `json:"forecast_micros"`
-	ForecastIncomplete bool                `json:"forecast_incomplete"`
-	NewEstimateMicros  int64               `json:"new_estimate_micros"`
-	NewReserveMicros   int64               `json:"new_reserve_micros"`
-	TotalMicros        *int64              `json:"total_micros,omitempty"`
-	Incomplete         bool                `json:"incomplete"`
-	Runtime            productionRuntime   `json:"runtime"`
+	Scenes              []ProductionScene    `json:"scenes"`
+	Blockers            []ProductionBlocker  `json:"blockers"`
+	RatePreset          string               `json:"rate_preset"`
+	Exclusions          []string             `json:"exclusions"`
+	ForecastMicros      int64                `json:"forecast_micros"`
+	ForecastIncomplete  bool                 `json:"forecast_incomplete"`
+	NewEstimateMicros   int64                `json:"new_estimate_micros"`
+	NewReserveMicros    int64                `json:"new_reserve_micros"`
+	TotalMicros         *int64               `json:"total_micros,omitempty"`
+	Incomplete          bool                 `json:"incomplete"`
+	Runtime             productionRuntime    `json:"runtime"`
+	PronunciationChecks []PronunciationCheck `json:"pronunciation_checks,omitempty"`
 }
 
 type ProductionBlocker struct {
@@ -57,6 +62,7 @@ type productionInputs struct {
 	readings        readingMatcher
 	options         CompileOptions
 	generationEdits map[string]stagedGenerationEdit
+	integrity       map[string]string
 }
 
 func (r *ChangeRun) productionInputs(base, track bool, options CompileOptions) (productionInputs, error) {
@@ -85,7 +91,7 @@ func (r *ChangeRun) productionInputs(base, track bool, options CompileOptions) (
 	if base {
 		bindingEdits = nil
 	}
-	return productionInputs{view, strategy, compileReadings(entries), options, bindingEdits}, err
+	return productionInputs{view, strategy, compileReadings(entries), options, bindingEdits, make(map[string]string)}, err
 }
 
 func (r *ChangeRun) observeRequestScene(scene InspectionScene, strategy Strategy) error {
@@ -150,6 +156,7 @@ func (r *ChangeRun) productionJobs(scene InspectionScene, inputs productionInput
 	id := strings.TrimPrefix(scene.Ref, ScenePrefix)
 	for _, name := range names {
 		request := byJob[name]
+		request.Job = name
 		job := ProductionJob{Job: name, Digest: request.RequestDigest, Request: request}
 		selected, err := r.takeSelection(id, name, base)
 		if err != nil {
@@ -162,10 +169,13 @@ func (r *ChangeRun) productionJobs(scene InspectionScene, inputs productionInput
 				return nil, err
 			}
 		}
-		if request.estimate != nil {
-			job.EstimateMicros = &request.estimate.Micros
+		state, err := r.productionAvailability(id, selected, request, inputs.integrity, inputs.options)
+		if err != nil {
+			return nil, err
 		}
+		job.setAvailability(state)
 		switch {
+		case job.Action != "":
 		case scene.Draft:
 			job.Action, job.Reason = "blocked", "Finish adaptation and mark the draft ready."
 		case selected != "" && (take.Origin == "imported" || request.RequestDigest == ""):
@@ -189,6 +199,36 @@ func (r *ChangeRun) productionJobs(scene InspectionScene, inputs productionInput
 		jobs = append(jobs, job)
 	}
 	return jobs, nil
+}
+
+func (r *ChangeRun) productionAvailability(scene, selected string, request CompiledRequest, integrity map[string]string, options CompileOptions) (requestAvailability, error) {
+	if request.RequestDigest != "" {
+		if err := r.observe(orderReuseDependency + request.RequestDigest); err != nil {
+			return requestAvailability{}, err
+		}
+	}
+	if scene != "" {
+		if err := r.observe(localReceiptPrefix + scene + ":" + request.Job); err != nil {
+			return requestAvailability{}, err
+		}
+	}
+	return r.base.recordingAvailability(scene, selected, request, integrity, false, options)
+}
+
+func (job *ProductionJob) setAvailability(state requestAvailability) {
+	job.RequestStatus, job.RequestTake = state.RequestStatus, state.RequestTake
+	switch {
+	case state.RequestStatus == requestMatched:
+		job.Action = "reuse"
+	case state.pending.Ref != "":
+		job.Action, job.Attempt = "pending", state.pending.Ref
+	case state.damagedTake.Ref != "":
+		job.Action, job.Reason, job.damaged = "blocked", state.damageReason(), true
+	default:
+		if job.Request.estimate != nil {
+			job.EstimateMicros = &job.Request.estimate.Micros
+		}
+	}
 }
 
 func productionRequestPrice(request CompiledRequest) (estimate, reserve int64, valid bool) {
@@ -254,6 +294,10 @@ func (r *ChangeRun) PlanProduction(refs []string, base bool, options CompileOpti
 		}
 		plan.Scenes = append(plan.Scenes, row)
 	}
+	plan.PronunciationChecks, err = r.productionPronunciationChecks(program, inputs, base)
+	if err != nil {
+		return plan, err
+	}
 	if !plan.Incomplete {
 		plan.TotalMicros = &plan.NewEstimateMicros
 	}
@@ -262,18 +306,18 @@ func (r *ChangeRun) PlanProduction(refs []string, base bool, options CompileOpti
 }
 
 func (p *ProductionPlan) addJob(scene InspectionScene, job ProductionJob, blockers map[string]int) error {
-	if job.EstimateMicros != nil {
-		if !addProductionAmount(&p.ForecastMicros, *job.EstimateMicros) {
+	if job.Request.estimate != nil {
+		if !addProductionAmount(&p.ForecastMicros, job.Request.estimate.Micros) {
 			return ErrScriptForecastRange
 		}
-	} else if job.Action != "kept" && job.Action != "import" {
+	} else if job.Action != "kept" && job.Action != "import" && job.Action != "reuse" && job.Action != "pending" {
 		p.ForecastIncomplete = true
 	}
 	switch job.Action {
 	case "blocked":
 		p.Incomplete = true
 		reasons := []string{job.Reason}
-		if !scene.Draft && len(job.Request.blockers) != 0 {
+		if !scene.Draft && !job.damaged && len(job.Request.blockers) != 0 {
 			reasons = nil
 			for _, reason := range job.Request.blockers {
 				reasons = append(reasons, reason.reason)

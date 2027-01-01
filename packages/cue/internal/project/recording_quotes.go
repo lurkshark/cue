@@ -357,7 +357,7 @@ func matchesQuotedInputs(request CompiledRequest, quoted RecordingQuoteSummary) 
 func (v *Inspection) currentQuoteRequest(id string, frozen CompiledRequest, options CompileOptions) (CompiledRequest, error) {
 	if frozen.audition != nil {
 		if frozen.route.Adapter == seedLineTest {
-			request, _, err := v.compileLineTest(id, frozen.audition.Cue, frozen.audition.Term, options)
+			request, _, err := v.compileVoiceLineTest(id, frozen.audition.Cue, frozen.audition.Voice, frozen.audition.Term, options)
 			return request, err
 		}
 		if source := frozen.audition; source.Role != nil {
@@ -365,7 +365,7 @@ func (v *Inspection) currentQuoteRequest(id string, frozen CompiledRequest, opti
 			if source.Direction != "" {
 				direction = &source.Direction
 			}
-			return v.CompileRoleAudition(source.Voice, source.Canonical, direction)
+			return v.productionAudition(source.Voice, source.Canonical, source.InputScene, source.InputCue, direction)
 		}
 		return v.CompileAudition(id, *frozen.audition)
 	}

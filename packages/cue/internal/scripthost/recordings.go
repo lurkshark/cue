@@ -83,6 +83,8 @@ func (h *host) takeMembers() map[string]script.Operation {
 			`report(project.take("first").digest)`, savedTakeRequired, func(call *script.Call) (any, error) {
 				return call.Receiver.Data.(takeView).take.Digest, nil
 			}),
+		"request": assetProperty("take", "request", "Read the original frozen request when the take has a receipt.", "request or None", unitless,
+			`report(project.take("first").request)`, savedTakeRequired, h.takeRequest, "INVALID_RECORDING_RECEIPT"),
 	}
 	h.bindTakeEvidence(members)
 	for _, field := range []string{"ref", "id", "revision", "origin", "source_path", "format", "scene", "job"} {
@@ -143,6 +145,38 @@ func (h *host) bindRecordingScene(members map[string]script.Operation) {
 		requiring(`project.scene("01").select_take("performance", project.take("first"))`, savedTakeRequired), "INVALID_RECORDING_JOB", "STALE_AUDIO_SOURCE", "SCENE_RETIRED")
 	members["take"] = document(stringMethod("job", false, h.selectedTake), "scene.take(job)", "Read the selected take for a recording job.", "take or None", unitless,
 		requiring(`report(project.scene("01").take("performance"))`, savedTakeRequired), "INVALID_RECORDING_JOB")
+	members["selected_takes"] = document(memberProperty(h.selectedTakes), "scene.selected_takes",
+		"List the selected take for each recorded job in job order.", "list of takes", unitless,
+		requiring(`report(project.scene("01").selected_takes)`, savedTakeRequired))
+}
+
+func (h *host) takeRequest(call *script.Call) (any, error) {
+	view := call.Receiver.Data.(takeView)
+	job, err := h.changeRun.TakeRequest(view.take)
+	if err != nil || job == nil {
+		return nil, err
+	}
+	if _, err := call.ReserveMemory(int64(len(job.Request.Prompt)) + 256); err != nil {
+		return nil, err
+	}
+	ref := view.take.Ref + ":request"
+	return &script.Object{Type: "request", Key: ref, Data: requestView{job: *job, ref: ref, revision: view.revision, historical: true}}, nil
+}
+
+func (h *host) selectedTakes(call *script.Call) (any, error) {
+	view := call.Receiver.Data.(sceneView)
+	takes, err := view.run.SelectedTakes(view.id, view.base)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := call.ReserveMemory(int64(len(takes)) * 256); err != nil {
+		return nil, err
+	}
+	items := make([]any, 0, len(takes))
+	for _, take := range takes {
+		items = append(items, h.takeObject(take, view.base))
+	}
+	return items, nil
 }
 
 func (h *host) selectedTake(call *script.Call) (any, error) {

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/lurkshark/cue/packages/requests"
 )
 
 const (
@@ -26,12 +28,15 @@ var (
 // AuditionSource identifies the local inputs to recheck when inspecting a quote.
 // Only the rendered direction and line enter the model request.
 type AuditionSource struct {
-	Cue       string
-	Direction string
-	Voice     string
-	Canonical string               `json:",omitempty"`
-	Term      string               `json:",omitempty"`
-	Role      *roleAuditionReading `json:",omitempty"`
+	Cue        string
+	Direction  string
+	Voice      string
+	Canonical  string               `json:",omitempty"`
+	Term       string               `json:",omitempty"`
+	Role       *roleAuditionReading `json:",omitempty"`
+	InputScene string               `json:",omitempty"`
+	InputCue   string               `json:",omitempty"`
+	LineTest   *LineTestSummary     `json:",omitempty"`
 }
 
 type roleAuditionReading struct {
@@ -99,7 +104,7 @@ func (v *Inspection) compileAudition(cue Cue, source AuditionSource, direction s
 	if strings.TrimSpace(direction) == "" || !utf8.ValidString(direction) || strings.ContainsRune(direction, 0) {
 		return fail("provide a nonblank direction for the audition line")
 	}
-	entries, err := v.tx.pronunciations()
+	entries, err := v.pronunciations()
 	if err != nil {
 		return CompiledRequest{}, err
 	}
@@ -162,6 +167,11 @@ func (v *Inspection) compileSample(request CompiledRequest, job, adapter string)
 	}
 	// Only the original strategy route identifies the production layout.
 	request.guidance = strings.TrimSpace(request.guidance + " " + route.supplierWarning())
+	price, err := forecastSeedDuration(job, request.durationMS)
+	if err != nil {
+		return CompiledRequest{}, err
+	}
+	request.estimate = &requests.Estimate{Basis: requests.DurationBasis, DurationMS: price.DurationMS, Micros: price.EstimateMicros}
 	route.Adapter, route.Template = adapter, ""
 	return request.withIdentity(job, route), nil
 }

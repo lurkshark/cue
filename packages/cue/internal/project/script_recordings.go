@@ -78,6 +78,36 @@ func (r *ChangeRun) SceneTake(id, job string, base bool) (Take, error) {
 	return r.Take(selected, base)
 }
 
+func (r *ChangeRun) SelectedTakes(id string, base bool) ([]Take, error) {
+	scene, err := r.Scene(id, base, true)
+	if err != nil {
+		return nil, err
+	}
+	strategy, err := r.Strategy(base)
+	if err != nil {
+		return nil, err
+	}
+	jobs, err := recordingJobs(scene.Scene, strategy)
+	if err != nil {
+		return nil, err
+	}
+	var takes []Take
+	for _, job := range jobs {
+		selected, err := r.takeSelection(id, job, base)
+		if err != nil {
+			return nil, err
+		}
+		if selected != "" {
+			take, err := r.Take(selected, base)
+			if err != nil {
+				return nil, err
+			}
+			takes = append(takes, take)
+		}
+	}
+	return takes, nil
+}
+
 func (c *catalogTx) scriptTakeSelection(scene, job string) (string, error) {
 	if c == nil || !c.hasRecordings {
 		return "", nil

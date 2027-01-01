@@ -32,6 +32,10 @@ func (v *Inspection) PrepareLineTest(sceneID, cueID, term string, now time.Time)
 }
 
 func (v *Inspection) compileLineTest(sceneID, cueID, term string, options CompileOptions) (CompiledRequest, LineTestSummary, error) {
+	return v.compileVoiceLineTest(sceneID, cueID, "", term, options)
+}
+
+func (v *Inspection) compileVoiceLineTest(sceneID, cueID, voiceID, term string, options CompileOptions) (CompiledRequest, LineTestSummary, error) {
 	scene, err := v.Scene(sceneID)
 	if err != nil {
 		return CompiledRequest{}, LineTestSummary{}, err
@@ -44,7 +48,7 @@ func (v *Inspection) compileLineTest(sceneID, cueID, term string, options Compil
 		return CompiledRequest{}, LineTestSummary{}, sceneProblem(ErrAuditionLine, cueID, "choose a dialogue line in "+scene.Ref)
 	}
 	cue := scene.Cues[index]
-	entries, err := v.tx.pronunciations()
+	entries, err := v.pronunciations()
 	if err != nil {
 		return CompiledRequest{}, LineTestSummary{}, err
 	}
@@ -52,14 +56,17 @@ func (v *Inspection) compileLineTest(sceneID, cueID, term string, options Compil
 	if err != nil {
 		return CompiledRequest{}, LineTestSummary{}, err
 	}
-	if cue.Voice == "" {
+	if voiceID == "" {
+		voiceID = cue.Voice
+	}
+	if voiceID == "" {
 		return CompiledRequest{}, LineTestSummary{}, sceneProblem(ErrVoiceMissing, cueID, "assign a voice to the cue before testing its reading")
 	}
-	voice, err := v.Voice(cue.Voice)
+	voice, err := v.Voice(voiceID)
 	if err != nil {
 		return CompiledRequest{}, LineTestSummary{}, err
 	}
-	ref, err := v.compileReference(cue.Voice, seedSlot(1), options)
+	ref, err := v.compileReference(voiceID, seedSlot(1), options)
 	if err != nil {
 		return CompiledRequest{}, LineTestSummary{}, err
 	}
@@ -70,7 +77,7 @@ func (v *Inspection) compileLineTest(sceneID, cueID, term string, options Compil
 	request := CompiledRequest{
 		Prompt:     fmt.Sprintf("Use the voice in %s for one dry reading. Use no music, effects, or ambience. Speak only the dialogue below, once.\nVoice direction: %s\nDialogue: %s", ref.Slot, voice.Direction, line.Spoken),
 		References: []CompiledReference{ref},
-		audition:   &AuditionSource{Cue: cueID, Voice: cue.Voice, Term: term, Canonical: canonical},
+		audition:   &AuditionSource{Cue: cueID, Voice: voiceID, Term: term, Canonical: canonical, LineTest: &line},
 		durationMS: int64(len(transcriptWords(line.Spoken, 0)))*500 + 1000,
 		guidance:   "Compare existing pronunciation evidence first. This optional test is priced separately from the scene.",
 	}

@@ -3,6 +3,7 @@ package project
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -218,11 +219,49 @@ func (v *Inspection) recordKeptDelivery(attempt *SpendAttempt) (bool, string, er
 	original := recordingMediaName(kept.Digest, format)
 	created, err := p.linkMedia(stage, original, kept.Digest)
 	if err != nil {
-		return false, "", err
+		restored, restoreErr := v.restoreOrderedOriginal(attempt.Ref, stage, original)
+		if restoreErr != nil {
+			return false, "", restoreErr
+		}
+		if !restored {
+			return false, "", err
+		}
 	}
 	attempt.GenerationID = kept.GenerationID
 	if !created {
 		original = ""
 	}
 	return true, original, nil
+}
+
+// A provider may return the same bytes for an explicitly ordered replacement.
+// The existing content-addressed name may then be the damaged original.
+func (v *Inspection) restoreOrderedOriginal(attempt, stage, original string) (bool, error) {
+	exists, err := v.tx.hasTable("recording_order_parts")
+	if err != nil || !exists {
+		return false, err
+	}
+	var prior string
+	err = v.tx.QueryRow(`SELECT s.take FROM recording_order_parts p JOIN spend_submissions s
+		ON s.ref = json_extract(CAST(p.inputs AS TEXT), '$.Replaces') WHERE p.attempt_ref = ?`, attempt).Scan(&prior)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	take, err := v.tx.requireTake(prior)
+	if err != nil || take.originalName() != original {
+		return false, err
+	}
+	source, err := v.project.openStoredMedia(stage)
+	if err != nil {
+		return false, err
+	}
+	defer source.Close()
+	err = store.Replace(v.project.metadata, original, func(file *os.File) error {
+		_, err := io.Copy(file, source)
+		return err
+	})
+	return err == nil, err
 }

@@ -2,9 +2,12 @@ package project
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 )
+
+const pronunciationReceipts = "pronunciation-recordings"
 
 type PronunciationCheck struct {
 	Term            string                  `json:"term"`
@@ -275,4 +278,166 @@ func (s pronunciationEvidenceSearch) matchedPerformance(scene string, selections
 
 func (v *Inspection) pronunciationArgs(args ...string) []string {
 	return append([]string{"--project", v.project.RootPath()}, args...)
+}
+
+func (r *ChangeRun) productionPronunciationChecks(program ScriptProgram, inputs productionInputs, base bool) ([]PronunciationCheck, error) {
+	if len(program.Scenes) == 0 {
+		return nil, nil
+	}
+	scenes, err := r.glossaryDialogue(base)
+	if err != nil {
+		return nil, err
+	}
+	var candidates []string
+	for _, readings := range inputs.readings {
+		for _, entry := range readings {
+			candidates = append(candidates, entry.Term)
+		}
+	}
+	slices.Sort(candidates)
+	var terms []recurringTerm
+	seen := make(map[string]bool)
+	for _, scene := range scenes {
+		if !slices.ContainsFunc(program.Scenes, func(chapter ScriptProgramScene) bool {
+			return scene.Ref == ScenePrefix+chapter.ID
+		}) {
+			continue
+		}
+		for _, term := range recurringPronunciations(scene, scenes, candidates) {
+			if !seen[term.term] {
+				terms = append(terms, term)
+				seen[term.term] = true
+			}
+		}
+	}
+	if len(terms) == 0 {
+		return nil, nil
+	}
+	if err := r.observe(pronunciationReceipts); err != nil {
+		return nil, err
+	}
+	search := pronunciationEvidenceSearch{view: inputs.inspect, integrity: inputs.integrity, compile: inputs.options}
+	samples, err := search.auditions()
+	if err != nil {
+		return nil, err
+	}
+	performances, err := search.retainedPerformances()
+	if err != nil {
+		return nil, err
+	}
+	checks := make([]PronunciationCheck, 0, len(terms))
+	for _, term := range terms {
+		check := PronunciationCheck{Term: term.term, Evidence: []PronunciationEvidence{},
+			UncoveredVoices: []string{}, SuggestedTests: []PronunciationTest{}}
+		for _, voice := range term.voices {
+			found, err := search.addProductionEvidence(&check, voice, samples, performances)
+			if err != nil {
+				return nil, err
+			}
+			if found {
+				continue
+			}
+			check.UncoveredVoices = append(check.UncoveredVoices, voice)
+			if err := r.observe(voiceReferencePrefix + voice); err != nil {
+				return nil, err
+			}
+			if _, staged := inputs.generationEdits[voice]; staged {
+				continue
+			}
+			if _, err := inputs.inspect.compileReference(voice, seedSlot(1), inputs.options); err != nil {
+				if isCompileBlocker(err) {
+					continue
+				}
+				return nil, err
+			}
+			for _, use := range term.uses {
+				if use.Voice != voice {
+					continue
+				}
+				if _, err := lineTestText(Cue{ID: use.Cue, Text: use.Text}, term.term, inputs.readings); err != nil {
+					continue
+				}
+				expr := fmt.Sprintf("production.test_line(project.voice(%q), project.scene(%q).line(%q), term=%q).summary()",
+					voice, strings.TrimPrefix(use.Scene, ScenePrefix), use.Cue, term.term)
+				check.SuggestedTests = append(check.SuggestedTests, PronunciationTest{voice, inputs.inspect.pronunciationArgs("eval", expr)})
+				break
+			}
+		}
+		checks = append(checks, check)
+	}
+	return checks, nil
+}
+
+func (s pronunciationEvidenceSearch) retainedPerformances() ([]Take, error) {
+	tx := s.view.tx
+	if !tx.hasRecordingReceipts {
+		return nil, nil
+	}
+	rows, err := tx.Query(`SELECT DISTINCT t.id FROM recording_receipts r JOIN recording_takes t ON r.take_id = t.id
+		WHERE t.job = ? ORDER BY r.position`, performanceJob)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var takes []Take
+	for rows.Next() {
+		if s.compile.Check != nil {
+			if err := s.compile.Check(); err != nil {
+				return nil, err
+			}
+		}
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		take, err := tx.take(id)
+		if err != nil {
+			return nil, err
+		}
+		request, err := s.view.takeRecordedRequest(take)
+		if errors.Is(err, ErrRecordingReceipt) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if request != nil {
+			takes = append(takes, take)
+		}
+	}
+	return takes, rows.Err()
+}
+
+func (s pronunciationEvidenceSearch) addProductionEvidence(check *PronunciationCheck, voice string, samples []pronunciationSample, performances []Take) (bool, error) {
+	start := len(check.Evidence)
+	add := func(take Take, kind string) error {
+		status, err := s.view.project.inspectOriginalOnce(take, s.integrity, s.compile)
+		if err == nil && status == RecordingUsable {
+			check.Evidence = append(check.Evidence, PronunciationEvidence{voice, take.Ref, kind,
+				s.view.pronunciationArgs("listen", take.Ref, "--compact")})
+		}
+		return err
+	}
+	for _, sample := range samples {
+		if sample.voice == voice && hasPronunciationTerm(sample.canonical, check.Term) {
+			if err := add(sample.take, sample.kind); err != nil {
+				return false, err
+			}
+		}
+	}
+	for _, take := range performances {
+		scene, err := s.view.tx.pronunciationTakeScene(take)
+		if errors.Is(err, ErrSceneRevision) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(findSceneTerm(scene.Scene, check.Term), func(m GlossaryMatch) bool { return m.Voice == voice }) {
+			if err := add(take, "matched_take"); err != nil {
+				return false, err
+			}
+		}
+	}
+	return len(check.Evidence) > start, nil
 }
