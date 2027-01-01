@@ -181,6 +181,23 @@ func (r *ChangeRun) ApprovalStatuses(base bool) ([]ApprovalStatus, error) {
 		}
 	}
 	statuses, err := view.statusesFor(targets)
+	if err != nil {
+		return nil, err
+	}
+	deliveries, err := r.Deliveries(base)
+	if err != nil {
+		return nil, err
+	}
+	for _, delivery := range deliveries {
+		if err := r.observe(decisionReadPrefix + delivery.Ref); err != nil {
+			return nil, err
+		}
+		status, err := r.base.tx.deliveryApproval(delivery, nil)
+		if err != nil {
+			return nil, err
+		}
+		statuses = append(statuses, status)
+	}
 	for i := range statuses {
 		if statuses[i].State == ApprovalPending {
 			statuses[i].Version = ""

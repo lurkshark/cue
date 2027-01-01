@@ -86,6 +86,8 @@ func dispatch(args []string, in io.Reader, errOut io.Writer, getenv func(string)
 		return executeScript(root, args, in, getenv, now)
 	case "apply":
 		return apply(root, args[1:], getenv, now)
+	case "export":
+		return exportCommand(root, args[1:])
 	case "listen":
 		return listeningCommand(root, args[1:], getenv, now())
 	case "attest":

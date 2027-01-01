@@ -572,6 +572,27 @@ After an interrupted check or render, running it again MUST reuse every part tha
 ### CUE-559
 Checking and rendering a one-hour program with 40 scenes MUST work within 512 MiB of memory.
 
+### CUE-560
+`cue export` MUST write a new file and return its path, format, digest and the project's revision. The brief comes out in the form that `project.brief.replace` accepts, a script in the form of `scene.set_script`, and a voice or a transcript as JSON. An existing path or one inside `.cue` fails, and no partial file is left.
+
+### CUE-561
+`project.publish` MUST accept only a stored, intact render of the current revision, and record its settings and digest. It fails while an issue in an active scene is open or a scene lacks a current approval, and lists them. Publishing the same render again stages nothing.
+
+### CUE-562
+A producer's decision about a delivery MUST be tied to that exact audio. It approves no scene, take or voice, and theirs don't approve it. A later program is a new delivery without a decision.
+
+### CUE-563
+`project.delivery_report(delivery)` MUST list each scene with its take and digest, open issues, ranges not heard and approvals. It is the same after a restart and changes nothing.
+
+### CUE-564
+The report MUST tell apart a damaged file, a missing scene, an old selection and a stale approval, and name each target. Intact audio is never described as approved.
+
+### CUE-565
+Exporting a take MUST write its exact original bytes, for any take the project has. If the stored file is missing or altered, it fails with `STALE_AUDIO_SOURCE` and writes nothing.
+
+### CUE-566
+Exported text of the brief or a script MUST name the revision it came from. Passing it back fails with `STALE_EXPORT` if that object has changed since. Text without a revision is accepted. The revision line is never part of the stored text.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -859,3 +880,11 @@ Checking and rendering a one-hour program with 40 scenes MUST work within 512 Mi
 - long-renders: Ordinary progress starts after one second and continues at least every four seconds while work is active. `CUE_AUDIO_STATS=1` starts progress immediately and includes completed parts on short commands.
 
 - long-renders: A cold check reopens the retained render's historical sources and bypasses all disk caches. Within the same invocation, identical sections can share audio independently computed from those originals.
+
+- deliver: Publishing equal settings for the same revision reuses the existing delivery. Deliveries with different peak ceilings stay distinct even when their bytes match.
+
+- deliver: An unresolved issue in an active scene or a missing current scene approval blocks publication.
+
+- deliver: A publication preview is applied separately from content edits so the published render still describes the committed revision when publication takes effect.
+
+- deliver: Delivery listening coverage uses attested windows on the exact retained master or its exact chapter artifacts. Chapter ranges are relative to the start of each chapter.

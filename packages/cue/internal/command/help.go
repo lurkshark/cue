@@ -31,6 +31,7 @@ var helpCommands = []struct {
 	{"attest", attestUsage, "Report the producer's editorial decision or record or withdraw a report of hearing an exact audio range."},
 	{"check", checkUsage, "Check the whole program by default. Report the finished levels and chapter ranges, or verify selected recordings and scene mixes for the scenes named. Use --cold with a saved render reference to recompute from its originals. Long work reports progress on stderr. CUE_AUDIO_STATS=1 shows progress immediately."},
 	{"render", renderUsage, "Keep the finished program and its chapters by default, or render the scenes named. Use --stems to retain the stems of layered scenes. Long work reports progress on stderr. CUE_AUDIO_STATS=1 shows progress immediately."},
+	{"export", exportUsage, "Write a fresh copy of a render, scene mix, original take, sound, delivery, brief, script, voice, or transcript."},
 	{"help", "cue help [NAME | WORDS]", "Describe a command, workflow topic, namespace or script operation, or search the available help."},
 	{"--version", "cue --version", "Show version and build information for this executable."},
 }
@@ -39,6 +40,7 @@ var workflowTopics = []helpMatch{
 	{"workflow", "Preview an edit, inspect its impact, and apply a saved change with a reason."},
 	{"limits", "Inspect the effective script resource ceilings and result size limit."},
 	{"place-sounds", "Place sounds, adjust dry scene gain and review a mix."},
+	{"deliver", "Review a stored render, publish it, report a producer decision, and export the delivery."},
 	{"recipes", "List built-in and committed project recipes and inspect their argument schemas."},
 }
 
@@ -84,7 +86,7 @@ func scriptNamespaces(operations []scripthost.OperationHelp) []string {
 
 func findHelp(name string) (helpPage, bool) {
 	if name == "attest decision" {
-		return helpPage{Topic: name, Usage: []string{decisionUsage}, Summary: "Report the producer's approval, revision request, or note. Use choose on a saved change, choose an offered remedy on issue:ID, or set policy to delegated, consultative, or autonomous.",
+		return helpPage{Topic: name, Usage: []string{decisionUsage}, Summary: "Report the producer's approval, revision request, or note. Report approve or revise for an exact published delivery. Use choose on a saved change, choose an offered remedy on issue:ID, or set policy to delegated, consultative, or autonomous.",
 			Example: "cue attest decision scene:01 approve --reason TEXT --revision REV"}, true
 	}
 	for _, command := range helpCommands {
@@ -114,6 +116,8 @@ func topicHelp(root string, args []string, getenv func(string) string) (any, *di
 		return limitsHelp(getenv)
 	case "place-sounds":
 		return helpPage{Topic: name, Usage: []string{"cue help scene.place", "cue help scene.add_envelope", "cue help scene.add_gap", "cue help scene.track", "cue help scene.suggest_mix", "cue help scene.mix.render", "cue help review.compare"}, Summary: "Place sounds and shape the dry performance. Check and render the committed mix after confirming its timing."}, nil
+	case "deliver":
+		return helpPage{Topic: name, Usage: []string{"cue render program", "cue help project.publish", "cue help project.delivery_report", exportUsage}, Summary: "Review the stored render with cue listen. Stage publication with project.publish and use cue apply to commit it. Record the producer's decision with cue attest decision delivery:ID approve|revise --reason TEXT and export a copy with cue export."}, nil
 	case "workflow":
 		return helpPage{
 			Topic: name, Usage: []string{"cue help workflow"}, Summary: workflowTopics[0].Description, Example: workflowExample,

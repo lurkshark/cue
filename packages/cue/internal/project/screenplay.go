@@ -240,6 +240,21 @@ func parseSoundLine(line string) (screenplayCue, error) {
 }
 
 func (r *ChangeRun) SetScreenplay(id, text string, projectScope bool, check func() error) error {
+	if !projectScope && strings.HasPrefix(text, textExportPrefix) {
+		base, err := r.Scene(id, true, true)
+		if err != nil {
+			return err
+		}
+		working, err := r.work.editableScene(id)
+		if err != nil {
+			return err
+		}
+		baseText := base.ScriptText()
+		text, err = r.checkTextExport(text, scriptPrefix+id, base.Revision, working.ScriptText() != baseText)
+		if err != nil || text == baseText {
+			return err
+		}
+	}
 	if !utf8.ValidString(text) {
 		return sceneProblem(ErrInvalidScene, id, "supply UTF-8 script text")
 	}

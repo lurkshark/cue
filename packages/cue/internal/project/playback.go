@@ -169,6 +169,14 @@ func (p *Project) listenSource(ref string, options PlaybackOptions) (Identity, p
 	err := p.ReadInspection(func(v *Inspection) error {
 		id = v.Identity
 		switch {
+		case strings.HasPrefix(ref, DeliveryPrefix):
+			saved, err := v.tx.deliveryRender(ref)
+			if err != nil {
+				return err
+			}
+			h.Source, h.Storage, err = p.retainedRenderPlayback(v.tx, saved.Ref, "", "")
+			h.Source.Ref, h.Source.Stage = ref, DeliveryReviewStage
+			return err
 		case strings.HasPrefix(ref, RenderPrefix):
 			var err error
 			h.Source, h.Storage, err = p.retainedRenderPlayback(v.tx, ref, options.Scene, options.Stem)
