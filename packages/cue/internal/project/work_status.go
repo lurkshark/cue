@@ -59,6 +59,7 @@ type WorkItem struct {
 	ID     string     `json:"id,omitempty"`
 	State  string     `json:"state,omitempty"`
 	Job    string     `json:"job,omitempty"`
+	Take   string     `json:"take,omitempty"`
 	Needs  []string   `json:"needs,omitempty"`
 	Issues []string   `json:"issues,omitempty"`
 	Range  *WorkRange `json:"range,omitempty"`
@@ -77,7 +78,7 @@ type workScene struct {
 	InspectionScene
 	blockers   []string
 	jobs       []string
-	missing    []string
+	missing    []WorkItem
 	selected   []Take
 	mix        scriptMixRecord
 	flags      []WorkItem
@@ -252,17 +253,13 @@ func (r *ChangeRun) WorkStatus(ref string, base bool, options mix.ReadOptions) (
 			if err != nil {
 				return out, err
 			}
-			if len(item.blockers) != 0 || len(item.missing) != 0 || len(item.jobs) == 0 && len(item.selected) == 0 {
-				state := "missing_recording"
-				if len(item.blockers) != 0 {
-					state = "draft"
-				}
-				if len(item.missing) == 0 {
-					out.Production.Missing = append(out.Production.Missing, WorkItem{Kind: state, Ref: scene.Ref, State: state})
-				}
-				for _, job := range item.missing {
-					out.Production.Missing = append(out.Production.Missing, WorkItem{Kind: state, Ref: scene.Ref, State: state, Job: job})
-				}
+			switch {
+			case len(item.blockers) != 0:
+				out.Production.Missing = append(out.Production.Missing, WorkItem{Kind: "draft", Ref: scene.Ref, State: "draft"})
+			case len(item.jobs) == 0:
+				out.Production.Missing = append(out.Production.Missing, WorkItem{Kind: "missing_recording", Ref: scene.Ref, State: "missing_recording"})
+			default:
+				out.Production.Missing = append(out.Production.Missing, item.missing...)
 			}
 			out.scenes = append(out.scenes, item)
 		}
@@ -349,7 +346,7 @@ func (r *ChangeRun) describeWorkScene(scene InspectionScene, strategy Strategy, 
 				return item, err
 			}
 			if ref == "" {
-				item.missing = append(item.missing, job)
+				item.missing = append(item.missing, WorkItem{Kind: "missing_recording", Ref: scene.Ref, State: "missing_recording", Job: job})
 				continue
 			}
 			take, err := r.Take(ref, base)
@@ -357,7 +354,7 @@ func (r *ChangeRun) describeWorkScene(scene InspectionScene, strategy Strategy, 
 				return item, err
 			}
 			if (base || !r.isStagedWorkTake(take.Ref)) && r.storage.verifyOriginal(take) != nil {
-				item.missing = append(item.missing, job)
+				item.missing = append(item.missing, WorkItem{Kind: "unavailable_selected_take", Ref: scene.Ref, State: "unavailable_selected_take", Job: job, Take: take.Ref})
 				continue
 			}
 			item.selected = append(item.selected, take)
@@ -413,7 +410,7 @@ func (r *ChangeRun) readWorkOrders(out *WorkStatus, base bool) error {
 			}
 			out.Production.Unsettled = append(out.Production.Unsettled, WorkItem{Kind: "order_part", Ref: order.ID, ID: part.ID, Scene: part.Scene, Job: part.Job, State: part.State})
 			for i := range out.scenes {
-				if out.scenes[i].Ref == part.Scene && slices.Contains(out.scenes[i].missing, part.Job) {
+				if out.scenes[i].Ref == part.Scene && slices.ContainsFunc(out.scenes[i].missing, func(item WorkItem) bool { return item.Job == part.Job }) {
 					out.scenes[i].recovering = true
 				}
 			}

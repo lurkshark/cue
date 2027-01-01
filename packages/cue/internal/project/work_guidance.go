@@ -128,6 +128,10 @@ func (r *ChangeRun) WorkGuidance(s WorkStatus) (WorkStep, int, []WorkStrategyCho
 			if len(scene.blockers) != 0 {
 				steps = append(steps, draftWorkStep(scene, hasCast))
 			} else if len(scene.missing) != 0 && !scene.recovering || len(scene.jobs) == 0 && s.question.Field == "" {
+				if len(steps) != 0 {
+					steps = append(steps, WorkStep{})
+					continue
+				}
 				step, err := r.recordingWorkStep(scene, s)
 				if err != nil {
 					return WorkStep{}, 0, nil, err
@@ -241,7 +245,11 @@ func (r *ChangeRun) recordingWorkStep(scene workScene, s WorkStatus) (WorkStep, 
 		return inspectWork("Review recording jobs for "+scene.Ref+".", "The scene needs a usable recording job.",
 			"production.compile", "production.compile("+expr+")"), nil
 	}
-	job := scene.missing[0]
+	need := scene.missing[0]
+	if need.Take != "" {
+		return r.recoverWorkTake(need)
+	}
+	job := need.Job
 	if s.strategy.Performance.Adapter == drama && job == performanceJob {
 		for _, cue := range scene.Cues {
 			if cue.Kind != "dialogue" || cue.Voice == "" {
@@ -259,6 +267,46 @@ func (r *ChangeRun) recordingWorkStep(scene workScene, s WorkStatus) (WorkStep, 
 		}
 	}
 	return importWorkTake(scene.Ref, job, ""), nil
+}
+
+func (r *ChangeRun) recoverWorkTake(need WorkItem) (WorkStep, error) {
+	alternative, err := r.usableWorkAlternative(need)
+	if err != nil {
+		return WorkStep{}, err
+	}
+	reason := "The selected recording is unavailable. Use cue storage --verify to find where to restore its exact original bytes from a backup. "
+	if alternative == "" {
+		step := importWorkTake(need.Ref, need.Job, "")
+		step.Task = fmt.Sprintf("Add a replacement for %s in %s (%s).", need.Take, need.Ref, need.Job)
+		step.Reason = reason + "To replace it, supply a WAV or MP3 and a new take ID. Apply the import, then run cue next to select a take."
+		return step, nil
+	}
+	code := fmt.Sprintf(`%s.select_take(%q, project.take(args["take_id"]))`, sceneWorkExpr(need.Ref), need.Job)
+	task := fmt.Sprintf("Choose a replacement for %s in %s (%s).", need.Take, need.Ref, need.Job)
+	return scriptStep(task, reason+"To replace it, supply an intact take ID for this job, such as "+alternative+".",
+		"agent", "scene.select_take", code, "take_id"), nil
+}
+
+func (r *ChangeRun) usableWorkAlternative(need WorkItem) (string, error) {
+	rows, err := r.base.tx.Query(`SELECT id, digest, format FROM recording_takes
+		WHERE scene_id = ? AND job = ? AND id <> ? ORDER BY rowid`,
+		programSceneID(need.Ref), need.Job, strings.TrimPrefix(need.Take, TakePrefix))
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var take Take
+		if err := rows.Scan(&id, &take.Digest, &take.Format); err != nil {
+			return "", err
+		}
+		take.Ref = TakePrefix + id
+		if r.storage.verifyOriginal(take) == nil {
+			return take.Ref, nil
+		}
+	}
+	return "", rows.Err()
 }
 
 func importWorkTake(scene, job, issue string) WorkStep {

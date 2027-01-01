@@ -1298,3 +1298,5 @@ A failed command MUST return a tool error with the same JSON that the command pr
 - mcp: An embedding Go host can use `cue.RunWithMCPAudioLimit` to lower the cap in decoded WAV bytes. A nonpositive value uses the default of 10,000,000 bytes. When the ordered attachments reach that cap, the text from the command stays intact and a text notice following the attachments identifies the omitted audio by ID.
 
 - guide-draft-casting: When the cast is empty, preview the new voice and the draft's first spoken line together. Ask separately for the voice's delivery direction and the line's acting direction.
+
+- recover-selected-takes: An unavailable selection appears in `production.missing_recordings` as `unavailable_selected_take` with the scene, job, and selected take reference. Guidance offers the first intact alternative in import order as an example and accepts the director's choice of take ID.
