@@ -117,6 +117,43 @@ func Test_CUE_561_PublicationRequiresCurrentIntactStoredRender(t *testing.T) {
 	}
 }
 
+func Test_CUE_561_EachPublicationBlockerIsSufficient(t *testing.T) {
+	t.Run("open issue with current approval", func(t *testing.T) {
+		root := recordedProgram(t, 1)
+		approveDeliveryScenes(t, root, "07")
+		fileIssue(t, root, "opening-hiss", `project.take("chapter-07").audio`, 20, 45, "")
+		requireApprovalState(t, root, "scene:07", "approved")
+		issue := evalAt[struct{ Scene, State string }](t, root, previewTime, issueExpr("opening-hiss"))
+		if (issue.Scene != "07" && issue.Scene != "scene:07") || issue.State != "open" {
+			t.Fatalf("fixture must have an open issue on the approved scene, got %+v", issue)
+		}
+
+		render := programRenderRef(t, renderProgram(t, root))
+		requirePublicationRejection(t, runRecordingScript(t, root, "", publishCode(render)), "opening-hiss")
+		if got := retainedDeliveries(t, root); len(got) != 0 {
+			t.Errorf("publication with only an open issue changed the collection: %v", got)
+		}
+	})
+	t.Run("missing current approval without issues", func(t *testing.T) {
+		root := recordedProgram(t, 1)
+		approveDecisionTargets(t, root, decisionVoice, "script:07", "take:chapter-07")
+		for _, approval := range evalAt[[]struct{ Target, State, Status string }](t, root, previewTime, approvalsExpr) {
+			if approval.Target == "scene:07" && (approval.State == "approved" || approval.Status == "approved") {
+				t.Fatalf("fixture must have no current approval on scene:07, got %+v", approval)
+			}
+		}
+		if issues := evalAt[[]json.RawMessage](t, root, previewTime, "project.issues"); len(issues) != 0 {
+			t.Fatalf("fixture must have no issues, got %s", issues)
+		}
+
+		render := programRenderRef(t, renderProgram(t, root))
+		requirePublicationRejection(t, runRecordingScript(t, root, "", publishCode(render)), "07")
+		if got := retainedDeliveries(t, root); len(got) != 0 {
+			t.Errorf("publication with only a missing scene approval changed the collection: %v", got)
+		}
+	})
+}
+
 func Test_CUE_561_PublicationListsEveryBlockerAndReusesEqualSettings(t *testing.T) {
 	root := recordedProgram(t, 3)
 	approveDeliveryScenes(t, root, "07", "09")
@@ -259,11 +296,11 @@ func Test_CUE_563_DeliveryReportConnectsScenesToTheirEvidenceAndIsReadOnly(t *te
 	first := callScript(t, root, "", previewTime, "", "eval", query)
 	report := evalValue[json.RawMessage](t, first)
 	for _, want := range []struct {
-		scene, take, digest, issue string
-		unheardStart, unheardEnd   int
+		scene, take, digest      string
+		unheardStart, unheardEnd int
 	}{
-		{"07", "take:chapter-07", firstDigest, "opening-noise", 90, 400},
-		{"08", "take:chapter-08", secondDigest, "", 0, 400},
+		{"07", "take:chapter-07", firstDigest, 90, 400},
+		{"08", "take:chapter-08", secondDigest, 0, 400},
 	} {
 		if !containsDeliveryRecord(report, func(record map[string]any) bool {
 			return identifiesDeliveryScene(record, want.scene) &&
@@ -277,9 +314,13 @@ func Test_CUE_563_DeliveryReportConnectsScenesToTheirEvidenceAndIsReadOnly(t *te
 		if !reportIncludesUnheardRange(report, want.scene, want.unheardStart, want.unheardEnd) {
 			t.Errorf("report does not list the unheard range [%d, %d) of scene %s: %s", want.unheardStart, want.unheardEnd, want.scene, report)
 		}
-		if want.issue != "" && !hasDeliveryFinding(report, []string{want.issue, "issue:" + want.issue}, "open") {
-			t.Errorf("report does not identify the open issue %s: %s", want.issue, report)
-		}
+	}
+	issueTargets := []string{"opening-noise", "issue:opening-noise"}
+	if !hasDeliveryFindingForScene(report, "07", issueTargets, "open") {
+		t.Errorf("report does not associate the open issue opening-noise with scene 07: %s", report)
+	}
+	if hasDeliveryFindingForScene(report, "08", issueTargets, "open") {
+		t.Errorf("report associates the open issue opening-noise with scene 08: %s", report)
 	}
 
 	restarted := callInNewProcess(t, root, previewTime.Add(time.Minute), "eval", query)
@@ -316,6 +357,11 @@ func matchesDeliveryRange(record map[string]any, start, end int) bool {
 // Findings may be grouped under a category or carry one on each entry. In
 // either case the category and the reported target must belong to one record.
 func hasDeliveryFinding(report json.RawMessage, targets []string, words ...string) bool {
+	return hasDeliveryFindingForScene(report, "", targets, words...)
+}
+
+// An issue can be listed in a scene's record or carry its scene on a finding.
+func hasDeliveryFindingForScene(report json.RawMessage, scene string, targets []string, words ...string) bool {
 	var parsed any
 	if json.Unmarshal(report, &parsed) != nil {
 		return false
@@ -330,40 +376,45 @@ func hasDeliveryFinding(report json.RawMessage, targets []string, words ...strin
 		return true
 	}
 	isTarget := func(text string) bool { return slices.Contains(targets, text) }
-	var walk func(any, string) bool
-	walk = func(value any, category string) bool {
+	var walk func(any, string, bool) bool
+	walk = func(value any, category string, sceneMatched bool) bool {
 		switch entry := value.(type) {
 		case string:
-			return isTarget(entry) && matches(category)
+			return sceneMatched && isTarget(entry) && matches(category)
 		case []any:
 			for _, child := range entry {
-				if walk(child, category) {
+				if walk(child, category, sceneMatched) {
 					return true
 				}
 			}
 		case map[string]any:
+			sceneMatched = sceneMatched || identifiesDeliveryScene(entry, scene)
 			var direct []string
 			var target bool
 			for label, child := range entry {
 				if text, ok := child.(string); ok {
-					direct = append(direct, label, text)
-					target = target || isTarget(text)
+					direct = append(direct, label)
+					if isTarget(text) {
+						target = true
+					} else {
+						direct = append(direct, text)
+					}
 				}
 				if related, ok := child.([]any); ok && len(related) != 0 {
 					direct = append(direct, label)
 				}
-				if walk(child, category+" "+label) {
+				if walk(child, category+" "+label, sceneMatched || label == "scene:"+scene) {
 					return true
 				}
-				if isTarget(label) && matches(category) {
+				if sceneMatched && isTarget(label) && matches(category) {
 					return true
 				}
 			}
-			return target && matches(category+" "+strings.Join(direct, " "))
+			return sceneMatched && target && matches(category+" "+strings.Join(direct, " "))
 		}
 		return false
 	}
-	return walk(parsed, "")
+	return walk(parsed, "", scene == "")
 }
 
 func Test_CUE_564_DeliveryReportDistinguishesDamageRemovalSelectionAndApproval(t *testing.T) {
