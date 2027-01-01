@@ -1,0 +1,48 @@
+---
+module: cue
+fixes:
+  - CUE-635
+---
+
+## Motivation
+
+The design lets an agent take a story to a finished drama by following `cue next`. With a generating strategy the path ends at the first recording. Cue asks for a WAV file that nobody has, even when the producer has already granted the order that would make it.
+
+## Interface
+
+For a missing recording, `cue next` first looks at what already exists. It continues an order that still matches, and then considers a new one.
+
+| Situation | Next task |
+| --- | --- |
+| A granted order has unsent parts for this scene | `cue submit ORDER` |
+| A prepared order waits for a grant | `cue grant` for the producer, with the order's suggested reserve |
+| The reserve is more than is available | `cue budget` for the producer, with the amount that is missing |
+| The plan can order the job | A script with `production.order` for the scene's missing jobs |
+| The job is blocked, for instance by a missing provider voice | The task that removes the reason |
+| The strategy can't generate the job | `scene.add_take`, as now |
+
+Each answer that leads to a purchase says that a file can be added with `scene.add_take` instead, and it states the estimate. A job without a price asks the producer for `--unpriced`. Pending and uncertain parts keep their place at the top of the list.
+
+## Added
+
+### new:guide-orders
+For a missing recording that the strategy can generate, `cue next` MUST lead to an order, then to the producer's grant, then to `cue submit`. It gives one step at a time, with the order, the estimate and the reserve. An order that still matches is continued, and never prepared twice.
+
+### new:name-order-actor
+A step that sets the budget or grants an order MUST name the producer as the one who decides. Reading `cue next` never prepares, grants or sends anything.
+
+## Modified
+
+## Removed
+
+## Decisions
+
+- @spec(new:guide-orders) One suggested order covers the missing jobs of one scene, so that the first purchase stays small enough to listen to before the next.
+
+## Notes
+
+`recordingWorkStep` in `packages/cue/internal/project/work_guidance.go` returns `importWorkTake` for every missing recording once the voices are cast. It never reads the plan or the orders. CUE-635 already asks for a task to "order or add a recording".
+
+Follow the printed commands with the offline provider fixture, from a cast scene to a stored recording, in a new process for each step. Cover a zero budget, a scene with two missing sounds, an expired grant, an order that no longer matches after an edit, a job without a price, and a scene whose strategy can't generate music. Use no real key and no network.
+
+The change `use-matching-takes` offers a matching recording from another scene before anything else. Keep that first.
