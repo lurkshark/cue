@@ -73,6 +73,122 @@ func requireOtherWork(t *testing.T, next nextGuidance) {
 	}
 }
 
+func requireOpenCount(t *testing.T, next nextGuidance, want int) {
+	t.Helper()
+	if len(next.Open) == 0 || bytes.Equal(next.Open, []byte("null")) {
+		t.Errorf("open is missing, want %d other tasks", want)
+		return
+	}
+	var got int
+	if json.Unmarshal(next.Open, &got) != nil {
+		var categories map[string]int
+		requireOK(t, json.Unmarshal(next.Open, &categories))
+		for kind, count := range categories {
+			if count < 0 {
+				t.Errorf("open count for %s is negative: %s", kind, next.Open)
+			}
+			got += count
+		}
+		if total, present := categories["total"]; present {
+			got = total
+		}
+	}
+	if got != want {
+		t.Errorf("open = %s, want %d other tasks", next.Open, want)
+	}
+}
+
+func assertNextIssueFixture(t *testing.T, root, id, scene, state string) {
+	t.Helper()
+	issue := evalAt[struct{ Scene, State string }](t, root, previewTime, issueExpr(id))
+	if strings.TrimPrefix(issue.Scene, "scene:") != scene || issue.State != state {
+		t.Fatalf("fixture issue %s = %+v, want scene %s and state %s", id, issue, scene, state)
+	}
+}
+
+func Test_CUE_636_NextCountsExactlyThePassedOverTasks(t *testing.T) {
+	// Within this scene, all material is recorded, heard, rendered and
+	// approved. Only the waiting change and the issue choices can compete.
+	for _, count := range []int{0, 1, 2} {
+		t.Run(fmt.Sprintf("%d issues passed over", count), func(t *testing.T) {
+			root := nextPriorityProject(t, 1)
+			setEditorialPolicy(t, root, "consultative")
+			targets := []string{decisionVoice, "script:07", "take:chapter-07", "scene:07"}
+			for _, ref := range targets {
+				successJSON[json.RawMessage](t, attestDecision(t, root, previewTime, ref, "approve", "Approve this test fixture"))
+			}
+			attestNextScene(t, root, "take:chapter-07")
+			attestNextScene(t, root, "scene:07")
+			waiting := nextWaitingChange(t, root, "07")
+			requireProducerChoice(t, evalAt[savedChange](t, root, previewTime, fmt.Sprintf("project.change(%q)", waiting.ID)))
+
+			for i := range count {
+				id := fmt.Sprintf("strike-%d", i+1)
+				fileIssue(t, root, id, `project.take("chapter-07").audio`, 20*i, 20*i+10, "")
+				assertNextIssueFixture(t, root, id, "07", "open")
+			}
+			if got := evalAt[int](t, root, previewTime, "len(project.issues)"); got != count {
+				t.Fatalf("fixture has %d issues, want %d", got, count)
+			}
+			for _, ref := range targets {
+				requireApprovalState(t, root, ref, "approved")
+			}
+			render := successJSON[retainedSceneRender](t, callScript(t, root, "", previewTime, "", "render", "scene:07"))
+			if !strings.HasPrefix(render.Ref, "render:") {
+				t.Fatalf("fixture requires a retained scene render, got %+v", render)
+			}
+			attestNextScene(t, root, render.Ref)
+			assertCoverage(t, root, "07", "take:chapter-07", "raw", "complete", 400*48, 400*48, nil)
+			assertCoverage(t, root, "07", render.Ref, "rendered", "complete", 400*48, 400*48, nil)
+			if got := evalAt[int](t, root, previewTime, "len(project.orders)"); got != 0 {
+				t.Fatalf("fixture has %d orders, want none", got)
+			}
+			_, next := readNext(t, root, "scene:07")
+			requireNextTask(t, next, regexp.QuoteMeta(waiting.ID))
+			requireOpenCount(t, next, count)
+		})
+	}
+}
+
+func Test_CUE_636_NextChecksTheLastOfTwoUnheardSoundChanges(t *testing.T) {
+	root := programFixture(t, 2)
+	commitIntake(t, root, nextBrief, "Complete intake")
+	programRecording(t, root, "07", 400, layeredStereo(1800, 1500))
+	programRecording(t, root, "08", 400, layeredStereo(-2400, -2100))
+	attestNextScene(t, root, "scene:07")
+	attestNextScene(t, root, "scene:08")
+	firstMix := scriptEditWAV(t, root, placementMix)
+	const laterMix = `project.scene("08").mix.render()`
+	secondMix := scriptEditWAV(t, root, laterMix)
+
+	earlier := applyNextFixture(t, root, nextEdit, previewTime.Add(time.Second))
+	later := applyNextFixture(t, root, `project.scene("08").add_envelope(id="check-later", start_ms=240, end_ms=295, gain_db=-4)`, previewTime.Add(2*time.Second))
+	if earlier.ID == later.ID || slices.Equal(firstMix.PCM, scriptEditWAV(t, root, placementMix).PCM) ||
+		slices.Equal(secondMix.PCM, scriptEditWAV(t, root, laterMix).PCM) {
+		t.Fatal("the fixture must retain two distinct changes that affect the sound of different scenes")
+	}
+
+	result, next := nextAt(t, root, previewTime.Add(3*time.Second))
+	requireNextTask(t, next, "check|listen|review")
+	requireNextTask(t, next, regexp.QuoteMeta(later.ID)+"|scene:08|240|295")
+	if !containsDeliveryRecord(result.body, func(entry map[string]any) bool {
+		start, haveStart := entry["start_ms"].(float64)
+		end, haveEnd := entry["end_ms"].(float64)
+		return haveStart && haveEnd && start > 153 && start <= 240 && end >= 295
+	}) {
+		t.Errorf("selected check must identify the later passage at 240–295 ms: %s", result.body)
+	}
+	_, audio := nextAudio(t, root, next)
+	if len(audio) != 1 {
+		t.Fatalf("the selected check must play the second scene, got %+v", audio)
+	}
+	wav := listenInStereo(t, root, audio[0])
+	if !slices.ContainsFunc(wav.PCM, func(sample int16) bool { return sample < -100 }) ||
+		slices.ContainsFunc(wav.PCM, func(sample int16) bool { return sample > 100 }) {
+		t.Errorf("the selected check must play the second scene's negative signal rather than the first scene's positive signal")
+	}
+}
+
 func Test_CUE_636_NextRanksCompetingProductionWork(t *testing.T) {
 	t.Run("uncertain recording before applied check", func(t *testing.T) {
 		root := pricedOrderProject(t)
@@ -181,7 +297,7 @@ func Test_CUE_636_NextRanksCompetingProductionWork(t *testing.T) {
 func Test_CUE_637_NextKeepsTheLatestPlayableDeliveryAndHandlesDamage(t *testing.T) {
 	root := nextPriorityProject(t, 2)
 	approveDeliveryScenes(t, root, "07", "08")
-	older := programRenderRef(t, renderProgram(t, root))
+	older := programRenderRef(t, callScript(t, root, "", previewTime.Add(-time.Second), "", "render", "program"))
 	commitIntake(t, root, nextEdit, "Mix a quieter passage for delivery")
 	approveDeliveryScenes(t, root, "07")
 	renderResult := renderProgram(t, root)
@@ -191,10 +307,14 @@ func Test_CUE_637_NextKeepsTheLatestPlayableDeliveryAndHandlesDamage(t *testing.
 	}
 	delivery := applyPublication(t, root, render)
 	fileIssue(t, root, "delivery-check", `project.take("chapter-07").audio`, 25, 65, "")
+	assertNextIssueFixture(t, root, "delivery-check", "07", "open")
+	listenAt(t, root, previewTime, older)
+	listenAt(t, root, previewTime, delivery)
 	result, next := readNext(t, root)
 	if !containsExactValue(next.Delivery, delivery) && !containsExactValue(next.Delivery, render) {
 		t.Errorf("next must lead with the latest playable delivery or render even with an open issue: %s", result.body)
 	}
+	requireDeliveryFirst(t, result, next, delivery, render)
 
 	commitIntake(t, root, `project.scene("07").add_envelope(id="new-level", start_ms=190, end_ms=220, gain_db=-2)`, "Change the first scene after publication")
 	result, next = readNext(t, root)
@@ -235,6 +355,35 @@ func Test_CUE_637_NextKeepsTheLatestPlayableDeliveryAndHandlesDamage(t *testing.
 		!hasGuidance(next.Delivery, regexp.MustCompile(`(?i)(new|rebuild|re-) *render|render.*again`)) {
 		t.Errorf("next should offer the intact earlier render or a replacement: %s", result.body)
 	}
+}
+
+func requireDeliveryFirst(t *testing.T, result commandResult, next nextGuidance, delivery, render string) {
+	t.Helper()
+	decoder := json.NewDecoder(bytes.NewReader(result.body))
+	_, err := decoder.Token()
+	requireOK(t, err)
+	for decoder.More() {
+		key, err := decoder.Token()
+		requireOK(t, err)
+		switch key {
+		case "delivery":
+			first := next.Delivery
+			var alternatives []json.RawMessage
+			if json.Unmarshal(first, &alternatives) == nil && len(alternatives) > 0 {
+				first = alternatives[0]
+			}
+			if !containsExactValue(first, delivery) && !containsExactValue(first, render) {
+				t.Errorf("the first delivery entry must identify the latest playable output: %s", next.Delivery)
+			}
+			return
+		case "review", "editorial", "approvals", "task", "reason", "actor", "policy", "learn", "open", "next_args", "script", "fill":
+			t.Errorf("delivery must precede %s in next output: %s", key, result.body)
+			return
+		}
+		var ignored json.RawMessage
+		requireOK(t, decoder.Decode(&ignored))
+	}
+	t.Errorf("next output did not lead with a delivery: %s", result.body)
 }
 
 func Test_CUE_638_NextLimitsAllSupportedRefsAndKeepsRetiredCharges(t *testing.T) {
@@ -290,13 +439,22 @@ func Test_CUE_639_LargeNextStaysBelow8KBAndRetrievesOmittedWork(t *testing.T) {
 	var script strings.Builder
 	script.WriteString(editScene)
 	for i := range ids {
-		ids[i] = fmt.Sprintf("passage-%03d-reference-with-a-long-label", i)
-		script.WriteString(fileIssueCode(ids[i], `project.take("chapter-07").audio`, i+10, i+20, ""))
+		// Filing order, lexical order and passage order would give different
+		// results. Every entry is waiting for the same kind of decision.
+		ids[i] = fmt.Sprintf("passage-%03d-reference-with-a-long-label", issueCount-i)
+		script.WriteString(fileIssueCode(ids[i], `project.take("chapter-07").audio`, issueCount-i+10, issueCount-i+20, ""))
 		script.WriteByte('\n')
 	}
 	commitIntake(t, root, script.String(), "File many independent listening issues")
 	if got := evalAt[int](t, root, previewTime, "len(project.issues)"); got != issueCount {
 		t.Fatalf("fixture only exposed %d issues, want %d", got, issueCount)
+	}
+	type filedIssue struct{ ID, Ref, State string }
+	filed := evalAt[[]filedIssue](t, root, previewTime, "project.issues")
+	for i, issue := range filed {
+		if (issue.ID != ids[i] && issue.Ref != "issue:"+ids[i]) || issue.State != "open" {
+			t.Fatalf("fixture issue %d = %+v, want %s waiting for a choice in filing order", i, issue, ids[i])
+		}
 	}
 	result, next := readNext(t, root)
 	// decodeCommand trims the newline written by the public JSON encoder.
@@ -312,6 +470,28 @@ func Test_CUE_639_LargeNextStaysBelow8KBAndRetrievesOmittedWork(t *testing.T) {
 	}
 	if len(missing) == 0 {
 		t.Fatal("the fixture must exercise truncation")
+	}
+	var editorial any
+	if err := json.Unmarshal(next.Editorial, &editorial); err != nil {
+		t.Errorf("next must provide an editorial list of retained issues: %s", next.Editorial)
+	} else {
+		firstOmitted := ""
+		retained := 0
+		for _, id := range ids {
+			if !issueInNextList(editorial, id) {
+				if firstOmitted == "" {
+					firstOmitted = id
+				}
+				continue
+			}
+			retained++
+			if firstOmitted != "" {
+				t.Errorf("editorial retained later-filed %s while omitting earlier %s at the same urgency", id, firstOmitted)
+			}
+		}
+		if retained == 0 || retained == issueCount {
+			t.Errorf("editorial must retain a proper prefix of %d waiting issues, got %d: %s", issueCount, retained, next.Editorial)
+		}
 	}
 	requireOtherWork(t, next)
 	var value any
@@ -342,6 +522,74 @@ func Test_CUE_639_LargeNextStaysBelow8KBAndRetrievesOmittedWork(t *testing.T) {
 			break
 		}
 	}
+}
+
+func Test_CUE_639_TruncatedEditorialRetainsWaitingChangesBeforeIssueChoices(t *testing.T) {
+	root := nextPriorityProject(t, 1)
+	var script strings.Builder
+	script.WriteString(editScene)
+	issues := make([]string, 96)
+	for i := range issues {
+		issues[i] = fmt.Sprintf("pier-%03d-with-a-long-editorial-reference", i)
+		script.WriteString(fileIssueCode(issues[i], `project.take("chapter-07").audio`, i+10, i+20, ""))
+		script.WriteByte('\n')
+	}
+	commitIntake(t, root, script.String(), "File lower-priority requests for issue choices")
+	if count := evalAt[int](t, root, previewTime, "len(project.issues)"); count != len(issues) {
+		t.Fatalf("fixture has %d issues, want %d", count, len(issues))
+	}
+	assertNextIssueFixture(t, root, issues[0], "07", "open")
+	assertNextIssueFixture(t, root, issues[len(issues)-1], "07", "open")
+	first := nextWaitingChange(t, root, "07")
+	second := saveRecordingScript(t, root, "", editScene+`scene.add_envelope(id="needs-another-choice", start_ms=230, end_ms=255, gain_db=-2)`)
+	for _, change := range []savedChange{first, second} {
+		requireProducerChoice(t, evalAt[savedChange](t, root, previewTime, fmt.Sprintf("project.change(%q)", change.ID)))
+	}
+
+	result, next := readNext(t, root)
+	requireNextTask(t, next, regexp.QuoteMeta(first.ID)+"|"+regexp.QuoteMeta(second.ID))
+	for _, change := range []savedChange{first, second} {
+		if !containsExactValue(next.Editorial, change.ID) {
+			t.Errorf("truncated editorial must retain the higher-priority waiting change %s: %s", change.ID, next.Editorial)
+		}
+	}
+	omitted := 0
+	for _, id := range issues {
+		if !bytes.Contains(result.body, []byte(id)) {
+			omitted++
+		}
+	}
+	if omitted == 0 || len(result.body)+1 >= 8000 {
+		t.Errorf("the bounded response must omit lower-priority issue choices, got %d bytes and %d omissions", len(result.body)+1, omitted)
+	}
+}
+
+func issueInNextList(value any, id string) bool {
+	switch node := value.(type) {
+	case []any:
+		for _, entry := range node {
+			switch row := entry.(type) {
+			case string:
+				if row == id || row == "issue:"+id {
+					return true
+				}
+			case map[string]any:
+				if row["id"] == id || row["ref"] == "issue:"+id || row["issue"] == id || row["issue"] == "issue:"+id {
+					return true
+				}
+			}
+			if issueInNextList(entry, id) {
+				return true
+			}
+		}
+	case map[string]any:
+		for _, child := range node {
+			if issueInNextList(child, id) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func nextOmissions(value any) (queries []string, counts []int) {

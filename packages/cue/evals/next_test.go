@@ -3,6 +3,7 @@ package evals_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -38,6 +39,16 @@ func requireNextTask(t *testing.T, next nextGuidance, pattern string) {
 
 func runNextStep(t *testing.T, root string, next nextGuidance, answer func(string) string, file string) commandResult {
 	t.Helper()
+	return runNextStepWithInputs(t, root, next, answer, file, false)
+}
+
+func runFilledNextStep(t *testing.T, root string, next nextGuidance, answer func(string) string, file string) commandResult {
+	t.Helper()
+	return runNextStepWithInputs(t, root, next, answer, file, true)
+}
+
+func runNextStepWithInputs(t *testing.T, root string, next nextGuidance, answer func(string) string, file string, fillOnly bool) commandResult {
+	t.Helper()
 	if len(next.NextArgs) == 0 {
 		t.Fatal("next must provide runnable next_args")
 	}
@@ -46,6 +57,13 @@ func runNextStep(t *testing.T, root string, next nextGuidance, answer func(strin
 	// also be replaced directly in the supplied script or command.
 	bindings := regexp.MustCompile(`\b(args|files)\[["']([^"']+)["']\]`)
 	options := regexp.MustCompile(`^--(arg|file)$`)
+	var marks []string
+	if len(next.Fill) > 0 {
+		if err := json.Unmarshal(next.Fill, &marks); fillOnly {
+			requireOK(t, err)
+		}
+	}
+	mayFill := func(name string) bool { return !fillOnly || slices.Contains(marks, name) }
 	argv := slices.Clone(next.NextArgs)
 	script := next.Script
 	var extra []string
@@ -57,18 +75,17 @@ func runNextStep(t *testing.T, root string, next nextGuidance, answer func(strin
 		if !hasEquals {
 			continue
 		}
-		if answer != nil && regexp.MustCompile(`[<>{}]`).MatchString(value) {
-			value = answer(name)
-		}
-		if file != "" && argv[i] == "--file" {
+		if mayFill(name) && file != "" && argv[i] == "--file" {
 			value = file
+		} else if mayFill(name) && answer != nil && strings.ContainsAny(value, "<>{}") {
+			value = answer(name)
 		}
 		argv[i+1] = name + "=" + value
 		extra = append(extra, name)
 	}
 	var inputs []string
 	for _, match := range bindings.FindAllStringSubmatch(script, -1) {
-		if slices.Contains(extra, match[2]) {
+		if slices.Contains(extra, match[2]) || !mayFill(match[2]) {
 			continue
 		}
 		extra = append(extra, match[2])
@@ -78,8 +95,6 @@ func runNextStep(t *testing.T, root string, next nextGuidance, answer func(strin
 			inputs = append(inputs, "--arg", match[2]+"="+answer(match[2]))
 		}
 	}
-	var marks []string
-	_ = json.Unmarshal(next.Fill, &marks)
 	for _, mark := range marks {
 		if answer == nil || slices.Contains(extra, mark) {
 			continue
@@ -113,6 +128,14 @@ func runNextStep(t *testing.T, root string, next nextGuidance, answer func(strin
 		}
 		argv = slices.Insert(argv, index+1, inputs...)
 	}
+	if fillOnly {
+		unfilled := regexp.MustCompile(`<[a-zA-Z_][\w-]*>|\{\{[a-zA-Z_][\w-]*\}\}`)
+		for _, text := range append(slices.Clone(argv), input) {
+			if match := unfilled.FindString(text); match != "" {
+				t.Errorf("filling %v left the required placeholder %s unfilled", marks, match)
+			}
+		}
+	}
 	if slices.Contains(argv, "--project") {
 		return callScript(t, "", input, previewTime, "", argv...)
 	}
@@ -121,10 +144,14 @@ func runNextStep(t *testing.T, root string, next nextGuidance, answer func(strin
 
 func applyNextScript(t *testing.T, root string, next nextGuidance, answer func(string) string, file string) {
 	t.Helper()
+	saveNextScript(t, root, next, runNextStep(t, root, next, answer, file))
+}
+
+func saveNextScript(t *testing.T, root string, next nextGuidance, result commandResult) {
+	t.Helper()
 	if next.Script == "" {
 		t.Fatalf("task %q must include the script that saves the answer", next.Task)
 	}
-	result := runNextStep(t, root, next, answer, file)
 	change := onlyChange(t, decodePreview(t, result))
 	receiptOf(t, applyAt(t, root, previewTime, change.ID, "Save the answer from the suggested step"))
 }
@@ -182,6 +209,62 @@ func Test_CUE_634_NextScriptsSaveStoryThenBriefAnswersThenStrategy(t *testing.T)
 	assertSelectedStrategy(t, root, "layered-scene@2")
 }
 
+func Test_CUE_634_NextExplainsEveryStrategyChoice(t *testing.T) {
+	root := authoringProject(t)
+	commitIntake(t, root, nextBrief+`
+project.add_source("story", "A lookout signals the ferry with a lantern.")`, "Prepare the story and brief")
+	if missing := evalAt[[]string](t, root, previewTime, briefMissing); len(missing) != 0 {
+		t.Fatalf("the strategy fixture still needs brief answers: %v", missing)
+	}
+	strategies := evalAt[[]intakeStrategy](t, root, previewTime, "project.strategies")
+	if len(strategies) < 2 {
+		t.Fatalf("the strategy fixture needs competing choices: %+v", strategies)
+	}
+	result, next := readNext(t, root)
+	requireNextTask(t, next, "strategy")
+	for _, strategy := range strategies {
+		requireStrategyExplanation(t, result.body, strategy)
+	}
+}
+
+func requireStrategyExplanation(t *testing.T, body []byte, strategy intakeStrategy) {
+	t.Helper()
+	id := strategy.versionedID()
+	// Examine only a record that identifies this choice. Guidance for a
+	// different choice, or a single paragraph outside the choices, cannot
+	// supply its explanation.
+	explained := containsDeliveryRecord(body, func(choice map[string]any) bool {
+		identified := false
+		var descriptions []string
+		for _, value := range choice {
+			if text, ok := value.(string); ok {
+				switch text {
+				case id, "strategy:" + id:
+					identified = true
+				default:
+					descriptions = append(descriptions, text)
+				}
+			}
+		}
+		if !identified {
+			return false
+		}
+		detail := strings.Join(descriptions, " ")
+		switch strategy.Layout {
+		case "integrated":
+			return regexp.MustCompile(`(?i)\b(whole|complete|single|one) (?:\w+ ){0,2}(scene|performance|generation|take)\b`).MatchString(detail) ||
+				regexp.MustCompile(`(?i)\b(generat\w*|record\w*)\b.*\btogether\b`).MatchString(detail)
+		case "layered":
+			return regexp.MustCompile(`(?i)\b(separat\w*|independent\w*|layer\w*|isolat\w*)\b`).MatchString(detail) &&
+				regexp.MustCompile(`(?i)\b(dialogue|speech|voices?|effects?|ambience|tracks?)\b`).MatchString(detail)
+		}
+		return false
+	})
+	if !explained {
+		t.Errorf("strategy %s must have its own explanation of %s production: %s", id, strategy.Layout, body)
+	}
+}
+
 func nextSceneAnswer(name string) string {
 	switch {
 	case strings.Contains(name, "voice"), strings.Contains(name, "speaker"):
@@ -210,7 +293,7 @@ project.add_voice("keeper", name="Keeper", direction="Quiet and deliberate")
 project.set_strategy("integrated-scene@2")`, "Prepare the story and one voice")
 		_, next := readNext(t, root)
 		requireNextTask(t, next, "scene")
-		applyNextScript(t, root, next, nextSceneAnswer, "")
+		saveNextScript(t, root, next, runFilledNextStep(t, root, next, nextSceneAnswer, ""))
 		if count := evalAt[int](t, root, previewTime, "len(project.scenes)"); count != 1 {
 			t.Errorf("the guidance should save the first scene, got %d", count)
 		}
@@ -227,7 +310,7 @@ project.set_strategy("integrated-scene@2")`, "Save a draft without a beat")
 		assertAuthoringReadiness(t, root, "draft", "beat")
 		_, next := readNext(t, root)
 		requireNextTask(t, next, "beat")
-		applyNextScript(t, root, next, nextSceneAnswer, "")
+		saveNextScript(t, root, next, runFilledNextStep(t, root, next, nextSceneAnswer, ""))
 		assertAuthoringReadiness(t, root, "ready")
 	})
 
@@ -237,7 +320,7 @@ project.set_strategy("integrated-scene@2")`, "Save a draft without a beat")
 		before := evalAt[json.RawMessage](t, root, previewTime, `production.compile(project.scene("07"))`)
 		_, next := readNext(t, root)
 		requireNextTask(t, next, "cast|voice")
-		result := runNextStep(t, root, next, func(name string) string {
+		result := runFilledNextStep(t, root, next, func(name string) string {
 			if name == "voice_id" {
 				return "keeper"
 			}
@@ -262,7 +345,10 @@ project.set_strategy("integrated-scene@2")`, "Save a draft without a beat")
 		path, _ := recordingWAV(t, t.TempDir(), "local.wav", 2, 48*160, 1300)
 		_, next := readNext(t, root)
 		requireNextTask(t, next, "record|order|take")
-		result := runNextStep(t, root, next, func(name string) string {
+		if before := evalAt[[]int](t, root, previewTime, "[len(project.takes), len(project.orders)]"); !slices.Equal(before, []int{0, 0}) {
+			t.Fatalf("fixture must have neither a recording nor an order, got %v", before)
+		}
+		result := runFilledNextStep(t, root, next, func(name string) string {
 			if name == "id" {
 				return "local-signal"
 			}
@@ -300,6 +386,125 @@ func decodeNextStatus(t *testing.T, status json.RawMessage) nextStatus {
 		}
 	}
 	return parts
+}
+
+type nextReviewFields struct {
+	Heard, Remaining json.RawMessage
+}
+
+type nextApprovalFields struct {
+	Pending  *int
+	Blocking json.RawMessage
+}
+
+func requireSharedNextFacts(t *testing.T, next nextGuidance, status nextStatus, ref string, from, to int, expectedPending int) {
+	t.Helper()
+	for _, view := range []struct {
+		name      string
+		listening json.RawMessage
+		approvals json.RawMessage
+	}{
+		{"next", next.Review, next.Approvals},
+		{"status", status.Listening, status.Approvals},
+	} {
+		var listening nextReviewFields
+		var approvals nextApprovalFields
+		if err := json.Unmarshal(view.listening, &listening); err != nil {
+			t.Errorf("%s must show heard and remaining listening facts: %s", view.name, view.listening)
+		}
+		if err := json.Unmarshal(view.approvals, &approvals); err != nil {
+			t.Errorf("%s must show pending and blocking approval facts: %s", view.name, view.approvals)
+		}
+		if !containsListeningRangeFor(listening.Heard, ref, from, to) {
+			t.Errorf("%s must report %s heard from %d to %d ms: %s", view.name, ref, from, to, listening.Heard)
+		}
+		if to < 400 && !containsListeningRangeFor(listening.Remaining, ref, to, 400) {
+			t.Errorf("%s must report %s unheard from %d to 400 ms: %s", view.name, ref, to, listening.Remaining)
+		}
+		if to == 400 && containsExactValue(listening.Remaining, ref) {
+			t.Errorf("%s must remove %s from remaining work after hearing it all: %s", view.name, ref, listening.Remaining)
+		}
+		if approvals.Pending == nil || expectedPending >= 0 && *approvals.Pending != expectedPending ||
+			expectedPending < 0 && *approvals.Pending < 1 {
+			t.Errorf("%s has the wrong pending approvals for %s: %s", view.name, ref, view.approvals)
+		}
+		blocking := string(bytes.TrimSpace(approvals.Blocking))
+		hasBlocker := !slices.Contains([]string{"", "null", `""`, "[]", "{}", "false", "0"}, blocking)
+		if hasBlocker != (expectedPending != 0) {
+			t.Errorf("%s has the wrong approval blocker for %s: %s", view.name, ref, view.approvals)
+		}
+	}
+	for _, dimension := range []struct {
+		next, status json.RawMessage
+		fields       []string
+	}{
+		{next.Review, status.Listening, []string{"heard", "remaining"}},
+		{next.Approvals, status.Approvals, []string{"pending", "blocking"}},
+	} {
+		var nextFacts, statusFacts map[string]json.RawMessage
+		if json.Unmarshal(dimension.next, &nextFacts) != nil || json.Unmarshal(dimension.status, &statusFacts) != nil {
+			continue
+		}
+		for _, name := range dimension.fields {
+			if len(nextFacts[name]) == 0 || len(statusFacts[name]) == 0 {
+				t.Errorf("next and status must both show %s: next %s, status %s", name, dimension.next, dimension.status)
+				continue
+			}
+			assertEqualJSON(t, nextFacts[name], statusFacts[name])
+		}
+	}
+}
+
+func containsListeningRangeFor(raw json.RawMessage, ref string, start, end int) bool {
+	return containsDeliveryRecord(raw, func(row map[string]any) bool {
+		if !containsValue(row["ref"], ref) && !containsValue(row["scene"], ref) && !containsValue(row["source"], ref) {
+			return false
+		}
+		encoded, err := json.Marshal(row)
+		return err == nil && containsIssueRange(encoded, float64(start), float64(end))
+	})
+}
+
+func Test_CUE_640_StatusAndNextAgreeOnListeningAndApprovalsAtBothScopes(t *testing.T) {
+	root := nextPriorityProject(t, 2)
+	approveDeliveryScenes(t, root, "08")
+	approveDecisionTargets(t, root, "script:07", "take:chapter-07")
+	requireApprovalState(t, root, "scene:08", "approved")
+	render := programRenderRef(t, renderProgram(t, root))
+	requirePublicationRejection(t, runRecordingScript(t, root, "", publishCode(render)), "07")
+
+	half := listenAt(t, root, previewTime, "take:chapter-07", "--start", "0", "--end", "125")
+	attestHeard(t, root, previewTime, half.Audio.ID, "Heard the first 125 ms of the first take")
+	attestNextScene(t, root, "take:chapter-08")
+	unheard := clipRange(125, 400)
+	assertCoverage(t, root, "07", "take:chapter-07", "raw", "partial", 125*48, 400*48, &unheard)
+	assertCoverage(t, root, "08", "take:chapter-08", "raw", "complete", 400*48, 400*48, nil)
+
+	t.Run("whole project", func(t *testing.T) {
+		_, next := readNext(t, root)
+		status := decodeNextStatus(t, evalAt[json.RawMessage](t, root, previewTime, "project.status()"))
+		requireSharedNextFacts(t, next, status, "take:chapter-07", 0, 125, -1)
+		if !containsListeningRangeFor(next.Review, "take:chapter-08", 0, 400) ||
+			!containsListeningRangeFor(status.Listening, "take:chapter-08", 0, 400) {
+			t.Errorf("project-wide views must include the second take's listening too: next %s, status %s", next.Review, status.Listening)
+		}
+	})
+	for _, check := range []struct {
+		scene, take, otherTake string
+		end, pending           int
+	}{
+		{"scene:07", "take:chapter-07", "take:chapter-08", 125, 1},
+		{"scene:08", "take:chapter-08", "take:chapter-07", 400, 0},
+	} {
+		t.Run(check.scene, func(t *testing.T) {
+			status := decodeNextStatus(t, evalAt[json.RawMessage](t, root, previewTime, fmt.Sprintf("project.status(ref=%q)", check.scene)))
+			_, next := readNext(t, root, check.scene)
+			requireSharedNextFacts(t, next, status, check.take, 0, check.end, check.pending)
+			if containsExactValue(next.Review, check.otherTake) || containsExactValue(status.Listening, check.otherTake) {
+				t.Errorf("scoped listening for %s includes %s: next %s, status %s", check.scene, check.otherTake, next.Review, status.Listening)
+			}
+		})
+	}
 }
 
 func Test_CUE_640_StatusSharesNextFactsAndSeesStagedState(t *testing.T) {
