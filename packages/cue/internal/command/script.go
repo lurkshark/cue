@@ -16,42 +16,49 @@ import (
 
 func executeScript(root string, args []string, in io.Reader, getenv func(string) string, now func() time.Time) (any, *diagnostic) {
 	expression := args[0] == "eval"
-	if expression && len(args) != 2 {
-		return nil, usage("Use cue eval EXPR to evaluate one expression.")
-	}
-	inline := expression || len(args) == 3 && args[1] == "-e"
-	if !inline && (len(args) != 2 || args[1] == "" || strings.HasPrefix(args[1], "-") && args[1] != "-") {
-		return nil, usage("Use cue run FILE, cue run - or cue run -e CODE to preview a script.")
+	operands, issue := parseScriptOperands(args[1:], expression)
+	if issue != nil {
+		return nil, issue
 	}
 	limits, issue := hostLimits(getenv)
 	if issue != nil {
 		return nil, issue
 	}
-	if !inline {
-		if err := limits.CheckArguments(args[1:]...); err != nil {
-			return nil, scriptDiagnostic(err)
-		}
+	if err := limits.CheckArguments(operands.cliInputs...); err != nil {
+		return nil, scriptDiagnostic(err)
 	}
 
 	p, issue := resolveProject(root)
+	if issue != nil && (root != "" || issue.Code != "NO_PROJECT") {
+		return nil, issue
+	}
+	if p != nil {
+		defer p.Close()
+	}
+
+	files, issue := readNamedFiles(operands.file, limits)
 	if issue != nil {
 		return nil, issue
 	}
-	defer p.Close()
-
-	var src script.Source
+	input := scripthost.Input{Source: operands.Source, Files: files, Arguments: operands.argument}
 	var err error
 	switch {
-	case inline:
-		src.Text = args[len(args)-1]
-		if int64(len(src.Text)) > limits.ProgramBytes {
+	case operands.inline:
+		if int64(len(input.Source.Text)) > limits.ProgramBytes {
 			return nil, scriptDiagnostic(scripthost.ProgramLimit)
 		}
-	case args[1] == "-":
-		src.Text, err = readProgram(in, limits.ProgramBytes)
+	case input.Source.Name == "-":
+		input.Source.Name = ""
+		input.Source.Text, err = readProgram(in, limits.ProgramBytes)
+	case strings.HasPrefix(input.Source.Name, project.RecipePrefix), strings.HasPrefix(input.Source.Name, project.BuiltinRecipePrefix):
+		input.Recipe = input.Source.Name
 	default:
-		src.Name = args[1]
-		src.Text, err = readProgramFile(src.Name, limits.ProgramBytes)
+		var data []byte
+		data, err = readBoundedFile(input.Source.Name, limits.ProgramBytes)
+		if errors.Is(err, errFileTooLarge) {
+			err = scripthost.ProgramLimit
+		}
+		input.Source.Text = string(data)
 	}
 	if err != nil {
 		if errors.Is(err, scripthost.ProgramLimit) {
@@ -64,7 +71,7 @@ func executeScript(root string, args []string, in io.Reader, getenv func(string)
 	if expression {
 		run = scripthost.Eval
 	}
-	result, err := run(context.Background(), p, src, now, limits)
+	result, err := run(context.Background(), p, input, now, limits)
 	if err != nil {
 		return nil, scriptDiagnostic(err)
 	}
@@ -79,26 +86,32 @@ func readProgram(in io.Reader, limit int64) (string, error) {
 	return string(data), err
 }
 
-func readProgramFile(path string, limit int64) (string, error) {
+var errFileTooLarge = errors.New("file exceeds the byte limit")
+
+func readBoundedFile(path string, limit int64) ([]byte, error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("script path %q must name a regular file", path)
+		return nil, fmt.Errorf("path %q must name a regular file", path)
 	}
 	if info.Size() > limit {
-		return "", scripthost.ProgramLimit
+		return nil, errFileTooLarge
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer file.Close()
 	if opened, err := file.Stat(); err != nil || !os.SameFile(info, opened) {
-		return "", fmt.Errorf("script file %q changed while opening it", path)
+		return nil, fmt.Errorf("file %q changed while opening it", path)
 	}
-	return readProgram(file, limit)
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if int64(len(data)) > limit {
+		return nil, errFileTooLarge
+	}
+	return data, err
 }
 
 func apply(root string, args []string, now func() time.Time) (any, *diagnostic) {
@@ -144,9 +157,11 @@ func hostLimits(getenv func(string) string) (scripthost.Limits, *diagnostic) {
 func scriptDiagnostic(err error) *diagnostic {
 	var failure *script.Error
 	var domain *project.SceneProblem
+	var input *scripthost.InputError
 	var stale *project.StaleChange
 	var limit scripthost.Limit
 	var engineLimit script.Limit
+	var suggestions interface{ Suggestions() []string }
 
 	var result *diagnostic
 	switch {
@@ -161,13 +176,47 @@ func scriptDiagnostic(err error) *diagnostic {
 			name = "time_ms"
 		}
 		result = limitDiagnostic(name)
+	case errors.Is(err, scripthost.ErrNoProject):
+		result = problem("NO_PROJECT", err.Error(), "Run the script in a project or pass --project PATH.")
+	case errors.Is(err, scripthost.ErrFileEncoding):
+		result = problem("FILE_ENCODING", err.Error(), "Supply a UTF-8 file for text access.")
+	case errors.Is(err, scripthost.ErrFileJSON):
+		result = problem("FILE_JSON", err.Error(), "Supply a valid UTF-8 JSON file or access it as text.")
+	case errors.Is(err, project.ErrSourceID):
+		result = problem("SOURCE_ID", err.Error(), "Use letters, digits, underscores or hyphens for the source ID.")
+	case errors.Is(err, project.ErrSourceConflict):
+		result = problem("SOURCE_EXISTS", err.Error(), "Use a different source ID for different text.")
+	case errors.Is(err, project.ErrSourceEmpty):
+		result = problem("SOURCE_EMPTY", err.Error(), "Supply nonempty source text.")
+	case errors.Is(err, project.ErrSourceEncoding):
+		result = problem("SOURCE_ENCODING", err.Error(), "Supply valid UTF-8 source text.")
+	case errors.Is(err, project.ErrSourceMissing):
+		hint := "Use project.sources to find the available source IDs."
+		if errors.As(err, &suggestions) && len(suggestions.Suggestions()) > 0 {
+			hint = "Did you mean " + strings.Join(suggestions.Suggestions(), ", ") + "? " + hint
+		}
+		result = problem("SOURCE_NOT_FOUND", err.Error(), hint)
+	case errors.Is(err, project.ErrRecipeHeader):
+		result = problem("RECIPE_HEADER", err.Error(), "Correct the # cue JSON header before using the recipe or library.")
+	case errors.Is(err, project.ErrRecipeRef):
+		result = problem("RECIPE_REF", err.Error(), "Use cue help recipes to find recipe names and cue help load for library imports.")
+	case errors.Is(err, project.ErrRecipeMissing):
+		result = problem("RECIPE_NOT_FOUND", err.Error(), "Save and apply the recipe or library before referring to it by name.")
+	case errors.Is(err, project.ErrRecipeArgument):
+		result = problem("RECIPE_ARGUMENT", err.Error(), "Use cue help RECIPE to inspect the declared argument types, defaults and bounds.")
 	case errors.As(err, &stale):
 		result = problem("STALE_CHANGE", stale.Error(), "Run the script again and review the new preview before applying.")
 		result.Changed = stale.Changed
 	case errors.Is(err, project.ErrReasonRequired):
 		result = problem("REASON_REQUIRED", err.Error(), "Supply a reason with --reason TEXT.")
 	case errors.Is(err, project.ErrChangeNotFound):
-		result = problem("CHANGE_NOT_FOUND", err.Error(), "Use cue eval 'project.changes' to find saved changes for this project.")
+		hint := "Use cue eval 'project.changes' to find saved changes for this project."
+		if errors.As(err, &suggestions) && len(suggestions.Suggestions()) > 0 {
+			hint = "Did you mean " + strings.Join(suggestions.Suggestions(), ", ") + "? " + hint
+		}
+		result = problem("CHANGE_NOT_FOUND", err.Error(), hint)
+	case errors.Is(err, project.ErrPageUnavailable):
+		result = problem("PAGE_UNAVAILABLE", err.Error(), "Run the original query again to get a new page ID.")
 	case errors.Is(err, project.ErrChangeRetired):
 		result = problem("CHANGE_RETIRED", err.Error(), "Run a new preview to stage another change.")
 	case errors.Is(err, project.ErrChangeExpired):
@@ -183,6 +232,9 @@ func scriptDiagnostic(err error) *diagnostic {
 	}
 	if errors.As(err, &domain) {
 		result.Subject = domain.Subject
+	}
+	if errors.As(err, &input) {
+		result.Subject = input.Subject
 	}
 	if errors.As(err, &failure) {
 		result.Line, result.Operation = failure.Line, failure.Operation

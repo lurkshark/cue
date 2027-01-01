@@ -87,6 +87,60 @@ A change MUST stay usable for seven days, across restarts. `project.change(id)` 
 ### CUE-398
 `project.changes` MUST list the project's saved changes, oldest first, with their label, state, needs and expiry, also in a new process.
 
+### CUE-399
+`cue help NAME` MUST describe every script operation with its signature, return type, units, effects, error codes and an example. The example runs as written or says what the project needs first. It works outside a project.
+
+### CUE-400
+A result too large to return MUST give its first part with `total`, `omitted` and `next`, the ID of the next page. `cue eval 'page("ID")'` returns the rest from the same revision. An expired page, or one from another project, fails and says to run the query again.
+
+### CUE-401
+A project object in a result MUST be encoded as its `ref`, `revision` and summary fields. A collection is a list of these. `fields` selects columns and returns `fields` and `rows`. Full scripts, prompts, digests and samples appear only when a script asks for that value.
+
+### CUE-402
+`cue help` with words that name no topic MUST return the topics and operations whose name or description contains them, best match first. If nothing matches, it fails with `USAGE` and suggests the closest names.
+
+### CUE-403
+An unknown method, argument or object ID in a script MUST fail with the line, the name and the closest valid names of the same kind.
+
+### CUE-404
+`cue help` MUST show one complete working script, the script namespaces and the workflow topics besides `usage`. It stays under 8 KB.
+
+### CUE-405
+`summary(fields=None)` MUST work on every project object, collection and impact, and return the same fields that `report` gives. Objects that later changes add follow the same rule.
+
+### CUE-406
+`project.add_source(id, text)` MUST store the exact text, including line endings and Unicode, and `project.source(id).text` returns it after the original file is gone. Text in a source is never run.
+
+### CUE-407
+Adding the same text under the same ID again MUST stage nothing. Different text under an existing ID fails with `SOURCE_EXISTS`, and an empty text or an invalid ID fails too. `project.sources` keeps the order in which sources were added.
+
+### CUE-408
+A recipe MUST declare its description and its arguments, each with a type, an optional default and an optional range. `cue help` shows these without running it. Adding a recipe with an invalid header fails with the field.
+
+### CUE-409
+Cue MUST check and convert the arguments of a recipe before it runs, and refuse one that is missing, unknown, repeated or out of range.
+
+### CUE-410
+A library MUST only define values and functions. It can load other libraries of the project. A cycle, an unknown library, an operation on the project while loading, or more than 16 libraries or 256 KiB fails.
+
+### CUE-411
+A named recipe MUST run the committed version with the committed libraries, and a change records which versions it used. Built-in names can't be replaced by a project. Adding a recipe or library under a name the project already uses replaces it for later runs.
+
+### CUE-412
+`--file NAME=PATH` MUST give the script that file as `files["NAME"]`, with the path taken from the caller's directory. No other file can be read. `args["NAME"]` holds each `--arg` value as text.
+
+### CUE-413
+A change MUST keep the bytes of the files that its edits use. Changing or deleting a file after the run doesn't affect `cue apply`.
+
+### CUE-414
+A missing or unreadable file MUST fail before the script starts. Reading `.text` from a file that isn't UTF-8, or `.json` from invalid JSON, fails with a different code for each and names the file. A repeated name fails with `USAGE`.
+
+### CUE-415
+`cue eval` and `cue run` with `--file` MUST work outside a project. There, using `project` fails with `NO_PROJECT`.
+
+### CUE-416
+A recipe and a library MUST declare the API version they were written for. One that this version of Cue doesn't support fails before it runs, and the error names both versions.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -140,3 +194,27 @@ A change MUST stay usable for seven days, across restarts. `project.change(id)` 
 - run-and-apply: @spec(CUE-391) A candidate that matches the base can be chosen when the run also saved an edited alternative. Applying it records a receipt and retires the alternatives at the current content revision.
 
 - run-and-apply: @spec(CUE-396) A pending change expires when the clock reaches `expires_at`. @spec(CUE-398) The listing uses catalog insertion order, with candidates from a run in script order.
+
+- values-and-help: @spec(CUE-401) Times in results are milliseconds with names that end in `_ms`, and exact positions are frames with names that end in `_frame` or `_frames`.
+
+- values-and-help: @spec(CUE-399) Operation help returns `signature`, `returns`, `units`, `effects`, `error_codes`, and a Starlark `example`. Examples that require setup identify it under `requires`.
+
+- values-and-help: @spec(CUE-400) Paged lists use `items` and paged tables retain `fields` and `rows`. Continuations can be used across processes in the original project until 15 minutes after the query. A scalar that cannot fit within the result ceiling still fails with `LIMIT_EXCEEDED`.
+
+- values-and-help: @spec(CUE-401) Saved changes expose `expires_at_ms` in the script summary. Keep the existing `expires_at` expiry in raw preview metadata and in the saved change collection for the CUE-398 contract.
+
+- values-and-help: @spec(CUE-402) Search returns a `matches` list. A match in the name ranks ahead of a match only in the description, and search accepts words in one argument or across arguments.
+
+- values-and-help: @spec(CUE-404) The overview returns `example`, `namespaces` and `topics` alongside command `usage`. The `workflow` topic teaches the preview and apply sequence, and `limits` describes script ceilings.
+
+- values-and-help: @spec(CUE-400) A missing, foreign or expired continuation returns `PAGE_UNAVAILABLE`. Continuations are reusable until expiration and do not advance the content revision.
+
+- values-and-help: @spec(CUE-402) A single command match that is missing only its final letter retains the CUE-018 unknown-help diagnostic. Search terms can match multiple words across a name and description.
+
+- script-inputs: A named recipe run reads the recipe and its pinned libraries from the same snapshot as the project state it starts from.
+
+- script-inputs: Imported libraries can total 256 KiB, counting each distinct file once, with up to 128 nested imports.
+
+- script-inputs: `@builtin/import-story` imports `--file story=PATH` as a project source under the string ID supplied by `--arg id=ID`.
+
+- script-inputs: Named input files share a default 16 MiB byte ceiling. A saved run retains the original bytes of each named file read through its text or JSON property.

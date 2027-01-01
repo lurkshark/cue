@@ -19,7 +19,7 @@ const (
 	sourceSchema = `CREATE TABLE IF NOT EXISTS sources (
 		position INTEGER PRIMARY KEY,
 		id TEXT NOT NULL UNIQUE,
-		revision TEXT NOT NULL UNIQUE,
+		revision TEXT NOT NULL,
 		digest TEXT NOT NULL,
 		body BLOB NOT NULL
 	) STRICT`
@@ -32,6 +32,7 @@ var (
 	ErrSourceFile       = errors.New("cannot read source file")
 	ErrSourceFileAbsent = errors.New("source file was not found")
 	ErrSourceEncoding   = errors.New("source file is not UTF-8")
+	ErrSourceSize       = errors.New("source text exceeds the remaining byte limit")
 	ErrSourceEmpty      = errors.New("source file is empty")
 	catalogID           = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 )

@@ -57,7 +57,11 @@ func (w *valueEncoder) value(value any) error {
 	case script.Dict:
 		return fmt.Errorf("JSON object keys must be strings")
 	case *script.Object:
-		return w.value(value.Data.(scriptObject).result())
+		summary, err := resultOf(value)
+		if err != nil {
+			return err
+		}
+		return w.value(summary)
 	case string:
 		if int64(len(value))+2 > w.remaining {
 			return ResultLimit
