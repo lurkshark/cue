@@ -6,13 +6,16 @@ module: cue
 
 The director writes the whole script in Cue. Agents did this with JSON documents and one command per scene, and asked for a readable screenplay form (#50) and a way to insert a scene in order (#85).
 
+A writer can correct a story after drafting scenes from it. Each scene needs to keep the passage it cited until the writer chooses to update that citation.
+
 ## Interface
 
+- `project.source(id).set_text(text)`, `source.revision`, `scene.source` and `scene.set_source(source)`.
 - `project.add_voice(id, name, direction=, character=)`, and on a voice `set_name`, `set_direction`, `set_character` and `set_provider_voice`.
 - `project.add_scene(id, title, source, after=)`, and on a scene `set_title`, `set_beat`, `set_location`, `set_notes`, `retire(reason)` and `restore(reason)`.
 - `scene.say(voice, text, id, direction=)`, `effect`, `ambience`, `music` and `pause`. All take `before=` or `after=` with a cue. Cues have `set_text`, `set_direction`, `move` and `remove`.
 - `scene.effect(name, description=, id=, duration_ms=, at_ms=)`. `ambience` and `music` take the same arguments, and `scene.pause(ms, id=)` a length.
-- `scene.line(id)`, `scene.cue(id)`, `scene.location` with `name` and `exterior`, `scene.status`, `scene.set_source(source)`.
+- `scene.line(id)`, `scene.cue(id)`, `scene.location` with `name` and `exterior`, and `scene.status`.
 - `scene.script.text`, `scene.set_script(text)` and `project.set_script(text)`.
 
 A script text looks like this. The length and `at` are optional where the operation doesn't require them. A `scene` line starts a scene and is only allowed in `project.set_script`.
@@ -70,6 +73,15 @@ An unknown voice, a malformed line, a duplicate ID or an invalid duration in a s
 
 ### new:unrelated-work
 A saved change to one scene MUST stay applicable after another scene, voice or source is added or edited. A change whose script looped over `project.scenes` is refused with `STALE_CHANGE` after a scene is added or retired. Calling `project.impact()` doesn't count as reading the project.
+
+### new:edit-source
+`project.source(id).set_text(text)` MUST stage a new revision of that source under the same ID and in the same collection position. The working source shows the new text immediately and the base keeps the committed text. Applying preserves the exact Unicode and line endings across restarts. Empty text fails, identical text stages nothing, and `add_source` with different text under an existing ID still fails with `SOURCE_EXISTS`.
+
+### new:pinned-source-citation
+A scene MUST cite the source revision chosen when it was created or last given a source. After a source edit, `scene.source.revision` and `scene.source.text` still return the cited revision and its exact text, including after retirement, restoration and a restart. New scenes given the current source cite its latest revision. Calling `scene.set_source(project.source(id))` updates only that scene's citation and leaves its script unchanged.
+
+### new:source-conflicts
+Applying a saved change that read or edited the current version of a source MUST fail with `STALE_CHANGE` and name that source if a newer revision has been committed. Reading only an earlier revision through a scene's pinned citation does not depend on the latest revision.
 
 ## Modified
 
