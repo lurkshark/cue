@@ -1,5 +1,7 @@
 ---
 module: mix
+phase: audit
+run: 20270101T012144-1c5692b26c1c217aca37458e
 ---
 
 ## Motivation
@@ -14,34 +16,34 @@ Functions over a value and an optional range return levels, quiet spans, sustain
 
 ## Added
 
-### new:loudness-target
+### MIX-028
 A mastered value MUST measure within 0.5 LU of the target and at or below the true peak ceiling. One gain applies to the whole value, so its balance stays the same except where a peak is reduced.
 
-### new:unreachable-target
+### MIX-029
 If the target needs more than 6 dB of peak reduction, or the audio is too short or quiet to measure, mastering MUST fail with the loudest target that would work, or say that it can't be measured.
 
-### new:same-master
+### MIX-030
 The same input and settings MUST give identical samples in every process, whether the value is read whole or in ranges.
 
-### new:range-measurements
+### MIX-031
 Measurements of a range MUST describe that part of the finished audio. A range that covers everything has the same values as the whole. A rounded true peak never appears to exceed a ceiling that the audio meets.
 
-### new:long-programs
+### MIX-032
 Measuring or mastering an hour of stereo MUST use less than 128 MiB, report progress at least once for each minute of audio, and stop within a second of being canceled.
 
-### new:levels-and-quiet
+### MIX-033
 Levels and quiet spans MUST describe exactly the requested range, with positions counted from the start of the whole value. A silent range gives finite numbers or no value.
 
-### new:tones-and-attacks
+### MIX-034
 Sustained tones MUST be listed in time order with their frequency within 3 percent, range and strength, and attacks with their time and rise. One ringing strike is one attack. Silence has neither.
 
-### new:similar-sounds
+### MIX-035
 Searching for a sample MUST find its repetitions at other levels, rank them by score, join peaks that belong to one hit and mark weak matches as uncertain. A silent sample fails.
 
-### new:covering-windows
+### MIX-036
 Splitting a value into windows MUST cover every frame, including the last, with the given length and overlap.
 
-### new:analysis-cost
+### MIX-037
 Analyzing a range MUST decode only that range and its margin.
 
 ## Modified
@@ -71,3 +73,9 @@ Copy from `program_master.go`, `program_loudness.go` in `packages/cue/internal/p
 Copy from `analysis*.go`, `listening_spans.go` and `sound_search.go` in `packages/cue/internal/media`.
 
 Limiting is slow: one minute of audio with constant peaks took about 1.5 seconds for each pass. For evals of an hour, use quiet audio that needs no limiting. Use at most two minutes of audio to test limiting.
+
+Fail-first: With CGO disabled and provider keys unset, the focused public Go evals compiled and failed for every ID from MIX-028 through MIX-037. The missing behavior is stubbed in `packages/mix/internal/playback/master_eval_stub.go` and `packages/mix/internal/playback/analysis_eval_stub.go`.
+## Provenance
+
+- evals 2027-01-01T01:30:56.278080098Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=200 failing=34 passing=166
+
