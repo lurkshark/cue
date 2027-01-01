@@ -47,7 +47,7 @@ func workingPlaybackRange(source PlaybackSource, start, end int64) PlaybackRange
 }
 
 func (a ScriptAudio) ClipForPlayback(value mix.Value, start, end int64) ScriptAudio {
-	clipped := ScriptAudio{Value: value, Origin: AudioOrigin{Kind: "edit"}, PlaybackOffset: a.PlaybackOffset + start, Playback: a.playbackSource(), sceneMix: a.sceneMix, scriptProgram: a.scriptProgram, issueID: a.issueID}
+	clipped := ScriptAudio{Value: value, Origin: AudioOrigin{Kind: "edit"}, PlaybackOffset: a.PlaybackOffset + start, Playback: a.playbackSource(), sceneMix: a.sceneMix, scriptProgram: a.scriptProgram, issueID: a.issueID, ProgramMaster: a.ProgramMaster}
 	if a.deferredValue != nil {
 		clipped.deferredValue = func(windows []ReviewSpan, options mix.ReadOptions) (mix.Value, error) {
 			shifted := make([]ReviewSpan, len(windows))

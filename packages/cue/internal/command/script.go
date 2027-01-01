@@ -167,6 +167,7 @@ func scriptDiagnostic(err error) *diagnostic {
 	var stale *project.StaleChange
 	var limit scripthost.Limit
 	var audioLimit *scripthost.AudioLimit
+	var masteringLimit *scripthost.MasteringLimit
 	var engineLimit script.Limit
 	var suggestions interface{ Suggestions() []string }
 
@@ -196,6 +197,18 @@ func scriptDiagnostic(err error) *diagnostic {
 		result = problem("UNSUPPORTED_AUDIO", err.Error(), "Supply a PCM16 WAV or MP3 file.")
 	case errors.Is(err, mix.ErrMixOverload):
 		result = problem("MIX_OVERLOAD", err.Error(), "Reduce the edit's level and check the scene again.")
+	case errors.Is(err, project.ErrInvalidMasterProfile):
+		result = problem("INVALID_DELIVERY", err.Error(), "Use cue help program.set_delivery to inspect the allowed settings.")
+	case errors.Is(err, project.ErrMasterPeakLimit):
+		result = problem("PEAK_LIMIT", err.Error(), "Set the indicated gain or lower the mix level and check the program again.")
+	case errors.Is(err, project.ErrLoudnessUnreachable):
+		result = problem("LOUDNESS_UNREACHABLE", err.Error(), "Set a reachable loudness target or revise the mix dynamics.")
+	case errors.Is(err, project.ErrProgramInputs):
+		result = problem("PROGRAM_CHECK_FAILED", err.Error(), "Review the reported problems and restore or replace the affected audio.")
+	case errors.Is(err, project.ErrProgramEmpty):
+		result = problem("PROGRAM_EMPTY", err.Error(), "Add and record an active scene before mastering the program.")
+	case errors.Is(err, project.ErrInvalidProgramPlan), errors.Is(err, project.ErrUnresolvedProgramOverride):
+		result = problem("INVALID_PROGRAM", err.Error(), "Review the program order and placement timing.")
 	case errors.Is(err, project.ErrInvalidPlacement):
 		result = problem("INVALID_PLACEMENT", err.Error(), "Check the placement ID and settings.")
 	case errors.Is(err, project.ErrInvalidEnvelope):
@@ -381,6 +394,9 @@ func scriptDiagnostic(err error) *diagnostic {
 		if result.Subject == "" {
 			result.Subject = failure.Argument
 		}
+	}
+	if result.Code == "LIMIT_EXCEEDED" && errors.As(err, &masteringLimit) {
+		result.Hint += " Use cue render program to master the whole program."
 	}
 	return result
 }

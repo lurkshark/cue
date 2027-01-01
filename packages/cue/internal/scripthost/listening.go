@@ -28,9 +28,15 @@ func (h *host) listenAudio(call *script.Call, audio project.ScriptAudio, label, 
 	}
 	bytes := 4*frames + int64(len(label)) + 256
 	if _, err := call.ReserveMemory(bytes); err != nil {
+		if audio.ProgramMaster {
+			return &MasteringLimit{err}
+		}
 		return err
 	}
 	if err := h.reserveCaptured(bytes); err != nil {
+		if audio.ProgramMaster {
+			return &MasteringLimit{err}
+		}
 		return err
 	}
 	defer h.pauseAudioClock(call)()

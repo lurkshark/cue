@@ -527,6 +527,27 @@ A sound anchored to a retired scene MUST be listed as unresolved until it is mov
 ### CUE-544
 Listening coverage MUST carry over between versions of the program by the same rule as in a scene, and between a scene and the program where the audio is identical.
 
+### CUE-545
+`cue check program` MUST return the length, digest, loudness and peaks, each scene's range and every problem, and keep no render. `cue render program` returns the same values for the same project, and keeps the master and each scene.
+
+### CUE-546
+Delivery settings MUST belong to the program, so a check, a render and a script use the same ones. Without settings the level isn't changed. Audio that exceeds full scale or the peak setting is refused with the gain that would fit.
+
+### CUE-547
+A check and a render MUST report loudness and true peak for the finished program and for each scene's part of it. They inform and never block.
+
+### CUE-548
+With a loudness target, the delivered program MUST meet it within 0.5 LU and stay under the true peak ceiling. A target that can't be reached fails with `LOUDNESS_UNREACHABLE` and the loudest one that can.
+
+### CUE-549
+A loudness target together with a gain, or a value outside its range, MUST fail in the script with `INVALID_DELIVERY` and the allowed range.
+
+### CUE-550
+`cue listen` MUST accept `program` and `render:ID`, and with `--scene ID` or `--stem NAME` that part of a render. A page of a stored render is played from its file, however long it is. `review.occurrences` accepts `render.audio`.
+
+### CUE-551
+`program.master()` MUST return the program with its delivery settings applied, with the same samples as `cue render program`. If that is more work than a script may do, `LIMIT_EXCEEDED` names `cue render`.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -796,3 +817,15 @@ Listening coverage MUST carry over between versions of the program by the same r
 - program: Program listening coverage appears in `program.listening` and `project.status()` at stage `program`, using the same fields as scene listening coverage.
 
 - program: A program placement with `until="end"` repeats to the end of the chapter timeline before program placement tails. Program ducking uses the assembled dialogue with chapter gaps and crossfades.
+
+- check-and-render: A saved render stays playable and exportable after its inputs change, and is marked stale.
+
+- check-and-render: Missing or altered audio fails a program check, which still reports everything it found. Stale approvals and billing holds never make intact audio fail.
+
+- check-and-render: A render records the takes used in each chapter, so a later change of selection can be traced.
+
+- check-and-render: A lost or altered take that the program doesn't use has no effect on whether a delivery is sound.
+
+- check-and-render: Storing a program keeps its chapters in render storage even when the bytes match an original. A missing original leaves the saved chapter playable.
+
+- check-and-render: Calling `program.set_delivery()` clears the settings. Fixed gain defaults to unity with a full-scale sample peak ceiling. A loudness target with no specified true peak uses -1 dBTP.

@@ -39,16 +39,18 @@ type savedProgramRender struct {
 	ExplicitPlan *ProgramPlan    `json:"explicit_plan,omitempty"`
 	Inputs       string          `json:"inputs,omitempty"`
 	Delivery     *deliveryInputs `json:"delivery_inputs,omitempty"`
+	Arrangement  *ScriptProgram  `json:"arrangement,omitempty"`
 }
 
 // Every saved chapter is a section of the same finished PCM spool.
 type programSpool struct {
-	identity Identity
-	manifest ProgramManifest
-	pcm      *os.File
-	inputs   string
-	delivery *deliveryInputs
-	cache    ProgramCacheStats
+	identity    Identity
+	manifest    ProgramManifest
+	pcm         *os.File
+	inputs      string
+	delivery    *deliveryInputs
+	cache       ProgramCacheStats
+	arrangement *ScriptProgram
 }
 
 func (s *programSpool) close() {
@@ -252,6 +254,10 @@ func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile, cache 
 	if err := spool.master(profile); err != nil {
 		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
+	return p.retainProgram(spool, plan)
+}
+
+func (p *Project) retainProgram(spool *programSpool, plan *ProgramPlan) (Identity, ProgramRender, ProgramCacheStats, error) {
 	stageDir := "program-stage-" + rand.Text()
 	if err := p.metadata.Mkdir(stageDir, 0o700); err != nil {
 		return Identity{}, ProgramRender{}, ProgramCacheStats{}, fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
@@ -308,7 +314,7 @@ func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile, cache 
 	for _, chapter := range result.Manifest.Chapters {
 		digest, err := stage(func(w io.Writer) error {
 			return spool.writeChapter(w, chapter)
-		}, true)
+		}, spool.arrangement == nil)
 		if err != nil {
 			return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 		}
@@ -317,11 +323,11 @@ func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile, cache 
 		refs = append(refs, ref)
 		result.ChapterArtifacts[id] = ref
 	}
-	receipt, err := json.Marshal(savedProgramRender{ProgramRender: result, ExplicitPlan: plan, Inputs: spool.inputs, Delivery: spool.delivery})
+	receipt, err := json.Marshal(savedProgramRender{ProgramRender: result, ExplicitPlan: plan, Inputs: spool.inputs, Delivery: spool.delivery, Arrangement: spool.arrangement})
 	if err != nil {
 		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
-	err = p.publishMixArtifacts(staged, "", func(tx *catalogTx) error {
+	record := func(tx *catalogTx) error {
 		if err := tx.recordMixArtifacts(refs, "program", manifest); err != nil {
 			return err
 		}
@@ -335,11 +341,35 @@ func (p *Project) RenderProgram(plan *ProgramPlan, profile MasterProfile, cache 
 		_, err := tx.Exec(`INSERT INTO latest_program_render (id, receipt) VALUES (1, ?)
 			ON CONFLICT (id) DO UPDATE SET receipt = excluded.receipt`, string(receipt))
 		return err
-	})
+	}
+	if spool.arrangement == nil {
+		err = p.publishMixArtifacts(staged, "", record)
+	} else {
+		err = p.publishProgramArtifacts(staged, record)
+	}
 	if err != nil {
 		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
 	}
 	return spool.identity, result, spool.cache, nil
+}
+
+func (p *Project) publishProgramArtifacts(staged map[string]string, record func(*catalogTx) error) error {
+	// Files are immutable and content-addressed. Publish before opening the
+	// write transaction so verifying an existing long render cannot block it.
+	for name, digest := range staged {
+		if err := p.publishMedia(name, mixWAVName(digest), digest); err != nil {
+			return fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+		}
+	}
+	tx, err := p.beginCatalog(catalogWrite)
+	if err != nil {
+		return err
+	}
+	defer tx.close()
+	if err := record(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (p *Project) ShowProgram() (Identity, ProgramRender, error) {
@@ -378,6 +408,14 @@ func (tx *catalogTx) latestProgramRender() (savedProgramRender, error) {
 }
 
 func (v *Inspection) programRenderStale(saved savedProgramRender) bool {
+	if saved.Arrangement != nil {
+		current, err := programRun(v).Program(true)
+		if err != nil || current.deliveryFingerprint() != saved.Inputs {
+			return true
+		}
+		issues, _ := v.project.deliveryInputProblems(current)
+		return len(issues) != 0
+	}
 	plan, err := v.activeProgramPlan(saved.ExplicitPlan)
 	if err != nil {
 		return true

@@ -124,6 +124,7 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 	types["candidate"] = h.candidateType()
 	types["change"].Members["listen"] = h.programCandidateListen()
 	h.bindProgram(projectMembers, types)
+	h.bindRenders(projectMembers, types)
 	bindSoundIssueMembers(types)
 	return types
 }

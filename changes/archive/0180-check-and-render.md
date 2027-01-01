@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: impl
+phase: applied
 run: 20270101T063309-17e1ceaa9f91e6d02308c8a2
 ---
 
@@ -53,6 +53,10 @@ A loudness target together with a gain, or a value outside its range, MUST fail 
 
 - A lost or altered take that the program doesn't use has no effect on whether a delivery is sound.
 
+- Storing a program keeps its chapters in render storage even when the bytes match an original. A missing original leaves the saved chapter playable.
+
+- Calling `program.set_delivery()` clears the settings. Fixed gain defaults to unity with a full-scale sample peak ceiling. A loudness target with no specified true peak uses -1 dBTP.
+
 ## Notes
 
 - Offline command evals exercise program check and render, default and multiple references, committed delivery settings and gain-to-fit diagnostics, exact master and chapter samples, meters on the finished timeline, loudness limit failures, invalid settings, and script exhaustion. Saved render cases cover chapter take provenance, staleness, exact occurrences, a named stem, and a fifth stereo page with the original removed and a fresh playback cache. The earlier CUE-532 case keeps its chapter assertions and exports after selecting a different take once `deliver` supplies that route.
@@ -61,12 +65,15 @@ A loudness target together with a gain, or a value outside its range, MUST fail 
 - Keep the implementation in the disposable `packages/cue/internal/command`, `packages/cue/internal/project` and `packages/cue/internal/scripthost` files. The command routes, program and retained audio, and script bindings can be added without changing `api.go`.
 - The audit correction requires both `check program` and `render program` to identify the missing and altered takes in one response. The invalid gain diagnostic must state the finite linear multiplier requirement. The loudness and gain conflict must report that gain requirement and the loudness bounds of -40 to -5 LUFS.
 - With `CGO_ENABLED=0` and provider credentials unset, `go test ./packages/cue/evals -run 'Test_CUE_(545_AFailedCheckReportsAllAffectedInputs|549_InvalidDeliveryFailsInsideTheScriptWithItsAllowedRange)$' -count=1 -v` compiled and failed on the pre-implementation baseline. Both CUE-545 command routes returned `USAGE` because program targets were absent. All CUE-549 cases reached the missing `program.set_delivery` method.
+- Implementation uses the committed script arrangement for command delivery and snapshots the catalog before opening source media. Check and render stream finished PCM through the same delivery processing as `program.master()`. Render metadata and chapter takes stay with the retained WAVs. The catalog write publishes only the receipts after the WAV files are ready.
+- The offline focused evals for CUE-545 through CUE-551 pass. The CUE-532 chapter gate passes for the retained master and its chapter slice. The export subtest skips until `deliver` exposes export. The earlier help, recording checks, scene render, scene placement and program evals also passed with `CGO_ENABLED=0` and provider credentials unset. The default check retains the prior timing diagnostic and the overloaded scene and frame.
 ## Provenance
 
 - evals 2027-01-01T06:43:19.584204357Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=748 failing=29 passing=714
 - audit 2027-01-01T06:43:55.544077344Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2027-01-01T06:48:21.457065492Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=750 failing=31 passing=714
 - audit 2027-01-01T06:48:44.311905103Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T07:07:36.014427593Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=751 failing=0 passing=746
 
 ## Audit
 

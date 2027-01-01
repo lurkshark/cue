@@ -1,6 +1,7 @@
 package scripthost
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -26,7 +27,7 @@ func (v programView) result() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"ref": "program", "revision": p.Revision, "frames": p.Frames, "duration_ms": durationMS(p.Frames), "scene_count": len(p.Scenes), "placement_count": len(p.Placements)}, nil
+	return map[string]any{"ref": "program", "revision": p.Revision, "frames": p.Frames, "duration_ms": durationMS(p.Frames), "scene_count": len(p.Scenes), "placement_count": len(p.Placements), "delivery": deliverySettings(p)}, nil
 }
 
 func programObject(v programView) *script.Object {
@@ -98,6 +99,13 @@ func (h *host) bindProgram(members map[string]script.Operation, types map[string
 		}
 		return audioObject(audio), nil
 	}), "program.render()", "Describe the current or saved program audio.", "Audio", audioUnits, requiring(programExample+`listen(program.render().clip(0, 50))`, mixSetup))
+	p["master"] = document(authoringMethod(nil, false, h.programMaster), "program.master()", "Master the program using its saved delivery settings. Use cue render program for work beyond the script limits.", "Audio", audioUnits,
+		requiring(programExample+`listen(program.master())`, mixSetup), "LIMIT_EXCEEDED", "LOUDNESS_UNREACHABLE", "PEAK_LIMIT")
+	p["set_delivery"] = programDeliveryOperation()
+	p["delivery"] = document(memberProperty(func(call *script.Call) (any, error) {
+		program, err := call.Receiver.Data.(programView).state()
+		return deliverySettings(program), err
+	}), "program.delivery", "Read the delivery settings used by check, render and master.", "dictionary", "dBFS, LUFS and dBTP", programExample+"report(program.delivery)")
 	p["scene"] = document(authoringMethod([]script.Parameter{programSceneParameter("id", false)}, false, func(call *script.Call) (any, error) {
 		v := call.Receiver.Data.(programView)
 		id, err := programSceneArgument(call.Arguments["id"])
@@ -196,6 +204,62 @@ func (h *host) bindProgram(members map[string]script.Operation, types map[string
 	types["program.version"] = withSummary(recordMembers("program.version", []string{"revision", "reason", "changed_scenes"}), "program.version", requiring(programExample+`report(program.history()[0].summary())`, "Commit a program arrangement first."))
 	types["program.placement"] = programPlacementType()
 	types["occurrence"] = occurrenceType()
+}
+
+func deliverySettings(program project.ScriptProgram) map[string]any {
+	settings := program.Plan.Delivery
+	if settings == nil {
+		return map[string]any{}
+	}
+	if settings.LoudnessLUFS != nil {
+		return map[string]any{"loudness": *settings.LoudnessLUFS, "true_peak": *settings.TruePeakDBTP}
+	}
+	return map[string]any{"gain_db": settings.GainDB, "peak": settings.PeakLimitDBFS}
+}
+
+func programDeliveryOperation() script.Operation {
+	parameters := []script.Parameter{numberParameter("loudness", true), numberParameter("true_peak", true), numberParameter("gain_db", true), numberParameter("peak", true)}
+	return document(authoringMethod(parameters, true, func(call *script.Call) (any, error) {
+		v := call.Receiver.Data.(programView)
+		if v.base || v.snapshot != nil {
+			return nil, errReadOnlyView
+		}
+		var settings project.MasterProfile
+		for i, setting := range []string{"loudness_lufs", "true_peak_dbtp", "gain_db", "peak_limit_dbfs"} {
+			arg := parameters[i].Name
+			if value := call.Arguments[arg]; value != nil {
+				number, err := argumentNumber(arg, value)
+				if err != nil {
+					return nil, err
+				}
+				if err := settings.Set(setting, number); err != nil {
+					return nil, err
+				}
+			}
+		}
+		return nil, v.run.SetProgramDelivery(settings, "")
+	}), "program.set_delivery(loudness=None, true_peak=None, gain_db=None, peak=None)", "Set a loudness target from -40 to -5 LUFS with a true peak ceiling from -9 to 0 dBTP, or set gain and a sample peak ceiling of at most 0 dBFS. Call with no settings to restore unity gain.", "None", "dBFS, LUFS and dBTP",
+		programExample+"program.set_delivery(loudness=-16, true_peak=-1)", "INVALID_DELIVERY")
+}
+
+func (h *host) programMaster(call *script.Call) (any, error) {
+	v := call.Receiver.Data.(programView)
+	p, err := v.state()
+	if err != nil {
+		return nil, err
+	}
+	if p.Frames > h.limits.AudioFrames {
+		return nil, &MasteringLimit{Limit("audio_frames")}
+	}
+	if _, err := call.ReserveMemory(44 + 4*p.Frames); err != nil {
+		return nil, &MasteringLimit{err}
+	}
+	defer h.pauseAudioClock(call)()
+	audio, err := v.run.MasterScriptProgram(context.Background(), p, v.base, h.audioReadOptions(call, project.ScriptAudio{ProgramMaster: true}))
+	if err != nil {
+		return nil, &MasteringLimit{err}
+	}
+	return audioObject(audio), nil
 }
 
 func recordMembers(kind string, names []string) map[string]script.Operation {

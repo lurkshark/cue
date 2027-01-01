@@ -1,10 +1,10 @@
 package project
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"slices"
-	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/mix"
@@ -238,38 +238,12 @@ func (p *Project) VerifySelectedRecordings(id string) (RecordingVerification, er
 	if !catalogID.MatchString(id) {
 		return RecordingVerification{}, invalidSceneID(id)
 	}
-	tx, err := p.beginCatalog(catalogRead)
+	view, err := p.inspectProgram(context.Background())
 	if err != nil {
 		return RecordingVerification{}, err
 	}
-	if tx != nil {
-		defer tx.close()
-	}
-	return p.verifySelectedRecordings(tx, id)
-}
-
-func (p *Project) VerifyProjectRecordings() (Identity, []RecordingVerification, error) {
-	var identity Identity
-	reports := []RecordingVerification{}
-	err := p.ReadInspection(func(view *Inspection) error {
-		identity = view.Identity
-		scenes, err := view.Scenes()
-		if err != nil {
-			return err
-		}
-		for _, scene := range scenes {
-			if scene.Draft {
-				continue
-			}
-			report, err := p.verifySelectedRecordings(view.tx, strings.TrimPrefix(scene.Ref, ScenePrefix))
-			if err != nil {
-				return err
-			}
-			reports = append(reports, report)
-		}
-		return nil
-	})
-	return identity, reports, err
+	defer view.Close()
+	return p.verifySelectedRecordings(view.tx, id)
 }
 
 func (p *Project) verifySelectedRecordings(tx *catalogTx, id string) (RecordingVerification, error) {

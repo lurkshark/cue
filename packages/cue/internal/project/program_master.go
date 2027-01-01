@@ -56,28 +56,28 @@ func (profile *MasterProfile) Set(name string, value float64) error {
 func (profile MasterProfile) validated() (MasterProfile, error) {
 	if profile.LoudnessLUFS != nil {
 		if profile.explicitGain || profile.explicitPeak {
-			return MasterProfile{}, InvalidMasterProfile("loudness_lufs cannot be combined with gain_db or peak_limit_dbfs")
+			return MasterProfile{}, InvalidMasterProfile("loudness ranges from -40 to -5 LUFS and cannot be combined with gain_db or peak. Gain_db must produce a finite linear multiplier")
 		}
 		if target := *profile.LoudnessLUFS; !(target >= -40 && target <= -5) {
-			return MasterProfile{}, InvalidMasterProfile("loudness_lufs must be between -40 and -5")
+			return MasterProfile{}, InvalidMasterProfile("loudness must be between -40 and -5 LUFS")
 		}
 		if profile.TruePeakDBTP == nil {
 			profile.TruePeakDBTP = new(-1.0)
 		}
 		if ceiling := *profile.TruePeakDBTP; !(ceiling >= -9 && ceiling <= 0) {
-			return MasterProfile{}, InvalidMasterProfile("true_peak_dbtp must be between -9 and 0")
+			return MasterProfile{}, InvalidMasterProfile("true_peak must be between -9 and 0 dBTP")
 		}
 		return profile, nil
 	}
 	if profile.TruePeakDBTP != nil {
-		return MasterProfile{}, InvalidMasterProfile("true_peak_dbtp requires loudness_lufs")
+		return MasterProfile{}, InvalidMasterProfile("true_peak ranges from -9 to 0 dBTP and requires loudness between -40 and -5 LUFS")
 	}
 	gain, _ := profile.levels()
 	if math.IsNaN(profile.GainDB) || math.IsInf(profile.GainDB, 0) || math.IsInf(gain, 0) {
-		return MasterProfile{}, InvalidMasterProfile("gain_db must be finite and produce a finite gain multiplier")
+		return MasterProfile{}, InvalidMasterProfile("gain_db must be finite and produce a finite linear multiplier")
 	}
 	if math.IsNaN(profile.PeakLimitDBFS) || math.IsInf(profile.PeakLimitDBFS, 0) || profile.PeakLimitDBFS > 0 {
-		return MasterProfile{}, InvalidMasterProfile("peak_limit_dbfs must be finite and at most 0")
+		return MasterProfile{}, InvalidMasterProfile("peak must be finite and at most 0 dBFS")
 	}
 	return profile, nil
 }

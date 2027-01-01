@@ -415,6 +415,8 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 		return strconv.FormatInt(count, 10), err
 	case programDependency:
 		return c.scriptProgramVersion()
+	case renderCollection:
+		return c.renderVersion()
 	case "scenes":
 		if c == nil || !c.hasSceneBook {
 			return "", nil

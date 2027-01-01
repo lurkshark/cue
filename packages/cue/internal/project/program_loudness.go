@@ -385,7 +385,11 @@ func (m *programLoudnessMeter) addPCM(pcm []byte) {
 				meter = new(audio.LoudnessMeter)
 				m.active[chapter] = meter
 			}
-			meter.Add(block[start-m.frame : stop-m.frame])
+			selected := block[start-m.frame : stop-m.frame]
+			meter.Add(selected)
+			for _, sample := range selected {
+				chapter.Peak = max(chapter.Peak, math.Abs(sample[0]), math.Abs(sample[1]))
+			}
 		}
 		if chapter.EndFrame <= end {
 			chapter.Loudness = &ProgramLoudness{}

@@ -86,6 +86,7 @@ type PlaybackOptions struct {
 	StartMS, EndMS *int64
 	Page           int64
 	Stereo         bool
+	Scene, Stem    string
 }
 
 type playbackCue struct {
@@ -101,6 +102,7 @@ type playbackHandle struct {
 	Created       time.Time
 	Storage       string // Project media name for a retained take or sound.
 	Snapshot      string // Exact script-rendered working WAV, retained with the handle.
+	PageSnapshot  bool   `json:",omitempty"` // Only this page and its conversion context are stored.
 	PhysicalStart int64
 	PhysicalEnd   int64
 	Conversion    media.ListenInterval
@@ -156,7 +158,7 @@ func loosePlaybackSource(ref string) (PlaybackSource, error) {
 	return FilePlaybackSource(path, facts), nil
 }
 
-func (p *Project) listenSource(ref string) (Identity, playbackHandle, []Cue, error) {
+func (p *Project) listenSource(ref string, options PlaybackOptions) (Identity, playbackHandle, []Cue, error) {
 	h := playbackHandle{PlaybackEntry: PlaybackEntry{Label: ref}}
 	if p == nil {
 		source, err := loosePlaybackSource(ref)
@@ -169,7 +171,7 @@ func (p *Project) listenSource(ref string) (Identity, playbackHandle, []Cue, err
 		switch {
 		case strings.HasPrefix(ref, RenderPrefix):
 			var err error
-			h.Source, h.Storage, err = p.renderPlayback(strings.TrimPrefix(ref, RenderPrefix))
+			h.Source, h.Storage, err = p.retainedRenderPlayback(v.tx, ref, options.Scene, options.Stem)
 			return err
 		case strings.HasPrefix(ref, PlacementMixPrefix):
 			record, err := v.tx.scriptMixRecord("ref", ref)
@@ -478,9 +480,11 @@ func (p *Project) Listen(ctx context.Context, store PlaybackStore, ref string, o
 		if err == nil {
 			save, err = h.repage(options)
 		}
+	} else if ref == "program" {
+		id, h, snapshot, err = p.prepareCurrentProgramPage(ctx, options)
 	} else {
 		var cues []Cue
-		id, h, cues, err = p.listenSource(ref)
+		id, h, cues, err = p.listenSource(ref, options)
 		if err == nil {
 			err = choosePlaybackPage(&h, options, cues)
 		}
@@ -506,7 +510,7 @@ func (p *Project) Listen(ctx context.Context, store PlaybackStore, ref string, o
 		}
 	}
 	page := PlaybackPage{Identity: id, Audio: h.PlaybackEntry, Page: h.Page, Pages: h.Pages, CueIDs: h.CueIDs}
-	if isID && h.Page < h.Pages && (save || h.Snapshot != "") {
+	if isID && h.Page < h.Pages && !h.PageSnapshot && (save || h.Snapshot != "") {
 		page.MoreArgs = playbackPageArgs(ref, h.Page+1, options)
 	}
 	return page, nil
