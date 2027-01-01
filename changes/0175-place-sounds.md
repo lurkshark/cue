@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20270101T040216-96437f79856f282118685050
 ---
 
 ## Motivation
@@ -15,31 +17,31 @@ The same sound belongs in many scenes, at positions that have to follow the word
 
 ## Added
 
-### new:was-cue-112
+### CUE-491
 One sound MUST be placeable any number of times, each with its own position, level, pan and treatment. The scene grows to include the last tail. A placement reports its resolved start, end and sound.
 
-### new:was-cue-113
+### CUE-492
 `adjust_gain` MUST add decibels and `set_gain` replace them. Changing, replacing or removing one placement leaves the others alone. A repeated ID or an invalid setting fails and names the placement.
 
-### new:was-cue-115
+### CUE-493
 A placement MUST follow its anchor through edits of the scene. `after=line` starts the sound `offset_ms` after the line ends, `before=line` starts it `offset_ms` from the line's start, and `at=marker` starts it `offset_ms` from the marker. A position from `at_ms` stays where it is. If the anchor has no confirmed position, or was cut or duplicated, the placement is unresolved.
 
-### new:was-cue-116
+### CUE-494
 An envelope MUST change the scene's own sound inside its interval and leave placed sounds alone. It has an ID and can be listed, changed, moved, confirmed and removed like a placement. A repeated ID or an interval that overlaps another envelope fails.
 
-### new:was-cue-117
+### CUE-495
 When the performance under a placement or an envelope with a fixed time changes, the timing MUST be flagged in the impact until the agent calls `confirm_timing` or moves it. Adding a sound or an envelope doesn't flag others.
 
-### new:was-cue-131
+### CUE-496
 A scene with an unresolved or flagged placement or envelope MUST fail `cue check` and `cue render` with its ID and reason. It can still be saved, played with its last good timing, and worked on.
 
-### new:mix-overload
+### CUE-497
 A mix that exceeds full scale MUST be reported by `cue check` and refused by `cue render` with `MIX_OVERLOAD`, the position, and the reduction that would fit. It can be saved, since saving measures nothing.
 
-### new:compare-around
+### CUE-498
 `review.compare(before, after, around=ID)` MUST find that placement in both renders and play it with the sound around it. If it isn't in both, the call fails and asks for `start_ms` and `end_ms`.
 
-### new:mix-coverage
+### CUE-499
 Listening coverage of a scene's mix MUST carry over to a later version exactly where the audio is unchanged, including where it moved. A changed level, sound or gap needs another listen only where it can be heard. A report on a preview doesn't count for the applied scene.
 
 ## Modified
@@ -63,3 +65,14 @@ Listening coverage of a scene's mix MUST carry over to a later version exactly w
 ## Notes
 
 From #72: a timed edit remembers the digest of the performance it was made against. For an integrated scene that is the selected take and its edit. For a layered scene it is the dialogue. No script or output shows that digest as something to copy.
+
+- The three offline public command eval files from the prior draft cover CUE-491 through CUE-499 using temporary stereo PCM. They check playback samples, timing, diagnostics, and listening coverage. The focused run on the 0174 base compiled with `CGO_ENABLED=0` and provider credentials unset. Every new ID failed on the missing `scene.place` operation, except CUE-494, which failed on the missing `scene.add_envelope` operation.
+- The existing CUE-432 line-anchor case, CUE-470 placement-ledger subtest, and CUE-490 finished-render case skipped on the baseline and become active once `scene.place` appears in help. `Test_CUE_499_SceneApprovalBindsTheExactCommittedMix` remains gated on `project.decide` from 0177 (`policy-and-decisions`). Two CUE-499 cases independently exercise the reachable mix review and listening behavior.
+- The prior CUE-498 challenge recorded that the proposed mix was indexed at 4300 ms using a first stereo page of 3500 ms, which follows CUE-455. The corrected fixture fetches both 6400 ms mixes by audio ID using `--stereo --page N`, verifies identical PCM across the exact 2-second overlaps required by CUE-456, and removes the duplicated frames. It retains the sample comparisons between each reel segment and its own render around the 1900 ms and 4300 ms placements.
+- The prior attempt also found that `recordingWAV` generates `level + i%103` for nonzero levels. The old CUE-499 positive fixture left a residual against the constant -2000 tap, so changing both gains changed the PCM. The corrected fixture writes constant +2000 into every frame of both channels. It retains the exact sample comparison and the assertions for review identity and impact.
+- An independent offline probe on the 0174 base verified all samples of a 6400 ms stereo clip reconstructed from three pages by audio ID. It also verified that every sample of the generated positive clip is +2000 and that every sample of the imported tap is its exact inverse.
+- The public command facade exercises the change as written. The implementation can use the writable `internal/scripthost` bindings, `internal/project` staging, timing, playback and review state, `internal/media` audio operations, and `internal/command` check and render handlers.
+## Provenance
+
+- evals 2027-01-01T04:06:36.054968144Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=540 failing=21 passing=503
+
