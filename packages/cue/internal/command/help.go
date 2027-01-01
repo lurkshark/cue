@@ -10,13 +10,18 @@ import (
 )
 
 type helpPage struct {
-	Topic      string   `json:"topic,omitempty"`
-	Usage      []string `json:"usage"`
-	Summary    string   `json:"summary"`
-	Example    string   `json:"example,omitempty"`
-	Namespaces []string `json:"namespaces,omitempty"`
-	Topics     []string `json:"topics,omitempty"`
-	Steps      []string `json:"steps,omitempty"`
+	Topic      string                `json:"topic,omitempty"`
+	Usage      []string              `json:"usage"`
+	Summary    string                `json:"summary"`
+	Example    string                `json:"example,omitempty"`
+	Namespaces []string              `json:"namespaces,omitempty"`
+	Topics     []string              `json:"topics,omitempty"`
+	Steps      []string              `json:"steps,omitempty"`
+	Previous   []string              `json:"previous,omitempty"`
+	Next       []string              `json:"next,omitempty"`
+	Examples   []workflowHelpExample `json:"examples,omitempty"`
+	Operations []helpMatch           `json:"operations,omitempty"`
+	Adaptation *workflowAdaptation   `json:"adaptation,omitempty"`
 }
 
 var helpCommands = []struct {
@@ -45,7 +50,6 @@ var workflowTopics = []helpMatch{
 	{"limits", "Inspect the effective script resource ceilings and result size limit."},
 	{"plan-recordings", "Compile recording requests, estimate costs and program length, and export model inputs."},
 	{"place-sounds", "Place sounds, adjust dry scene gain and review a mix."},
-	{"deliver", "Review a stored render, publish it, report a producer decision, and export the delivery."},
 	{"recipes", "List built-in and committed project recipes and inspect their argument schemas."},
 }
 
@@ -69,11 +73,14 @@ func commandUsage() []string {
 
 func help() helpPage {
 	page := helpPage{
-		Usage: commandUsage(), Summary: "Cue audio production. Run the example in a project created with cue init PATH.",
+		Usage: commandUsage(), Summary: "Cue audio production. Start with cue help adapt for a story-to-delivery walkthrough. Run the example in a project created with cue init PATH.",
 		Example: workflowExample, Namespaces: scriptNamespaces(scripthost.OperationHelpPages()),
 	}
 	for _, topic := range workflowTopics {
 		page.Topics = append(page.Topics, topic.Name)
+	}
+	for _, workflow := range productionHelpPages {
+		page.Topics = append(page.Topics, workflow.Topic)
 	}
 	return page
 }
@@ -121,6 +128,14 @@ func topicHelp(root string, args []string, getenv func(string) string) (any, *di
 	if page, ok := findHelp(name); ok {
 		return page, nil
 	}
+	for _, page := range productionHelpPages {
+		if page.Topic == name {
+			if name == "review" {
+				page.Operations = namespaceMembers(name, scripthost.OperationHelpPages())
+			}
+			return page, nil
+		}
+	}
 	switch name {
 	case "limits":
 		return limitsHelp(getenv)
@@ -128,8 +143,6 @@ func topicHelp(root string, args []string, getenv func(string) string) (any, *di
 		return helpPage{Topic: name, Usage: []string{"cue help production.compile", "cue help production.plan", "cue help production.order", budgetUsage, grantUsage, submitUsage, syncUsage, chargeUsage, "cue export request:DIGEST PATH"}, Summary: "Plan a committed script with cue eval or report a plan from staged edits with cue run. Use cue run to prepare an order for committed inputs. Export one committed request by its digest to a fresh path."}, nil
 	case "place-sounds":
 		return helpPage{Topic: name, Usage: []string{"cue help scene.place", "cue help scene.add_envelope", "cue help scene.add_gap", "cue help scene.track", "cue help scene.suggest_mix", "cue help scene.mix.render", "cue help review.compare"}, Summary: "Place sounds and shape the dry performance. Check and render the committed mix after confirming its timing."}, nil
-	case "deliver":
-		return helpPage{Topic: name, Usage: []string{"cue render program", "cue help project.publish", "cue help project.delivery_report", exportUsage}, Summary: "Review the stored render with cue listen. Stage publication with project.publish and use cue apply to commit it. Record the producer's decision with cue attest decision delivery:ID approve|revise --reason TEXT and export a copy with cue export."}, nil
 	case "workflow":
 		return helpPage{
 			Topic: name, Usage: []string{"cue help workflow"}, Summary: workflowTopics[0].Description, Example: workflowExample,
@@ -145,19 +158,16 @@ func topicHelp(root string, args []string, getenv func(string) string) (any, *di
 	operations := scripthost.OperationHelpPages()
 	namespaces := scriptNamespaces(operations)
 	if slices.Contains(namespaces, name) {
-		var members []helpMatch
-		for _, op := range operations {
-			if strings.HasPrefix(op.Name, name+".") {
-				members = append(members, helpMatch{op.Name, op.Description})
-			}
-		}
 		return struct {
 			Topic      string      `json:"topic"`
 			Operations []helpMatch `json:"operations"`
-		}{name, members}, nil
+		}{name, namespaceMembers(name, operations)}, nil
 	}
 
 	index := slices.Clone(workflowTopics)
+	for _, page := range productionHelpPages {
+		index = append(index, helpMatch{page.Topic, page.Summary})
+	}
 	for _, command := range helpCommands {
 		index = append(index, helpMatch{command.name, command.summary})
 	}
@@ -179,6 +189,16 @@ func topicHelp(root string, args []string, getenv func(string) string) (any, *di
 	}
 	return nil, problem("USAGE", "Unknown help topic "+quote(name)+".",
 		"Try cue help "+strings.Join(names.Closest(name, valid), " or cue help ")+".")
+}
+
+func namespaceMembers(name string, operations []scripthost.OperationHelp) []helpMatch {
+	var members []helpMatch
+	for _, op := range operations {
+		if strings.HasPrefix(op.Name, name+".") {
+			members = append(members, helpMatch{op.Name, op.Description})
+		}
+	}
+	return members
 }
 
 func searchHelp(phrase string, index []helpMatch) []helpMatch {

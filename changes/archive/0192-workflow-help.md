@@ -1,7 +1,7 @@
 ---
 audit_rounds: 2
 module: cue
-phase: impl
+phase: applied
 run: 20270101T142211-9de14552629ff04b069af102
 ---
 
@@ -62,6 +62,8 @@ After the audit corrections, the focused test command still failed first for all
 
 After recovery, the focused test command failed first for all seven IDs on the same baseline with both provider keys unset. An offline CLI probe used a synthetic voice reference and `production.compile` to verify that an out-of-order foreground cue blocks the request and that correcting the cue order yields a ready request with a prompt and digest. The probe also verified that an unrelated script leaves the existing request unchanged and that reporting the compiled request exposes its public summary.
 
+The implementation adds the linked workflow pages to the help index and retains the `review` namespace operations on its workflow page. With `OPENROUTER_API_KEY` and `FAL_KEY` unset, `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_(018|383|399|402|404|64[4-9]|650)_' -count=1` passed. The walkthrough applied, checked, rendered, published and exported the synthetic project locally. The optional paid example used the eval's injected OpenRouter transport, which returned a synthetic WAV without network access.
+
 ## Provenance
 
 - evals 2027-01-01T14:36:57.643540214Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1080 failing=20 passing=1060
@@ -70,6 +72,7 @@ After recovery, the focused test command failed first for all seven IDs on the s
 - audit 2027-01-01T14:51:43.984352374Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2027-01-01T15:08:45.436849341Z agent=manual fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1080 failing=20 passing=1060
 - audit 2027-01-01T15:09:13.438496415Z agent=manual fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T15:21:21.03603322Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1093 failing=0 passing=1093
 
 ## Audit
 

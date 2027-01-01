@@ -824,6 +824,27 @@ When a new take arrives for an issue that chose `regenerate`, `cue next` MUST le
 ### CUE-643
 After a change that alters sound is applied, `cue next` MUST lead to checking it, with the range to listen to, until that range was heard or the change was undone.
 
+### CUE-644
+`cue help adapt` MUST take a director from fidelity, length, voices, recurring sounds and pronunciation to a scene that works for the ear. It shows one visual action turned into sound.
+
+### CUE-645
+`cue help record` MUST explain what the project's strategy needs in a script: timing, effects, acting notes and what isn't allowed, with one correct and one corrected example. Help text never reaches a model.
+
+### CUE-646
+Each topic MUST name what comes before and after it and have at least one script or command that runs. Together they lead from a story to a delivery without any other source.
+
+### CUE-647
+Every example in help MUST run as printed on the synthetic project that the page describes, without a key, a grant or a network. An example that needs one of these says so next to it, and runs as printed once it is there.
+
+### CUE-648
+`cue help assemble` MUST have one script that repairs a join, changes a scene's level, places a sound twice, once across a scene change, adds a closing sound and sets delivery settings. It then shows the commands that apply, check, render and export.
+
+### CUE-649
+`cue help review` MUST say to report only what was played and heard, that a check, a render or an export isn't listening, and how to withdraw a wrong report.
+
+### CUE-650
+`cue help policy` MUST explain the four separate questions: who chooses a remedy, whether an edit can be applied, what may be spent and who accepted the result. It says what a script can never do.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -1213,3 +1234,13 @@ After a change that alters sound is applied, `cue next` MUST lead to checking it
 - next: Use the same `heard` and `remaining` range entries in `cue next` review and `project.status()` listening. Use the same pending count and blockers in both approval summaries. Status can include additional detail.
 
 - next: Once a published delivery is approved and fully heard, project-wide status summarizes final delivery and program listening. Scene scopes retain the coverage of individual recordings.
+
+- workflow-help: Workflow pages link adjacent help topics through `previous` and `next` lists. Each `examples` entry gives the command as an `args` list after `cue`. An entry with `bind` names values from its JSON output using dot-separated fields and zero-based indexes. A later `${name}` argument slot takes that value. Starlark source is passed as a literal argument.
+
+- workflow-help: The offline walkthrough starts in an empty synthetic project with optional local WAV inputs described where they are used. Layered examples can name the separate synthetic project `layered` in their `project` field. The examples use local operations, and the paid route explains the prerequisites for proceeding.
+
+- workflow-help: The adaptation shows a gate or door opening and uses the sound of its hinge to convey the action. The page's `adaptation.visual_action` and `adaptation.sound` quote the action in the example story and the audible cue in the resulting scene script.
+
+- workflow-help: The corrected recording example demonstrates the integrated strategy's rule that foreground cue start times follow script order. Its `correction.before` and `correction.after` show the violating and corrected source excerpts next to the runnable corrected command.
+
+- workflow-help: Paid examples use the separate synthetic project `paid`. Its optional OpenRouter submission lists the key, an order-specific spending grant and provider network access next to the command in `requires`, an array of prerequisite descriptions.
