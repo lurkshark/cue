@@ -158,18 +158,24 @@ func (p *Project) SavePronunciationNote(note PronunciationNote) (Identity, Pronu
 	if err != nil {
 		return Identity{}, note, nil, err
 	}
-	if !tx.hasPronunciationNotes {
-		if _, err := tx.Exec(pronunciationNoteSchema); err != nil {
-			return Identity{}, note, nil, err
-		}
-	}
 	note.ID = "pronunciation_" + rand.Text()
-	if _, err := tx.Exec(`INSERT INTO pronunciation_notes (id, term, voice, reading, reason, evidence, supersedes)
-		VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
-		note.ID, note.Term, note.Voice, note.Reading, note.Reason, note.Evidence, note.Supersedes); err != nil {
+	if err := tx.insertPronunciationNote(note); err != nil {
 		return Identity{}, note, nil, err
 	}
 	return identity, note, affected, tx.Commit()
+}
+
+func (tx *catalogTx) insertPronunciationNote(note PronunciationNote) error {
+	if !tx.hasPronunciationNotes {
+		if _, err := tx.Exec(pronunciationNoteSchema); err != nil {
+			return err
+		}
+		tx.hasPronunciationNotes = true
+	}
+	_, err := tx.Exec(`INSERT INTO pronunciation_notes (id, term, voice, reading, reason, evidence, supersedes)
+		VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
+		note.ID, note.Term, note.Voice, note.Reading, note.Reason, note.Evidence, note.Supersedes)
+	return err
 }
 
 func (v *Inspection) pronunciationTakeContains(take Take, voice, term string) (bool, error) {

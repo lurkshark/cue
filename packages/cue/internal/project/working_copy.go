@@ -35,6 +35,8 @@ func (w *WorkingCopy) snapshot() *WorkingCopy {
 	edits.newVoices = slices.Clone(edits.newVoices)
 	edits.briefAnswers = maps.Clone(edits.briefAnswers)
 	edits.strategies = slices.Clone(edits.strategies)
+	edits.readings = maps.Clone(edits.readings)
+	edits.glossaryNotes = slices.Clone(edits.glossaryNotes)
 	edits.performance = maps.Clone(edits.performance)
 	edits.repairLinks = maps.Clone(edits.repairLinks)
 	edits.issues = maps.Clone(edits.issues)
@@ -61,6 +63,8 @@ type workingEdits struct {
 	briefAnswers   map[string]string
 	strategy       string
 	strategies     []Strategy
+	readings       map[string]*string
+	glossaryNotes  []PronunciationNote
 	performance    map[string]stagedPerformance
 	repairLinks    map[string]string
 	issues         map[string]Issue
@@ -85,6 +89,7 @@ func (v *Inspection) WorkingCopy() *WorkingCopy {
 		placements:     make(map[string]stagedPlacements),
 		placementMixes: make(map[string]stagedPlacementMix),
 		briefAnswers:   make(map[string]string),
+		readings:       make(map[string]*string),
 	}
 	view.approval = nil
 	return &WorkingCopy{Inspection: &view, base: v}
@@ -260,5 +265,6 @@ func (w *WorkingCopy) documentsChanged() bool {
 
 func (edits *workingEdits) documentsChanged() bool {
 	return len(edits.scenes) != 0 || len(edits.voices) != 0 || len(edits.membership) != 0 ||
-		edits.bible != nil || len(edits.briefAnswers) != 0 || edits.strategy != "" || len(edits.strategies) != 0
+		edits.bible != nil || len(edits.briefAnswers) != 0 || edits.strategy != "" || len(edits.strategies) != 0 ||
+		len(edits.readings) != 0 || len(edits.glossaryNotes) != 0
 }

@@ -19,6 +19,9 @@ func suggestTerms(text string) []string {
 	for i := 0; i < len(words); i++ {
 		first, end := words[i][0], words[i][1]
 		word := text[first:end]
+		if (i == 0 || strings.ContainsAny(text[words[i-1][1]:first], ".!?")) && sentenceLeadIn(word) {
+			continue
+		}
 		switch {
 		case titleCandidate(word):
 			// Keep adjacent name words and interior particles together.
@@ -36,6 +39,16 @@ func suggestTerms(text string) []string {
 		}
 	}
 	return terms
+}
+
+func sentenceLeadIn(word string) bool {
+	switch word {
+	case "Ask", "Bring", "Call", "Come", "Find", "Follow", "Get", "Give", "Go", "Hear", "Keep",
+		"Leave", "Let", "Look", "Meet", "Please", "Put", "Remember", "See", "Take", "Tell", "Try",
+		"Turn", "Use", "Wait", "Watch":
+		return true
+	}
+	return false
 }
 
 func onlySpace(text string) bool { return text != "" && strings.TrimSpace(text) == "" }

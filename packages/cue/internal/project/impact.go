@@ -19,19 +19,21 @@ type ImpactEdit struct {
 }
 
 type ImpactSummary struct {
-	UnresolvedProgramOverrides []unresolvedProgramOverride `json:"unresolved_program_overrides,omitempty"`
-	ChangedFields              []string                    `json:"changed_fields"`
-	AffectedScenes             []string                    `json:"affected_scenes"`
-	AffectedVoices             []string                    `json:"affected_voices,omitempty"`
-	AddedScenes                []string                    `json:"added_scenes,omitempty"`
-	AddedVoices                []string                    `json:"added_voices,omitempty"`
-	AddedSounds                []string                    `json:"added_sounds,omitempty"`
-	Recordings                 []ImpactRecording           `json:"recordings,omitempty"`
-	MissingBindings            []StrategyBinding           `json:"missing_bindings,omitempty"`
-	StaleDecisions             []string                    `json:"stale_decisions,omitempty"`
-	RetainedApprovals          []string                    `json:"retained_approvals,omitempty"`
-	Listening                  []ImpactJob                 `json:"listening,omitempty"`
-	UnresolvedPlacements       []UnresolvedPlacement       `json:"unresolved_placements,omitempty"`
+	UnresolvedProgramOverrides []unresolvedProgramOverride   `json:"unresolved_program_overrides,omitempty"`
+	ChangedFields              []string                      `json:"changed_fields"`
+	AffectedScenes             []string                      `json:"affected_scenes"`
+	SpokenChanges              []GlossaryChange              `json:"spoken_changes,omitempty"`
+	CaseVariants               map[string][]GlossarySpelling `json:"case_variants,omitempty"`
+	AffectedVoices             []string                      `json:"affected_voices,omitempty"`
+	AddedScenes                []string                      `json:"added_scenes,omitempty"`
+	AddedVoices                []string                      `json:"added_voices,omitempty"`
+	AddedSounds                []string                      `json:"added_sounds,omitempty"`
+	Recordings                 []ImpactRecording             `json:"recordings,omitempty"`
+	MissingBindings            []StrategyBinding             `json:"missing_bindings,omitempty"`
+	StaleDecisions             []string                      `json:"stale_decisions,omitempty"`
+	RetainedApprovals          []string                      `json:"retained_approvals,omitempty"`
+	Listening                  []ImpactJob                   `json:"listening,omitempty"`
+	UnresolvedPlacements       []UnresolvedPlacement         `json:"unresolved_placements,omitempty"`
 }
 
 type StrategyBinding struct {

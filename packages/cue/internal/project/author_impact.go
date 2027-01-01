@@ -101,6 +101,21 @@ func (r *ChangeRun) authoringImpact() (ImpactSummary, error) {
 			fields["provider_voice"] = true
 		}
 	}
+	if len(w.edits.glossaryNotes) != 0 {
+		fields["pronunciation_note"] = true
+	}
+	if len(w.edits.readings) != 0 {
+		glossary, err := w.glossaryImpact()
+		if err != nil {
+			return summary, err
+		}
+		fields["reading"] = true
+		summary.SpokenChanges, summary.CaseVariants = glossary.SpokenChanges, glossary.CaseVariants
+		summary.AffectedScenes = glossary.AffectedScenes
+		for _, scene := range summary.AffectedScenes {
+			delete(affected, scene)
+		}
+	}
 	if len(w.edits.voices) != 0 || w.edits.strategy != "" {
 		scenes, err := w.Scenes()
 		if err != nil {

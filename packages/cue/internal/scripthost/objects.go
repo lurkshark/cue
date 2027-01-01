@@ -67,7 +67,8 @@ func (h *host) types() map[string]script.ObjectType {
 			view := call.Receiver.Data.(projectView)
 			return &script.Object{Type: "brief", Key: call.Receiver.Key, Data: briefView{view}}, nil
 		}), "project.brief", "Access the production brief.", "brief", unitless, "report(project.brief)"),
-		"impact": document(script.Operation{Invoke: h.impact}, "project.impact()", "Describe the impact of the edits staged so far.", "impact", unitless, "report(project.impact())"),
+		"glossary": document(memberProperty(glossaryProperty), "project.glossary", "Access pronunciation readings and intentional variants.", "glossary", unitless, "report(project.glossary)"),
+		"impact":   document(script.Operation{Invoke: h.impact}, "project.impact()", "Describe the impact of the edits staged so far.", "impact", unitless, "report(project.impact())"),
 		"candidate": document(stringMethod("label", true, h.candidate), "project.candidate(label)", "Stage a separate change for the current working copy.", "change", "Expiry in Unix milliseconds", `project.brief.update(title="An alternate title")
 report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 		"change":  document(stringMethod("id", false, h.change), "project.change(id)", "Look up a saved change by its ID.", "change", "Expiry in Unix milliseconds", requiring("report("+changeLookup+")", savedChangeRequired), "CHANGE_NOT_FOUND"),
@@ -89,6 +90,7 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 	types := map[string]script.ObjectType{
 		"project":    withSummary(projectMembers, "project", "report(project.summary())"),
 		"brief":      withSummary(h.briefMembers(), "brief", "report(project.brief.summary())"),
+		"glossary":   glossaryType(),
 		"strategy":   strategyType(),
 		"change":     withSummary(changeMembers, "change", requiring("report("+changeLookup+".summary())", savedChangeRequired)),
 		"collection": withSummary(map[string]script.Operation{}, "collection", `report(project.changes.summary(fields=["label", "state"]))`),

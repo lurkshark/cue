@@ -164,7 +164,7 @@ func (c *catalogTx) frozenStrategy() (string, error) {
 
 func (c *catalogTx) pronunciations() ([]Pronunciation, error) {
 	entries := []Pronunciation{}
-	if !c.hasSceneBook {
+	if c == nil || !c.hasSceneBook {
 		return entries, nil
 	}
 	rows, err := c.Query(`SELECT term, reading FROM pronunciations ORDER BY term`)

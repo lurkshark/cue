@@ -262,6 +262,14 @@ func scriptDiagnostic(err error) *diagnostic {
 		result = problem("INVALID_VOICE", err.Error(), "Supply a nonblank UTF-8 name and direction.")
 	case errors.Is(err, project.ErrInvalidScene):
 		result = problem("INVALID_SCENE", err.Error(), "Check the indicated scene or cue field.")
+	case errors.Is(err, project.ErrInvalidTerm):
+		result = problem("INVALID_TERM", err.Error(), "Supply a nonblank exact term without acting tags.")
+	case errors.Is(err, project.ErrInvalidReading):
+		result = problem("INVALID_READING", err.Error(), "Supply nonblank spoken text without markup.")
+	case errors.Is(err, project.ErrReadingBlocked):
+		result = problem("READING_BLOCKED", err.Error(), "Place acting directions before or after the whole phrase.")
+	case errors.Is(err, project.ErrPronunciationNote):
+		result = problem("INVALID_PRONUNCIATION_NOTE", err.Error(), "Explain why the voice uses this reading.")
 	case errors.Is(err, project.ErrRecordingJob):
 		result = problem("INVALID_RECORDING_JOB", err.Error(), "Correct the cue or choose a compatible strategy.")
 	case errors.Is(err, project.ErrRunAuthority):

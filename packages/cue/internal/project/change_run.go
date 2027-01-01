@@ -268,6 +268,9 @@ func (r *ChangeRun) capture(label string, edits savedEdits) (savedCandidate, err
 			return savedCandidate{}, err
 		}
 	}
+	if err := r.work.project.checkReadingChoices(r.base.tx, impact.SpokenChanges); err != nil {
+		return savedCandidate{}, err
+	}
 	return savedCandidate{
 		edits: edits,
 		preview: ChangePreview{
@@ -339,6 +342,13 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 		position, err := c.changeCollectionVersion(ownRun)
 		return strconv.FormatInt(position, 10), err
 	default:
+		if ref == glossaryReadingsRef || strings.HasPrefix(ref, glossaryReadingPrefix) {
+			return c.glossaryReadingVersion(ref)
+		}
+		if note, ok := strings.CutPrefix(ref, glossaryNotePrefix); ok {
+			voice, term, _ := strings.Cut(note, ":")
+			return c.currentGlossaryNote(term, voice)
+		}
 		if strings.HasPrefix(ref, StrategyPrefix) {
 			return c.strategyDefinitionVersion(ref)
 		}

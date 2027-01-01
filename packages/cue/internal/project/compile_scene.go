@@ -105,7 +105,7 @@ func (v *Inspection) CompileScene(id string, options CompileOptions) ([]Compiled
 	if err != nil {
 		return nil, err
 	}
-	readings, err := v.tx.pronunciations()
+	readings, err := v.pronunciations()
 	if err != nil {
 		return nil, err
 	}

@@ -93,6 +93,7 @@ type catalogTx struct {
 	hasTakeMarks          bool
 	hasRecordingQuotes    bool
 	hasPronunciationNotes bool
+	hasReadingVersions    bool
 	hasSpendLedger        bool
 	hasSpendSubmissions   bool
 	hasSpendDelivery      bool
@@ -178,13 +179,14 @@ func (c *catalogTx) loadSchema() error {
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'take_marks'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'recording_quotes'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'pronunciation_notes'),
+		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'pronunciation_revisions'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_budget'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_submissions'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_delivery_receipts'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_fal_queue'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'provider_recording_takes'),
 		EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'spend_unusable_costs')`).
-		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.hasBriefAnswers, &c.hasSceneBook, &c.hasRecordings, &c.hasRecordingReceipts, &c.hasPerformanceNames, &c.hasEditNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents, &c.hasRegenerations, &c.hasRegenerationGrants, &c.hasRunReceipts, &c.hasStrategyChanges, &c.hasStrategies, &c.hasPerformanceEdits, &c.hasProposals, &c.hasProposalReceipts, &c.hasSounds, &c.hasPlacementMixes, &c.hasTakeMarks, &c.hasRecordingQuotes, &c.hasPronunciationNotes, &c.hasSpendLedger, &c.hasSpendSubmissions, &c.hasSpendDelivery, &c.hasFalQueue, &c.hasProviderRecordings, &c.hasUnusableCosts)
+		Scan(&c.hasSources, &c.hasVoices, &c.versioned, &c.hasBriefReplacements, &c.hasBriefAnswers, &c.hasSceneBook, &c.hasRecordings, &c.hasRecordingReceipts, &c.hasPerformanceNames, &c.hasEditNames, &c.hasRecordingSwitches, &c.hasVoiceSamples, &c.hasReviewObservations, &c.hasAlignments, &c.hasDecisions, &c.hasIssues, &c.hasIssueResolutions, &c.hasIssueOutcomeEvents, &c.hasRegenerations, &c.hasRegenerationGrants, &c.hasRunReceipts, &c.hasStrategyChanges, &c.hasStrategies, &c.hasPerformanceEdits, &c.hasProposals, &c.hasProposalReceipts, &c.hasSounds, &c.hasPlacementMixes, &c.hasTakeMarks, &c.hasRecordingQuotes, &c.hasPronunciationNotes, &c.hasReadingVersions, &c.hasSpendLedger, &c.hasSpendSubmissions, &c.hasSpendDelivery, &c.hasFalQueue, &c.hasProviderRecordings, &c.hasUnusableCosts)
 }
 
 func (c *catalogTx) Query(query string, args ...any) (*sql.Rows, error) {

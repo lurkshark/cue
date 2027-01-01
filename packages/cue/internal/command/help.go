@@ -135,7 +135,8 @@ func topicHelp(root string, args []string, getenv func(string) string) (any, *di
 		index = append(index, helpMatch{command.name, command.summary})
 	}
 	for _, op := range operations {
-		if name == op.Name || strings.HasPrefix(name, "project.brief.") && strings.TrimPrefix(name, "project.") == op.Name {
+		qualified := strings.HasPrefix(name, "project.brief.") || strings.HasPrefix(name, "project.glossary.")
+		if name == op.Name || qualified && strings.TrimPrefix(name, "project.") == op.Name {
 			return op, nil
 		}
 		index = append(index, helpMatch{op.Name, op.Description})
