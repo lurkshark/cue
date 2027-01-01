@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20270101T142211-9de14552629ff04b069af102
 ---
 
 ## Motivation
@@ -12,25 +14,25 @@ A fresh agent has only the executable. Help has to teach the whole path from a s
 
 ## Added
 
-### new:was-cue-169
+### CUE-644
 `cue help adapt` MUST take a director from fidelity, length, voices, recurring sounds and pronunciation to a scene that works for the ear. It shows one visual action turned into sound.
 
-### new:was-cue-170
+### CUE-645
 `cue help record` MUST explain what the project's strategy needs in a script: timing, effects, acting notes and what isn't allowed, with one correct and one corrected example. Help text never reaches a model.
 
-### new:was-cue-209
+### CUE-646
 Each topic MUST name what comes before and after it and have at least one script or command that runs. Together they lead from a story to a delivery without any other source.
 
-### new:was-cue-210
+### CUE-647
 Every example in help MUST run as printed on the synthetic project that the page describes, without a key, a grant or a network. An example that needs one of these says so next to it, and runs as printed once it is there.
 
-### new:was-cue-302
+### CUE-648
 `cue help assemble` MUST have one script that repairs a join, changes a scene's level, places a sound twice, once across a scene change, adds a closing sound and sets delivery settings. It then shows the commands that apply, check, render and export.
 
-### new:was-cue-320
+### CUE-649
 `cue help review` MUST say to report only what was played and heard, that a check, a render or an export isn't listening, and how to withdraw a wrong report.
 
-### new:was-cue-374
+### CUE-650
 `cue help policy` MUST explain the four separate questions: who chooses a remedy, whether an edit can be applied, what may be spent and who accepted the result. It says what a script can never do.
 
 ## Modified
@@ -39,6 +41,19 @@ Every example in help MUST run as printed on the synthetic project that the page
 
 ## Decisions
 
+- Workflow pages link adjacent help topics through `previous` and `next` lists. Each `examples` entry gives the command as an `args` list after `cue`. An entry with `bind` names values from its JSON output using dot-separated fields and zero-based indexes. A later `${name}` argument slot takes that value. Starlark source is passed as a literal argument.
+- The offline walkthrough starts in an empty synthetic project with optional local WAV inputs described where they are used. Layered examples can name the separate synthetic project `layered` in their `project` field. The examples use local operations, and the paid route explains the prerequisites for proceeding.
+
 ## Notes
 
 Update README.md for the new interface as a direct commit after the queue is finished. It is protected from workers.
+
+The focused test command `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_(64[4-9]|650)_' -count=1` failed first for all seven IDs on existing help behavior. The old `deliver` page lacks links and runnable examples, `review` is only a namespace index, and several topics are absent or resolve to search results.
+
+The assembly fixture was exercised independently with the existing public commands. Two 400 ms recordings, the 80 ms starting gap, a 120 ms bell and an 80 ms closing sound support clearing the join, adding a 40 ms overlap and spanning the boundary with the bell. The scene gain envelope and explicit delivery gain and peak settings apply, check, render and export with no provider keys or traffic. The implementation can extend `packages/cue/internal/command/help.go` and add disposable workflow content under `packages/cue/internal/command/`.
+
+The existing CUE-018, CUE-383, CUE-399, CUE-402 and CUE-404 help evals passed in a focused run alongside the unchanged command probes.
+## Provenance
+
+- evals 2027-01-01T14:36:57.643540214Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1080 failing=20 passing=1060
+
