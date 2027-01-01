@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20270101T003129-75b14a901743bf394af7ec3d
 ---
 
@@ -49,15 +49,21 @@ Readings set in one script MUST be applied together. The impact shows each affec
 
 - Reading edits identify `reading` in `changed_fields`. Impact lists `spoken_changes` in playback and cue order, with the scene reference, cue ID, and spoken `before` and `after` text.
 
+- A pronunciation note can be added for an existing voice before the term appears in dialogue. Adding a note stages a `pronunciation_note` field change.
+
+- Reading impact shows each case variant's working reading, including variants updated in the same batch.
+
 ## Notes
 
 - Offline fail-first through the public command facade built and reached seven failing cases across CUE-439 through CUE-443. The baseline has no `project.glossary` attribute. The command was `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_(439|44[0-3])_' -count=1` with `OPENROUTER_API_KEY` and `FAL_KEY` unset.
 - The public impact preview provides the spoken projection for CUE-440. The public request compiler is scheduled for `plan-recordings`.
 - The retained Go facade supports the evals. Script bindings and help are implementation-writable in `packages/cue/internal/scripthost/`, and lookup, staging, storage, impact, and commit behavior are implementation-writable in `packages/cue/internal/project/`.
+- The seven frozen glossary cases pass with CGO disabled and provider credentials unset. A public CLI smoke check also covered help, summaries, left-to-right matching, candidate snapshots, stale collection reads, independent edits, and staged note visibility.
 ## Provenance
 
 - evals 2027-01-01T00:36:12.392728199Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=337 failing=7 passing=317
 - audit 2027-01-01T00:36:37.829487669Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T00:46:44.693784966Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=337 failing=0 passing=324
 
 ## Audit
 

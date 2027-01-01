@@ -238,7 +238,7 @@ func (h *host) request(ctx context.Context, input Input, expression bool) (scrip
 	}
 	// Native effects and access to project state remain disabled while any
 	// library initializes, including calls through a transitive library.
-	for _, kind := range []string{"project", "brief", "change", "recipe", "source", "file"} {
+	for _, kind := range []string{"project", "brief", "glossary", "change", "recipe", "source", "file"} {
 		for name, op := range request.Types[kind].Members {
 			request.Types[kind].Members[name] = afterLibraryInit(kind+"."+name, op)
 		}

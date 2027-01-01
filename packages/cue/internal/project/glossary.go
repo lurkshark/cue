@@ -26,13 +26,16 @@ type GlossaryLine struct {
 
 type GlossaryMatch struct {
 	GlossaryLine
-	Text   string `json:"text"`
-	Before string `json:"before"`
-	After  string `json:"after"`
+	Text   string        `json:"text"`
+	Before string        `json:"before"`
+	After  string        `json:"after"`
+	Form   string        `json:"form,omitempty"`
+	Note   *GlossaryNote `json:"note,omitempty"`
 }
 
 type CaseVariant struct {
 	Term    string         `json:"term"`
+	Count   int            `json:"count"`
 	Reading string         `json:"reading,omitempty"`
 	Lines   []GlossaryLine `json:"lines"`
 }
@@ -67,6 +70,10 @@ func (p *Project) GlossarySuggestions() (Identity, []TermSuggestion, error) {
 	if err != nil {
 		return Identity{}, nil, err
 	}
+	return identity, glossarySuggestions(scenes), nil
+}
+
+func glossarySuggestions(scenes []Scene) []TermSuggestion {
 	suggestions := []TermSuggestion{}
 	seen := make(map[string]bool)
 	for _, scene := range scenes {
@@ -82,7 +89,7 @@ func (p *Project) GlossarySuggestions() (Identity, []TermSuggestion, error) {
 			}
 		}
 	}
-	return identity, suggestions, nil
+	return suggestions
 }
 
 func (p *Project) FindTerm(term string) (Identity, TermLookup, error) {
@@ -142,9 +149,10 @@ func glossaryCaseVariants(scenes []Scene, term string, readings []Pronunciation)
 				position, exists := positions[spelling]
 				if !exists {
 					positions[spelling] = len(variants)
-					variants = append(variants, CaseVariant{Term: spelling, Lines: []GlossaryLine{line}})
+					variants = append(variants, CaseVariant{Term: spelling, Count: 1, Lines: []GlossaryLine{line}})
 					continue
 				}
+				variants[position].Count++
 				lines := variants[position].Lines
 				if lines[len(lines)-1] != line {
 					variants[position].Lines = append(lines, line)
@@ -158,6 +166,15 @@ func glossaryCaseVariants(scenes []Scene, term string, readings []Pronunciation)
 		}
 	}
 	return variants
+}
+
+func glossarySpellings(scenes []Scene, term string, readings []Pronunciation) []GlossarySpelling {
+	variants := glossaryCaseVariants(scenes, term, readings)
+	spellings := make([]GlossarySpelling, 0, len(variants))
+	for _, variant := range variants {
+		spellings = append(spellings, GlossarySpelling{variant.Term, variant.Count, variant.Reading})
+	}
+	return spellings
 }
 
 func findSceneTerm(scene Scene, term string) []GlossaryMatch {
@@ -336,13 +353,7 @@ func (c *catalogTx) saveReading(identity *Identity, term string, reading *string
 	if err := c.recordRevision(identity, nil); err != nil {
 		return err
 	}
-	if reading == nil {
-		_, err := c.Exec(`DELETE FROM pronunciations WHERE term = ?`, term)
-		return err
-	}
-	_, err := c.Exec(`INSERT INTO pronunciations (term, reading) VALUES (?, ?)
-		ON CONFLICT (term) DO UPDATE SET reading = excluded.reading`, term, *reading)
-	return err
+	return c.writeGlossaryReading(term, reading, identity.Revision)
 }
 
 func (p *ReadingPreview) compare(scenes []Scene, current, proposed readingMatcher, useDirectedDelivery bool) {

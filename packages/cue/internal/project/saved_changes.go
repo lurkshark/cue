@@ -115,6 +115,8 @@ type savedEdits struct {
 	Membership    map[string]SceneEvent      `json:"membership,omitempty"`
 	Voices        map[string]Voice           `json:"voices,omitempty"`
 	NewVoices     []string                   `json:"new_voices,omitempty"`
+	Readings      map[string]*string         `json:"readings,omitempty"`
+	GlossaryNotes []PronunciationNote        `json:"glossary_notes,omitempty"`
 	Programs      map[string]scriptProgram   `json:"programs,omitempty"`
 }
 
@@ -125,6 +127,7 @@ func (w *WorkingCopy) savedEdits() savedEdits {
 		Scenes: maps.Clone(w.edits.scenes), NewScenes: slices.Clone(w.edits.newScenes),
 		SceneAfter: maps.Clone(w.edits.sceneAfter), Membership: maps.Clone(w.edits.membership),
 		Voices: maps.Clone(w.edits.voices), NewVoices: slices.Clone(w.edits.newVoices),
+		Readings: maps.Clone(w.edits.readings), GlossaryNotes: slices.Clone(w.edits.glossaryNotes),
 	}
 }
 
@@ -149,6 +152,7 @@ func (e savedEdits) install(work *WorkingCopy) error {
 	work.edits.scenes, work.edits.newScenes = e.Scenes, e.NewScenes
 	work.edits.sceneAfter, work.edits.membership = e.SceneAfter, e.Membership
 	work.edits.voices, work.edits.newVoices = e.Voices, e.NewVoices
+	work.edits.readings, work.edits.glossaryNotes = e.Readings, e.GlossaryNotes
 	if e.Strategy != "" {
 		if err := work.SetStrategy(e.Strategy); err != nil {
 			return err
@@ -397,11 +401,11 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 	var run string
 	var expiresAt int64
 	var lifecycle changeLifecycle
-	var receipt, data, reads, writes, versions []byte
-	err = tx.QueryRow(`SELECT c.run_id, c.expires_at, c.retired, c.receipt, c.edits, r.reads, c.writes, r.program
+	var receipt, data, reads, writes, versions, preview []byte
+	err = tx.QueryRow(`SELECT c.run_id, c.expires_at, c.retired, c.receipt, c.edits, r.reads, c.writes, r.program, c.preview
 		FROM saved_changes c JOIN saved_change_runs r ON r.project_id = c.project_id AND r.id = c.run_id
 		WHERE c.project_id = ? AND c.id = ?`, tx.projectID, id).
-		Scan(&run, &expiresAt, &lifecycle.retired, &receipt, &data, &reads, &writes, &versions)
+		Scan(&run, &expiresAt, &lifecycle.retired, &receipt, &data, &reads, &writes, &versions, &preview)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ApplyResult{}, changeNotFound(id)
 	}
@@ -446,6 +450,15 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 	work := view.WorkingCopy()
 	if err := edits.install(work); err != nil {
 		return ApplyResult{}, err
+	}
+	if len(edits.Readings) > 0 {
+		var saved ChangePreview
+		if err := json.Unmarshal(preview, &saved); err != nil {
+			return ApplyResult{}, err
+		}
+		if err := work.checkSavedGlossaryImpact(saved.Impact); err != nil {
+			return ApplyResult{}, err
+		}
 	}
 	prior := view.Revision
 	result := ApplyResult{Identity: view.Identity}

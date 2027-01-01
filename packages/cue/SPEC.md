@@ -208,6 +208,21 @@ A scene MUST cite the source revision chosen when it was created or last given a
 ### CUE-438
 Applying a saved change that read or edited the current version of a source MUST fail with `STALE_CHANGE` and name that source if a newer revision has been committed. Reading only an earlier revision through a scene's pinned citation does not depend on the latest revision.
 
+### CUE-439
+`suggestions()` MUST list likely names and unusual terms from active scenes. `find(term)` returns every whole-word use of any phrase, in script order, with its scene, line, voice and the lines around it. It never matches part of a longer word. `also` adds aliases and other forms to the search, and each use says which form it is.
+
+### CUE-440
+A reading MUST change only the words sent to a model or shown as spoken, never the script. Readings match case, and the longest phrase wins where two overlap. A reading that would split an acting direction fails and names the line.
+
+### CUE-441
+A note MUST record that one voice says a term differently on purpose, with a reason. `find` marks that voice's uses with the note. A new note for the same term and voice replaces it, and the old one stays in the history.
+
+### CUE-442
+`find(term)` and the impact of a reading MUST list every other spelling of the term in active dialogue that differs only in case, with its number of uses and its reading, if any. Listing a spelling never changes it.
+
+### CUE-443
+Readings set in one script MUST be applied together. The impact shows each affected line as it is spoken before and after, once per line, however many readings touch it.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -303,3 +318,21 @@ Applying a saved change that read or edited the current version of a source MUST
 - write-scenes: In screenplay output, sound descriptions with no ending punctuation are displayed as sentences. Setting the generated screenplay back on the same cue preserves the original description, including its exact punctuation.
 
 - write-scenes: Cue IDs assigned by the screenplay parser use the next available `cue-N` in that scene. The parser reserves the IDs already in the scene and any explicit IDs in the replacement text.
+
+- glossary: Suggest glossary terms from capitalization, name particles, word length and Unicode spelling in active dialogue, including drafts. Exact lookup is case-sensitive and finds whole phrases by Unicode letters, numbers, marks, connectors and internal apostrophes.
+
+- glossary: A glossary change affects only scenes whose spoken text changes. If no spoken text changes, no scene needs review or new recordings.
+
+- glossary: A note about a different reading applies to one voice and one term.
+
+- glossary: Suggestions and readings are lists of entries with a `term` field. A reading entry adds `reading`. A find result lists `matches`, each with its `form`, scene reference, cue ID, voice ID, canonical `text`, and the previous and next dialogue in the same scene as `before` and `after`.
+
+- glossary: A find match carries the current `note` when there is one for its form and voice. The find result includes `note_history` with all versions for the searched terms, oldest first, and each note gives its term, voice ID, reading, and reason.
+
+- glossary: A `case_variants` entry gives `term`, `count`, and the spelling's own `reading` when present. Find returns these entries in a list. Impact groups the lists by the exact term of each staged reading.
+
+- glossary: Reading edits identify `reading` in `changed_fields`. Impact lists `spoken_changes` in playback and cue order, with the scene reference, cue ID, and spoken `before` and `after` text.
+
+- glossary: A pronunciation note can be added for an existing voice before the term appears in dialogue. Adding a note stages a `pronunciation_note` field change.
+
+- glossary: Reading impact shows each case variant's working reading, including variants updated in the same batch.

@@ -307,7 +307,8 @@ func (r *ChangeRun) captureEdits() savedEdits {
 }
 
 func (e savedEdits) empty() bool {
-	return !e.intakeChanged() && !e.authoringChanged() && len(e.Sources) == 0 && len(e.SourceHistory) == 0 && len(e.Programs) == 0
+	return !e.intakeChanged() && !e.authoringChanged() && len(e.Sources) == 0 && len(e.SourceHistory) == 0 && len(e.Programs) == 0 &&
+		len(e.Readings) == 0 && len(e.GlossaryNotes) == 0
 }
 
 func (e savedEdits) intakeChanged() bool {
@@ -320,7 +321,8 @@ func (e savedEdits) equal(other savedEdits) bool {
 		maps.Equal(e.BriefAnswers, other.BriefAnswers) && e.Strategy == other.Strategy &&
 		slices.EqualFunc(e.Strategies, other.Strategies, func(a, b Strategy) bool { return a.equal(b) }) &&
 		slices.Equal(e.Sources, other.Sources) && slices.Equal(e.SourceHistory, other.SourceHistory) &&
-		maps.Equal(e.Programs, other.Programs) && e.equalAuthoring(other)
+		maps.Equal(e.Programs, other.Programs) && e.equalAuthoring(other) &&
+		maps.EqualFunc(e.Readings, other.Readings, pointerEqual) && slices.Equal(e.GlossaryNotes, other.GlossaryNotes)
 }
 
 func pointerEqual(a, b *string) bool {
@@ -343,6 +345,15 @@ func (e savedEdits) refs() []string {
 	}
 	for _, source := range e.Sources {
 		refs = append(refs, source.Ref)
+	}
+	for _, term := range slices.Sorted(maps.Keys(e.Readings)) {
+		refs = append(refs, glossaryReadingPrefix+term)
+	}
+	for _, note := range e.GlossaryNotes {
+		ref := glossaryNotePrefix + note.Voice + ":" + note.Term
+		if !slices.Contains(refs, ref) {
+			refs = append(refs, ref)
+		}
 	}
 	refs = append(refs, e.authoringRefs()...)
 	return append(refs, slices.Sorted(maps.Keys(e.Programs))...)

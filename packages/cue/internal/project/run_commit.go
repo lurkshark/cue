@@ -392,7 +392,7 @@ func (w *WorkingCopy) writeEdits(tx *catalogTx, interview Interview, revision st
 			return err
 		}
 	}
-	return nil
+	return tx.writeGlossaryEdits(w.edits, revision)
 }
 
 func saveStagedScene(tx *catalogTx, id, revision string, scene InspectionScene, added bool) error {

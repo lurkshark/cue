@@ -24,7 +24,7 @@ func (p *Project) initCatalog() error {
 		reviewObservationsSchema, transcriptSchema, decisionSchema, issueSchema, issueResolutionSchema,
 		issueOutcomeSchema, regenerationSchema, regenerationGrantSchema, runReceiptsSchema,
 		editSchema, proposalSchema, proposalReceiptsSchema, soundSchema, placementMixSchema, takeMarkSchema,
-		recipeSchema, recordingQuoteSchema, pronunciationNoteSchema, retainedAuditionSchema,
+		recipeSchema, recordingQuoteSchema, pronunciationNoteSchema, pronunciationRevisionSchema, retainedAuditionSchema,
 		roleAuditionSchema,
 		mixArtifactSchema, programRenderSchema, programEditHistorySchema, programRepairSchema, deliverySchema,
 		spendLedgerSchema, externalChargeSchema, spendSubmissionSchema, spendDeliverySchema, spendFalQueueSchema,
