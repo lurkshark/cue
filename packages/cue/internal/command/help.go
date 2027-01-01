@@ -30,9 +30,9 @@ var helpCommands = []struct {
 	{"budget", budgetUsage, "Show the project's spending limit, confirmed charges, outstanding holds, available funds and overruns in whole USD micros. Set the limit to zero to stop new purchases."},
 	{"grant", grantUsage, "Record reported spending authority for one prepared order. Use a future RFC 3339 deadline or let the grant expire with the order."},
 	{"submit", submitUsage, "Recover this order's saved responses, then send remaining authorized parts with up to four in flight. Sending to OpenRouter requires OPENROUTER_API_KEY. Progress goes to stderr. The result lists each part with its state, take, charge and guidance."},
-	{"sync", syncUsage, "Recover complete recording responses saved in the project. Report each recovered take or the part that needs attention. Recovery uses local files and leaves charges and holds unchanged."},
+	{"sync", syncUsage, "Recover saved recordings, reconcile OpenRouter charges, and compare provider prices with Cue's estimates. Report settled and open parts and the budget. Use --wait to retry billing lookups that may succeed."},
 	{"listen", listenUsage, "Fetch one WAV page with an audio ID, exact range and source. In a run, use listen(audio, label=TEXT) to return an excerpt."},
-	{"attest", attestUsage, "Report the producer's editorial decision or record or withdraw a report of hearing an exact audio range."},
+	{"attest", attestUsage, "Report the producer's editorial decision, report or withdraw hearing an exact audio range, or record a confirmed charge in whole USD micros."},
 	{"check", checkUsage, "Check the whole program by default. Report the finished levels and chapter ranges, or verify selected recordings and scene mixes for the scenes named. Use --cold with a saved render reference to recompute from its originals. Long work reports progress on stderr. CUE_AUDIO_STATS=1 shows progress immediately."},
 	{"render", renderUsage, "Keep the finished program and its chapters by default, or render the scenes named. Use --stems to retain the stems of layered scenes. Long work reports progress on stderr. CUE_AUDIO_STATS=1 shows progress immediately."},
 	{"export", exportUsage, "Write a fresh copy of a render, scene mix, original take, sound, delivery, brief, script, voice, transcript, or compiled request."},
@@ -90,6 +90,11 @@ func scriptNamespaces(operations []scripthost.OperationHelp) []string {
 }
 
 func findHelp(name string) (helpPage, bool) {
+	if name == "attest charge" {
+		return helpPage{Topic: name, Usage: []string{chargeUsage},
+			Summary: "Report a confirmed charge in whole USD micros, including zero. Give part:ID for a submitted part or openrouter:GENERATION_ID or fal:REQUEST_ID for outside spending. Use cue sync first when the provider's billing record can be checked.",
+			Example: "cue attest charge part:p_28 1200 --reason 'Confirmed on the provider invoice'"}, true
+	}
 	if name == "attest decision" {
 		return helpPage{Topic: name, Usage: []string{decisionUsage}, Summary: "Report the producer's approval, revision request, or note. Report approve or revise for an exact published delivery. Use choose on a saved change, choose an offered remedy on issue:ID, or set policy to delegated, consultative, or autonomous.",
 			Example: "cue attest decision scene:01 approve --reason TEXT --revision REV"}, true
@@ -120,7 +125,7 @@ func topicHelp(root string, args []string, getenv func(string) string) (any, *di
 	case "limits":
 		return limitsHelp(getenv)
 	case "plan-recordings":
-		return helpPage{Topic: name, Usage: []string{"cue help production.compile", "cue help production.plan", "cue help production.order", budgetUsage, grantUsage, submitUsage, syncUsage, "cue export request:DIGEST PATH"}, Summary: "Plan a committed script with cue eval or report a plan from staged edits with cue run. Use cue run to prepare an order for committed inputs. Export one committed request by its digest to a fresh path."}, nil
+		return helpPage{Topic: name, Usage: []string{"cue help production.compile", "cue help production.plan", "cue help production.order", budgetUsage, grantUsage, submitUsage, syncUsage, chargeUsage, "cue export request:DIGEST PATH"}, Summary: "Plan a committed script with cue eval or report a plan from staged edits with cue run. Use cue run to prepare an order for committed inputs. Export one committed request by its digest to a fresh path."}, nil
 	case "place-sounds":
 		return helpPage{Topic: name, Usage: []string{"cue help scene.place", "cue help scene.add_envelope", "cue help scene.add_gap", "cue help scene.track", "cue help scene.suggest_mix", "cue help scene.mix.render", "cue help review.compare"}, Summary: "Place sounds and shape the dry performance. Check and render the committed mix after confirming its timing."}, nil
 	case "deliver":

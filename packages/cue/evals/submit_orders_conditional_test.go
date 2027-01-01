@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/lurkshark/cue/packages/cue"
+	"github.com/lurkshark/cue/packages/providers"
 )
 
 func requireSubmitSettlement(t *testing.T) {
@@ -171,8 +172,14 @@ func Test_CUE_599_SettledFalQueueBlocksUntilReportedCompleteWithoutAResult(t *te
 				return speechResponse(http.StatusOK, "application/json", []byte(`{"request_id":"`+jobID+`"}`)), nil
 			}
 		}
-		if req.Method == http.MethodGet && req.URL.String() == "https://openrouter.ai/api/v1/models" {
-			return speechResponse(http.StatusOK, "application/json", []byte(`{"data":[]}`)), nil
+		if req.Method == http.MethodGet && req.Body == nil {
+			if req.URL.String() == openRouterPriceURL && req.Header.Get("Authorization") == "" {
+				return syncPriceCatalog().response()
+			}
+			if req.URL.Scheme+"://"+req.URL.Host+req.URL.Path == falPricingURL &&
+				req.URL.Query().Get("endpoint_id") == providers.FalSeedModel && req.Header.Get("Authorization") == "Key "+falKey {
+				return syncFalCatalog().response()
+			}
 		}
 		t.Errorf("unexpected offline queue request: %s %s", req.Method, req.URL.Redacted())
 		return nil, errors.New("unexpected offline queue request")

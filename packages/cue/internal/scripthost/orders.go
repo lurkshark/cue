@@ -31,6 +31,9 @@ func orderObject(order project.Order) *script.Object {
 }
 
 func (h *host) bindOrders(projectMembers map[string]script.Operation, types map[string]script.ObjectType) {
+	projectMembers["budget"] = document(script.Operation{Invoke: h.budget}, "project.budget()",
+		"Read the budget, confirmed charges, open holds, available funds, overruns and outside charges.",
+		"dictionary", "USD micros", "report(project.budget())")
 	projectMembers["order"] = document(stringMethod("id", false, h.order), "project.order(id)",
 		"Inspect a recording order and its current grant.", "order", orderTimeUnits,
 		requiring("report("+orderLookup+")", orderRequired), "ORDER_NOT_FOUND")
@@ -79,7 +82,7 @@ func (h *host) bindOrders(projectMembers map[string]script.Operation, types map[
 	}
 	for _, field := range []struct{ name, kind, units string }{
 		{"id", "string or None", unitless}, {"job", "string", unitless}, {"scene", "string", unitless},
-		{"state", "string", unitless}, {"take", "string or None", unitless},
+		{"state", "string", unitless}, {"take", "string or None", unitless}, {"generation_id", "string or None", unitless},
 		{"estimate_micros", "integer or None", "USD micros"}, {"reserve_micros", "integer or None", "USD micros"},
 		{"hold_micros", "integer or None", "USD micros"}, {"charge_micros", "integer or None", "USD micros"},
 	} {
@@ -87,6 +90,20 @@ func (h *host) bindOrders(projectMembers map[string]script.Operation, types map[
 	}
 	types["order"] = withSummary(orderMembers, "order", requiring("report("+orderLookup+".summary())", orderRequired))
 	types["order.part"] = withSummary(partMembers, "order.part", requiring("report("+partLookup+".summary())", orderRequired))
+}
+
+func (h *host) budget(call *script.Call) (any, error) {
+	view := call.Receiver.Data.(projectView)
+	budget, err := view.run.Budget()
+	if err != nil {
+		return nil, err
+	}
+	for _, charge := range budget.ExternalCharges {
+		if _, err := call.ReserveMemory(256 + int64(len(charge.GenerationID)) + int64(len(charge.Reason))); err != nil {
+			return nil, err
+		}
+	}
+	return jsonScriptValue(budget)
 }
 
 func orderSummaryProperty(kind, field, returns, units, lookup string) script.Operation {

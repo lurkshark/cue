@@ -101,7 +101,7 @@ func dispatch(args []string, in io.Reader, errOut io.Writer, getenv func(string)
 	case "submit":
 		return submitCommand(root, args[1:], errOut, getenv, now, transport)
 	case "sync":
-		return syncCommand(root, args[1:])
+		return syncCommand(root, args[1:], getenv, now, transport, rateAvailable)
 	case "apply":
 		return apply(root, args[1:], getenv, now)
 	case "export":

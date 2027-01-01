@@ -74,7 +74,7 @@ func (h *host) bindDeliveries(members map[string]script.Operation, types map[str
 			}
 			return jsonScriptValue(report)
 		},
-	}, "project.delivery_report(delivery)", "Inspect a delivery's audio integrity, scene takes, open issues, approvals and unheard ranges.", "dictionary", audioUnits,
+	}, "project.delivery_report(delivery)", "Inspect a delivery's audio integrity, scene takes, open issues, approvals, unheard ranges, confirmed charges and open holds.", "dictionary", audioUnits+" and USD micros",
 		requiring(deliveryExample+"report(project.delivery_report(d))", deliverySetup))
 
 	deliveryMembers := recordMembers("delivery", []string{"ref", "render", "revision", "digest", "settings", "frames", "duration_ms"})

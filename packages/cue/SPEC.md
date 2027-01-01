@@ -737,6 +737,45 @@ If the work stopped between storing the audio and recording it, `cue sync` MUST 
 ### CUE-614
 A complete recording without a generation ID MUST be recovered as playable, with its charge unsettled. An ID is never invented.
 
+### CUE-615
+`cue sync` MUST look up the charge of every unsettled OpenRouter part by its generation ID, and accept it only if the ID matches. The amount is rounded up to a whole micro. A wrong ID, a malformed amount or no answer leaves the hold.
+
+### CUE-616
+One failed lookup MUST NOT stop the others. A settled charge is never looked up again. With `--wait`, only lookups that may still succeed are repeated until the time is over. `cue sync` never sends an order.
+
+### CUE-617
+`cue attest charge` MUST settle a part once with the given amount, including zero, and replace its hold. The same amount again changes nothing, and another amount fails. A settled part without a recording stays failed or uncertain.
+
+### CUE-618
+For a part whose charge can still be looked up, `cue attest charge` MUST be refused and point to `cue sync`, unless a completed lookup found no cost. A failed login or connection doesn't count as a lookup.
+
+### CUE-619
+The budget MUST show the same holds, charges and overrun in every command and in scripts. No error or interruption releases a hold.
+
+### CUE-620
+`cue sync` MUST read current prices for the project's models and report them next to the estimates that Cue uses, without changing those. It sends no project text or audio.
+
+### CUE-621
+A missing key, a rejected login, a redirect or a malformed response MUST give an error for that provider that contains no secret, and the rest of the sync still runs.
+
+### CUE-622
+After a failed or uncertain part is settled, a new order with a new grant MUST be able to send its request again, unless a recording was kept for that part. The old order never sends it.
+
+### CUE-623
+An outside charge MUST add to the confirmed charges and reduce what is available, without a hold, a grant or a take. Zero is valid.
+
+### CUE-624
+Each provider and generation ID MUST count once. The same amount again changes nothing, and another amount fails with `CHARGE_CONFLICT`.
+
+### CUE-625
+If the ID belongs to a part of one of the project's orders, the command MUST fail with `CHARGE_BELONGS_TO_PART` and name the part.
+
+### CUE-626
+If a part later turns out to have an ID that was reported as an outside charge, the part alone MUST count. The outside charge leaves the totals and the list, and the part is settled in the usual way.
+
+### CUE-627
+`project.delivery_report` MUST also list the confirmed charges and open holds of the recordings in the delivery. An open hold never makes intact audio fail.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -1098,3 +1137,15 @@ A complete recording without a generation ID MUST be recovered as playable, with
 - reuse-and-auditions: An audition for a role belongs to the voice. Never store it as a hidden scene, because scenes count toward the forecast, readiness and the program.
 
 - recover-recordings: A recorded order part's summary exposes the provider's exact `generation_id` when one was supplied. A response with no generation ID has no value for that field.
+
+- sync-charges: OpenRouter price lookups are anonymous, even when an API key is available.
+
+- sync-charges: A price lookup reads at most 1 MiB of response data and has a five-second deadline that covers reading the body.
+
+- sync-charges: Billing lookups go in ledger order, wait 250 ms between retry rounds and treat HTTP 500, 502, 503 and 504 as temporary.
+
+- sync-charges: If Cue can look up a part's cost, accept a manually reported charge only after a lookup finds no billing record or an unusable cost.
+
+- sync-charges: A charge from outside Cue is the amount the caller reports after checking with the provider. Cue doesn't look it up.
+
+- sync-charges: If a job and an outside charge describe the same provider request, count only the job. It has the hold, the request and a cost that Cue can look up.

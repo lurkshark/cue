@@ -250,7 +250,9 @@ func (v *Inspection) blocksNewSubmission(attempt SpendAttempt) (bool, error) {
 		return true, nil
 	}
 	switch attempt.Status {
-	case "failed", "uncertain":
+	case "failed", "uncertain", "reserved":
+		// An order reservation can be settled once it has timed out or has
+		// a complete response. The retained response checks below still apply.
 	case "queued":
 		// A settled fal result failure is still pollable, but no longer blocks a new order.
 		if attempt.Provider != fal || attempt.FailureCode == "" || attempt.HTTPStatus == nil {

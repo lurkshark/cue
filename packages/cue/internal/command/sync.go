@@ -1,17 +1,30 @@
 package command
 
 import (
+	"context"
 	"errors"
+	"io"
+	"math"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
+	"github.com/lurkshark/cue/packages/providers"
 )
 
-const syncUsage = "cue sync"
+const syncUsage = "cue sync [--wait SECONDS]"
+const syncRetryInterval = 250 * time.Millisecond
 
 type syncCommandResult struct {
 	project.Identity
-	Parts []syncPartResult `json:"parts"`
-	Error *diagnostic      `json:"error,omitempty"`
+	Parts   []syncPartResult          `json:"parts"`
+	Settled []project.OrderChargePart `json:"settled"`
+	Open    []syncChargeResult        `json:"open"`
+	Budget  project.SpendBudget       `json:"budget"`
+	Prices  []syncProviderPrices      `json:"prices"`
+	Error   *diagnostic               `json:"error,omitempty"`
 }
 
 type syncPartResult struct {
@@ -21,9 +34,22 @@ type syncPartResult struct {
 	Error   *diagnostic `json:"error,omitempty"`
 }
 
-func syncCommand(root string, args []string) (any, *diagnostic) {
+type syncChargeResult struct {
+	project.OrderChargePart
+	Error *diagnostic `json:"error,omitempty"`
+}
+
+func syncCommand(root string, args []string, getenv func(string) string, now func() time.Time, transport http.RoundTripper, rateAvailable func(string, string) bool) (any, *diagnostic) {
+	var wait time.Duration
 	if len(args) != 0 {
-		return nil, usage("Use " + syncUsage + ".")
+		if len(args) != 2 || args[0] != "--wait" {
+			return nil, usage("Use " + syncUsage + ".")
+		}
+		seconds, err := strconv.ParseInt(args[1], 10, 64)
+		if err != nil || seconds < 0 || seconds > math.MaxInt64/int64(time.Second) {
+			return nil, usage("--wait requires a nonnegative whole number of seconds within the supported duration range.")
+		}
+		wait = time.Duration(seconds) * time.Second
 	}
 	p, issue := resolveProject(root)
 	if issue != nil {
@@ -34,10 +60,15 @@ func syncCommand(root string, args []string) (any, *diagnostic) {
 	if err != nil {
 		return nil, catalogDiagnostic(err)
 	}
-	result := syncCommandResult{Parts: make([]syncPartResult, 0, len(recoveries))}
+	result := syncCommandResult{
+		Parts: make([]syncPartResult, 0, len(recoveries)), Settled: []project.OrderChargePart{},
+		Open: []syncChargeResult{}, Prices: []syncProviderPrices{},
+	}
+	failedRecovery := map[string]bool{}
 	for _, recovery := range recoveries {
 		part := syncPartResult{ID: recovery.Part, Attempt: recovery.Attempt, Take: recovery.Take}
 		if recovery.Err != nil {
+			failedRecovery[part.ID] = true
 			part.Error = recoveryDiagnostic(recovery.Err)
 			if issue == nil {
 				issue = part.Error
@@ -45,11 +76,132 @@ func syncCommand(root string, args []string) (any, *diagnostic) {
 		}
 		result.Parts = append(result.Parts, part)
 	}
-	result.Identity, err = p.ReadIdentity()
-	if err != nil {
+	if transport != nil {
+		transport = syncReadTransport{transport}
+	}
+	router := providers.NewClient("openrouter", getenv("OPENROUTER_API_KEY"), transport)
+	fal := providers.NewClient("fal", getenv("FAL_KEY"), transport)
+	settled, lookupErrors, err := syncCharges(p, router, now, wait, failedRecovery)
+	if err != nil && issue == nil {
 		issue = catalogDiagnostic(err)
 	}
+	models, err := p.BillingModels()
+	if err == nil {
+		result.Prices = syncPrices(models, router, fal, rateAvailable)
+	} else if issue == nil {
+		issue = catalogDiagnostic(err)
+	}
+	var parts []project.OrderChargePart
+	result.Identity, parts, result.Budget, err = p.OrderCharges(now())
+	if err != nil && issue == nil {
+		issue = catalogDiagnostic(err)
+	}
+	for _, part := range parts {
+		if settled[part.ID] {
+			result.Settled = append(result.Settled, part)
+		}
+		if part.ChargeMicros == nil {
+			result.Open = append(result.Open, syncChargeResult{OrderChargePart: part, Error: lookupErrors[part.ID]})
+		}
+	}
 	return result, issue
+}
+
+func syncCharges(p *project.Project, client *providers.Client, now func() time.Time, wait time.Duration, failedRecovery map[string]bool) (map[string]bool, map[string]*diagnostic, error) {
+	settled := map[string]bool{}
+	issues := map[string]*diagnostic{}
+	ctx := context.Background()
+	if wait > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, wait)
+		defer cancel()
+	}
+	var eligible map[string]bool
+	for {
+		_, parts, _, err := p.OrderCharges(now())
+		if err != nil {
+			return settled, issues, err
+		}
+		retry := map[string]bool{}
+		for _, part := range parts {
+			if ctx.Err() != nil {
+				return settled, issues, nil
+			}
+			generationID := part.BillingGenerationID()
+			if part.ChargeMicros != nil || generationID == "" || failedRecovery[part.ID] || eligible != nil && !eligible[part.ID] {
+				continue
+			}
+			micros, failure := client.LookupCharge(ctx, generationID)
+			if failure == nil {
+				changed, err := p.ConfirmOpenRouterCost(part.ID, generationID, micros, now())
+				if err != nil {
+					issues[part.ID] = chargeDiagnostic(err)
+					continue
+				}
+				settled[part.ID] = changed
+				delete(issues, part.ID)
+				continue
+			}
+			issues[part.ID] = providerReadDiagnostic(failure, "Check OpenRouter billing and run cue sync again.")
+			if failure.NoUsableCost {
+				if err := p.RecordOpenRouterNoCost(part.ID, generationID); err != nil {
+					issues[part.ID] = chargeDiagnostic(err)
+				}
+			}
+			if failure.Retryable {
+				retry[part.ID] = true
+			}
+		}
+		if wait == 0 || len(retry) == 0 {
+			return settled, issues, nil
+		}
+		eligible = retry
+		pause := time.NewTimer(syncRetryInterval)
+		select {
+		case <-ctx.Done():
+			pause.Stop()
+			return settled, issues, nil
+		case <-pause.C:
+		}
+	}
+}
+
+type syncReadTransport struct{ http.RoundTripper }
+
+func (t syncReadTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	response, err := t.RoundTripper.RoundTrip(req)
+	if response != nil && response.Body != nil {
+		body := &syncResponseBody{ReadCloser: response.Body}
+		body.stop = context.AfterFunc(req.Context(), func() { _ = body.close() })
+		response.Body = body
+	}
+	return response, err
+}
+
+// Closing a response on cancellation also releases a body read that is
+// already blocked when the provider client's deadline expires.
+type syncResponseBody struct {
+	io.ReadCloser
+	closed sync.Once
+	stop   func() bool
+	err    error
+}
+
+func (body *syncResponseBody) Close() error {
+	body.stop()
+	return body.close()
+}
+
+func (body *syncResponseBody) close() error {
+	body.closed.Do(func() { body.err = body.ReadCloser.Close() })
+	return body.err
+}
+
+func providerReadDiagnostic(failure *providers.Failure, hint string) *diagnostic {
+	if failure.Hint != "" {
+		hint = failure.Hint
+	}
+	return problem(failure.Code, failure.Message, hint)
 }
 
 func recoveryDiagnostic(err error) *diagnostic {
