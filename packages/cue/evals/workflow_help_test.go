@@ -57,6 +57,9 @@ func supportedCommands(t *testing.T) []string {
 	if result := callScript(t, root, "", previewTime, "", "submit", "order_missing"); result.status != 0 && result.Error.Code == "ORDER_NOT_FOUND" {
 		commands = append(commands, "submit")
 	}
+	if result := callScript(t, t.TempDir(), "", previewTime, "", "sync"); result.status != 0 && result.Error.Code == "NO_PROJECT" {
+		commands = append(commands, "sync")
+	}
 	return commands
 }
 

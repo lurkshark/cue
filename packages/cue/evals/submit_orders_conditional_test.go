@@ -18,11 +18,16 @@ import (
 func requireSubmitSettlement(t *testing.T) {
 	t.Helper()
 	requireScriptHelp(t, "", "sync", "sync-charges")
-	help := callScript(t, "", "", previewTime, "", "help", "attest")
-	successJSON[json.RawMessage](t, help)
-	if !bytes.Contains(help.body, []byte("attest charge")) {
+	if !submitChargeHelp(t) {
 		t.Skip("sync-charges supplies cue attest charge")
 	}
+}
+
+func submitChargeHelp(t *testing.T) bool {
+	t.Helper()
+	help := callScript(t, "", "", previewTime, "", "help", "attest")
+	successJSON[json.RawMessage](t, help)
+	return bytes.Contains(help.body, []byte("attest charge"))
 }
 
 func assertDuplicateNamesPart(t *testing.T, result commandResult, duplicate, original partEstimate) {

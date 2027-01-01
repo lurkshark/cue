@@ -57,6 +57,7 @@ type OrderPart struct {
 	ChargeMicros   *int64             `json:"charge_micros,omitempty"`
 	State          string             `json:"state"`
 	Take           string             `json:"take,omitempty"`
+	GenerationID   *string            `json:"generation_id,omitempty"`
 	Guidance       string             `json:"guidance,omitempty"`
 	Attempt        string             `json:"attempt,omitempty"`
 	FailureCode    string             `json:"failure_code,omitempty"`
@@ -68,6 +69,8 @@ type OrderPart struct {
 	attemptRef string
 	replaces   string
 }
+
+func (part OrderPart) HasSubmission() bool { return part.attemptRef != "" }
 
 func (part OrderPart) Request() ProductionJob {
 	action := "record"

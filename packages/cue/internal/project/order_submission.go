@@ -302,6 +302,7 @@ func (v *Inspection) replayOrderPart(part OrderPart, ref string, now int64) (Ord
 	case "ready":
 		if _, _, err := v.finalizeProviderDelivery(attempt); err != nil {
 			result.Part.State, result.Part.Take = "uncertain", ""
+			result.Part.GenerationID = nil
 			return result, err
 		}
 	case "reserved", "uncertain":
@@ -356,8 +357,10 @@ func (part *OrderPart) SetOrderAttempt(attempt SpendAttempt, state string) {
 	part.HoldMicros, part.ChargeMicros = attempt.HoldMicros, attempt.ChargeMicros
 	part.Attempt, part.FailureCode, part.FailureReason, part.HTTPStatus = attempt.Ref, attempt.FailureCode, attempt.FailureReason, attempt.HTTPStatus
 	part.attemptRef = attempt.Ref
+	part.GenerationID = nil
 	switch state {
 	case "recorded":
+		part.GenerationID = attempt.GenerationID
 		part.Guidance = "Listen to the retained recording."
 	case "pending", "queued":
 		part.Guidance = "Run submit again to check this part."

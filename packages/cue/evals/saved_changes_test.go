@@ -41,6 +41,9 @@ func runScriptProcess(clock string, args []string) int {
 		return 2
 	}
 	transport := offlineTransport(func(req *http.Request) (*http.Response, error) {
+		if response := recoverySyncRead(req); response != nil {
+			return response, nil
+		}
 		fmt.Fprintf(os.Stderr, "unexpected provider request: %s\n", req.URL.Redacted())
 		return nil, errors.New("offline script process")
 	})
