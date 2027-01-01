@@ -12,15 +12,34 @@ import (
 	"testing"
 )
 
-var supportedCommands = []string{"init", "next", "help", "--version"}
 var usageCommand = regexp.MustCompile(`^cue\s+(?:\[--project [^\]]+\]\s+)?(\S+)`)
 
+func supportedCommands(t *testing.T) []string {
+	t.Helper()
+	root := t.TempDir()
+	initProject(t, root)
+	commands := []string{"init", "next", "help", "--version"}
+	// Check the command routes independently of the help listings under test.
+	if result := runCommand(t, "--project", root, "eval", "1"); result.status == 0 {
+		commands = append(commands, "eval")
+	}
+	if result := runCommand(t, "--project", root, "run", "-e", "report(1)"); result.status == 0 {
+		commands = append(commands, "run")
+	}
+	result := runCommand(t, "--project", root, "apply", "no-such-change", "--reason", "Probe command availability")
+	if result.status != 0 && result.Error.Code == "CHANGE_NOT_FOUND" {
+		commands = append(commands, "apply")
+	}
+	return commands
+}
+
 func Test_CUE_018_HelpListsOnlySupportedCommands(t *testing.T) {
+	commands := supportedCommands(t)
 	outside := t.TempDir()
 	t.Chdir(outside)
 	before := snapshotTree(t, outside)
 	rootHelp := runCommand(t, "help")
-	assertRootUsage(t, rootHelp)
+	assertRootUsage(t, rootHelp, commands)
 	assertTree(t, outside, before)
 
 	broken := t.TempDir()
@@ -30,8 +49,8 @@ func Test_CUE_018_HelpListsOnlySupportedCommands(t *testing.T) {
 	assertFailure(t, "INVALID_PROJECT", "next")
 	before = snapshotTree(t, broken)
 	brokenHelp := runCommand(t, "help")
-	assertRootUsage(t, brokenHelp)
-	for _, topic := range []string{"init", "next", "help"} {
+	assertRootUsage(t, brokenHelp, commands)
+	for _, topic := range commands {
 		t.Run(topic, func(t *testing.T) {
 			page := runCommand(t, "help", topic)
 			assertSameResult(t, page, runCommand(t, topic, "--help"))
@@ -55,6 +74,11 @@ func Test_CUE_018_UnknownHelpTopicSuggestsClosestCommand(t *testing.T) {
 
 func Test_CUE_383_UnknownAndRemovedCommandsListSupportedCommands(t *testing.T) {
 	const unknownName = "quux"
+	commands := supportedCommands(t)
+	unknownNames := []string{unknownName, "status", "version", "cache", "mcp", "api"}
+	if !slices.Contains(commands, "run") {
+		unknownNames = append(unknownNames, "run")
+	}
 	outside := t.TempDir()
 	root := filepath.Join(outside, "project")
 	initProject(t, root)
@@ -62,10 +86,10 @@ func Test_CUE_383_UnknownAndRemovedCommandsListSupportedCommands(t *testing.T) {
 		t.Chdir(caller)
 		before := snapshotTree(t, outside)
 		unknown := runCommand(t, unknownName)
-		for _, name := range []string{unknownName, "status", "version", "run", "cache", "mcp", "api"} {
+		for _, name := range unknownNames {
 			t.Run(filepath.Base(caller)+"/"+name, func(t *testing.T) {
 				result := assertFailure(t, "USAGE", name)
-				for _, command := range supportedCommands {
+				for _, command := range commands {
 					if !hasGuidance(result.body, commandMention(command)) {
 						t.Errorf("cue %q must list %q as a supported command, got %s", name, command, result.body)
 					}
@@ -80,15 +104,15 @@ func Test_CUE_383_UnknownAndRemovedCommandsListSupportedCommands(t *testing.T) {
 	}
 }
 
-func assertRootUsage(t *testing.T, result commandResult) {
+func assertRootUsage(t *testing.T, result commandResult, commands []string) {
 	t.Helper()
 	if result.status != 0 {
 		t.Fatalf("cue help failed: %s", result.body)
 	}
 	var help struct{ Usage []string }
 	requireOK(t, json.Unmarshal(result.body, &help))
-	if len(help.Usage) != len(supportedCommands) {
-		t.Fatalf("usage must list %d commands, one per line, got %d lines", len(supportedCommands), len(help.Usage))
+	if len(help.Usage) != len(commands) {
+		t.Fatalf("usage must list %d commands, one per line, got %d lines", len(commands), len(help.Usage))
 	}
 	var got []string
 	for _, line := range help.Usage {
@@ -99,7 +123,7 @@ func assertRootUsage(t *testing.T, result commandResult) {
 		}
 		got = append(got, fields[1])
 	}
-	want := slices.Clone(supportedCommands)
+	want := slices.Clone(commands)
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

@@ -1,0 +1,207 @@
+package project
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const changeLifetime = 7 * 24 * time.Hour
+
+type changeDependency struct {
+	Ref     string `json:"ref"`
+	Version string `json:"version"`
+}
+
+// ChangeRun stages choices on one inspection. It owns the read set shared by
+// the choices. Each choice has its own immutable edits and write set.
+type ChangeRun struct {
+	base       *Inspection
+	work       *WorkingCopy
+	startedAt  time.Time
+	candidates []savedCandidate
+	reads      map[string]string
+}
+
+func NewChangeRun(base *Inspection, now time.Time) *ChangeRun {
+	return &ChangeRun{base: base, work: base.WorkingCopy(), startedAt: now, reads: make(map[string]string)}
+}
+
+func (r *ChangeRun) Title(base bool) (string, error) {
+	if err := r.observe("title"); err != nil {
+		return "", err
+	}
+	if base {
+		return r.base.Title, nil
+	}
+	return r.work.Title, nil
+}
+
+func (r *ChangeRun) UpdateTitle(title string) error {
+	return r.work.UpdateBrief(&title, nil)
+}
+
+func (r *ChangeRun) Impact(base bool) (ImpactSummary, error) {
+	if base {
+		return r.base.WorkingCopy().Impact()
+	}
+	return r.work.Impact()
+}
+
+func (r *ChangeRun) observe(ref string) error {
+	if _, observed := r.reads[ref]; observed {
+		return nil
+	}
+	version, err := r.base.tx.changeVersion(ref, "", r.startedAt.UnixMilli())
+	if err != nil {
+		return err
+	}
+	r.reads[ref] = version
+	return nil
+}
+
+func (r *ChangeRun) Change(id string, base bool) (ChangeDetails, error) {
+	if !base {
+		for _, candidate := range r.candidates {
+			if candidate.preview.ID == id {
+				// Applying a sibling changes these only after the run publishes.
+				return candidate.details(), nil
+			}
+		}
+	}
+	details, err := r.base.tx.changeDetails(id, r.startedAt.UnixMilli())
+	if err == nil {
+		r.reads[id] = details.State
+	}
+	return details, err
+}
+
+func (r *ChangeRun) Changes(base bool, add func(ChangeSummary) error) error {
+	position, err := r.base.tx.changeSummaries(r.startedAt.UnixMilli(), add)
+	if err != nil {
+		return err
+	}
+	r.reads["changes"] = strconv.FormatInt(position, 10)
+	if !base {
+		for _, candidate := range r.candidates {
+			if err := add(candidate.details().summary()); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (r *ChangeRun) Candidate(label string) (ChangeDetails, error) {
+	candidate, err := r.capture(label, r.work.savedEdits())
+	if err != nil {
+		return ChangeDetails{}, err
+	}
+	r.candidates = append(r.candidates, candidate)
+	return candidate.details(), nil
+}
+
+func (r *ChangeRun) capture(label string, edits savedEdits) (savedCandidate, error) {
+	impact, err := r.work.Impact()
+	if err != nil {
+		return savedCandidate{}, err
+	}
+	if edits.Title != nil {
+		interview, err := r.base.tx.interview()
+		if err != nil {
+			return savedCandidate{}, err
+		}
+		if err := r.work.checkDocumentChoices(r.base.tx, interview.Policy().Policy); err != nil {
+			return savedCandidate{}, err
+		}
+	}
+	return savedCandidate{
+		edits: edits,
+		preview: ChangePreview{
+			ID: "change_" + rand.Text(), Label: label, Impact: impact, Needs: []string{}, Previews: []string{},
+			ExpiresAt: r.startedAt.Add(changeLifetime).UnixMilli(),
+		},
+	}, nil
+}
+
+func (r *ChangeRun) Prepare() (PreparedChanges, error) {
+	candidates := slices.Clone(r.candidates)
+	final := r.work.savedEdits()
+	if final.Title != nil && !slices.ContainsFunc(candidates, func(c savedCandidate) bool {
+		return c.edits.Title != nil && *c.edits.Title == *final.Title
+	}) {
+		candidate, err := r.capture("", final)
+		if err != nil {
+			return PreparedChanges{}, err
+		}
+		candidates = append(candidates, candidate)
+	}
+	if !slices.ContainsFunc(candidates, func(c savedCandidate) bool { return c.edits.Title != nil }) {
+		candidates = nil
+	}
+
+	var reads []changeDependency
+	for _, ref := range slices.Sorted(maps.Keys(r.reads)) {
+		reads = append(reads, changeDependency{Ref: ref, Version: r.reads[ref]})
+	}
+	if _, readTitle := r.reads["title"]; !readTitle && len(candidates) != 0 {
+		version, err := r.base.tx.titleVersion()
+		if err != nil {
+			return PreparedChanges{}, err
+		}
+		writes := []changeDependency{{Ref: "title", Version: version}}
+		for i := range candidates {
+			if candidates[i].edits.Title != nil {
+				candidates[i].writes = writes
+			}
+		}
+	}
+	return PreparedChanges{project: r.base.project, candidates: candidates, reads: reads}, nil
+}
+
+// The catalog supplies independent versions for content objects and ordered
+// collections. Project revision and observation ledgers are not dependencies.
+func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error) {
+	switch ref {
+	case "title":
+		return c.titleVersion()
+	case "changes":
+		position, err := c.changeCollectionVersion(ownRun)
+		return strconv.FormatInt(position, 10), err
+	default:
+		if strings.HasPrefix(ref, "change_") {
+			details, err := c.changeDetails(ref, now)
+			if errors.Is(err, ErrChangeNotFound) {
+				return "", nil
+			}
+			return details.State, err
+		}
+		return "", fmt.Errorf("unknown saved change dependency %q", ref)
+	}
+}
+
+func (c *catalogTx) titleVersion() (string, error) {
+	if c == nil || !c.versioned {
+		return "", nil
+	}
+	// Interview revisions can also record changes to unrelated answers.
+	// Identify the last title transition, including a title changed back.
+	var revision string
+	err := c.QueryRow(`WITH titles AS (
+		SELECT position, revision, coalesce(json_extract(interview, '$.answers.title'), '') AS title
+		FROM content_revisions WHERE interview IS NOT NULL
+	), transitions AS (
+		SELECT position, revision, title, lag(title, 1, '') OVER (ORDER BY position) AS previous FROM titles
+	)
+	SELECT revision FROM transitions WHERE title != previous ORDER BY position DESC LIMIT 1`).Scan(&revision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return revision, err
+}
