@@ -11,7 +11,8 @@ import (
 )
 
 const listenUsage = "cue listen REF|ID [--page N] [--start MS --end MS] [--stereo]"
-const attestUsage = "cue attest heard ID --note TEXT | cue attest heard REPORT --withdraw --reason TEXT"
+const decisionUsage = "cue attest decision TARGET VERDICT --reason TEXT [--revision REV]"
+const attestUsage = "cue attest heard ID --note TEXT | cue attest heard REPORT --withdraw --reason TEXT | " + decisionUsage
 
 func listeningCommand(root string, args []string, getenv func(string) string, now time.Time) (any, *diagnostic) {
 	if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "--") {
@@ -94,6 +95,9 @@ func listeningCommand(root string, args []string, getenv func(string) string, no
 }
 
 func attestCommand(root string, args []string, getenv func(string) string, now time.Time) (any, *diagnostic) {
+	if len(args) > 0 && args[0] == "decision" {
+		return attestDecision(root, args[1:], now)
+	}
 	if len(args) > 0 && args[0] == "heard" && len(args) == 2 && helpFlag(args[1]) {
 		page, _ := findHelp("attest")
 		return page, nil

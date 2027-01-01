@@ -329,8 +329,18 @@ func scriptDiagnostic(err error) *diagnostic {
 		result = problem("INVALID_PRONUNCIATION_NOTE", err.Error(), "Explain why the voice uses this reading.")
 	case errors.Is(err, project.ErrRecordingJob):
 		result = problem("INVALID_RECORDING_JOB", err.Error(), "Correct the cue or choose a compatible strategy.")
+	case errors.Is(err, project.ErrStaleDecision):
+		result = problem("STALE_DECISION", err.Error(), "Review the current target and its decisions before reporting a decision.")
+	case errors.Is(err, project.ErrDecisionReason):
+		result = problem("REASON_REQUIRED", err.Error(), "Give this decision its own nonblank reason.")
+	case errors.Is(err, project.ErrDecisionTarget), errors.Is(err, project.ErrDecisionEdits):
+		result = problem("INVALID_DECISION_TARGET", err.Error(), "Choose one target that this change does not edit.")
+	case errors.Is(err, project.ErrDecisionAction), errors.Is(err, project.ErrDecisionActor):
+		result = problem("INVALID_DECISION", err.Error(), "See cue help attest decision or cue help project.decide for the accepted decisions.")
+	case errors.Is(err, project.ErrApprovalBlocked):
+		result = problem("APPROVAL_BLOCKED", err.Error(), "Complete the listed prerequisites before approving.")
 	case errors.Is(err, project.ErrRunAuthority):
-		result = problem("RUN_AUTHORITY", err.Error(), "Obtain the producer's revision decision before changing the recorded scene.")
+		result = problem("RUN_AUTHORITY_REQUIRED", err.Error(), "Obtain the producer's choice before changing the recorded scene.")
 	case errors.Is(err, project.ErrFormat), project.IsCatalogBusy(err):
 		result = catalogDiagnostic(err)
 	case errors.As(err, &failure):

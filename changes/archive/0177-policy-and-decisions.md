@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20270101T050105-dc6b91fb8a80176bec967a76
 ---
 
@@ -72,6 +72,8 @@ Under the delegated and autonomous policies, approvals by the agent MUST count f
 
 - Report the effective editorial mode in the top-level `policy` field of the existing `cue next` response, as specified in `changes/0191-next.md` and illustrated in `cue-design.md`. This makes the initial mode and subsequent policy transitions directly observable for CUE-509.
 
+- A reviewed content revision is the beginning of the review window for an explicit `--revision` guard. A decision on the same target recorded against that revision invalidates the guard, including when both reports arrive concurrently.
+
 ## Notes
 
 A change lists each decision with its target, its reason, what has been heard of the target and what still blocks it, so that the agent sees that before it applies the change.
@@ -83,10 +85,13 @@ A change lists each decision with its target, its reason, what has been heard of
 - Fireweed verification reported `LIMIT_EXCEEDED` on `time_ms` in the existing `Test_CUE_395_DefaultScriptTimeAndCatalogWaitAreIndependent` eval. With `CGO_ENABLED=0` and both provider keys unset, `go test ./packages/cue/evals -run '^Test_CUE_395_DefaultScriptTimeAndCatalogWaitAreIndependent$' -count=5 -v` passed all five isolated runs in 0.56–0.79 seconds each. The targeted baseline log accounts for all 27 new cases, with 23 failures across CUE-509 through CUE-520 and the four skips listed above.
 - The prior audit in `9402fe5` flagged CUE-509 because delegated and autonomous policy both allowed the recorded-scene edits and agent approvals that the earlier evals used as evidence. CUE-509 now reads `cue next` in an independent process immediately after project initialization and following each producer transition through consultative, autonomous and delegated policy. It also checks the effective policy after rejected requests. The existing checks for preserved work, retained decisions and edit authority continue to run.
 - The targeted rerun from the 0176 baseline used `CGO_ENABLED=0 go test ./packages/cue/evals -run 'Test_CUE_(509|51[0-9]|520)_' -count=1 -json` with both provider keys unset. It compiled and reported 24 failures covering all 12 assigned IDs, with the same four guarded skips. The new fresh-project eval failed because the baseline `cue next` response has no `policy` field.
+- The implementation persists decisions separately from content revisions. Saved changes carry each decision's version, reason, heard evidence and blockers. Apply checks authority, intervening editorial decisions, and current approval inputs within the catalog write transaction. Producer revision requests are consumed when a covered edit commits.
+- The combined offline run of CUE-393, CUE-427, CUE-466, CUE-467, CUE-470, CUE-484, CUE-499 and CUE-509 through CUE-520 passed with all due decision guards active. The existing skips for later public routes remained in place. No frozen evals or public Go interfaces changed.
 ## Provenance
 
 - evals 2027-01-01T05:03:55.579355678Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=622 failing=51 passing=554
 - audit 2027-01-01T05:04:22.550025347Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T05:19:45.182491439Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=650 failing=0 passing=640
 
 ## Audit
 

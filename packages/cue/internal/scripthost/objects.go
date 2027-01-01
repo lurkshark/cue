@@ -79,11 +79,13 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 	h.bindAuthoring(projectMembers)
 	h.bindRecordingProject(projectMembers)
 	h.bindListeningProject(projectMembers)
+	h.bindDecisions(projectMembers)
 	changeMembers := map[string]script.Operation{
 		"id":         changeProperty("id", "Read the saved change ID.", "string", unitless),
 		"label":      changeProperty("label", "Read the label attached to the change.", "string", unitless),
 		"impact":     changeProperty("impact", "Read the previewed impact of the change.", "impact", unitless),
 		"needs":      changeProperty("needs", "List the prerequisites of this change.", "list of strings", unitless),
+		"decisions":  changeProperty("decisions", "List the editorial decisions staged in this change.", "list of decisions", unitless),
 		"previews":   changeProperty("previews", "List the available previews of this change.", "list of strings", unitless),
 		"expires_at": changeProperty("expires_at", "Read when a pending change expires.", "integer", "Unix milliseconds"),
 		"state":      changeProperty("state", "Read whether the change is pending, applied, retired or expired.", "string", unitless),
@@ -116,6 +118,7 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 	types["scene.edit"] = sceneEditType()
 	types["scene.track"] = sceneTrackType()
 	types["gap"] = gapType()
+	h.decisionHistoryTypes(types)
 	return types
 }
 
@@ -254,6 +257,11 @@ func changeObject(details project.ChangeDetails, revision string) (*script.Objec
 		}
 	}
 	fields := changeRecord(details.ID, details.Label, details.State, details.ExpiresAt, details.Needs)
+	decisions, err := jsonScriptValue(details.Decisions)
+	if err != nil {
+		return nil, err
+	}
+	fields["decisions"] = decisions
 	fields["impact"], fields["previews"], fields["receipt"] = impact, scriptStrings(details.Previews), summaryReceipt
 	fields["ref"], fields["revision"] = details.ID, revision
 	return &script.Object{Type: "change", Key: details.ID, Data: changeView{fields, receipt}}, nil

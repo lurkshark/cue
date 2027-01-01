@@ -419,6 +419,42 @@ Changing one gap, offset or level MUST leave every other part of the mix as it w
 ### CUE-508
 In a layered scene, `scene.edit` MUST mean the dialogue performance. `scene.track(cue).edit` reads, sets and removes the edit of one sound recording in the same way and leaves the other recordings unchanged.
 
+### CUE-509
+The policy MUST be `delegated` until the producer chooses another. Only `cue attest decision policy MODE --reason TEXT` changes it. A new policy keeps all work and earlier decisions.
+
+### CUE-510
+An approval MUST cover exactly one target in its current version. A target that is incomplete, damaged, or waiting for something it depends on can't be approved, and the error names what is missing.
+
+### CUE-511
+A decision MUST keep its target, version, verdict, reason, time and whether the agent made it or reported it for the producer. A reported decision is never described as authenticated. A note leaves an earlier approval in force.
+
+### CUE-512
+When something an approval covered changes, that approval MUST become stale and stay in the history. Approvals of unaffected voices, scenes and recordings stay in force.
+
+### CUE-513
+`project.decide` MUST take one target and its own reason. It fails for a target that the same change edits. A script can't record a producer's decision, change the policy, or permit a purchase.
+
+### CUE-514
+Under the consultative policy, a change that edits a scene with a selected take MUST list the producer's choice in `needs`. That covers its script, edit, mix, placements, selected take and retirement, and the voices, readings and strategy it uses. Applying it without that choice fails with `RUN_AUTHORITY_REQUIRED`. `cue apply` uses the policy in force at that time.
+
+### CUE-515
+The producer's choice MUST be either `choose` on that change or `revise` on the scene, script or voice in question. A `revise` covers later edits to its target until one of them is applied. An agent's decision never counts.
+
+### CUE-516
+Under the consultative policy, these MUST need no choice: work on scenes without a selected take, new scenes, voices and sounds, the brief, the first take of a job, and restoring a scene.
+
+### CUE-517
+If an approval, a `revise` or a remedy for something that a change edits or decides was recorded after the run, `cue apply` MUST fail with `STALE_CHANGE` and name it. A note doesn't block it. Neither does a producer's `choose` on that change, or a producer's `revise` that gives the choice it needs.
+
+### CUE-518
+Under the delegated and autonomous policies, approvals by the agent MUST count for voices, scripts, takes and scenes. Under the consultative policy only the producer's count, and the agent can record just `note` and `revise`. A decision about a delivery is always the producer's.
+
+### CUE-519
+`scene.stale` MUST be true exactly when an earlier approval of the scene, its script, its takes or its voices no longer covers the current version.
+
+### CUE-520
+`cue attest decision` MUST accept `--revision REV`, the project revision that the producer reviewed. If the target or a decision about it has changed since, it fails with `STALE_DECISION` and records nothing. Commands that Cue suggests for a producer's decision include it. The result always names the version that the decision covers.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -642,3 +678,19 @@ In a layered scene, `scene.edit` MUST mean the dialogue performance. `scene.trac
 - layered-scenes: Suggested ambience starts at chapter zero and loops to dry dialogue end. Suggested music plays once from an existing point mark or from chapter zero.
 
 - layered-scenes: A loop placed inside a gap requires a fixed gap length because a later loop endpoint would also move with an automatic gap.
+
+- policy-and-decisions: A scene can be approved only when its script, the voices it uses and its required selected takes are approved and every required recording is usable.
+
+- policy-and-decisions: Check a scene's upstream approvals when its approval commits. Later upstream decisions leave the scene approval valid while the scene's own inputs stay the same.
+
+- policy-and-decisions: A take approval covers the original recording and the script inputs for its job. The approval of a layered sound follows its own cue, so dialogue changes don't affect it.
+
+- policy-and-decisions: A voice approval covers its card, listening samples and latest generation permission. Changing the samples can make voice and scene approvals stale but preserves take approvals.
+
+- policy-and-decisions: Under consultative policy, a change with no net content edits can be applied without a producer's choice.
+
+- policy-and-decisions: Check the current cast and selected recordings inside the write transaction. A note never changes the last verdict, and a choice to retake applies only to the script and take it was made for.
+
+- policy-and-decisions: Report the effective editorial mode in the top-level `policy` field of the existing `cue next` response, as specified in `changes/0191-next.md` and illustrated in `cue-design.md`. This makes the initial mode and subsequent policy transitions directly observable for CUE-509.
+
+- policy-and-decisions: A reviewed content revision is the beginning of the review window for an explicit `--revision` guard. A decision on the same target recorded against that revision invalidates the guard, including when both reports arrive concurrently.

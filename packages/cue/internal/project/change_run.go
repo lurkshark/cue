@@ -29,6 +29,7 @@ type ChangeRun struct {
 	work          *WorkingCopy
 	startedAt     time.Time
 	candidates    []savedCandidate
+	decisions     []DecisionPreview
 	reads         map[string]string
 	sources       []stagedSource
 	sourceHistory map[string]stagedSource
@@ -263,10 +264,17 @@ func (r *ChangeRun) Candidate(label string) (ChangeDetails, error) {
 
 func (r *ChangeRun) captureWithMixes() (savedEdits, error) {
 	edits := r.captureEdits()
+	edits.Decisions = slices.Clone(r.decisions)
+	edits.EditorialCaptured = true
 	var err error
 	edits.Mixes, err = r.mixUpdates()
 	if err == nil {
 		r.captureMixInputs(edits.Mixes)
+		for _, id := range slices.Sorted(maps.Keys(r.work.edits.scriptMixSettings)) {
+			if _, saved := edits.Mixes[id]; saved {
+				edits.MixSettingsEdits = append(edits.MixSettingsEdits, id)
+			}
+		}
 	}
 	return edits, err
 }
@@ -276,23 +284,41 @@ func (r *ChangeRun) capture(label string, edits savedEdits) (savedCandidate, err
 	if err != nil {
 		return savedCandidate{}, err
 	}
-	if edits.intakeChanged() || edits.authoringChanged() {
-		interview, err := r.base.tx.interview()
-		if err != nil {
-			return savedCandidate{}, err
-		}
-		if err := r.work.checkDocumentChoices(r.base.tx, interview.Policy().Policy); err != nil {
-			return savedCandidate{}, err
+	scope, err := r.base.project.editorialScope(r.base.tx, edits, impact.SpokenChanges)
+	if err != nil {
+		return savedCandidate{}, err
+	}
+	for _, decision := range edits.Decisions {
+		if _, modified := scope.targets[decision.Target]; modified {
+			return savedCandidate{}, sceneProblem(ErrDecisionEdits, decision.Target, "decide the target in a separate change")
 		}
 	}
-	if err := r.work.project.checkReadingChoices(r.base.tx, impact.SpokenChanges); err != nil {
+	edits.DecisionPosition, err = r.base.tx.decisionPosition("", true)
+	if err != nil {
 		return savedCandidate{}, err
+	}
+	edits.RemedyPosition, err = r.base.tx.remedyPosition()
+	if err != nil {
+		return savedCandidate{}, err
+	}
+	policy, err := r.base.EditorialPolicy()
+	if err != nil {
+		return savedCandidate{}, err
+	}
+	id := "change_" + rand.Text()
+	_, missing, err := r.base.tx.editorialChoices(scope, policy.Policy, id)
+	if err != nil {
+		return savedCandidate{}, err
+	}
+	needs := []string{}
+	if len(missing) != 0 {
+		needs = append(needs, choiceGuidance(id, r.base.Revision, missing))
 	}
 	return savedCandidate{
 		edits: edits,
 		preview: ChangePreview{
-			ID: "change_" + rand.Text(), Label: label, Impact: impact, Needs: []string{}, Previews: []string{},
-			ExpiresAt: r.startedAt.Add(changeLifetime).UnixMilli(),
+			ID: id, BaseRevision: r.base.Revision, Label: label, Impact: impact, Needs: needs, Previews: []string{},
+			Decisions: edits.Decisions, ExpiresAt: r.startedAt.Add(changeLifetime).UnixMilli(),
 		},
 	}, nil
 }
@@ -367,6 +393,9 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 		position, err := c.changeCollectionVersion(ownRun)
 		return strconv.FormatInt(position, 10), err
 	default:
+		if target, ok := strings.CutPrefix(ref, decisionReadPrefix); ok {
+			return c.decisionReadVersion(target)
+		}
 		if scene, ok := strings.CutPrefix(ref, scriptMixDependency); ok {
 			record, err := c.scriptMixRecord("scene_id", scene)
 			return record.Revision, err

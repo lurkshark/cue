@@ -13,18 +13,23 @@ const scriptPrefix = "script:"
 
 // A view derives approval inputs and verdicts from one committed catalog snapshot.
 type approvalView struct {
-	project          *Project
-	tx               *catalogTx
-	strategy         Strategy
-	selections       map[string]map[string]string
-	readings         readingMatcher
-	scenes           map[string]approvalScene
-	statuses         map[string]ApprovalStatus
-	voiceEdits       map[string]Voice
-	sceneEdits       map[string]InspectionScene
-	performanceEdits map[string]stagedPerformance
-	placementEdits   map[string]stagedPlacements
-	generation       *generationChange
+	project           *Project
+	tx                *catalogTx
+	strategy          Strategy
+	selections        map[string]map[string]string
+	readings          readingMatcher
+	scenes            map[string]approvalScene
+	statuses          map[string]ApprovalStatus
+	voiceEdits        map[string]Voice
+	sceneEdits        map[string]InspectionScene
+	performanceEdits  map[string]stagedPerformance
+	placementEdits    map[string]stagedPlacements
+	generation        *generationChange
+	policy            string
+	pending           []DecisionPreview
+	takeEdits         map[string]Take
+	stagedMixSettings map[string]SceneMixSettings
+	stagedTrackEdits  map[string]stagedScriptEdit
 }
 
 type approvalScene struct {
@@ -51,7 +56,9 @@ func (p *Project) approvalView(tx *catalogTx) (*approvalView, error) {
 		return nil, err
 	}
 	view.readings = compileReadings(readings)
-	return view, nil
+	interview, err := tx.interview()
+	view.policy = interview.Policy().Policy
+	return view, err
 }
 
 func (v *approvalView) withEdits(scenes map[string]InspectionScene, voices map[string]Voice) *approvalView {
@@ -127,8 +134,19 @@ func (v *approvalView) status(target string) (ApprovalStatus, error) {
 	if err != nil {
 		return status, err
 	}
-	if err := v.tx.applyDecisions(v.project.initial.Project, &status); err != nil {
+	if err := v.tx.applyDecisions(v.project.initial.Project, &status, v.policy == "consultative"); err != nil {
 		return status, err
+	}
+	for _, event := range v.pending {
+		if event.Target != target || event.Version != status.inputs {
+			continue
+		}
+		switch event.Verdict {
+		case "approve":
+			status.State, status.staleApproval = ApprovalApproved, false
+		case "revise":
+			status.State = ApprovalRevisionRequested
+		}
 	}
 	v.statuses[target] = status
 	return status, nil
@@ -180,9 +198,13 @@ func (v *approvalView) voiceInputs(id string, status *ApprovalStatus) error {
 }
 
 func (v *approvalView) takeInputs(target string, status *ApprovalStatus) error {
-	take, err := v.tx.requireTake(target)
-	if err != nil {
-		return err
+	take, staged := v.takeEdits[target]
+	if !staged {
+		var err error
+		take, err = v.tx.requireTake(target)
+		if err != nil {
+			return err
+		}
 	}
 	id := strings.TrimPrefix(take.Scene, ScenePrefix)
 	scene, err := v.scene(id)
@@ -198,8 +220,10 @@ func (v *approvalView) takeInputs(target string, status *ApprovalStatus) error {
 	}
 	// Ingest decodes the entire original. Matching its digest also verifies
 	// that approval is still evaluating those same usable bytes.
-	if err := v.project.verifyOriginal(take); err != nil {
-		status.Blockers = append(status.Blockers, "Restore the intact original for "+target+" to verify its digest.")
+	if !staged {
+		if err := v.project.verifyOriginal(take); err != nil {
+			status.Blockers = append(status.Blockers, "Restore the intact original for "+target+" to verify its digest.")
+		}
 	}
 
 	jobScript, spoken := scene.recordingScript(take.Job, v.strategy)
@@ -240,7 +264,7 @@ func (v *approvalView) sceneInputs(id string, script bool, status *ApprovalStatu
 			status.Blockers = append(status.Blockers, draftStatus(scene.Scene).Blockers...)
 		} else {
 			doc := sceneInput{SceneScript: scene.SceneScript, Source: scene.Source}
-			if err := doc.validate(v.tx, scene.Ref, true); err != nil {
+			if err := doc.validateWithVoices(v.tx, scene.Ref, true, v.voiceEdits); err != nil {
 				status.Blockers = append(status.Blockers, err.Error())
 			}
 		}
@@ -320,6 +344,24 @@ func (v *approvalView) sceneInputs(id string, script bool, status *ApprovalStatu
 			}
 		}
 	}
+	record, err := v.tx.scriptMixRecord("scene_id", id)
+	if err != nil {
+		return err
+	}
+	dependencies = append(dependencies, record.Revision, record.Ref)
+	edit, err := v.tx.scriptEditVersion(id)
+	if err != nil {
+		return err
+	}
+	dependencies = append(dependencies, edit)
+	if staged, ok := v.stagedMixSettings[id]; ok {
+		dependencies = append(dependencies, fingerprint(staged))
+	}
+	for _, job := range scene.jobs {
+		if staged, ok := v.stagedTrackEdits[scriptEditKey(id, job)]; ok {
+			dependencies = append(dependencies, fingerprint(staged.savedPerformanceEdit))
+		}
+	}
 	status.inputs = fingerprint(dependencies)
 	return nil
 }
@@ -365,6 +407,14 @@ func (v *approvalView) statusesFor(targets []string) ([]ApprovalStatus, error) {
 }
 
 func (v *approvalView) projectStatuses(state Production) ([]ApprovalStatus, error) {
+	targets, err := v.projectTargets(state)
+	if err != nil {
+		return nil, err
+	}
+	return v.statusesFor(targets)
+}
+
+func (v *approvalView) projectTargets(state Production) ([]string, error) {
 	var targets []string
 	for _, voice := range state.Voices {
 		targets = append(targets, voice.Ref)
@@ -398,7 +448,7 @@ func (v *approvalView) projectStatuses(state Production) ([]ApprovalStatus, erro
 			return nil, err
 		}
 	}
-	return v.statusesFor(targets)
+	return targets, nil
 }
 
 func fingerprint(values ...any) string {
