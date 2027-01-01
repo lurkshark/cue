@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20270101T051954-d53c04e70679384a571a460d
 ---
 
@@ -80,4 +80,8 @@ From #72: finding the issues that a change touches needs the maps of frames, not
 ## Provenance
 
 - evals 2027-01-01T05:28:52.559039051Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=687 failing=29 passing=648
+- audit 2027-01-01T05:29:25.102942654Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-521, CUE-522, CUE-523, CUE-524, CUE-525, CUE-526, CUE-527, CUE-528, CUE-529, CUE-530, CUE-531
