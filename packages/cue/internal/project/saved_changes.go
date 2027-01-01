@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -101,21 +102,44 @@ type ChangeReceipt struct {
 // savedEdits describes only the reproducible edits. Apply overlays them on the
 // current inspection, preserving unrelated edits made since the preview.
 type savedEdits struct {
-	Title    *string                  `json:"title,omitempty"`
-	Sources  []stagedSource           `json:"sources,omitempty"`
-	Programs map[string]scriptProgram `json:"programs,omitempty"`
+	Title        *string                  `json:"title,omitempty"`
+	BriefAnswers map[string]string        `json:"brief_answers,omitempty"`
+	BriefText    *string                  `json:"brief_text,omitempty"`
+	Strategy     string                   `json:"strategy,omitempty"`
+	Strategies   []Strategy               `json:"strategies,omitempty"`
+	Sources      []stagedSource           `json:"sources,omitempty"`
+	Programs     map[string]scriptProgram `json:"programs,omitempty"`
 }
 
 func (w *WorkingCopy) savedEdits() savedEdits {
-	var edits savedEdits
-	if w.Title != w.base.Title {
-		edits.Title = new(w.Title)
+	return savedEdits{
+		BriefAnswers: maps.Clone(w.edits.briefAnswers), BriefText: w.edits.bible,
+		Strategy: w.edits.strategy, Strategies: slices.Clone(w.edits.strategies),
 	}
-	return edits
 }
 
 func (e savedEdits) install(work *WorkingCopy) error {
-	return work.UpdateBrief(e.Title, nil)
+	if e.Title != nil {
+		// Older saved changes stored the working title on its own.
+		if err := work.UpdateBrief(map[string]string{"title": *e.Title}); err != nil {
+			return err
+		}
+	}
+	if err := work.UpdateBrief(e.BriefAnswers); err != nil {
+		return err
+	}
+	if e.BriefText != nil {
+		work.edits.bible = e.BriefText
+	}
+	for _, definition := range e.Strategies {
+		if err := work.stageStrategyDefinition(definition); err != nil {
+			return err
+		}
+	}
+	if e.Strategy != "" {
+		return work.SetStrategy(e.Strategy)
+	}
+	return nil
 }
 
 type savedCandidate struct {

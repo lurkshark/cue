@@ -48,7 +48,7 @@ func (w *WorkingCopy) validateRepairAuthority(tx *catalogTx, policy string, issu
 			return nil, err
 		}
 		if w.edits.strategy != "" {
-			strategy, err = tx.strategy(w.edits.strategy)
+			strategy, err = w.strategy(w.edits.strategy)
 			if err != nil {
 				return nil, err
 			}

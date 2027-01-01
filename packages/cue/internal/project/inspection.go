@@ -12,7 +12,8 @@ import (
 // Close releases the snapshot. Working views share its transaction.
 type Inspection struct {
 	Identity
-	Title string
+	Title   string
+	answers map[string]string
 
 	tx         *catalogTx
 	project    *Project
@@ -52,6 +53,7 @@ func (p *Project) inspectCatalog(tx *catalogTx) (*Inspection, error) {
 		var interview Interview
 		interview, err = tx.interview()
 		view.Title = interview.Answers["title"]
+		view.answers = interview.Answers
 	}
 	if err != nil {
 		return nil, err
@@ -237,7 +239,7 @@ func (v *Inspection) approvals() (*approvalView, error) {
 			view.performanceEdits = v.edits.performance
 			view.placementEdits = v.edits.placements
 			if v.edits.strategy != "" {
-				view.strategy, err = v.tx.strategy(v.edits.strategy)
+				view.strategy, err = v.strategy(v.edits.strategy)
 				if err != nil {
 					return nil, err
 				}

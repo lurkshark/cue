@@ -310,10 +310,11 @@ func (w *WorkingCopy) writeEdits(tx *catalogTx, interview Interview, revision st
 	if w.Title != w.base.Title {
 		interview.Answers["title"] = w.Title
 	}
+	maps.Copy(interview.Answers, w.edits.briefAnswers)
 	if w.edits.strategy != "" {
 		interview.Answers["strategy"] = w.edits.strategy
 	}
-	if w.Title != w.base.Title || w.edits.strategy != "" {
+	if w.Title != w.base.Title || len(w.edits.briefAnswers) != 0 || w.edits.strategy != "" {
 		body, err := json.Marshal(interview)
 		if err != nil {
 			return err
@@ -326,22 +327,30 @@ func (w *WorkingCopy) writeEdits(tx *catalogTx, interview Interview, revision st
 	if err := tx.insertRevision(revision, interviewBody); err != nil {
 		return err
 	}
+	if err := tx.writeStrategyDefinitions(w.edits.strategies); err != nil {
+		return err
+	}
 	if w.edits.strategy != "" {
-		var hasBrief bool
-		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM brief WHERE id = 1)`).Scan(&hasBrief); err != nil {
-			return err
-		}
-		if hasBrief {
+		if !tx.hasStrategyChanges {
 			if _, err := tx.Exec(strategyChangesSchema); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(`INSERT INTO strategy_changes (revision, strategy) VALUES (?, ?)`, revision, w.edits.strategy); err != nil {
-				return err
-			}
+			tx.hasStrategyChanges = true
+		}
+		if _, err := tx.Exec(`INSERT INTO strategy_changes (revision, strategy) VALUES (?, ?)`, revision, w.edits.strategy); err != nil {
+			return err
 		}
 	}
 	if w.edits.bible != nil {
 		if err := tx.saveBriefReplacement(revision, *w.edits.bible); err != nil {
+			return err
+		}
+	} else if len(w.edits.briefAnswers) != 0 || w.Title != w.base.Title {
+		text, err := w.BriefText()
+		if err != nil {
+			return err
+		}
+		if err := tx.saveBriefAnswers(revision, text); err != nil {
 			return err
 		}
 	}

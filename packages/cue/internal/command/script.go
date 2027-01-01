@@ -223,6 +223,22 @@ func scriptDiagnostic(err error) *diagnostic {
 		result = problem("CHANGE_EXPIRED", err.Error(), "Run a new preview before applying.")
 	case errors.Is(err, project.ErrInvalidAnswers):
 		result = problem("INVALID_TITLE", err.Error(), "Supply a nonblank UTF-8 working title.")
+	case errors.Is(err, project.ErrBriefAnswer):
+		result = problem("INVALID_BRIEF_ANSWER", err.Error(), "See cue help brief.update for the supported brief fields.")
+	case errors.Is(err, project.ErrInvalidBrief):
+		result = problem("INVALID_BRIEF", err.Error(), "Supply nonblank UTF-8 Markdown without NUL bytes.")
+	case errors.Is(err, project.ErrInvalidStrategy):
+		hint := "Use project.strategies to find strategies or cue help project.add_strategy to see the definition format."
+		if errors.As(err, &suggestions) && len(suggestions.Suggestions()) > 0 {
+			hint = "Did you mean " + strings.Join(suggestions.Suggestions(), ", ") + "? " + hint
+		}
+		result = problem("INVALID_STRATEGY", err.Error(), hint)
+	case errors.Is(err, project.ErrStrategyConflict):
+		result = problem("STRATEGY_EXISTS", err.Error(), "Use a new versioned ID for a different definition.")
+	case errors.Is(err, project.ErrRecordingJob):
+		result = problem("INVALID_RECORDING_JOB", err.Error(), "Correct the cue or choose a compatible strategy.")
+	case errors.Is(err, project.ErrRunAuthority):
+		result = problem("RUN_AUTHORITY", err.Error(), "Obtain the producer's revision decision before changing the recorded scene.")
 	case errors.Is(err, project.ErrFormat), project.IsCatalogBusy(err):
 		result = catalogDiagnostic(err)
 	case errors.As(err, &failure):
@@ -238,6 +254,9 @@ func scriptDiagnostic(err error) *diagnostic {
 	}
 	if errors.As(err, &failure) {
 		result.Line, result.Operation = failure.Line, failure.Operation
+		if result.Subject == "" {
+			result.Subject = failure.Argument
+		}
 	}
 	return result
 }

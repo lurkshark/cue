@@ -11,7 +11,7 @@ import (
 var ErrVoiceConflict = errors.New("voice ID is already in use")
 
 func (w *WorkingCopy) SetStrategy(id string) error {
-	strategy, err := w.tx.strategy(id)
+	strategy, err := w.strategy(id)
 	if err != nil {
 		return err
 	}
@@ -31,7 +31,7 @@ func (w *WorkingCopy) SetStrategy(id string) error {
 		return err
 	}
 	for _, scene := range scenes {
-		if _, err := recordingJobs(scene.Scene, strategy); err != nil {
+		if err := validateSceneStrategy(scene.Scene, strategy); err != nil {
 			return err
 		}
 	}
@@ -164,7 +164,7 @@ func (w *WorkingCopy) validateSceneJobs(scene Scene) error {
 			return err
 		}
 	}
-	strategy, err := w.tx.strategy(id)
+	strategy, err := w.strategy(id)
 	if err != nil {
 		return err
 	}

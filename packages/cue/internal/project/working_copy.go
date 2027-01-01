@@ -32,6 +32,8 @@ func (w *WorkingCopy) snapshot() *WorkingCopy {
 	edits.membership = maps.Clone(edits.membership)
 	edits.newScenes = slices.Clone(edits.newScenes)
 	edits.newVoices = slices.Clone(edits.newVoices)
+	edits.briefAnswers = maps.Clone(edits.briefAnswers)
+	edits.strategies = slices.Clone(edits.strategies)
 	edits.performance = maps.Clone(edits.performance)
 	edits.repairLinks = maps.Clone(edits.repairLinks)
 	edits.issues = maps.Clone(edits.issues)
@@ -54,7 +56,9 @@ type workingEdits struct {
 	newScenes      []string
 	newVoices      []string
 	bible          *string
+	briefAnswers   map[string]string
 	strategy       string
+	strategies     []Strategy
 	performance    map[string]stagedPerformance
 	repairLinks    map[string]string
 	issues         map[string]Issue
@@ -77,17 +81,10 @@ func (v *Inspection) WorkingCopy() *WorkingCopy {
 		sounds:         make(map[string]stagedSound),
 		placements:     make(map[string]stagedPlacements),
 		placementMixes: make(map[string]stagedPlacementMix),
+		briefAnswers:   make(map[string]string),
 	}
 	view.approval = nil
 	return &WorkingCopy{Inspection: &view, base: v}
-}
-
-func (v *Inspection) Bible() (string, error) {
-	if v.edits != nil && v.edits.bible != nil {
-		return *v.edits.bible, nil
-	}
-	brief, err := v.tx.brief("")
-	return brief.Text, err
 }
 
 func (v *Inspection) Line(sceneID, cueID string) (Cue, error) {
@@ -171,38 +168,6 @@ func (w *WorkingCopy) stageScene(id string, scene InspectionScene) error {
 	return nil
 }
 
-func validateWorkingTitle(title string) error {
-	if err := (Interview{}).validate(nil, []Answer{{Field: "title", Value: title}}, ""); err != nil {
-		return sceneProblem(err, "title", "supply a nonblank UTF-8 working title")
-	}
-	return nil
-}
-
-func (w *WorkingCopy) UpdateBrief(title, bible *string) error {
-	if title != nil {
-		if err := validateWorkingTitle(*title); err != nil {
-			return err
-		}
-	}
-	if bible != nil {
-		original, err := w.base.Bible()
-		if err != nil {
-			return err
-		}
-		if !validBriefText(*bible) {
-			return sceneProblem(ErrInvalidBrief, briefRef, "supply nonblank UTF-8 Markdown without NUL bytes")
-		}
-		w.edits.bible = nil
-		if original != *bible {
-			w.edits.bible = new(*bible)
-		}
-	}
-	if title != nil {
-		w.Title = *title
-	}
-	return nil
-}
-
 func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 	scenes, err := w.proposedScenes()
 	if err != nil {
@@ -217,6 +182,11 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 	if w.Title != w.base.Title {
 		proposal.fields = append(proposal.fields, "title")
 	}
+	for _, field := range briefFields[1:] {
+		if _, changed := w.edits.briefAnswers[field.key]; changed {
+			proposal.fields = append(proposal.fields, field.key)
+		}
+	}
 	if len(w.edits.scenes) != 0 {
 		proposal.fields = append(proposal.fields, "text")
 	}
@@ -230,6 +200,11 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 		proposal.fields = append(proposal.fields, "membership")
 	}
 	if w.edits.strategy != "" {
+		definition, err := w.strategy(w.edits.strategy)
+		if err != nil {
+			return ImpactSummary{}, err
+		}
+		proposal.definition = &definition
 		proposal.fields = append(proposal.fields, "strategy")
 	}
 	if len(proposal.performance) != 0 {
@@ -262,6 +237,9 @@ func (w *WorkingCopy) Impact() (ImpactSummary, error) {
 		}
 	}
 	summary.AddedSounds = slices.Clone(w.edits.newSounds)
+	if len(w.edits.strategies) != 0 {
+		summary.ChangedFields = append(summary.ChangedFields, "strategies")
+	}
 	for _, reference := range w.edits.references {
 		if !reference.changed {
 			continue
@@ -300,5 +278,5 @@ func (w *WorkingCopy) documentsChanged() bool {
 
 func (edits *workingEdits) documentsChanged() bool {
 	return len(edits.scenes) != 0 || len(edits.voices) != 0 || len(edits.membership) != 0 ||
-		edits.bible != nil || edits.strategy != ""
+		edits.bible != nil || len(edits.briefAnswers) != 0 || edits.strategy != "" || len(edits.strategies) != 0
 }

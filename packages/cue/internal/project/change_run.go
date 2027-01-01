@@ -45,8 +45,112 @@ func (r *ChangeRun) Title(base bool) (string, error) {
 	return r.work.Title, nil
 }
 
-func (r *ChangeRun) UpdateTitle(title string) error {
-	return r.work.UpdateBrief(&title, nil)
+func (r *ChangeRun) view(base bool) *Inspection {
+	if base {
+		return r.base
+	}
+	return r.work.Inspection
+}
+
+func (r *ChangeRun) UpdateBrief(answers map[string]string) error {
+	return r.work.UpdateBrief(answers)
+}
+
+func (r *ChangeRun) ReplaceBrief(text string) error {
+	return r.work.ReplaceBrief(text)
+}
+
+func (r *ChangeRun) BriefText(base bool) (string, error) {
+	if err := r.observe(briefRef); err != nil {
+		return "", err
+	}
+	return r.view(base).BriefText()
+}
+
+func (r *ChangeRun) BriefMissing(base bool) ([]string, error) {
+	if err := r.observe(briefRef); err != nil {
+		return nil, err
+	}
+	return r.view(base).briefMissing(), nil
+}
+
+func (r *ChangeRun) BriefVersions(add func(BriefVersion) error) error {
+	if err := r.observe(briefRef); err != nil {
+		return err
+	}
+	return r.base.tx.visitBriefVersions(add)
+}
+
+func (r *ChangeRun) Strategy(base bool) (Strategy, error) {
+	if err := r.observe("strategy"); err != nil {
+		return Strategy{}, err
+	}
+	view := r.view(base)
+	id, err := view.selectedStrategyID()
+	if err != nil || id == "" {
+		return Strategy{}, err
+	}
+	if err := r.observe(StrategyPrefix + id); err != nil {
+		return Strategy{}, err
+	}
+	return view.strategy(id)
+}
+
+func (r *ChangeRun) Strategies(base, observe bool, add func(Strategy) error) error {
+	if observe {
+		if err := r.observe("strategies"); err != nil {
+			return err
+		}
+	}
+	if err := r.base.tx.visitStrategies(add); err != nil {
+		return err
+	}
+	if !base {
+		for _, strategy := range r.work.edits.strategies {
+			if err := add(strategy); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (r *ChangeRun) AddStrategy(id string, body []byte) (Strategy, error) {
+	strategy, err := r.work.AddStrategy(id, body)
+	if err != nil {
+		return Strategy{}, err
+	}
+	return strategy, r.observe(strategy.Ref)
+}
+
+func (r *ChangeRun) SetStrategy(id string) error {
+	current, err := r.work.selectedStrategyID()
+	if err != nil {
+		return err
+	}
+	if err := r.work.SetStrategy(id); err != nil {
+		return err
+	}
+	if err := r.observe("strategy"); err != nil {
+		return err
+	}
+	if err := r.observe(StrategyPrefix + id); err != nil {
+		return err
+	}
+	if id == current {
+		return nil
+	}
+	if err := r.observe("scenes"); err != nil {
+		return err
+	}
+	scenes, err := r.base.tx.orderedScenes(true, false)
+	if err != nil {
+		return err
+	}
+	for _, scene := range scenes {
+		r.reads[scene.Ref] = scene.revision
+	}
+	return nil
 }
 
 func (r *ChangeRun) Impact(base bool) (ImpactSummary, error) {
@@ -149,7 +253,7 @@ func (r *ChangeRun) capture(label string, edits savedEdits) (savedCandidate, err
 	if err != nil {
 		return savedCandidate{}, err
 	}
-	if edits.Title != nil {
+	if edits.intakeChanged() {
 		interview, err := r.base.tx.interview()
 		if err != nil {
 			return savedCandidate{}, err
@@ -206,10 +310,35 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 	switch ref {
 	case "title":
 		return c.titleVersion()
+	case briefRef:
+		return c.briefVersion()
+	case "strategy":
+		return c.selectedStrategyVersion()
+	case "strategies":
+		return c.strategyCollectionVersion()
+	case "scenes":
+		if c == nil || !c.hasSceneBook {
+			return "", nil
+		}
+		var version string
+		err := c.QueryRow(`SELECT
+			(SELECT coalesce(max(position), 0) FROM scene_book) || ':' ||
+			(SELECT coalesce(max(position), 0) FROM scene_membership)`).Scan(&version)
+		return version, err
 	case "changes":
 		position, err := c.changeCollectionVersion(ownRun)
 		return strconv.FormatInt(position, 10), err
 	default:
+		if strings.HasPrefix(ref, StrategyPrefix) {
+			return c.strategyDefinitionVersion(ref)
+		}
+		if strings.HasPrefix(ref, ScenePrefix) {
+			scene, err := c.scene(strings.TrimPrefix(ref, ScenePrefix))
+			if errors.Is(err, ErrSceneMissing) {
+				return "", nil
+			}
+			return scene.revision, err
+		}
 		if strings.HasPrefix(ref, "change_") {
 			details, err := c.changeDetails(ref, now)
 			if errors.Is(err, ErrChangeNotFound) {

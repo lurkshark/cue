@@ -135,7 +135,7 @@ func isCompileBlocker(err error) bool {
 
 func (v *Inspection) compileStrategy() (Strategy, error) {
 	if v.edits != nil && v.edits.strategy != "" {
-		return v.tx.strategy(v.edits.strategy)
+		return v.strategy(v.edits.strategy)
 	}
 	strategy, err := v.tx.recordingStrategy()
 	if errors.Is(err, sql.ErrNoRows) {

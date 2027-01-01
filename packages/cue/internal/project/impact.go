@@ -68,6 +68,7 @@ type impactProposal struct {
 	scenes      map[string]InspectionScene
 	voices      map[string]Voice
 	strategy    string
+	definition  *Strategy
 	readings    readingMatcher
 	generation  *generationChange
 	compile     CompileOptions
@@ -185,7 +186,7 @@ func (c *catalogTx) proposeImpact(edit ImpactEdit) (impactProposal, error) {
 			return impactProposal{}, err
 		}
 		for _, scene := range scenes {
-			if _, err := recordingJobs(scene, strategy); err != nil {
+			if err := validateSceneStrategy(scene, strategy); err != nil {
 				return impactProposal{}, err
 			}
 		}
@@ -276,9 +277,13 @@ func (p *Project) compareImpact(tx *catalogTx, proposal impactProposal, ids []st
 		after.readings = proposal.readings
 	}
 	if proposal.strategy != "" {
-		after.strategy, err = tx.strategy(proposal.strategy)
-		if err != nil {
-			return summary, err
+		if proposal.definition != nil {
+			after.strategy = *proposal.definition
+		} else {
+			after.strategy, err = tx.strategy(proposal.strategy)
+			if err != nil {
+				return summary, err
+			}
 		}
 	}
 	var targets []string

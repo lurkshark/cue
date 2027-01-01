@@ -2,6 +2,7 @@
 depends_on:
     - audio
     - providers
+    - requests
     - script
     - store
 id_prefix: CUE
@@ -141,6 +142,21 @@ A missing or unreadable file MUST fail before the script starts. Reading `.text`
 ### CUE-416
 A recipe and a library MUST declare the API version they were written for. One that this version of Cue doesn't support fails before it runs, and the error names both versions.
 
+### CUE-417
+`project.brief.update` MUST save the fields it is given and leave the others as they are. An unknown or blank field fails and names it. `project.brief.missing` lists the fields that have no answer, in the order in which `cue next` asks for them.
+
+### CUE-418
+`project.brief.text` MUST return the brief as Markdown made from the answers. `project.brief.replace(text)` keeps the given text instead, together with the structured answers. An empty text fails.
+
+### CUE-419
+`project.brief.history()` MUST list every committed version of the brief with its revision and text, oldest first.
+
+### CUE-420
+Cue MUST ship the four strategies and describe each with its layout, provider, cost basis, reference requirements, limitations and guidance. The requirements of an integrated strategy state how many speaking voices a scene can have.
+
+### CUE-421
+`project.add_strategy` MUST check the provider, model, supplier and placeholders of a definition before accepting it. Missing, repeated or unsupported placeholders, a mixed layout or an ID that exists with a different definition fail with the field at fault. Guidance in a definition is treated as text.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -218,3 +234,17 @@ A recipe and a library MUST declare the API version they were written for. One t
 - script-inputs: `@builtin/import-story` imports `--file story=PATH` as a project source under the string ID supplied by `--arg id=ID`.
 
 - script-inputs: Named input files share a default 16 MiB byte ceiling. A saved run retains the original bytes of each named file read through its text or JSON property.
+
+- intake-and-strategy: @spec(CUE-420) OpenRouter Seed requests name the supplier `seed`.
+
+- intake-and-strategy: Brief text is kept verbatim as UTF-8, including its line endings. Text with embedded NUL bytes is refused.
+
+- intake-and-strategy: A strategy change must revalidate every active scene script. If one is incompatible, refuse the change and keep the earlier strategy and scripts.
+
+- intake-and-strategy: A registered strategy version never changes. Registering an equivalent definition again has no effect, and a different definition needs a new version.
+
+- intake-and-strategy: Cue doesn't store or enforce a target length. The brief can state one, and the producer decides whether a longer program is acceptable.
+
+- intake-and-strategy: A new project has no selected strategy. After the story and brief answers are committed, `cue next` asks the producer to select one.
+
+- intake-and-strategy: Updating structured answers keeps any replacement Markdown. The update still records a brief version when the answers change.
