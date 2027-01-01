@@ -13,7 +13,7 @@ var (
 	ErrSubmissionRoute    = errors.New("live submission requires a supported provider quote")
 	ErrSubmissionReuse    = errors.New("a verified recording already matches this request")
 	ErrSubmissionRecovery = errors.New("the retained delivery for this request needs recovery")
-	ErrSubmissionAudio    = errors.New("the provider did not deliver a complete, nonsilent MP3")
+	ErrSubmissionAudio    = errors.New("the provider did not deliver complete, nonsilent audio")
 	ErrSubmissionDelivery = errors.New("could not retain the provider recording")
 )
 

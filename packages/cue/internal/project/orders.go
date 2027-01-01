@@ -58,6 +58,10 @@ type OrderPart struct {
 	State          string             `json:"state"`
 	Take           string             `json:"take,omitempty"`
 	Guidance       string             `json:"guidance,omitempty"`
+	Attempt        string             `json:"attempt,omitempty"`
+	FailureCode    string             `json:"failure_code,omitempty"`
+	FailureReason  string             `json:"failure_reason,omitempty"`
+	HTTPStatus     *int               `json:"http_status,omitempty"`
 
 	request    CompiledRequest
 	permission []string
@@ -371,8 +375,9 @@ func (order *Order) inspect(tx *catalogTx, now int64) error {
 			if err != nil {
 				return err
 			}
-			part.State, part.Take = attempt.Status, attempt.Take
-			part.HoldMicros, part.ChargeMicros = attempt.HoldMicros, attempt.ChargeMicros
+			if err := tx.applyOrderAttempt(part, attempt, now); err != nil {
+				return err
+			}
 		} else if hold, ok := holds[part.ID]; ok {
 			part.HoldMicros = &hold
 		}

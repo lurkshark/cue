@@ -28,8 +28,8 @@ func Run(args []string, in io.Reader, out, errOut io.Writer, getenv func(string)
 	return RunWithRates(args, in, out, errOut, getenv, now, transport, nil)
 }
 
-func RunWithRates(args []string, in io.Reader, out, errOut io.Writer, getenv func(string) string, now func() time.Time, _ http.RoundTripper, rateAvailable func(string, string) bool) int {
-	result, problem := dispatch(args, in, errOut, getenv, now, rateAvailable)
+func RunWithRates(args []string, in io.Reader, out, errOut io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper, rateAvailable func(string, string) bool) int {
+	result, problem := dispatch(args, in, errOut, getenv, now, transport, rateAvailable)
 	status := 0
 	if problem != nil {
 		switch report := result.(type) {
@@ -41,6 +41,9 @@ func RunWithRates(args []string, in io.Reader, out, errOut io.Writer, getenv fun
 		case coldDeliveryCommandResult:
 			result = report
 		case deliveryCommandResult:
+			report.Error = problem
+			result = report
+		case submitCommandResult:
 			report.Error = problem
 			result = report
 		default:
@@ -56,7 +59,7 @@ func RunWithRates(args []string, in io.Reader, out, errOut io.Writer, getenv fun
 	return status
 }
 
-func dispatch(args []string, in io.Reader, errOut io.Writer, getenv func(string) string, now func() time.Time, rateAvailable func(string, string) bool) (any, *diagnostic) {
+func dispatch(args []string, in io.Reader, errOut io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper, rateAvailable func(string, string) bool) (any, *diagnostic) {
 	var root string
 	if len(args) > 0 && args[0] == "--project" {
 		if len(args) < 3 || args[1] == "" {
@@ -92,6 +95,8 @@ func dispatch(args []string, in io.Reader, errOut io.Writer, getenv func(string)
 		return budgetCommand(root, args[1:])
 	case "grant":
 		return grantCommand(root, args[1:], now)
+	case "submit":
+		return submitCommand(root, args[1:], errOut, getenv, now, transport)
 	case "apply":
 		return apply(root, args[1:], getenv, now)
 	case "export":

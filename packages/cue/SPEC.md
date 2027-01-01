@@ -665,6 +665,33 @@ Each part MUST have its own hold. It is the part's suggested reserve, reduced to
 ### CUE-590
 A new grant for the same order MUST replace the earlier one. It covers only the parts that were never sent, and its reserve is compared with their estimate alone. Holds and charges of parts already sent stay as they are. Without `--expires`, a grant lasts as long as its order. Switching to the consultative policy ends every open grant.
 
+### CUE-591
+Each part MUST be sent at most once, with exactly the frozen model input and only the permitted references. The request and its hold are stored before anything is sent. No key ever appears in output or in the project.
+
+### CUE-592
+A part MUST become `recorded` only when its complete audio is stored, decodes and isn't silent. It is judged by its bytes, whatever its content type says. The first recording of a scene's job is selected only if its request still matches the project. Otherwise it is kept as a take. An existing selection stays.
+
+### CUE-593
+Holds MUST be taken one at a time. If only one of two competing parts fits the budget, one is sent and the other is refused, also across processes.
+
+### CUE-594
+Running `cue submit` again MUST continue the order. It skips recorded parts and sends those for which no hold was ever stored. Storing the hold counts as sending. A part whose process stopped before an answer was stored becomes `uncertain` when the provider's time limit has passed, and MUST NOT be sent again. Until then it is `pending`. Two processes submitting one order send each part once.
+
+### CUE-595
+After a timeout, a lost connection or an unusable response, the part MUST be `uncertain`, keep its hold and never be sent again by this order. A charge of zero is never assumed.
+
+### CUE-596
+When a provider rejects a part, its state MUST be `failed` with the HTTP status and the provider's reason if it gave one, kept across restarts. The hold stays until the charge is settled. The other parts continue.
+
+### CUE-597
+An order with parts that failed or are still missing MUST make `cue submit` exit nonzero and list them, with every recording that arrived kept and usable.
+
+### CUE-598
+Before sending each part, `cue submit` MUST check the grant, the expiry of the grant and the order, the budget, the permission for each reference, the provider's key, and that the part still matches the project. If a check fails, the part isn't sent and takes no hold, and the result names it and the reason. Parts already sent are still collected.
+
+### CUE-599
+Just before sending a part, `cue submit` MUST look for the same request in every order of the project. If a verified recording exists, the part is `reused`. If another part with that request is pending, has an unsettled charge or waits for recovery, or its paid recording is damaged, the part isn't sent, takes no hold and names the other one. This check and storing the hold MUST be one transaction.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -1004,3 +1031,15 @@ A new grant for the same order MUST replace the earlier one. It covers only the 
 - orders-and-grants: The first occurrence of a request digest supplies the part's scene, job, and references. The part keeps that identity when the order is inspected later.
 
 - orders-and-grants: Round each proportional hold down to whole micros. Any remainder stays unallocated within the grant.
+
+- submit-orders: A grant pays for each request once. A failed or uncertain part keeps its hold until it is settled and is never sent again under the same order.
+
+- submit-orders: Repeating a submission after its deadline can return the retained jobs, including failed ones, but never starts a new purchase.
+
+- submit-orders: An HTTP 4xx or 5xx response records a failed attempt and leaves its hold in place until the charge is reconciled.
+
+- submit-orders: A queued part, or one with evidence of a delivered recording, still blocks buying the same request again after its charge is settled. The exception is a fal part that was reported complete without a usable result.
+
+- submit-orders: Report a provider's failure reason as the provider's own text and never as advice from Cue.
+
+- submit-orders: After committing a part's hold, `cue submit` writes progress to stderr before entering the provider transport for that part.

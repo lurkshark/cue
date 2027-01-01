@@ -32,6 +32,7 @@ type keptDelivery struct {
 	Scene         string
 	SceneRevision string
 	Digest        string
+	Format        string `json:",omitempty"`
 	GenerationID  *string
 	RequestID     string `json:",omitempty"`
 }
@@ -44,8 +45,8 @@ func keptDeliveryDir(ref string) string {
 	return "kept-delivery-" + id
 }
 
-func keptDeliveryAudioName(receipt []byte) string {
-	return fmt.Sprintf("%x.mp3", sha256.Sum256(receipt))
+func keptDeliveryAudioName(receipt []byte, format string) string {
+	return fmt.Sprintf("%x.%s", sha256.Sum256(receipt), format)
 }
 
 func (p *Project) hasKeptDelivery(ref string) (bool, error) {
@@ -60,15 +61,19 @@ func (p *Project) hasKeptDelivery(ref string) (bool, error) {
 	return err == nil, err
 }
 
-func (p *Project) keepProviderResponse(sub ProviderSubmission, data []byte, digest string, generationID *string) error {
+func (p *Project) keepProviderResponse(sub ProviderSubmission, data []byte, digest, format string, generationID *string) error {
 	name := keptDeliveryDir(sub.Ref)
 	if name == "" {
 		return ErrSubmissionDelivery
 	}
+	storedFormat := format
+	if storedFormat == "mp3" {
+		storedFormat = "" // Keep the existing MP3 receipt format.
+	}
 	receipt, err := json.Marshal(keptDelivery{
 		Project: p.initial.Project, Ref: sub.Ref, Quote: sub.Quote, Grant: sub.Grant,
 		Request: sub.RequestSummary, Scene: sub.quote.sceneID, SceneRevision: sub.sceneRevision,
-		Digest: digest, GenerationID: generationID, RequestID: sub.RequestID,
+		Digest: digest, Format: storedFormat, GenerationID: generationID, RequestID: sub.RequestID,
 	})
 	if err != nil {
 		return err
@@ -90,7 +95,7 @@ func (p *Project) keepProviderResponse(sub ProviderSubmission, data []byte, dige
 		return err
 	}
 	if data != nil {
-		if err := store.Stage(root, keptDeliveryAudioName(receipt), func(file *os.File) error {
+		if err := store.Stage(root, keptDeliveryAudioName(receipt, format), func(file *os.File) error {
 			if err := file.Chmod(0o600); err != nil {
 				return err
 			}
@@ -169,13 +174,23 @@ func (v *Inspection) recordKeptDelivery(attempt *SpendAttempt) (bool, string, er
 	if !quote.matchesDeliveryScene(tx, kept.SceneRevision) {
 		return false, "", invalid
 	}
-	audio, err := store.OpenFile(root, keptDeliveryAudioName(body))
+	format := kept.Format
+	if format == "" {
+		format = "mp3"
+	}
+	if format != "mp3" && format != "wav" {
+		return false, "", invalid
+	}
+	audio, err := store.OpenFile(root, keptDeliveryAudioName(body, format))
 	if err != nil {
 		return false, "", invalid
 	}
 	defer audio.Close()
 	stage := "recording-stage-" + rand.Text()
 	if err := p.stageMedia(stage, func(file *os.File) error {
+		if err := file.Chmod(0o600); err != nil {
+			return err
+		}
 		digest, err := media.Digest(io.TeeReader(audio, file))
 		if err != nil {
 			return err
@@ -191,7 +206,7 @@ func (v *Inspection) recordKeptDelivery(attempt *SpendAttempt) (bool, string, er
 	if _, err := tx.Exec(`UPDATE spend_submissions SET generation_id = ? WHERE ref = ?`, kept.GenerationID, attempt.Ref); err != nil {
 		return false, "", err
 	}
-	if err := tx.insertDeliveryReceipt(attempt.Ref, kept.SceneRevision, openRouter, kept.Digest, kept.GenerationID, quote); err != nil {
+	if err := tx.insertDeliveryReceipt(attempt.Ref, kept.SceneRevision, openRouter, kept.Digest, format, kept.GenerationID, quote); err != nil {
 		return false, "", err
 	}
 	if _, err := tx.Exec(recordedDeliverySchema); err != nil {
@@ -200,7 +215,7 @@ func (v *Inspection) recordKeptDelivery(attempt *SpendAttempt) (bool, string, er
 	if _, err := tx.Exec(`INSERT INTO spend_recorded_deliveries (ref) VALUES (?)`, attempt.Ref); err != nil {
 		return false, "", err
 	}
-	original := recordingMediaName(kept.Digest, "mp3")
+	original := recordingMediaName(kept.Digest, format)
 	created, err := p.linkMedia(stage, original, kept.Digest)
 	if err != nil {
 		return false, "", err
