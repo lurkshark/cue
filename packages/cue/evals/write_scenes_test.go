@@ -390,15 +390,13 @@ func assertAuthoringReadiness(t *testing.T, root, status string, blockerNames ..
 
 func assertAuthoringImpact(t *testing.T, encoded json.RawMessage, wantFields, wantScenes []string) {
 	t.Helper()
-	var impact struct {
-		ChangedFields  []string `json:"changed_fields"`
-		AffectedScenes []string `json:"affected_scenes"`
-	}
+	var impact map[string][]string
 	requireOK(t, json.Unmarshal(encoded, &impact))
-	slices.Sort(impact.ChangedFields)
-	slices.Sort(impact.AffectedScenes)
-	if !slices.Equal(impact.ChangedFields, wantFields) || !slices.Equal(impact.AffectedScenes, wantScenes) {
-		t.Errorf("impact is %s, want fields %v and scenes %v", encoded, wantFields, wantScenes)
+	fields, scenes := impact["changed_fields"], impact["affected_scenes"]
+	slices.Sort(fields)
+	slices.Sort(scenes)
+	if len(impact) != 2 || !slices.Equal(fields, wantFields) || !slices.Equal(scenes, wantScenes) {
+		t.Errorf("impact is %s, want only changed_fields %v and affected_scenes %v", encoded, wantFields, wantScenes)
 	}
 }
 
