@@ -7,6 +7,7 @@ import (
 )
 
 type ScriptGap struct {
+	Edited    bool           `json:"-"`
 	Effect    TimingPosition `json:"effect"`
 	Line      TimingPosition `json:"line"`
 	PlannedMS *int64         `json:"planned_ms"`
@@ -43,19 +44,34 @@ func (r *ChangeRun) ReviewGap(sceneRef, effectID, lineID string, base bool) (Scr
 	if err != nil || take.Ref == "" {
 		return result, take, err
 	}
+	edit, err := r.passageEdit(scene.Ref, take, base)
+	if err != nil {
+		return result, take, err
+	}
+	result.Edited = edit != nil
 	marks, err := r.Marks(take, base)
 	if err != nil {
 		return result, take, err
 	}
+	var hasLineMark bool
 	for _, mark := range marks {
+		offset := &mark.StartMS
+		if edit != nil {
+			offset, _ = edit.mapPosition(take, mark.StartMS, mark.EndMS)
+		}
 		switch mark.Name {
 		case effectID:
-			result.Effect.StartMS, result.Effect.Timing = &mark.StartMS, timingConfirmed
+			if offset != nil {
+				result.Effect.StartMS, result.Effect.Timing = offset, timingConfirmed
+			}
 		case lineID:
-			result.Line.StartMS, result.Line.Timing = &mark.StartMS, timingConfirmed
+			hasLineMark = true
+			if offset != nil {
+				result.Line.StartMS, result.Line.Timing = offset, timingConfirmed
+			}
 		}
 	}
-	if result.Line.StartMS == nil {
+	if result.Line.StartMS == nil && !hasLineMark {
 		alignment, err := r.passageAlignment(take, scene, base)
 		if err != nil {
 			return result, take, err
@@ -63,7 +79,11 @@ func (r *ChangeRun) ReviewGap(sceneRef, effectID, lineID string, base bool) (Scr
 		alignment.matchWords(take)
 		for _, match := range alignment.Matches {
 			if match.Cue == lineID && match.TranscriptRange != nil {
-				result.Line.StartMS, result.Line.Timing = &match.StartMS, TimingEstimated
+				if edit == nil {
+					result.Line.StartMS, result.Line.Timing = &match.StartMS, TimingEstimated
+				} else if parts := edit.mapRanges(take, *match.TranscriptRange); len(parts) != 0 {
+					result.Line.StartMS, result.Line.Timing = new(mappedPassageRange(parts[0]).StartMS), TimingEstimated
+				}
 				break
 			}
 		}
@@ -107,7 +127,10 @@ type ScriptPassage struct {
 	Timing     string `json:"timing"`
 	Occurrence int    `json:"occurrence,omitempty"`
 	*TranscriptRange
-	Take Take `json:"-"`
+	Take         Take              `json:"-"`
+	Parts        []TranscriptRange `json:"parts,omitempty"`
+	Edited       bool              `json:"-"`
+	EditedFrames []ReviewSpan      `json:"-"`
 }
 
 func (r *ChangeRun) reviewScenes(base bool) ([]InspectionScene, error) {
@@ -135,7 +158,15 @@ func manualPassages(selectors []ComparisonSelector) (map[ComparisonLine]Transcri
 	return selected, nil
 }
 
-func explicitPassage(passage *ScriptPassage, span TranscriptRange) error {
+func explicitPassage(passage *ScriptPassage, span TranscriptRange, edit *passageEditMap) error {
+	if edit != nil {
+		if span.StartMS < 0 || span.EndMS <= span.StartMS || span.EndMS > (edit.frames+47)/48 {
+			return sceneProblem(ErrComparisonRange, passage.Scene+":"+passage.Cue, "choose a nonempty range on the edit clock")
+		}
+		passage.Timing, passage.TranscriptRange = TimingExplicit, &span
+		edit.remap(passage)
+		return nil
+	}
 	take := passage.Take
 	if take.Ref == "" || span.StartMS < 0 || span.EndMS <= span.StartMS || span.EndMS > take.DurationMS || !playableTranscriptRange(take, span) {
 		return sceneProblem(ErrComparisonRange, passage.Scene+":"+passage.Cue, "choose a nonempty range in the selected performance")
@@ -180,12 +211,16 @@ func (r *ChangeRun) ReviewVoice(voice string, selectors []ComparisonSelector, ba
 		if err != nil {
 			return nil, nil, err
 		}
+		edit, err := r.passageEdit(scene.Ref, take, base)
+		if err != nil {
+			return nil, nil, err
+		}
 		if len(selectors) != 0 {
 			for i, line := range lines {
 				key := ComparisonLine{Scene: scene.Ref, Cue: line.ID}
 				if span, ok := manual[key]; ok && line.Voice == voice {
 					passage := ScriptPassage{GlossaryMatch: glossaryMatch(scene.Ref, lines, i), Take: take}
-					if err := explicitPassage(&passage, span); err != nil {
+					if err := explicitPassage(&passage, span, edit); err != nil {
 						return nil, nil, err
 					}
 					excerpts = append(excerpts, passage)
@@ -204,20 +239,36 @@ func (r *ChangeRun) ReviewVoice(voice string, selectors []ComparisonSelector, ba
 		}
 		byCue := comparisonMarks(marks)
 		timing := timingConfirmed
-		candidate := bestVoiceLine(lines, voice, byCue)
+		candidates := byCue
+		if edit != nil {
+			candidates = edit.mapConfirmedRanges(take, byCue)
+		}
+		candidate := bestVoiceLine(lines, voice, candidates)
 		if candidate < 0 {
 			alignment, err := r.passageAlignment(take, scene, base)
 			if err != nil {
 				return nil, nil, err
 			}
 			alignment.matchWords(take)
+			estimated := make(map[string]TranscriptRange)
+			candidates = make(map[string]TranscriptRange)
 			for _, match := range alignment.Matches {
-				if match.TranscriptRange != nil {
-					byCue[match.Cue] = *match.TranscriptRange
+				if match.TranscriptRange == nil {
+					continue
+				}
+				if _, confirmed := byCue[match.Cue]; confirmed && edit != nil {
+					continue
+				}
+				estimated[match.Cue] = *match.TranscriptRange
+				if edit == nil {
+					candidates[match.Cue] = *match.TranscriptRange
+				} else if parts := edit.mapRanges(take, *match.TranscriptRange); len(parts) != 0 {
+					candidates[match.Cue] = mappedPassageRange(parts[0])
 				}
 			}
+			byCue = estimated
 			timing = TimingEstimated
-			candidate = bestVoiceLine(lines, voice, byCue)
+			candidate = bestVoiceLine(lines, voice, candidates)
 		}
 		if candidate < 0 {
 			skipped = append(skipped, ComparisonSkip{scene.Ref, "No confirmed or estimated line position."})
@@ -225,7 +276,11 @@ func (r *ChangeRun) ReviewVoice(voice string, selectors []ComparisonSelector, ba
 		}
 		match := glossaryMatch(scene.Ref, lines, candidate)
 		span := byCue[match.Cue]
-		excerpts = append(excerpts, ScriptPassage{GlossaryMatch: match, Take: take, Timing: timing, TranscriptRange: &span})
+		passage := ScriptPassage{GlossaryMatch: match, Take: take, Timing: timing, TranscriptRange: &span}
+		if edit != nil {
+			edit.remap(&passage)
+		}
+		excerpts = append(excerpts, passage)
 	}
 	if len(manual) != 0 {
 		return nil, nil, sceneProblem(ErrTermSelector, voice, "choose lines spoken by this voice in active scenes")
@@ -302,6 +357,7 @@ func (r *ChangeRun) sceneTermPassages(matches []ScriptPassage, scene InspectionS
 	}
 	var take Take
 	var loadedTake bool
+	var edit *passageEditMap
 	var marks map[string]TranscriptRange
 	var aligned [][]wordPair
 	for i, line := range lines {
@@ -312,6 +368,10 @@ func (r *ChangeRun) sceneTermPassages(matches []ScriptPassage, scene InspectionS
 		if !loadedTake {
 			var err error
 			take, err = r.selectedPerformance(scene.Ref, base)
+			if err != nil {
+				return nil, err
+			}
+			edit, err = r.passageEdit(scene.Ref, take, base)
 			if err != nil {
 				return nil, err
 			}
@@ -349,7 +409,7 @@ func (r *ChangeRun) sceneTermPassages(matches []ScriptPassage, scene InspectionS
 			match := ScriptPassage{GlossaryMatch: glossaryMatch(scene.Ref, lines, i), Take: take, Timing: "untimed", Occurrence: ordinal + 1}
 			switch {
 			case explicit:
-				if err := explicitPassage(&match, span); err != nil {
+				if err := explicitPassage(&match, span, edit); err != nil {
 					return nil, err
 				}
 				delete(manual, key)
@@ -359,6 +419,9 @@ func (r *ChangeRun) sceneTermPassages(matches []ScriptPassage, scene InspectionS
 				if estimated := estimateTermRange(take, aligned[i], position.start, position.end); estimated != nil {
 					match.Timing, match.TranscriptRange = TimingEstimated, estimated
 				}
+			}
+			if edit != nil && !explicit {
+				edit.remap(&match)
 			}
 			matches = append(matches, match)
 		}

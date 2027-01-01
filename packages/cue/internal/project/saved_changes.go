@@ -102,26 +102,27 @@ type ChangeReceipt struct {
 // savedEdits describes only the reproducible edits. Apply overlays them on the
 // current inspection, preserving unrelated edits made since the preview.
 type savedEdits struct {
-	Takes          []Take                     `json:"takes,omitempty"`
-	Sounds         []Sound                    `json:"sounds,omitempty"`
-	TakeSelections []takeSelection            `json:"take_selections,omitempty"`
-	AudioSources   []audioAsset               `json:"audio_sources,omitempty"`
-	Title          *string                    `json:"title,omitempty"`
-	BriefAnswers   map[string]string          `json:"brief_answers,omitempty"`
-	BriefText      *string                    `json:"brief_text,omitempty"`
-	Strategy       string                     `json:"strategy,omitempty"`
-	Strategies     []Strategy                 `json:"strategies,omitempty"`
-	Sources        []stagedSource             `json:"sources,omitempty"`
-	SourceHistory  []stagedSource             `json:"source_history,omitempty"`
-	Scenes         map[string]InspectionScene `json:"scenes,omitempty"`
-	NewScenes      []string                   `json:"new_scenes,omitempty"`
-	SceneAfter     map[string]string          `json:"scene_after,omitempty"`
-	Membership     map[string]SceneEvent      `json:"membership,omitempty"`
-	Voices         map[string]Voice           `json:"voices,omitempty"`
-	NewVoices      []string                   `json:"new_voices,omitempty"`
-	Readings       map[string]*string         `json:"readings,omitempty"`
-	GlossaryNotes  []PronunciationNote        `json:"glossary_notes,omitempty"`
-	Programs       map[string]scriptProgram   `json:"programs,omitempty"`
+	PerformanceEdits map[string]savedPerformanceEdit `json:"performance_edits,omitempty"`
+	Takes            []Take                          `json:"takes,omitempty"`
+	Sounds           []Sound                         `json:"sounds,omitempty"`
+	TakeSelections   []takeSelection                 `json:"take_selections,omitempty"`
+	AudioSources     []audioAsset                    `json:"audio_sources,omitempty"`
+	Title            *string                         `json:"title,omitempty"`
+	BriefAnswers     map[string]string               `json:"brief_answers,omitempty"`
+	BriefText        *string                         `json:"brief_text,omitempty"`
+	Strategy         string                          `json:"strategy,omitempty"`
+	Strategies       []Strategy                      `json:"strategies,omitempty"`
+	Sources          []stagedSource                  `json:"sources,omitempty"`
+	SourceHistory    []stagedSource                  `json:"source_history,omitempty"`
+	Scenes           map[string]InspectionScene      `json:"scenes,omitempty"`
+	NewScenes        []string                        `json:"new_scenes,omitempty"`
+	SceneAfter       map[string]string               `json:"scene_after,omitempty"`
+	Membership       map[string]SceneEvent           `json:"membership,omitempty"`
+	Voices           map[string]Voice                `json:"voices,omitempty"`
+	NewVoices        []string                        `json:"new_voices,omitempty"`
+	Readings         map[string]*string              `json:"readings,omitempty"`
+	GlossaryNotes    []PronunciationNote             `json:"glossary_notes,omitempty"`
+	Programs         map[string]scriptProgram        `json:"programs,omitempty"`
 
 	TakeMarks       []TakeMark         `json:"take_marks,omitempty"`
 	TakeTranscripts []stagedTranscript `json:"take_transcripts,omitempty"`
@@ -135,7 +136,8 @@ func (w *WorkingCopy) savedEdits() savedEdits {
 		}
 	}
 	return savedEdits{
-		TakeMarks: marks, TakeTranscripts: slices.Clone(w.edits.takeTranscripts),
+		PerformanceEdits: w.savedPerformanceEdits(),
+		TakeMarks:        marks, TakeTranscripts: slices.Clone(w.edits.takeTranscripts),
 		Takes: slices.Clone(w.edits.scriptTakes), Sounds: slices.Clone(w.edits.scriptSounds),
 		TakeSelections: w.edits.orderedTakeSelections(),
 		BriefAnswers:   maps.Clone(w.edits.briefAnswers), BriefText: w.edits.bible,
@@ -578,6 +580,9 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 			return ApplyResult{}, err
 		}
 		if err := edits.writeAudio(tx, takeRevisions); err != nil {
+			return ApplyResult{}, err
+		}
+		if err := edits.writePerformanceRecipes(tx, result.Revision, reason); err != nil {
 			return ApplyResult{}, err
 		}
 		if err := edits.writeTimingEvidence(tx); err != nil {

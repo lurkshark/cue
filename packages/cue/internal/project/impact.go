@@ -19,6 +19,7 @@ type ImpactEdit struct {
 }
 
 type ImpactSummary struct {
+	UnusedEdits                []UnusedEdit                  `json:"unused_edits,omitempty"`
 	TakeSelections             []takeSelection               `json:"take_selections,omitempty"`
 	UnresolvedProgramOverrides []unresolvedProgramOverride   `json:"unresolved_program_overrides,omitempty"`
 	ChangedFields              []string                      `json:"changed_fields"`

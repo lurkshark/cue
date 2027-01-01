@@ -54,7 +54,8 @@ func listeningCommand(root string, args []string, getenv func(string) string, no
 	}
 	p, issue := resolveProject(root)
 	if issue != nil {
-		isProjectRef := strings.HasPrefix(ref, project.ScenePrefix) || strings.HasPrefix(ref, project.TakePrefix) || strings.HasPrefix(ref, project.SoundPrefix)
+		isProjectRef := strings.HasPrefix(ref, project.ScenePrefix) || strings.HasPrefix(ref, project.TakePrefix) || strings.HasPrefix(ref, project.SoundPrefix) ||
+			strings.HasPrefix(ref, project.EditPrefix) || strings.HasPrefix(ref, project.RenderPrefix)
 		if issue.Code != "NO_PROJECT" || root != "" || isProjectRef {
 			return nil, issue
 		}

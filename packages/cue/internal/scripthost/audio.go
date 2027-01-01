@@ -3,6 +3,7 @@ package scripthost
 import (
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 	"github.com/lurkshark/cue/packages/mix"
@@ -31,13 +32,6 @@ func durationMS(frames int64) int64 {
 
 func audioObject(audio project.ScriptAudio) *script.Object {
 	return &script.Object{Type: "Audio", Data: audioValue{audio}}
-}
-
-func editedAudio(value mix.Value, err error) (any, error) {
-	if err != nil {
-		return nil, err
-	}
-	return audioObject(project.ScriptAudio{Value: value, Origin: project.AudioOrigin{Kind: "edit"}}), nil
 }
 
 func framesOperation() script.Operation {
@@ -97,7 +91,8 @@ func (h *host) audioTypes(types map[string]script.ObjectType) {
 			if err != nil {
 				return nil, err
 			}
-			return editedAudio(mix.Silence(frames))
+			value, err := project.BuildAudio("silence", map[string]int64{"ms": frames}, nil, nil, nil)
+			return audioObject(value), err
 		}), "audio.silence(ms)", "Describe silent stereo audio.", "Audio", audioUnits, "report(audio.silence(20).frames)"),
 		"concat": document(authoringMethod([]script.Parameter{
 			{Name: "clips", Types: []string{"list", "tuple"}}, timeParameter("gap_ms", true), timeParameter("crossfade_ms", true),
@@ -110,6 +105,7 @@ func (h *host) audioTypes(types map[string]script.ObjectType) {
 
 func audioMembers() map[string]script.Operation {
 	members := map[string]script.Operation{
+		"time_map": editTimeMapOperation(),
 		"frames": document(memberProperty(func(call *script.Call) (any, error) {
 			return call.Receiver.Data.(audioValue).Value.Frames(), nil
 		}), "Audio.frames", "Read the exact length on the working clock.", "integer", "Frames at 48 kHz", "report(audio.silence(20).frames)"),
@@ -119,62 +115,81 @@ func audioMembers() map[string]script.Operation {
 	}
 	endpoints := []script.Parameter{timeParameter("start_ms", false), timeParameter("end_ms", false)}
 	overlap := timeParameter("crossfade_ms", true)
-	members["clip"] = audioTransform("clip(start_ms, end_ms)", "Keep a half-open interval of audio.", audioUnits, "a.clip(10, 20)", endpoints, clipAudio)
+	members["clip"] = audioTransform("clip(start_ms, end_ms)", "Keep a half-open interval of audio.", audioUnits, "a.clip(10, 20)", endpoints)
 	members["repeat"] = audioTransform("repeat(count, crossfade_ms=0)", "Repeat audio with optional equal-power crossfades.", audioUnits,
-		"a.repeat(2, crossfade_ms=5)", []script.Parameter{parameter("count", "int", false), overlap}, repeatAudio)
+		"a.repeat(2, crossfade_ms=5)", []script.Parameter{parameter("count", "int", false), overlap})
 	members["remove"] = audioTransform("remove(start_ms, end_ms, crossfade_ms=0)", "Remove an interval and close the gap.", audioUnits,
-		"a.remove(20, 40, crossfade_ms=5)", []script.Parameter{endpoints[0], endpoints[1], overlap}, spliceAudio)
+		"a.remove(20, 40, crossfade_ms=5)", []script.Parameter{endpoints[0], endpoints[1], overlap})
 	members["insert"] = audioTransform("insert(at_ms, audio, crossfade_ms=0)", "Insert audio at a frame boundary.", audioUnits,
-		"a.insert(50, b, crossfade_ms=5)", []script.Parameter{timeParameter("at_ms", false), parameter("audio", "Audio", false), overlap}, insertAudio)
+		"a.insert(50, b, crossfade_ms=5)", []script.Parameter{timeParameter("at_ms", false), parameter("audio", "Audio", false), overlap})
 	members["replace"] = audioTransform("replace(start_ms, end_ms, audio, crossfade_ms=0)", "Replace an interval with other audio.", audioUnits,
-		"a.replace(20, 40, b, crossfade_ms=5)", []script.Parameter{endpoints[0], endpoints[1], parameter("audio", "Audio", false), overlap}, spliceAudio)
+		"a.replace(20, 40, b, crossfade_ms=5)", []script.Parameter{endpoints[0], endpoints[1], parameter("audio", "Audio", false), overlap})
 	members["mix"] = audioTransform("mix(other, at_ms=0)", "Sum another clip at a frame boundary and retain both tails.", audioUnits,
-		"a.mix(b, at_ms=15)", []script.Parameter{parameter("other", "Audio", false), timeParameter("at_ms", true)}, mixAudio)
+		"a.mix(b, at_ms=15)", []script.Parameter{parameter("other", "Audio", false), timeParameter("at_ms", true)})
 	members["fade"] = audioTransform("fade(in_ms=0, out_ms=0)", "Set linear fades at the start and end.", audioUnits,
-		"a.fade(in_ms=10, out_ms=10)", []script.Parameter{timeParameter("in_ms", true), timeParameter("out_ms", true)}, fadeAudio)
+		"a.fade(in_ms=10, out_ms=10)", []script.Parameter{timeParameter("in_ms", true), timeParameter("out_ms", true)})
 	members["envelope"] = audioTransform("envelope(start_ms, end_ms, gain_db, fade_ms=0)", "Set gain in an interval with optional fades.", audioUnits+" and decibels",
-		"a.envelope(20, 40, -6, fade_ms=5)", []script.Parameter{endpoints[0], endpoints[1], numberParameter("gain_db", false), timeParameter("fade_ms", true)}, envelopeAudio)
+		"a.envelope(20, 40, -6, fade_ms=5)", []script.Parameter{endpoints[0], endpoints[1], numberParameter("gain_db", false), timeParameter("fade_ms", true)})
 	members["pan"] = audioTransform("pan(position, end=None)", "Balance stereo from left (-1) to right (1), with an optional moving pan.",
-		"Stereo balance from -1 to 1", "a.pan(-0.5, end=0.5)", []script.Parameter{numberParameter("position", false), {Name: "end", Types: []string{"int", "float", "NoneType"}, Optional: true}}, panAudio)
+		"Stereo balance from -1 to 1", "a.pan(-0.5, end=0.5)", []script.Parameter{numberParameter("position", false), {Name: "end", Types: []string{"int", "float", "NoneType"}, Optional: true}})
 	members["reflections"] = audioTransform("reflections(taps)", "Add delayed mono returns with level, pan and optional low-pass.", audioUnits+" with decibels and hertz",
-		`a.reflections([{"delay_ms":10, "gain_db":-6, "pan":0, "lowpass_hz":4000}])`, []script.Parameter{{Name: "taps", Types: []string{"list", "tuple"}}}, reflectAudio)
+		`a.reflections([{"delay_ms":10, "gain_db":-6, "pan":0, "lowpass_hz":4000}])`, []script.Parameter{{Name: "taps", Types: []string{"list", "tuple"}}})
 	for _, setting := range []struct {
 		name, argument, description, units, example string
-		apply                                       func(mix.Value, float64) (mix.Value, error)
 	}{
-		{"gain", "db", "Change the audio level.", "Decibels", "a.gain(-3)", mix.Value.Gain},
-		{"lowpass", "hz", "Attenuate frequencies above the cutoff.", "Hertz", "a.lowpass(800)", mix.Value.Lowpass},
-		{"highpass", "hz", "Attenuate frequencies below the cutoff.", "Hertz", "a.highpass(120)", mix.Value.Highpass},
-		{"width", "amount", "Change stereo width, with zero producing mono.", "Stereo width multiplier", "a.width(0.5)", mix.Value.Width},
+		{"gain", "db", "Change the audio level.", "Decibels", "a.gain(-3)"},
+		{"lowpass", "hz", "Attenuate frequencies above the cutoff.", "Hertz", "a.lowpass(800)"},
+		{"highpass", "hz", "Attenuate frequencies below the cutoff.", "Hertz", "a.highpass(120)"},
+		{"width", "amount", "Change stereo width, with zero producing mono.", "Stereo width multiplier", "a.width(0.5)"},
 	} {
 		members[setting.name] = audioTransform(setting.name+"("+setting.argument+")", setting.description, setting.units, setting.example,
-			[]script.Parameter{numberParameter(setting.argument, false)}, func(v mix.Value, args map[string]any) (mix.Value, error) {
-				value, err := argumentNumber(setting.argument, args[setting.argument])
-				if err != nil {
-					return mix.Value{}, err
-				}
-				return setting.apply(v, value)
-			})
+			[]script.Parameter{numberParameter(setting.argument, false)})
 	}
 	return members
 }
 
-func audioTransform(signature, description, units, example string, params []script.Parameter,
-	transform func(mix.Value, map[string]any) (mix.Value, error)) script.Operation {
+func audioTransform(signature, description, units, example string, params []script.Parameter) script.Operation {
 	return document(authoringMethod(params, false, func(call *script.Call) (any, error) {
 		if _, err := call.ReserveMemory(256); err != nil {
 			return nil, err
 		}
-		audio := call.Receiver.Data.(audioValue).ScriptAudio
-		value, err := transform(audio.Value, call.Arguments)
+		op, _, _ := strings.Cut(signature, "(")
+		inputs := []project.ScriptAudio{call.Receiver.Data.(audioValue).ScriptAudio}
+		times := make(map[string]int64)
+		numbers := make(map[string]float64)
+		var taps []project.RecipeReflection
+		for _, param := range params {
+			name := param.Name
+			arg := call.Arguments[name]
+			if arg == nil {
+				continue
+			}
+			var err error
+			switch {
+			case name == "audio" || name == "other":
+				inputs = append(inputs, arg.(*script.Object).Data.(audioValue).ScriptAudio)
+			case name == "count":
+				count, ok := arg.(int64)
+				if !ok {
+					return nil, fmt.Errorf("count must fit in a signed 64-bit integer")
+				}
+				times[name] = count
+			case name == "taps":
+				taps, err = reflectionArguments(arg)
+			case strings.HasSuffix(name, "_ms"):
+				times[name], err = argumentFrames(name, arg)
+			default:
+				numbers[name], err = argumentNumber(name, arg)
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		value, err := project.BuildAudio(op, times, numbers, taps, inputs)
 		if err != nil {
 			return nil, err
 		}
-		if signature == "clip(start_ms, end_ms)" {
-			start, end, _ := framesPair(call.Arguments, "start_ms", "end_ms")
-			return audioObject(audio.ClipForPlayback(value, start, end)), nil
-		}
-		return audioObject(audio.EditedForPlayback(value)), nil
+		return audioObject(value), nil
 	}), "Audio."+signature, description, "Audio", units, audioExample(example))
 }
 
@@ -185,131 +200,6 @@ func framesPair(args map[string]any, first, second string) (int64, int64, error)
 	}
 	b, err := argumentFrames(second, args[second])
 	return a, b, err
-}
-
-func clipAudio(v mix.Value, args map[string]any) (mix.Value, error) {
-	start, end, err := framesPair(args, "start_ms", "end_ms")
-	if err != nil {
-		return mix.Value{}, err
-	}
-	return v.Clip(start, end)
-}
-
-func repeatAudio(v mix.Value, args map[string]any) (mix.Value, error) {
-	count, ok := args["count"].(int64)
-	if !ok {
-		return mix.Value{}, fmt.Errorf("count must fit in a signed 64-bit integer")
-	}
-	overlap, err := argumentFrames("crossfade_ms", args["crossfade_ms"])
-	if err != nil {
-		return mix.Value{}, err
-	}
-	return v.Repeat(count, overlap)
-}
-
-func spliceAudio(v mix.Value, args map[string]any) (mix.Value, error) {
-	start, end, err := framesPair(args, "start_ms", "end_ms")
-	if err != nil {
-		return mix.Value{}, err
-	}
-	overlap, err := argumentFrames("crossfade_ms", args["crossfade_ms"])
-	if err != nil {
-		return mix.Value{}, err
-	}
-	if _, err := v.Clip(start, end); err != nil {
-		return mix.Value{}, err
-	}
-	if overlap < 0 {
-		return mix.Value{}, fmt.Errorf("crossfade must be nonnegative")
-	}
-	inserted, replace := args["audio"].(*script.Object)
-	if overlap == 0 {
-		if replace {
-			return v.Replace(start, end, inserted.Data.(audioValue).Value)
-		}
-		return v.Remove(start, end)
-	}
-	var parts []mix.JoinPart
-	if start > 0 {
-		head, _ := v.Clip(0, start)
-		parts = append(parts, mix.JoinPart{Value: head})
-	}
-	if replace {
-		material := inserted.Data.(audioValue).Value
-		if material.Frames() != 0 {
-			parts = appendCrossfade(parts, material, overlap)
-		}
-	}
-	if end < v.Frames() {
-		tail, _ := v.Clip(end, v.Frames())
-		parts = appendCrossfade(parts, tail, overlap)
-	}
-	if len(parts) == 0 {
-		return mix.Silence(0)
-	}
-	return mix.Concat(parts)
-}
-
-func appendCrossfade(parts []mix.JoinPart, value mix.Value, overlap int64) []mix.JoinPart {
-	if len(parts) == 0 {
-		overlap = 0
-	}
-	return append(parts, mix.JoinPart{Value: value, Overlap: overlap})
-}
-
-func insertAudio(v mix.Value, args map[string]any) (mix.Value, error) {
-	at, overlap, err := framesPair(args, "at_ms", "crossfade_ms")
-	if err != nil {
-		return mix.Value{}, err
-	}
-	return v.Insert(at, args["audio"].(*script.Object).Data.(audioValue).Value, overlap)
-}
-
-func mixAudio(v mix.Value, args map[string]any) (mix.Value, error) {
-	at, err := argumentFrames("at_ms", args["at_ms"])
-	if err != nil {
-		return mix.Value{}, err
-	}
-	return mix.Mix(v, []mix.PlacedSound{{Value: args["other"].(*script.Object).Data.(audioValue).Value, Start: at}})
-}
-
-func fadeAudio(v mix.Value, args map[string]any) (mix.Value, error) {
-	in, out, err := framesPair(args, "in_ms", "out_ms")
-	if err != nil {
-		return mix.Value{}, err
-	}
-	return v.Fade(in, out)
-}
-
-func envelopeAudio(v mix.Value, args map[string]any) (mix.Value, error) {
-	start, end, err := framesPair(args, "start_ms", "end_ms")
-	if err != nil {
-		return mix.Value{}, err
-	}
-	fade, err := argumentFrames("fade_ms", args["fade_ms"])
-	if err != nil {
-		return mix.Value{}, err
-	}
-	gain, err := argumentNumber("gain_db", args["gain_db"])
-	if err != nil {
-		return mix.Value{}, err
-	}
-	return v.Envelope([]mix.EnvelopeInterval{{Start: start, End: end, Target: math.Pow(10, gain/20), FadeIn: fade, FadeOut: fade}})
-}
-
-func panAudio(v mix.Value, args map[string]any) (mix.Value, error) {
-	start, err := argumentNumber("position", args["position"])
-	if err != nil {
-		return mix.Value{}, err
-	}
-	if args["end"] == nil {
-		return v.Pan(start, nil)
-	}
-	end, err := argumentNumber("end", args["end"])
-	if err != nil {
-		return mix.Value{}, err
-	}
-	return v.Pan(start, &end)
 }
 
 func listArguments(value any) []any {
@@ -331,92 +221,63 @@ func concatAudio(call *script.Call) (any, error) {
 	if _, err := call.ReserveMemory(int64(len(clips)) * 160); err != nil {
 		return nil, err
 	}
-	parts := make([]mix.JoinPart, 0, len(clips))
+	inputs := make([]project.ScriptAudio, 0, len(clips))
 	for i, raw := range clips {
 		object, ok := raw.(*script.Object)
 		if !ok || object.Type != "Audio" {
 			return nil, fmt.Errorf("clips[%d] must be Audio", i)
 		}
-		part := mix.JoinPart{Value: object.Data.(audioValue).Value}
-		if i != 0 {
-			part.Gap, part.Overlap = gap, overlap
-		}
-		parts = append(parts, part)
+		inputs = append(inputs, object.Data.(audioValue).ScriptAudio)
 	}
-	return editedAudio(mix.Concat(parts))
+	value, err := project.BuildAudio("concat", map[string]int64{"gap_ms": gap, "crossfade_ms": overlap}, nil, nil, inputs)
+	if err != nil {
+		return nil, err
+	}
+	return audioObject(value), nil
 }
 
-func reflectAudio(v mix.Value, args map[string]any) (mix.Value, error) {
-	inputs := listArguments(args["taps"])
+func reflectionArguments(argument any) ([]project.RecipeReflection, error) {
+	inputs := listArguments(argument)
 	if len(inputs) > 12 {
-		return mix.Value{}, fmt.Errorf("supply at most 12 reflections")
+		return nil, fmt.Errorf("supply at most 12 reflections")
 	}
-	taps := make([]mix.Reflection, 0, len(inputs))
-	delays := make([]int64, 0, len(inputs))
-	exactMS := true
+	taps := make([]project.RecipeReflection, 0, len(inputs))
 	for _, raw := range inputs {
 		fields, ok := raw.(map[string]any)
 		if !ok {
-			return mix.Value{}, fmt.Errorf("each reflection must be a dictionary")
+			return nil, fmt.Errorf("each reflection must be a dictionary")
 		}
 		for key := range fields {
 			switch key {
 			case "delay_ms", "gain_db", "pan", "lowpass_hz":
 			default:
-				return mix.Value{}, fmt.Errorf("unknown reflection field %q", key)
+				return nil, fmt.Errorf("unknown reflection field %q", key)
 			}
 		}
 		delay, err := argumentFrames("delay_ms", fields["delay_ms"])
 		if err != nil {
-			return mix.Value{}, err
+			return nil, err
 		}
 		if delay < 1 || delay > 500*framesPerMS {
-			return mix.Value{}, fmt.Errorf("reflection delay allowed range is 1 to %d frames", 500*framesPerMS)
+			return nil, fmt.Errorf("reflection delay allowed range is 1 to %d frames", 500*framesPerMS)
 		}
 		gain, err := argumentNumber("gain_db", fields["gain_db"])
 		if err != nil {
-			return mix.Value{}, err
+			return nil, err
 		}
 		pan, err := argumentNumber("pan", fields["pan"])
 		if err != nil {
-			return mix.Value{}, err
+			return nil, err
 		}
 		var lowpass *float64
 		if fields["lowpass_hz"] != nil {
 			hz, err := argumentNumber("lowpass_hz", fields["lowpass_hz"])
 			if err != nil {
-				return mix.Value{}, err
+				return nil, err
 			}
 			lowpass = &hz
 		}
-		delays = append(delays, delay)
-		taps = append(taps, mix.Reflection{DelayMS: delay / framesPerMS, GainDB: gain, Pan: pan, LowpassHz: lowpass})
-		exactMS = exactMS && delay%framesPerMS == 0
+		taps = append(taps, project.RecipeReflection{Delay: delay, Gain: gain, Pan: pan, Lowpass: lowpass})
 	}
-	if exactMS {
-		return v.Reflections(taps)
-	}
-	if v.Frames() == 0 {
-		return v, nil
-	}
-	// Mix accepts placement on the exact frame clock. Use the same mono
-	// fold-down, filter, gain and stereo balance as the millisecond returns.
-	mono, err := v.Width(0)
-	if err != nil {
-		return mix.Value{}, err
-	}
-	returns := make([]mix.PlacedSound, 0, len(taps))
-	for i, tap := range taps {
-		value := mono
-		if tap.LowpassHz != nil {
-			value, err = value.Lowpass(*tap.LowpassHz)
-			if err != nil {
-				return mix.Value{}, err
-			}
-		}
-		returns = append(returns, mix.PlacedSound{
-			Value: value, Start: delays[i], GainDB: tap.GainDB, Pan: tap.Pan,
-		})
-	}
-	return mix.Mix(v, returns)
+	return taps, nil
 }

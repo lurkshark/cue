@@ -112,6 +112,7 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 	h.audioTypes(types)
 	types["review"] = h.reviewType()
 	types["transcript"] = h.transcriptType()
+	types["scene.edit"] = sceneEditType()
 	return types
 }
 

@@ -166,15 +166,20 @@ func (p *Project) listenSource(ref string) (Identity, playbackHandle, []Cue, err
 	err := p.ReadInspection(func(v *Inspection) error {
 		id = v.Identity
 		switch {
+		case strings.HasPrefix(ref, RenderPrefix):
+			var err error
+			h.Source, h.Storage, err = p.renderPlayback(strings.TrimPrefix(ref, RenderPrefix))
+			return err
 		case strings.HasPrefix(ref, SoundPrefix):
 			sound, err := v.tx.scriptSound(ref)
 			if err != nil {
 				return err
 			}
 			h.Source, h.Storage = sourceForSound(sound), sound.wavName()
-		case strings.HasPrefix(ref, ScenePrefix), strings.HasPrefix(ref, TakePrefix):
+		case strings.HasPrefix(ref, ScenePrefix), strings.HasPrefix(ref, EditPrefix), strings.HasPrefix(ref, TakePrefix):
 			takeRef := ref
-			if sceneID, ok := strings.CutPrefix(ref, ScenePrefix); ok {
+			if !strings.HasPrefix(ref, TakePrefix) {
+				sceneID := strings.TrimPrefix(strings.TrimPrefix(ref, ScenePrefix), EditPrefix)
 				scene, err := v.Scene(sceneID)
 				if err != nil {
 					return err
@@ -186,6 +191,15 @@ func (p *Project) listenSource(ref string) (Identity, playbackHandle, []Cue, err
 				}
 				if takeRef == "" {
 					return sceneProblem(ErrTakeMissing, ref, "select a performance take for the scene")
+				}
+				record, err := v.tx.scriptEdit(sceneID, "")
+				if err != nil {
+					return err
+				}
+				if record.Frames > 0 && record.Take == takeRef {
+					h.Source = record.source()
+					cues = nil
+					return nil
 				}
 			}
 			take, err := v.tx.requireTake(takeRef)
@@ -344,6 +358,8 @@ func (p *Project) playbackWAV(h playbackHandle, snapshot []byte) ([]byte, string
 		}
 		expected = strings.TrimSuffix(strings.TrimPrefix(h.Snapshot, "script-"), ".wav")
 		input = bytes.NewReader(snapshot)
+	case h.Stage == EditReviewStage && h.Source.Revision != "":
+		return p.playbackEdit(h)
 	case h.Storage != "":
 		file, err := p.openStoredMedia(h.Storage)
 		if err != nil {

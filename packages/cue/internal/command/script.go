@@ -11,6 +11,7 @@ import (
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
 	"github.com/lurkshark/cue/packages/cue/internal/scripthost"
+	"github.com/lurkshark/cue/packages/mix"
 	"github.com/lurkshark/cue/packages/script"
 )
 
@@ -193,6 +194,14 @@ func scriptDiagnostic(err error) *diagnostic {
 		result = problem("DAMAGED_AUDIO", err.Error(), "Supply a readable and complete audio file.")
 	case errors.Is(err, scripthost.ErrUnsupportedInputAudio):
 		result = problem("UNSUPPORTED_AUDIO", err.Error(), "Supply a PCM16 WAV or MP3 file.")
+	case errors.Is(err, mix.ErrMixOverload):
+		result = problem("MIX_OVERLOAD", err.Error(), "Reduce the edit's level and check the scene again.")
+	case errors.Is(err, project.ErrInvalidPerformanceEdit):
+		result = problem("INVALID_PERFORMANCE_EDIT", err.Error(), "Build the edit from the scene's selected take, project sounds and silence.")
+	case errors.Is(err, project.ErrEditMissing):
+		result = objectLookupProblem("EDIT_NOT_FOUND", err, "Use scene.edit.history() to find a committed edit revision.")
+	case errors.Is(err, project.ErrEditMapSize):
+		result = problem("EDIT_MAP_TOO_LARGE", err.Error(), "Inspect a shorter clip of the edit.")
 	case errors.Is(err, project.ErrStaleAudio):
 		result = problem("STALE_AUDIO_SOURCE", err.Error(), "Restore the exact retained audio or make a new preview.")
 	case errors.Is(err, project.ErrSilentAudio):

@@ -49,6 +49,10 @@ func workingPlaybackRange(source PlaybackSource, start, end int64) PlaybackRange
 func (a ScriptAudio) ClipForPlayback(value mix.Value, start, end int64) ScriptAudio {
 	clipped := ScriptAudio{Value: value, Origin: AudioOrigin{Kind: "edit"}, PlaybackOffset: a.PlaybackOffset + start, Playback: a.playbackSource()}
 	clipped.Segments = clipPlaybackSegments(a.Segments, start, end)
+	if a.Recipe != nil {
+		clipped.Recipe = &AudioRecipe{Operation: "clip", Frames: value.Frames(), Inputs: []*AudioRecipe{a.Recipe},
+			Times: map[string]int64{"start_ms": start, "end_ms": end}}
+	}
 	return clipped
 }
 
@@ -97,12 +101,14 @@ func MakePlaybackReel(clips []ScriptAudio, labels []string, gains []*float64) (S
 	const gap = 180 * (mix.WorkingRate / 1000)
 	parts := make([]mix.JoinPart, 0, len(clips))
 	segments := make([]PlaybackSegment, 0, len(clips))
+	inputs := make([]*AudioRecipe, 0, len(clips))
 	var cursor int64
 	for index, clip := range clips {
 		if clip.Value.Frames() <= 0 || strings.TrimSpace(labels[index]) == "" {
 			return ScriptAudio{}, ErrPlaybackRange
 		}
 		part := mix.JoinPart{Value: clip.Value}
+		recipe := clip.Recipe
 		if index != 0 {
 			part.Gap = gap
 		}
@@ -121,13 +127,17 @@ func MakePlaybackReel(clips []ScriptAudio, labels []string, gains []*float64) (S
 			if err != nil {
 				return ScriptAudio{}, err
 			}
+			recipe = &AudioRecipe{Operation: "gain", Frames: clip.Value.Frames(), Inputs: []*AudioRecipe{recipe},
+				Numbers: map[string]float64{"db": *segment.GainDB}}
 		}
+		inputs = append(inputs, recipe)
 		parts = append(parts, part)
 		segments = append(segments, segment)
 		cursor += clip.Value.Frames()
 	}
 	value, err := mix.Concat(parts)
-	return ScriptAudio{Value: value, Origin: AudioOrigin{Kind: "edit"}, Segments: segments,
+	recipe := &AudioRecipe{Operation: "concat", Frames: value.Frames(), Inputs: inputs, Times: map[string]int64{"gap_ms": gap}}
+	return ScriptAudio{Value: value, Recipe: recipe, Origin: AudioOrigin{Kind: "edit"}, Segments: segments,
 		Playback: PlaybackSource{Stage: reelPlaybackStage, Digest: value.RecipeDigest(), SampleRate: mix.WorkingRate, Frames: value.Frames()}}, err
 }
 

@@ -69,6 +69,7 @@ listen(review.compare(a, a, start_ms=20, end_ms=40), label="Compare pauses")`, "
 		"list of match dictionaries", audioUnits, requiring(`a = files["recording"].audio
 report(review.find(a.clip(0, 50), a))`, namedAudioRequired+" Use at least 50 milliseconds of audible audio."))
 	h.bindPassageReview(members)
+	members["joins"] = reviewJoinsOperation()
 	return script.ObjectType{Members: members}
 }
 

@@ -38,6 +38,7 @@ func (w *WorkingCopy) snapshot() *WorkingCopy {
 	edits.readings = maps.Clone(edits.readings)
 	edits.glossaryNotes = slices.Clone(edits.glossaryNotes)
 	edits.performance = maps.Clone(edits.performance)
+	edits.scriptEdits = maps.Clone(edits.scriptEdits)
 	edits.repairLinks = maps.Clone(edits.repairLinks)
 	edits.issues = maps.Clone(edits.issues)
 	edits.issueChanges = slices.Clone(edits.issueChanges)
@@ -77,6 +78,7 @@ type workingEdits struct {
 	readings       map[string]*string
 	glossaryNotes  []PronunciationNote
 	performance    map[string]stagedPerformance
+	scriptEdits    map[string]stagedScriptEdit
 	repairLinks    map[string]string
 	issues         map[string]Issue
 	issueChanges   []issueChange
@@ -97,6 +99,7 @@ func (v *Inspection) WorkingCopy() *WorkingCopy {
 		voices:         make(map[string]Voice),
 		membership:     make(map[string]SceneEvent),
 		performance:    make(map[string]stagedPerformance),
+		scriptEdits:    make(map[string]stagedScriptEdit),
 		repairLinks:    make(map[string]string),
 		issues:         make(map[string]Issue),
 		sounds:         make(map[string]stagedSound),

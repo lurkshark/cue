@@ -89,6 +89,27 @@ func dispatch(args []string, in io.Reader, getenv func(string) string, now func(
 			return nil, usage("Use cue check scene:ID to verify the selected recordings.")
 		}
 		return checkRecordings(root, strings.TrimPrefix(args[1], project.ScenePrefix))
+	case "render":
+		if len(args) != 2 || !strings.HasPrefix(args[1], project.ScenePrefix) {
+			return nil, usage("Use cue render scene:ID to keep the finished scene.")
+		}
+		p, issue := resolveProject(root)
+		if issue != nil {
+			return nil, issue
+		}
+		defer p.Close()
+		result, err := p.RenderScene(context.Background(), strings.TrimPrefix(args[1], project.ScenePrefix))
+		if err != nil {
+			return nil, scriptDiagnostic(err)
+		}
+		next := []string{"listen", result.Ref}
+		if root != "" {
+			next = append([]string{"--project", root}, next...)
+		}
+		return struct {
+			project.RenderedScene
+			NextArgs []string `json:"next_args"`
+		}{result, next}, nil
 	case "help":
 		switch len(args) {
 		case 1:
@@ -204,6 +225,9 @@ func checkRecordings(root, id string) (any, *diagnostic) {
 		if pause := job.FinalPause; pause != nil {
 			pause.ListenArgs = []string{"listen", job.Take, "--start", strconv.FormatInt(pause.ListenStartMS, 10), "--end", strconv.FormatInt(pause.ListenEndMS, 10)}
 		}
+	}
+	if report.Edit != nil && report.Edit.Overloads != 0 {
+		return report, problem("MIX_OVERLOAD", "The performance edit overloads.", "Reduce the edit's level and check it again.")
 	}
 	for _, job := range report.Jobs {
 		if job.Status != project.RecordingUsable {
