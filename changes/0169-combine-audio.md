@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: mix
-phase: evals
+phase: audit
 run: 20270101T010413-dd28c9ca0b2ff1808fab68fc
 ---
 
@@ -72,10 +72,13 @@ Memory use MUST depend on the sounds that are heard at the same time, not on the
 Copy from `mix.go`, `dialogue_mix.go` and `stems.go` in `packages/cue/internal/media`.
 
 The offline fail-first command `CGO_ENABLED=0 go test ./packages/mix/evals -run '^Test_MIX_02[0-7]_' -count=1 -v` compiled and ran 13 public evals with provider keys unset. Every added ID failed against the disposable stubs in `packages/mix/internal/playback/mix.go`. The implementation can replace those stubs and integrate sample reading and writing in the existing disposable playback package.
+
+The MIX-027 audit correction compares peak Go heap across three layouts with the same 200 sounds and one active placed sound at a time. One comparison adds trailing silence with the placements fixed. The other widens the gaps at the same one-hour duration. Each comparison allows 16 MiB of heap growth for garbage-collection variation, and both one-hour cases retain the 128 MiB limit. The focused offline fail-first run `CGO_ENABLED=0 go test ./packages/mix/evals -run '^Test_MIX_027_' -count=1 -v` reached the `Mix` stub and failed in all three layouts.
 ## Provenance
 
 - evals 2027-01-01T01:11:47.359123063Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=161 failing=16 passing=145
 - audit 2027-01-01T01:12:14.583721196Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- evals 2027-01-01T01:14:36.722001077Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=164 failing=19 passing=145
 
 ## Audit
 

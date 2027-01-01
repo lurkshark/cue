@@ -53,13 +53,44 @@ func Test_MIX_027_StreamsOneHourWithTwoHundredSparseSounds(t *testing.T) {
 		layerCount = 200
 		layerSize  = 196609 // The distinct sources total over 128 MiB of PCM.
 		memoryCap  = 128 << 20
-		dataBytes  = hourFrames * 4
+		// Allow for variation in when the collector reclaims per-block buffers.
+		growthAllowance = 16 << 20
+		compactFrames   = layerCount*layerSize + (layerCount-1)*mix.WorkingRate
 	)
-	base := mixSilence(t, hourFrames)
+	// All three layouts use the same sounds and have at most one placed sound
+	// playing at a time. First extend the mix clock with trailing silence, then
+	// move that silence between the sounds while keeping the clock fixed.
+	var compact, longer, wider uint64
+	compactOK := t.Run("compact", func(t *testing.T) {
+		compact = streamSparseMix(t, compactFrames, compactFrames, layerCount, layerSize)
+	})
+	longerOK := t.Run("longer with same gaps", func(t *testing.T) {
+		longer = streamSparseMix(t, hourFrames, compactFrames, layerCount, layerSize)
+	})
+	widerOK := t.Run("one hour with wider gaps", func(t *testing.T) {
+		wider = streamSparseMix(t, hourFrames, hourFrames, layerCount, layerSize)
+	})
+	if longerOK && longer > memoryCap {
+		t.Errorf("one-hour mix with trailing silence held %.2f MiB of Go heap above the sources, want at most 128 MiB", float64(longer)/(1<<20))
+	}
+	if widerOK && wider > memoryCap {
+		t.Errorf("one-hour mix with wider gaps held %.2f MiB of Go heap above the sources, want at most 128 MiB", float64(wider)/(1<<20))
+	}
+	if compactOK && longerOK && longer > compact+growthAllowance {
+		t.Errorf("extending the mix with the same gaps grew peak Go heap from %.2f to %.2f MiB, want at most 16 MiB growth", float64(compact)/(1<<20), float64(longer)/(1<<20))
+	}
+	if longerOK && widerOK && wider > longer+growthAllowance {
+		t.Errorf("widening the gaps at the same mix length grew peak Go heap from %.2f to %.2f MiB, want at most 16 MiB growth", float64(longer)/(1<<20), float64(wider)/(1<<20))
+	}
+}
+
+func streamSparseMix(t *testing.T, frames, placedEnd int64, layerCount int, layerSize int64) uint64 {
+	t.Helper()
+	dataBytes := frames * 4
 	sounds := make([]mix.PlacedSound, layerCount)
 	header := wave(mix.WorkingRate, 2, nil)
-	little.PutUint32(header[4:], dataBytes+36)
-	little.PutUint32(header[40:], dataBytes)
+	little.PutUint32(header[4:], uint32(dataBytes+36))
+	little.PutUint32(header[40:], uint32(dataBytes))
 	probes := []mixWAVProbe{{0, header}}
 	probeFrame := func(frame int64, sample mix.Frame) {
 		data := wave(mix.WorkingRate, 2, []mix.Frame{sample})[44:]
@@ -67,16 +98,16 @@ func Test_MIX_027_StreamsOneHourWithTwoHundredSparseSounds(t *testing.T) {
 	}
 	observeSource := func() {}
 	for i := range sounds {
-		start := int64(i) * (hourFrames - layerSize) / (layerCount - 1)
+		start := int64(i) * (placedEnd - layerSize) / int64(layerCount-1)
 		first, last := mix.Frame{int16(17 + i), -71}, mix.Frame{-129, int16(170 + i)}
 		front := wave(mix.WorkingRate, 2, []mix.Frame{first})
-		little.PutUint32(front[4:], 4*layerSize+36)
-		little.PutUint32(front[40:], 4*layerSize)
+		little.PutUint32(front[4:], uint32(4*layerSize+36))
+		little.PutUint32(front[40:], uint32(4*layerSize))
 		end := wave(mix.WorkingRate, 2, []mix.Frame{last})[44:]
 		source := mix.Source{
 			Name: fmt.Sprintf("sound-%d", i),
 			Open: func() (mix.SourceReader, int64, error) {
-				const size = 44 + 4*layerSize
+				size := 44 + 4*layerSize
 				return &virtualWAV{header: front, finalFrame: end, size: size, observe: observeSource}, size, nil
 			},
 		}
@@ -88,6 +119,10 @@ func Test_MIX_027_StreamsOneHourWithTwoHundredSparseSounds(t *testing.T) {
 		probeFrame(start, first)
 		probeFrame(start+1, mix.Frame{})
 		probeFrame(start+layerSize-1, last)
+	}
+	if placedEnd < frames {
+		probeFrame(placedEnd, mix.Frame{})
+		probeFrame(frames-1, mix.Frame{})
 	}
 
 	runtime.GC()
@@ -102,10 +137,12 @@ func Test_MIX_027_StreamsOneHourWithTwoHundredSparseSounds(t *testing.T) {
 		lock.Unlock()
 	}
 	observeSource = observe
+	base := mixSilence(t, frames)
+	observe()
 	value := combine(t, base, sounds...)
 	observe()
-	if value.Frames() != hourFrames {
-		t.Fatalf("mix has %d frames, want %d", value.Frames(), hourFrames)
+	if value.Frames() != frames {
+		t.Fatalf("mix has %d frames, want %d", value.Frames(), frames)
 	}
 	// A late audition needs only the last sound, independent of the other 199.
 	options := mix.ReadOptions{BeforeDecode: func(frames int64) error {
@@ -114,7 +151,8 @@ func Test_MIX_027_StreamsOneHourWithTwoHundredSparseSounds(t *testing.T) {
 		}
 		return nil
 	}}
-	assertFrames(t, read(t, value, hourFrames-1, hourFrames, options), []mix.Frame{{-129, 369}}, hourFrames-1)
+	wantLast := mix.Frame{-129, int16(169 + layerCount)}
+	assertFrames(t, read(t, value, placedEnd-1, placedEnd, options), []mix.Frame{wantLast}, placedEnd-1)
 	observe()
 	writer := &probedWAV{probes: probes, observe: observe}
 	if err := mix.WriteWAV(writer, value, mix.ReadOptions{}); err != nil {
@@ -124,7 +162,6 @@ func Test_MIX_027_StreamsOneHourWithTwoHundredSparseSounds(t *testing.T) {
 	if writer.bytesWritten != 44+dataBytes || len(writer.probes) != 0 {
 		t.Errorf("wrote %d bytes and missed %d probes, want %d bytes and all probes", writer.bytesWritten, len(writer.probes), 44+dataBytes)
 	}
-	if used := peak - baseline; used > memoryCap {
-		t.Errorf("mix held %.2f MiB of Go heap above the sources, want at most 128 MiB", float64(used)/(1<<20))
-	}
+	runtime.KeepAlive(value)
+	return peak - baseline
 }
