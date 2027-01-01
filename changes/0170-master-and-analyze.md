@@ -1,6 +1,6 @@
 ---
 module: mix
-phase: audit
+phase: impl
 run: 20270101T012144-1c5692b26c1c217aca37458e
 ---
 
@@ -78,4 +78,8 @@ Fail-first: With CGO disabled and provider keys unset, the focused public Go eva
 ## Provenance
 
 - evals 2027-01-01T01:30:56.278080098Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=200 failing=34 passing=166
+- audit 2027-01-01T01:31:19.132462979Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked MIX-028, MIX-029, MIX-030, MIX-031, MIX-032, MIX-033, MIX-034, MIX-035, MIX-036, MIX-037
