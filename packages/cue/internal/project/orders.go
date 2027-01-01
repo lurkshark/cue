@@ -159,6 +159,20 @@ func (r *ChangeRun) PrepareOrder(requests []OrderRequest, label string, replaceD
 			}
 			part.replaces = state.paid.Ref
 		}
+		matches, err := committed.matches(part)
+		if err != nil {
+			return Order{}, err
+		}
+		if matches {
+			matches, err = working.matches(part)
+			if err != nil {
+				return Order{}, err
+			}
+		}
+		if !matches {
+			order.State = "preview_only"
+			order.Guidance = "Apply the intended recording inputs before preparing an order."
+		}
 		if !part.needsGrant() {
 			part.permission = make([]string, len(part.References))
 			order.Parts = append(order.Parts, part)
@@ -187,20 +201,7 @@ func (r *ChangeRun) PrepareOrder(requests []OrderRequest, label string, replaceD
 				part.Guidance = strings.TrimSpace(part.Guidance + " No historical rate is available.")
 			}
 		}
-		matches, err := committed.matches(part)
-		if err != nil {
-			return Order{}, err
-		}
 		if matches {
-			matches, err = working.matches(part)
-			if err != nil {
-				return Order{}, err
-			}
-		}
-		if !matches {
-			order.State = "preview_only"
-			order.Guidance = "Apply the intended recording inputs before preparing an order."
-		} else {
 			if err := part.freezePermissions(r.base.tx); err != nil {
 				return Order{}, err
 			}

@@ -2,7 +2,7 @@
 fixes:
     - CUE-583
 module: cue
-phase: impl
+phase: applied
 run: 20270101T233342-c8e842860ab8b365a24d305a
 ---
 
@@ -40,10 +40,14 @@ Cover a previously pending request and a mixed order with one unaffected priced 
 The CUE-583 eval uses an offline recorded performance and an uncertain submission that still blocks a duplicate. It checks orders for the performance alone and with an unaffected priced bell, including the reuse or pending details, spending totals, and the order list in a new process. It also covers restoring the old inputs only in the working copy and preparing an order after an unrelated edit with zero budget and no provider credentials.
 
 With CGO disabled and provider keys unset, `go test ./packages/cue/evals -run '^Test_CUE_583_' -count=1` built and failed on all six regression cases. Each returned `prepared` with new order and part IDs and persisted an order. The controls for an unrelated edit succeeded. The implementation can change request validation in `packages/cue/internal/project/orders.go`.
+
+Order preparation now checks the committed and working requests before handling reused or pending parts. These parts retain their availability details and skip the pricing and permission checks. The focused CUE-583 tests and `fireweed verify --quick` passed with CGO disabled and provider keys unset.
+
 ## Provenance
 
 - evals 2027-01-01T23:39:37.077107343Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1196 failing=9 passing=1187
 - audit 2027-01-01T23:40:15.568766518Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T23:45:22.658754427Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1196 failing=0 passing=1196
 
 ## Audit
 
