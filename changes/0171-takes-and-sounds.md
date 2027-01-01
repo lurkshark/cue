@@ -1,5 +1,7 @@
 ---
 module: cue
+phase: audit
+run: 20270101T014003-ab1d6db9d62784122f7fd644
 set:
     depends_on:
         - audio
@@ -33,34 +35,34 @@ An `Audio` value has these operations. Times are milliseconds or `frames(n)`.
 
 ## Added
 
-### new:was-cue-028
+### CUE-444
 `scene.add_take` MUST keep the file's exact bytes and format, so the take plays after the original file is gone. An added take is marked as imported and never gets a request, a receipt or a cost.
 
-### new:was-cue-029
+### CUE-445
 The first take added for a job MUST become the selected one. A later take is kept next to it and changes nothing. A silent or damaged recording, a job the scene doesn't have, or an ID in use for other audio fails.
 
-### new:was-cue-030
+### CUE-446
 `cue check scene:ID` MUST report for each job whether its selected take is missing, damaged or usable. It exits nonzero if any is missing or damaged, and never uses another take in its place.
 
-### new:was-cue-066
+### CUE-447
 A take MUST keep the scene text it was recorded from in `take.script`. Passing that text to `set_script` and selecting the take brings back an earlier performance together with its words.
 
-### new:was-cue-068
+### CUE-448
 `scene.select_take` MUST accept any take of the same scene and job, and keep all others. The impact shows whether the take was recorded from the scene's current text.
 
-### new:was-cue-081
+### CUE-449
 Script times MUST be whole milliseconds, or exact frames through `frames(n)`, wherever a time is accepted. Clipping a clip gives the same frames as clipping the source once. An empty or invalid range fails and states the allowed range.
 
-### new:was-cue-107
+### CUE-450
 `project.add_sound` MUST store exactly the given audio as a stereo sound with its origin, whether it comes from a file, a take or an edit. Silence fails. A later change to where it came from doesn't affect the sound.
 
-### new:save-decodes-nothing
+### CUE-451
 Saving an edit and applying any change MUST NOT decode audio, however long the project is. Both check that the stored files they refer to are present with their digests, and fail with `STALE_AUDIO_SOURCE` if one isn't.
 
-### new:file-audio
+### CUE-452
 `files["NAME"].audio` MUST accept WAV and MP3, recognized by content. A damaged or unsupported file fails with its own code and names the file, before anything is staged.
 
-### new:checked-once
+### CUE-453
 Adding a take or a sound MUST read its audio once to check it, without counting that toward the script's audio or time limits. An hour-long file can be added. Audio made from operations is written to a file by `cue run`, so applying the change decodes nothing.
 
 ## Modified
@@ -85,6 +87,26 @@ Adding a take or a sound MUST read its audio once to check it, without counting 
 
 - Exporting a take copies its original bytes without conversion.
 
+- `cue check scene:ID` returns `scene` and `jobs`. Each job includes `job`, `status` (`missing`, `damaged`, or `usable`) and its selected `take` ref when one exists.
+
+- Selection impact lists affected selections in `take_selections`. Each entry has `scene`, `job`, `take` and the boolean `script_matches`.
+
+- A take summary shows `origin`, `format` and `source_path`, and scripts can explicitly read `take.source_path`. A sound summary reports structured `origin` with `kind` (`file`, `take`, or `edit`), the file `path` or originating `take` ref when applicable.
+
+- Named audio read failures use `DAMAGED_AUDIO` for malformed recordings and `UNSUPPORTED_AUDIO` for unrecognized formats. The script's native decoded-frame ceiling is `audio_frames` in `CUE_HOST_LIMITS` and `cue help limits`.
+
+- Setting `CUE_AUDIO_STATS=1` adds an `audio_work` object to successful `run` and `apply` results. `decoded_frames` counts actual native source frames, including budget-exempt checks, and `validation_passes` counts full asset validation reads, including validation performed while writing an edited sound or take.
+
 ## Notes
 
 Delete `packages/cue/internal/media` once nothing uses it. Its replacements are in `mix`. Audio that a script makes from operations is stored as its recipe. It becomes a file only when it is added as a take or a sound, and `cue run` writes that file before it saves the change, so `cue apply` has nothing left to compute.
+
+Targeted baseline evals compiled with `CGO_ENABLED=0` and provider keys unset. Each of CUE-444 through CUE-453 failed on its missing behavior. The existing CUE-018 and CUE-383 command-list evals passed. The baseline reported the expected skips for `Test_CUE_401_DefaultTakeResultsOmitDigestAndSamples`, `Test_CUE_424_InsertingSceneKeepsOtherSceneRecording`, `Test_CUE_427_RetiringSceneKeepsItsRecording`, and `Test_CUE_432_ReplacingOnlyWordsKeepsSelectedTake`. Their existing guards should stop skipping when the script help registers `scene.add_take`.
+
+The audio probes exercise the command boundary with a one-frame decode budget, a sparse hour-long WAV that first has activity in its final frame, and missing or altered copies of retained files. They check actual frame and validation-pass counts. Derived PCM is observed before apply and its stored digest is checked again at apply.
+
+The missing command, script methods, and persistence can be implemented in the writable `internal/command`, `internal/scripthost`, and `internal/project` zones. The existing public command facade is sufficient for the evals.
+## Provenance
+
+- evals 2027-01-01T01:51:12.010705596Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=359 failing=21 passing=325
+
