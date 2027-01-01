@@ -79,25 +79,36 @@ func (c *deliveryCache) load(ctx context.Context, key string, size int64, data a
 }
 
 func verifyDeliveryPart(ctx context.Context, file *os.File, key string, size int64, data any) bool {
-	info, err := file.Stat()
-	const trailerSize = 4 + sha256.Size
-	if err != nil || info.Size() <= size+trailerSize || info.Size() > size+trailerSize+maxDeliveryIndex {
-		return false
-	}
-	var trailer [trailerSize]byte
-	if _, err := file.ReadAt(trailer[:], info.Size()-trailerSize); err != nil || int64(binary.LittleEndian.Uint32(trailer[:])) != info.Size()-size-trailerSize {
-		return false
-	}
-	body := make([]byte, int(binary.LittleEndian.Uint32(trailer[:])))
-	if _, err := file.ReadAt(body, size); err != nil || sha256.Sum256(body) != [sha256.Size]byte(trailer[4:]) {
-		return false
-	}
-	var index deliveryCacheIndex
-	if json.Unmarshal(body, &index) != nil || index.Key != key || index.Bytes != size {
+	index, ok := readDeliveryIndex(file, key)
+	if !ok || index.Bytes != size {
 		return false
 	}
 	digest, err := media.DigestChecked(io.NewSectionReader(file, 0, size), ctx.Err)
 	return err == nil && digest == index.Digest && json.Unmarshal(index.Data, data) == nil
+}
+
+func readDeliveryIndex(file *os.File, key string) (deliveryCacheIndex, bool) {
+	var index deliveryCacheIndex
+	info, err := file.Stat()
+	const trailerSize = 4 + sha256.Size
+	if err != nil || info.Size() <= trailerSize {
+		return index, false
+	}
+	var trailer [trailerSize]byte
+	if _, err := file.ReadAt(trailer[:], info.Size()-trailerSize); err != nil {
+		return index, false
+	}
+	indexSize := int64(binary.LittleEndian.Uint32(trailer[:]))
+	start := info.Size() - trailerSize - indexSize
+	if indexSize <= 0 || indexSize > maxDeliveryIndex || start < 0 {
+		return index, false
+	}
+	body := make([]byte, indexSize)
+	if _, err := file.ReadAt(body, start); err != nil || sha256.Sum256(body) != [sha256.Size]byte(trailer[4:]) {
+		return index, false
+	}
+	ok := json.Unmarshal(body, &index) == nil && index.Key == key && index.Bytes == start && validMediaDigest(index.Digest)
+	return index, ok
 }
 
 func writeDeliveryIndex(w io.Writer, key, digest string, size int64, data any) error {

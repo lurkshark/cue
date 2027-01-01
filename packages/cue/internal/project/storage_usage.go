@@ -21,8 +21,8 @@ type countedStorageFile struct {
 
 func (p *Project) measureStorage(originals *StorageOriginals) (int64, map[string]int64, error) {
 	usage := map[string]int64{
-		"recordings": 0, "voice_samples": 0, "sounds": 0, "edits_and_renders": 0,
-		"playback": 0, "render_cache": 0, "catalog": 0, "other": 0,
+		"recordings": 0, "voice_samples": 0, "sounds": 0, "edits": 0, "renders": 0,
+		"evidence": 0, "playback": 0, "finished_parts": 0, "catalog": 0, "other": 0,
 	}
 	dir, err := p.metadata.Open(".")
 	if err != nil {
@@ -38,7 +38,7 @@ func (p *Project) measureStorage(originals *StorageOriginals) (int64, map[string
 			damaged[problem.Path] = true
 		}
 	}
-	err = walkStorageUsage(dir, "", damaged, func(parent string, info fs.FileInfo) {
+	err = walkStorageUsage(dir, "", damaged, func(parent string, info fs.FileInfo) error {
 		part := storageUsagePart(parent, info)
 		inode, indexed := storageFileInode(info)
 		previous := inodes[inode]
@@ -55,7 +55,7 @@ func (p *Project) measureStorage(originals *StorageOriginals) (int64, map[string
 				usage[part] += size
 				previous.part = part
 			}
-			return
+			return nil
 		}
 		file := &countedStorageFile{info: info, part: part}
 		if indexed {
@@ -65,6 +65,7 @@ func (p *Project) measureStorage(originals *StorageOriginals) (int64, map[string
 		}
 		usage[part] += info.Size()
 		total += info.Size()
+		return nil
 	})
 	if err != nil {
 		return 0, nil, fmt.Errorf("measure project storage: %w", err)
@@ -72,7 +73,7 @@ func (p *Project) measureStorage(originals *StorageOriginals) (int64, map[string
 	return total, usage, nil
 }
 
-func walkStorageUsage(dir *os.File, path string, damaged map[string]bool, visit func(string, fs.FileInfo)) error {
+func walkStorageUsage(dir *os.File, path string, damaged map[string]bool, visit func(string, fs.FileInfo) error) error {
 	files, err := dir.Readdir(-1)
 	// A render can remove its staging directory after we open it.
 	if path != "" && errors.Is(err, fs.ErrNotExist) {
@@ -85,7 +86,9 @@ func walkStorageUsage(dir *os.File, path string, damaged map[string]bool, visit 
 	for _, file := range files {
 		switch {
 		case file.Mode().IsRegular():
-			visit(path, file)
+			if err := visit(path, file); err != nil {
+				return err
+			}
 		case file.IsDir():
 			childPath := file.Name()
 			if path != "" {
@@ -112,18 +115,18 @@ var reviewStorageName = regexp.MustCompile(`^review-v2-[0-9a-f]{64}-[0-9]+-[0-9]
 
 func storageUsagePart(parent string, info fs.FileInfo) string {
 	name := info.Name()
-	if parent == programCacheDir && isCacheCleanupFile(name) && !storageFileHasAliases(info) {
-		return "render_cache"
+	if isFinishedPart(parent, name) {
+		return "finished_parts"
+	}
+	if parent == "listening" && validSnapshot(name) {
+		return "evidence"
 	}
 	if parent != "" {
-		if token, found := strings.CutPrefix(parent, "program-stage-"); found && isStorageToken(token) && isStorageToken(name) {
-			return "edits_and_renders"
-		}
-		if job, found := strings.CutPrefix(parent, "kept-delivery-"); found && catalogID.MatchString(job) {
+		if job, found := strings.CutPrefix(strings.TrimPrefix(parent, "fal-result-"), "kept-delivery-"); found && catalogID.MatchString(job) {
 			if name == keptDeliveryReceipt {
 				return "catalog"
 			}
-			if digest, ok := strings.CutSuffix(name, ".mp3"); ok && validMediaDigest(digest) {
+			if digest, ext, _ := strings.Cut(name, "."); (ext == "mp3" || ext == "wav") && validMediaDigest(digest) {
 				return "recordings"
 			}
 		}
@@ -146,9 +149,9 @@ func storageUsagePart(parent string, info fs.FileInfo) string {
 	}{
 		{"recording-", "recordings", true}, {"voice-listening-", "voice_samples", true},
 		{"voice-generation-", "voice_samples", false}, {"sound-", "sounds", false},
-		{"edit-", "edits_and_renders", false}, {"mix-", "edits_and_renders", false},
-		{"placement-mix-", "edits_and_renders", false}, {"proposal-", "edits_and_renders", false},
-		{"audition-", "playback", false},
+		{"edit-", "edits", false}, {"mix-", "renders", false}, {"render-", "renders", false},
+		{"placement-mix-", "renders", false}, {"proposal-", "evidence", false},
+		{"audition-", "evidence", false},
 	} {
 		id, found := strings.CutPrefix(stem, kind.prefix)
 		if found && (extension == "wav" || kind.mp3) && validStorageMediaID(kind.prefix, id) {

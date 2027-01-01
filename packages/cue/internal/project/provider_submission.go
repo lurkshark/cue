@@ -77,6 +77,11 @@ func (p *Project) PrepareSubmission(quoteID, grantID string, now func() time.Tim
 	if err != nil {
 		return ProviderSubmission{}, err
 	}
+	if inherited, err := tx.inheritedSpendingRef("inherited_spend_grants", grantID); err != nil {
+		return ProviderSubmission{}, err
+	} else if inherited {
+		return ProviderSubmission{}, sceneProblem(ErrInheritedOrder, grantID, "prepare a new order in this project and obtain a new grant")
+	}
 	terms, err := tx.submissionGrant(grantID, quote)
 	if err != nil {
 		return ProviderSubmission{}, err

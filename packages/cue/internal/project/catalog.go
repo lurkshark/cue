@@ -33,7 +33,7 @@ const (
 )
 
 func IsCatalogBusy(err error) bool {
-	if errors.Is(err, errCatalogChanged) {
+	if errors.Is(err, errCatalogChanged) || errors.Is(err, errCatalogProbeWAL) {
 		return true
 	}
 	var sqliteErr *sqlite.Error
@@ -340,7 +340,7 @@ func (p *Project) openCatalog(ctx context.Context, access catalogMode) (*sql.DB,
 	case catalogWrite, catalogCreate:
 		query += "&_txlock=immediate"
 	case catalogProbe:
-		query += "&readonly_shm=1"
+		query += "&readonly_shm=1&_pragma=temp_store(MEMORY)"
 		file, err := store.OpenFile(p.metadata, catalogName)
 		if err != nil {
 			return nil, err

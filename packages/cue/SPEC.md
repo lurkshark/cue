@@ -845,6 +845,36 @@ Every example in help MUST run as printed on the synthetic project that the page
 ### CUE-650
 `cue help policy` MUST explain the four separate questions: who chooses a remedy, whether an edit can be applied, what may be spent and who accepted the result. It says what a script can never do.
 
+### CUE-651
+A copy MUST be a project of its own, with its own identity and every file it needs, that keeps working after the original is moved or deleted. Nothing done in one affects the other.
+
+### CUE-652
+A copy MUST keep the script, recordings with their receipts, edits, decisions, heard reports, issues with their audio, recipes and renders. If a file that these need is missing or damaged, the copy fails and names what uses it.
+
+### CUE-653
+A copy MUST NOT carry over the budget, grants, open orders, holds, charges or unapplied changes. If the original has unsettled parts, the result lists them as staying there. An existing path fails, and no partial copy is left.
+
+### CUE-654
+`cue storage` MUST report the project's total size and its parts, which add up to it, and the size of Cue's playback files next to it. A file with two names counts once, and one that disappears while it is measured doesn't make the command fail.
+
+### CUE-655
+Recordings, sounds, edits, renders, finished parts and the catalog MUST be separate parts. An unknown file counts as `other` and is never described as safe to delete.
+
+### CUE-656
+Without `--clear` or `--backup`, `cue storage` MUST NOT create, change or remove anything, follow a link, or read outside the project's data and Cue's own playback directory.
+
+### CUE-657
+`--verify` MUST check every stored recording, sound, reference, render and piece of evidence against its digest, including unselected takes and retired scenes. It works offline and in a moved project.
+
+### CUE-658
+Each problem MUST give the file's path, whether it is missing or damaged, and everything that uses it. One problem never hides another. The guidance says to put the original bytes back at that path.
+
+### CUE-659
+`--clear` MUST delete only finished parts that can be computed again and playback files that weren't returned in the last hour, and report how much it freed. A recording, a render, evidence or an open change is never deleted.
+
+### CUE-660
+A backup MUST be a complete project that opens with `--project` where it is, with its identity, budget, holds, charges, orders and recordings, checked against the digests while it is written. Its orders and grants can't send anything. Buying from a backup MUST need a new order and a new grant made there. An existing path fails. An interrupted backup leaves nothing that looks complete.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -1244,3 +1274,7 @@ Every example in help MUST run as printed on the synthetic project that the page
 - workflow-help: The corrected recording example demonstrates the integrated strategy's rule that foreground cue start times follow script order. Its `correction.before` and `correction.after` show the violating and corrected source excerpts next to the runnable corrected command.
 
 - workflow-help: Paid examples use the separate synthetic project `paid`. Its optional OpenRouter submission lists the key, an order-specific spending grant and provider network access next to the command in `requires`, an array of prerequisite descriptions.
+
+- copies-and-storage: Storage verification covers the full expected inventory even after it finds damage. It distinguishes missing files from files whose bytes don't match their recorded digest.
+
+- copies-and-storage: Copy results list orders, unsettled provider parts, and unapplied changes under `left_with_original`, in `orders`, `parts`, and `changes` arrays of references.

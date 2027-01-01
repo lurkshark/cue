@@ -41,6 +41,9 @@ func (p *Project) SubmissionOrder(id string) (Identity, Order, error) {
 	if err != nil {
 		return Identity{}, Order{}, err
 	}
+	if err := tx.requireLocalOrder(order.ID); err != nil {
+		return Identity{}, Order{}, err
+	}
 	identity, err := tx.identity(p.initial)
 	return identity, order, err
 }
@@ -55,6 +58,9 @@ func (p *Project) PrepareOrderPart(order Order, part OrderPart, now func() time.
 		return result, orderNotFound(order.ID)
 	}
 	defer tx.close()
+	if err := tx.requireLocalOrder(order.ID); err != nil {
+		return result, err
+	}
 	var ref string
 	if err := tx.QueryRow(`SELECT COALESCE(attempt_ref, '') FROM recording_order_parts WHERE order_id = ? AND id = ?`,
 		order.ID, part.ID).Scan(&ref); err != nil {

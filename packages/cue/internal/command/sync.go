@@ -86,7 +86,7 @@ func syncCommand(root string, args []string, getenv func(string) string, now fun
 	}
 	var polls []falPoll
 	for _, part := range submitted {
-		if part.Provider == "fal" && part.State == "pending" && part.RequestID != "" && !failedRecovery[part.ID] {
+		if !part.Historical && part.Provider == "fal" && part.State == "pending" && part.RequestID != "" && !failedRecovery[part.ID] {
 			polls = append(polls, falPoll{id: part.ID, ref: part.Attempt, requestID: part.RequestID})
 		}
 	}
@@ -165,7 +165,7 @@ func syncCharges(p *project.Project, client *providers.Client, now func() time.T
 				return settled, issues, nil
 			}
 			generationID := part.BillingGenerationID()
-			if part.ChargeMicros != nil || generationID == "" || failedRecovery[part.ID] || eligible != nil && !eligible[part.ID] {
+			if part.Historical || part.ChargeMicros != nil || generationID == "" || failedRecovery[part.ID] || eligible != nil && !eligible[part.ID] {
 				continue
 			}
 			micros, failure := client.LookupCharge(ctx, generationID)

@@ -129,6 +129,8 @@ func orderDiagnostic(err error) *diagnostic {
 		return problem("ORDER_AMOUNT_RANGE", err.Error(), "Shorten the relevant requests or prepare orders with smaller totals.")
 	case errors.Is(err, project.ErrOrderMissing):
 		return problem("ORDER_NOT_FOUND", err.Error(), "Find orders in project.orders.")
+	case errors.Is(err, project.ErrInheritedOrder):
+		return problem("HISTORICAL_ORDER", err.Error(), "Prepare a new order here and obtain a new grant for it.")
 	case errors.Is(err, project.ErrOrderExpired):
 		return problem("ORDER_EXPIRED", err.Error(), "Prepare a new order with production.order in cue run.")
 	case errors.Is(err, project.ErrOrderStale):

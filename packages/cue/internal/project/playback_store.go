@@ -59,7 +59,7 @@ func NewPlaybackStore(getenv func(string) string, now time.Time) PlaybackStore {
 		paths = append(paths, filepath.Join(cache, "cue-playback-v1"))
 	}
 	if owner != nil && filepath.IsAbs(temp) {
-		key := sha256.Sum256([]byte(owner.Uid))
+		key := sha256.Sum256([]byte(owner.Uid + "\x00" + cache))
 		paths = append(paths, filepath.Join(temp, fmt.Sprintf("cue-playback-v1-%x", key[:12])))
 	}
 	return PlaybackStore{paths, now}
@@ -148,7 +148,7 @@ func (s PlaybackStore) publish(wav []byte) (string, error) {
 			DO UPDATE SET returned_at = max(pages.returned_at, excluded.returned_at)`, digest, s.now.UnixMilli()); err != nil {
 			return err
 		}
-		if err := s.cleanPages(dir, tx, digest); err != nil {
+		if _, err := s.cleanPages(dir, tx, digest, true); err != nil {
 			return err
 		}
 		if err := tx.Commit(); err != nil {
@@ -188,35 +188,40 @@ func openPlaybackLeases(dir *os.Root) (*sql.DB, error) {
 	return sql.Open("sqlite", playbackFileURL(filepath.Join(dir.Name(), name))+"?mode=rw&_txlock=immediate&_pragma=busy_timeout(3000)")
 }
 
-func (s PlaybackStore) cleanPages(dir *os.Root, tx *sql.Tx, current string) error {
+func (s PlaybackStore) cleanPages(dir *os.Root, tx *sql.Tx, current string, removeLeases bool) (int64, error) {
 	cutoff := s.now.Add(-playbackRetention).UnixMilli()
 	rows, err := tx.Query("SELECT digest FROM pages WHERE returned_at < ? AND digest != ?", cutoff, current)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer rows.Close()
 	var expired []string
 	for rows.Next() {
 		var digest string
 		if err := rows.Scan(&digest); err != nil {
-			return err
+			return 0, err
 		}
 		if validMediaDigest(digest) {
 			expired = append(expired, digest)
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return err
+		return 0, err
 	}
+	var freed int64
 	for _, digest := range expired {
-		name := "page-" + digest + ".wav"
-		if err := dir.Remove(name); err == nil || errors.Is(err, os.ErrNotExist) {
+		bytes, err := removeStorageFile(dir, "page-"+digest+".wav")
+		if err != nil {
+			return freed, err
+		}
+		freed += bytes
+		if removeLeases {
 			if _, err := tx.Exec("DELETE FROM pages WHERE digest = ?", digest); err != nil {
-				return err
+				return freed, err
 			}
 		}
 	}
-	return nil
+	return freed, nil
 }
 
 func writePrivate(root *os.Root, name string, body []byte) error {
