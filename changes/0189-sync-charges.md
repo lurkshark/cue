@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20270101T120920-615b5903e025f47b1b916541
 ---
 
@@ -84,4 +84,8 @@ If a part later turns out to have an ID that was reported as an outside charge, 
 ## Provenance
 
 - evals 2027-01-01T12:24:11.212818757Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=990 failing=26 passing=957
+- audit 2027-01-01T12:24:43.268556619Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-615, CUE-616, CUE-617, CUE-618, CUE-619, CUE-620, CUE-621, CUE-622, CUE-623, CUE-624, CUE-625, CUE-626, CUE-627
