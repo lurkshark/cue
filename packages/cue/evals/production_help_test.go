@@ -158,10 +158,11 @@ func Test_CUE_645_RecordUsesStrategyAndKeepsHelpOutOfRequests(t *testing.T) {
 	for _, topic := range []string{"adapt", "cast", "pronounce"} {
 		walk.run(t, productionHelp(t, topic))
 	}
-	checkRecordCorrection(t, page, walk)
+	corrected := checkRecordCorrection(t, page, walk)
+	checkStandaloneRecordExample(t, page, walk, corrected)
 }
 
-func checkRecordCorrection(t *testing.T, page productionHelpPage, walk productionHelpWalk) {
+func checkRecordCorrection(t *testing.T, page productionHelpPage, walk productionHelpWalk) string {
 	t.Helper()
 	timingProblem := regexp.MustCompile(`(?i)foreground.*(?:order|backward)|(?:cue|timing).*(?:revers|backward)`)
 	for _, example := range page.Examples {
@@ -203,9 +204,65 @@ func checkRecordCorrection(t *testing.T, page productionHelpPage, walk productio
 		if !blocked(original) || blocked(corrected) {
 			t.Errorf("the before/after excerpts must introduce and then fix the stated timing violation, before %+v, after %+v", original.Blockers, corrected.Blockers)
 		}
-		return
+		return example.Args[code+1]
 	}
 	t.Error("record help must pair a corrected runnable script with the example of the strategy violation it fixes")
+	return ""
+}
+
+func checkStandaloneRecordExample(t *testing.T, page productionHelpPage, walk productionHelpWalk, corrected string) {
+	t.Helper()
+	type request struct {
+		Action, Digest, Prompt string
+		Summary                struct{ Ref, Model string }
+	}
+	const compiled = `{scene.id: [{"action": r.action, "digest": r.digest, "prompt": r.prompt, "summary": r.summary()}
+		for r in production.compile(scene)] for scene in project.scenes}`
+	for _, example := range page.Examples {
+		code := slices.Index(example.Args, "-e")
+		if example.Correction != nil || code < 0 || code+1 == len(example.Args) ||
+			example.Args[0] != "run" || example.Args[code+1] == corrected {
+			continue
+		}
+		root := walk.root
+		if example.Project == "layered" || example.Project == "paid" {
+			root = filepath.Join(root, example.Project)
+		}
+		before := evalValue[map[string][]request](t,
+			callScriptWithEnvironment(t, root, "", previewTime, productionHelpEnvironment, "eval", compiled))
+		example.Args = slices.Clone(example.Args)
+		example.Args[code+1] += "\nreport(" + compiled + ")"
+		example.Bind = nil
+		probe := productionHelpPage{Topic: page.Topic, Examples: []productionHelpExample{example}}
+		output := decodePreview(t, walk.run(t, probe)[0].commandResult)
+		if len(output.Reports) == 0 {
+			t.Fatal("the recording preview did not report the compiled requests")
+		}
+		var after map[string][]request
+		reports := output.Reports[:len(output.Reports)-1]
+		requireOK(t, json.Unmarshal(output.Reports[len(reports)], &after))
+		for scene, requests := range after {
+			if slices.ContainsFunc(requests, func(job request) bool { return job.Action == "blocked" }) {
+				continue
+			}
+			for _, job := range requests {
+				if job.Action != "record" || job.Digest == "" || strings.TrimSpace(job.Prompt) == "" {
+					continue
+				}
+				alreadyReady := slices.ContainsFunc(before[scene], func(old request) bool {
+					return old.Digest == job.Digest && old.Action == "record"
+				})
+				if !alreadyReady || slices.ContainsFunc(reports, func(report json.RawMessage) bool {
+					return containsExactValue(report, job.Digest) || containsDeliveryRecord(report, func(fields map[string]any) bool {
+						return fields["ref"] == job.Summary.Ref && fields["model"] == job.Summary.Model && fields["action"] == "record"
+					})
+				}) {
+					return
+				}
+			}
+		}
+	}
+	t.Error("record help must show a standalone script that compiles a strategy-valid recording request on its synthetic project")
 }
 
 func Test_CUE_646_HelpTopicsLinkStoryToDelivery(t *testing.T) {
