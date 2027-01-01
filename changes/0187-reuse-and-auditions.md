@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20270101T112506-b54aff1d7aaa72f11eb0d900
 ---
 
@@ -79,4 +79,8 @@ While an issue's `regenerate` choice is open, a part that records that performan
 ## Provenance
 
 - evals 2027-01-01T11:31:42.936818083Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=950 failing=27 passing=915
+- audit 2027-01-01T11:32:11.783779739Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-600, CUE-601, CUE-602, CUE-603, CUE-604, CUE-605, CUE-606, CUE-607, CUE-608, CUE-609, CUE-610
