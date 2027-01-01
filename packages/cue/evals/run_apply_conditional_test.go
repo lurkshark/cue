@@ -217,7 +217,7 @@ project.scene("01").set_title("Chosen before the note")`
 func Test_CUE_393_SpendingReadDoesNotBlockApply(t *testing.T) {
 	root := t.TempDir()
 	initProject(t, root)
-	requireScriptHelp(t, root, "sync", "sync-charges")
+	requireSubmitSettlement(t)
 	_, saved := preview(t, root, previewTime, "report(project.budget())\n"+titleEdit("Chosen before the expense"))
 	dependent := onlyChange(t, saved)
 	const tag = "openrouter:cue-eval-external-charge"

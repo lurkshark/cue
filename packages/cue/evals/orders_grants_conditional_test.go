@@ -101,7 +101,7 @@ func Test_CUE_583_SubmitSendsOnlyCurrentPartsAndRefusesAtOrderExpiry(t *testing.
 }
 
 func Test_CUE_584_ZeroBudgetKeepsAnOpenHoldAChargeAndItsOverrun(t *testing.T) {
-	requireScriptHelp(t, "", "sync", "sync-charges")
+	requireSubmitSettlement(t)
 	root := pricedOrderProject(t)
 	order := createOrder(t, root, previewTime, orderPartRequests, "Effects with recorded costs")
 	setOrderBudget(t, root, previewTime, 10000)
@@ -238,7 +238,7 @@ func Test_CUE_582_VerifiedRecordingIsReusedWithoutNewEstimateOrReserve(t *testin
 }
 
 func Test_CUE_589_ConfirmedChargeReducesRoomForUnsentHoldsUnderTheGrant(t *testing.T) {
-	requireScriptHelp(t, "", "sync", "sync-charges")
+	requireSubmitSettlement(t)
 	root := pricedOrderProject(t)
 	order := createOrder(t, root, previewTime, orderPartRequests, "Keep spending within the original grant")
 	setOrderBudget(t, root, previewTime, 10000)
