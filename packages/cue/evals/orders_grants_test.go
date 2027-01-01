@@ -1,7 +1,9 @@
 package evals_test
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
@@ -14,20 +16,21 @@ const orderPartRequests = `[r for r in ` + keeperRequests + ` if r.job in ["bell
 const orderExpiry = 7 * 24 * time.Hour
 
 type orderEstimate struct {
-	ID, Label string
-	ExpiresAt int64  `json:"expires_at"`
-	Estimate  *int64 `json:"estimate_micros"`
-	Reserve   *int64 `json:"reserve_micros"`
-	Parts     []partEstimate
-	Grant     *orderGrant
+	ID, Ref, Label, State, Guidance string
+	ExpiresAt                       int64  `json:"expires_at"`
+	Estimate                        *int64 `json:"estimate_micros"`
+	Reserve                         *int64 `json:"reserve_micros"`
+	UnpricedParts                   *int   `json:"unpriced_parts"`
+	Parts                           []partEstimate
+	Grant                           *orderGrant
 }
 
 type partEstimate struct {
-	ID, Ref, Job, State string
-	Estimate            *int64 `json:"estimate_micros"`
-	Reserve             *int64 `json:"reserve_micros"`
-	Hold                *int64 `json:"hold_micros"`
-	Charge              *int64 `json:"charge_micros"`
+	ID, Ref, Job, State, Guidance, Attempt string
+	Estimate                               *int64 `json:"estimate_micros"`
+	Reserve                                *int64 `json:"reserve_micros"`
+	Hold                                   *int64 `json:"hold_micros"`
+	Charge                                 *int64 `json:"charge_micros"`
 }
 
 func (p partEstimate) reference() string {
@@ -230,6 +233,119 @@ func Test_CUE_583_ChangedWorkingRequestIsAnEstimateAndOrderExpiresAfterSevenDays
 	requireOrderRefusal(t, authorOrderGrant(t, root, deadline, order.ID, 3000, "Try to grant at expiry"), `expir|deadline`)
 	if stored := viewOrder(t, root, deadline, order.ID); stored.ID != order.ID || len(stored.Parts) != 2 {
 		t.Errorf("the expired order should still be inspectable, got %+v", stored)
+	}
+}
+
+func Test_CUE_583_ChangedCachedRequestDoesNotPrepareReusedOrPendingParts(t *testing.T) {
+	for _, state := range []string{"reused", "pending"} {
+		t.Run(state, func(t *testing.T) {
+			root := pricedOrderProject(t)
+			original := createOrder(t, root, previewTime, performanceRequests, "Record the original dialogue")
+			setOrderBudget(t, root, previewTime, 10000)
+			authorizeSubmit(t, root, original, 2000)
+			originalPart := orderPartForJob(t, original, "performance")
+			var take, attempt string
+			if state == "reused" {
+				recorded := submitAt(t, root, original, previewTime, checkedSpeech(t, http.StatusOK, "audio/mpeg", fixtureSpeech(t)))
+				orderSubmittedParts(t, recorded, true)
+				take = assertSubmitState(t, recorded, originalPart, "recorded").Take
+				if take == "" {
+					t.Fatal("fixture must produce an identifiable recording")
+				}
+			} else {
+				uncertain := submitAt(t, root, original, previewTime, func(req *http.Request) (*http.Response, error) {
+					_, err := speechRequest(req)
+					requireOK(t, err)
+					return nil, context.DeadlineExceeded
+				})
+				orderSubmittedParts(t, uncertain, false)
+				attempt = assertSubmitState(t, uncertain, originalPart, "uncertain").Attempt
+				if attempt == "" {
+					t.Fatal("fixture must produce an identifiable outstanding request")
+				}
+			}
+			setOrderBudget(t, root, previewTime, 0)
+
+			run := func(t *testing.T, code string) runPreview {
+				t.Helper()
+				return decodePreview(t, callScriptWithEnvironment(t, root, "", previewTime, func(string) string { return "" }, "run", "-e", code))
+			}
+			checkAvailability := func(t *testing.T, result runPreview, order orderEstimate) {
+				t.Helper()
+				part := orderPartForJob(t, order, "performance")
+				if part.State != state || part.Estimate != nil || part.Reserve != nil {
+					t.Errorf("performance must retain its %s status without a new cost, got %+v", state, part)
+				}
+				if state == "reused" && !containsExactValue(result.Reports[0], take) {
+					t.Errorf("reuse must identify the verified take %q, got %s", take, result.Reports[0])
+				}
+				if state == "pending" && !strings.Contains(part.Guidance, attempt) {
+					t.Errorf("pending part must identify the outstanding request %q, got %+v", attempt, part)
+				}
+			}
+			const cached = "cached = " + performanceRequests + "\n"
+			stable := run(t, cached+titleEdit("The pier at dusk")+"\nreport(production.order(cached))")
+			onlyChange(t, stable)
+			prepared := reportOrder(t, stable)
+			checkAvailability(t, stable, prepared)
+			if prepared.State != "prepared" || prepared.ID == "" || orderPartForJob(t, prepared, "performance").reference() == "" {
+				t.Errorf("an unrelated edit must still allow an addressable order with no budget or credentials, got %s", stable.Reports[0])
+			}
+
+			listOrders := func(t *testing.T) []string {
+				t.Helper()
+				return evalValue[[]string](t, callInNewProcess(t, root, previewTime, "eval", "[order.id for order in project.orders]"))
+			}
+			before := listOrders(t)
+			if !slices.Equal(before, []string{original.ID, prepared.ID}) {
+				t.Errorf("the prepared orders must persist, got %v", before)
+			}
+			const opening = authoringScene + `.line("opening")`
+			originalText := evalAt[string](t, root, previewTime, opening+".text")
+			restore := opening + ".set_text(" + strconv.Quote(originalText) + ")\n"
+			for _, scenario := range []struct {
+				name, edit, requests string
+				restoreCommitted     bool
+				parts                int
+				estimate, reserve    int64
+			}{
+				{"performance only", cached + decisionLineEdit, "cached", false, 1, 0, 0},
+				{"with unaffected bell", cached + decisionLineEdit, "cached + " + bellRequests, false, 2, 1000, 1500},
+				{"restored inputs only match working copy", restore + cached, "cached", true, 1, 0, 0},
+			} {
+				t.Run(scenario.name, func(t *testing.T) {
+					if scenario.restoreCommitted {
+						commitIntake(t, root, decisionLineEdit, "Publish different dialogue before staging a restoration")
+					}
+					result := run(t, scenario.edit+"\nreport(production.order("+scenario.requests+"))")
+					onlyChange(t, result)
+					proposal := reportOrder(t, result)
+					checkAvailability(t, result, proposal)
+					if proposal.State != "preview_only" || proposal.ID != "" || proposal.Ref != "" ||
+						!strings.Contains(strings.ToLower(proposal.Guidance), "apply") || len(proposal.Parts) != scenario.parts {
+						t.Errorf("changed performance must yield an estimate with guidance to apply and no order ID, got %s", result.Reports[0])
+					}
+					for _, part := range proposal.Parts {
+						if part.ID != "" || part.Ref != "" {
+							t.Errorf("preview part %q must have no ID or ref, got %+v", part.Job, part)
+						}
+					}
+					requirePlanAmount(t, "order estimate", proposal.Estimate, scenario.estimate)
+					requirePlanAmount(t, "order reserve", proposal.Reserve, scenario.reserve)
+					if proposal.UnpricedParts == nil || *proposal.UnpricedParts != 0 {
+						t.Errorf("the preview must have no unpriced parts, got %s", result.Reports[0])
+					}
+					if scenario.parts == 2 {
+						bell := orderPartForJob(t, proposal, "bell")
+						requirePlanAmount(t, "bell estimate", bell.Estimate, scenario.estimate)
+						requirePlanAmount(t, "bell reserve", bell.Reserve, scenario.reserve)
+					}
+					if after := listOrders(t); !slices.Equal(after, before) {
+						t.Errorf("preview changed the saved order IDs from %v to %v", before, after)
+					}
+				})
+			}
+		})
 	}
 }
 

@@ -1,7 +1,9 @@
 ---
-module: cue
 fixes:
-  - CUE-583
+    - CUE-583
+module: cue
+phase: audit
+run: 20270101T233342-c8e842860ab8b365a24d305a
 ---
 
 ## Motivation
@@ -34,3 +36,11 @@ report(production.order(old))
 The impact identifies a changed request. The report gives `prepared`, a new order ID and a `reused` part ID. A new process lists the extra order. Compiling after the edit correctly gives `preview_only` with no IDs. No real provider was contacted.
 
 Cover a previously pending request and a mixed order with one unaffected priced part. A stable match or an unrelated edit must still allow a prepared order. Do not require permission to buy merely to inspect an existing recording.
+
+The CUE-583 eval uses an offline recorded performance and an uncertain submission that still blocks a duplicate. It checks orders for the performance alone and with an unaffected priced bell, including the reuse or pending details, spending totals, and the order list in a new process. It also covers restoring the old inputs only in the working copy and preparing an order after an unrelated edit with zero budget and no provider credentials.
+
+With CGO disabled and provider keys unset, `go test ./packages/cue/evals -run '^Test_CUE_583_' -count=1` built and failed on all six regression cases. Each returned `prepared` with new order and part IDs and persisted an order. The controls for an unrelated edit succeeded. The implementation can change request validation in `packages/cue/internal/project/orders.go`.
+## Provenance
+
+- evals 2027-01-01T23:39:37.077107343Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1196 failing=9 passing=1187
+
