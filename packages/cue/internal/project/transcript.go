@@ -46,6 +46,7 @@ type TranscriptSegment struct {
 type transcriptInput struct {
 	AudioSHA256 string              `json:"audio_sha256"`
 	Segments    []TranscriptSegment `json:"segments"`
+	Cues        *[]Cue              `json:"script_cues,omitempty"`
 }
 
 type Alignment struct {
@@ -80,6 +81,7 @@ type TranscriptDifference struct {
 	ScriptText     string          `json:"script_text"`
 	TranscriptText string          `json:"transcript_text"`
 	Window         TranscriptRange `json:"-"`
+	Evidence       TranscriptRange `json:"-"`
 }
 
 func readTranscript(path string) (transcriptInput, error) {
@@ -158,6 +160,18 @@ func decodeJSONFields(body []byte, fields, optional map[string]any) error {
 	return nil
 }
 
+func validateTranscriptSegments(take Take, segments []TranscriptSegment) error {
+	var previousEnd int64
+	for i, segment := range segments {
+		if segment.StartMS < previousEnd || segment.EndMS <= segment.StartMS || segment.EndMS > take.DurationMS ||
+			!playableTranscriptRange(take, TranscriptRange{segment.StartMS, segment.EndMS}) {
+			return sceneProblem(ErrTranscriptRange, take.Ref, fmt.Sprintf("check segment %d", i+1))
+		}
+		previousEnd = segment.EndMS
+	}
+	return nil
+}
+
 func (p *Project) ImportTranscript(path, takeID string) (Identity, string, error) {
 	input, err := readTranscript(path)
 	if err != nil {
@@ -173,13 +187,8 @@ func (p *Project) ImportTranscript(path, takeID string) (Identity, string, error
 	if input.AudioSHA256 != take.Digest {
 		return Identity{}, "", sceneProblem(ErrTranscriptDigest, take.Ref, "use the original audio_sha256")
 	}
-	var previousEnd int64
-	for i, segment := range input.Segments {
-		if segment.StartMS < previousEnd || segment.EndMS <= segment.StartMS || segment.EndMS > take.DurationMS ||
-			!playableTranscriptRange(take, TranscriptRange{segment.StartMS, segment.EndMS}) {
-			return Identity{}, "", sceneProblem(ErrTranscriptRange, take.Ref, fmt.Sprintf("check segment %d", i+1))
-		}
-		previousEnd = segment.EndMS
+	if err := validateTranscriptSegments(take, input.Segments); err != nil {
+		return Identity{}, "", err
 	}
 	if err := p.verifyOriginal(take); err != nil {
 		return Identity{}, "", sceneProblem(ErrReviewSource, take.Ref, err.Error())
@@ -357,6 +366,16 @@ func buildAlignment(take Take, scene Scene, id, body string) (Alignment, error) 
 func loadAlignment(take Take, scene Scene, id, body string) (Alignment, error) {
 	alignment := Alignment{Take: take.Ref, Scene: take.Scene, AudioSHA256: take.Digest, Matches: []TranscriptMatch{},
 		UnmatchedText: []string{}, Differences: []TranscriptDifference{}}
+	var input transcriptInput
+	if id != "" {
+		if err := json.Unmarshal([]byte(body), &input); err != nil {
+			return Alignment{}, err
+		}
+		if input.AudioSHA256 != take.Digest {
+			return Alignment{}, sceneProblem(ErrTranscriptDigest, take.Ref, "the stored transcript has a different audio identity")
+		}
+		alignment.Ref, alignment.Segments = AlignmentPrefix+id, input.Segments
+	}
 	for _, cue := range scene.Cues {
 		if cue.Kind == "dialogue" {
 			alignment.Matches = append(alignment.Matches, TranscriptMatch{
@@ -364,16 +383,5 @@ func loadAlignment(take Take, scene Scene, id, body string) (Alignment, error) {
 			})
 		}
 	}
-	if id == "" {
-		return alignment, nil
-	}
-	var input transcriptInput
-	if err := json.Unmarshal([]byte(body), &input); err != nil {
-		return Alignment{}, err
-	}
-	if input.AudioSHA256 != take.Digest {
-		return Alignment{}, sceneProblem(ErrTranscriptDigest, take.Ref, "the stored transcript has a different audio identity")
-	}
-	alignment.Ref, alignment.Segments = AlignmentPrefix+id, input.Segments
 	return alignment, nil
 }

@@ -19,8 +19,8 @@ func (h *host) listen(call *script.Call) (any, error) {
 	audio := call.Arguments["audio"].(*script.Object).Data.(audioValue).ScriptAudio
 	label, _ := call.Arguments["label"].(string)
 	frames := audio.Value.Frames()
-	if frames > h.limits.AudioFrames {
-		return nil, Limit("audio_frames")
+	if frames > h.limits.AudioFrames-h.returnedAudio {
+		return nil, audioFrameLimit(audio)
 	}
 	bytes := 4*frames + int64(len(label)) + 256
 	if _, err := call.ReserveMemory(bytes); err != nil {
@@ -30,22 +30,18 @@ func (h *host) listen(call *script.Call) (any, error) {
 		return nil, err
 	}
 	defer h.pauseAudioClock(call)()
-	entry, prepared, err := project.PrepareScriptPlayback(h.playbackStore, audio, label, mix.ReadOptions{
-		BeforeDecode: func(frames int64) error {
-			h.audioWork.DecodedFrames += frames
-			return call.Check()
-		},
-	})
+	entry, prepared, err := project.PrepareScriptPlayback(h.playbackStore, audio, label, h.audioReadOptions(call, audio))
 	if err != nil {
 		return nil, err
 	}
+	h.returnedAudio += frames
 	h.audioEntries = append(h.audioEntries, entry)
 	h.preparedAudio = append(h.preparedAudio, prepared)
 	return nil, nil
 }
 
 func (h *host) reviewType() script.ObjectType {
-	return script.ObjectType{Members: map[string]script.Operation{
+	members := map[string]script.Operation{
 		"reel": document(authoringMethod([]script.Parameter{
 			{Name: "clips", Types: []string{"list", "tuple"}}, {Name: "labels", Types: []string{"list", "tuple"}},
 		}, false, h.reviewReel), "review.reel(clips, labels)", "Place labeled clips in order with 180 milliseconds of silence between them.",
@@ -57,7 +53,23 @@ func (h *host) reviewType() script.ObjectType {
 			"Compare the same passage in two audio values with optional peak matching.", "Audio", audioUnits,
 			`a = audio.silence(100)
 listen(review.compare(a, a, start_ms=20, end_ms=40), label="Compare pauses")`, "PLAYBACK_RANGE"),
-	}}
+	}
+	members["analyze"] = document(authoringMethod([]script.Parameter{
+		parameter("audio", "Audio", false), timeParameter("start_ms", true), timeParameter("end_ms", true),
+	}, false, h.reviewAnalyze), "review.analyze(audio, start_ms=None, end_ms=None)",
+		"Measure levels, quiet spans, tones and attacks on the supplied audio's clock.", "dictionary", audioUnits,
+		`report(review.analyze(audio.silence(100)))`)
+	members["windows"] = document(authoringMethod([]script.Parameter{
+		parameter("audio", "Audio", false), parameter("focus", "string", false),
+	}, false, h.reviewWindows), "review.windows(audio, focus)", "Find playable windows around endings, attacks, tones or quiet spans.",
+		"list of window dictionaries", audioUnits, `report(review.windows(audio.silence(100), focus="quiet"))`)
+	members["find"] = document(authoringMethod([]script.Parameter{
+		parameter("sample", "Audio", false), parameter("audio", "Audio", false),
+	}, false, h.reviewFind), "review.find(sample, audio)", "Rank passages that resemble an audible sample and flag weak matches.",
+		"list of match dictionaries", audioUnits, requiring(`a = files["recording"].audio
+report(review.find(a.clip(0, 50), a))`, namedAudioRequired+" Use at least 50 milliseconds of audible audio."))
+	h.bindPassageReview(members)
+	return script.ObjectType{Members: members}
 }
 
 func (h *host) reviewReel(call *script.Call) (any, error) {
@@ -107,13 +119,10 @@ func (h *host) reviewCompare(call *script.Call) (any, error) {
 		clips = append(clips, audio.ClipForPlayback(value, start, end))
 	}
 	if match {
-		if end-start > h.limits.AudioFrames {
-			return nil, Limit("audio_frames")
-		}
 		defer h.pauseAudioClock(call)()
 		gains = make([]*float64, 0, len(clips))
 		for _, clip := range clips {
-			stats, err := mix.Measure(clip.Value, nil, mix.WorkOptions{Context: call.Context})
+			stats, err := mix.Measure(clip.Value, nil, mix.WorkOptions{Context: call.Context, ReadOptions: h.audioReadOptions(call, clip)})
 			if err != nil {
 				return nil, err
 			}

@@ -35,8 +35,10 @@ func bindPosition(call *script.Call, sceneID, cueID string) (project.CuePosition
 func (h *host) bindCueAuthoring(members map[string]script.Operation) {
 	params := []script.Parameter{{Name: "voice", Types: []string{"voice", "string"}}, parameter("text", "string", false),
 		parameter("id", "string", false), parameter("direction", "string", true)}
-	members["say"] = document(authoringMethod(append(params, placementParameters...), true, h.addCue("dialogue")),
-		"scene.say(voice, text, id, direction=\"\", before=None, after=None)", "Add a spoken line with optional local direction.", "cue", unitless,
+	params = append(params, placementParameters...)
+	params = append(params, parameter("at_ms", "int", true))
+	members["say"] = document(authoringMethod(params, true, h.addCue("dialogue")),
+		"scene.say(voice, text, id, direction=\"\", before=None, after=None, at_ms=None)", "Add a spoken line with optional local direction and planned start.", "cue", "Milliseconds",
 		authoringSceneExample+`
 scene.say(voice, "I saw the signal.", id="reply", direction="Softly")`, "INVALID_SCENE", "VOICE_NOT_FOUND", "CUE_NOT_FOUND")
 	for _, kind := range []string{"effect", "ambience", "music", "pause"} {

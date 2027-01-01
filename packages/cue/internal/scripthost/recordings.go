@@ -84,6 +84,7 @@ func (h *host) takeMembers() map[string]script.Operation {
 				return call.Receiver.Data.(takeView).take.Digest, nil
 			}),
 	}
+	h.bindTakeEvidence(members)
 	for _, field := range []string{"ref", "id", "revision", "origin", "source_path", "format", "scene", "job"} {
 		members[field] = assetProperty("take", field, "Read the take's "+strings.ReplaceAll(field, "_", " ")+".", "string", unitless,
 			`report(project.take("first").`+field+`)`, savedTakeRequired, func(call *script.Call) (any, error) {

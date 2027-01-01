@@ -50,6 +50,25 @@ func (r *ChangeRun) authoringImpact() (ImpactSummary, error) {
 		affected[take.Scene] = true
 		fields["takes"] = true
 	}
+	for ref, marks := range w.edits.takeMarks {
+		if len(marks) == 0 {
+			continue
+		}
+		take, err := r.Take(ref, false)
+		if err != nil {
+			return summary, err
+		}
+		affected[take.Scene] = true
+		fields["marks"] = true
+	}
+	for _, transcript := range w.edits.takeTranscripts {
+		take, err := r.Take(transcript.Take, false)
+		if err != nil {
+			return summary, err
+		}
+		affected[take.Scene] = true
+		fields["transcript"] = true
+	}
 	for _, sound := range w.edits.scriptSounds {
 		summary.AddedSounds = append(summary.AddedSounds, sound.Ref)
 		fields["sounds"] = true

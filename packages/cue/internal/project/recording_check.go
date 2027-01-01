@@ -255,6 +255,12 @@ func (p *Project) VerifySelectedRecordings(id string) (RecordingVerification, er
 		return RecordingVerification{}, err
 	}
 	report := RecordingVerification{Identity: identity, Scene: ScenePrefix + id, Jobs: make([]RecordingJob, 0, len(jobs))}
+	var pause *FinalPause
+	var lastSound Cue
+	if strategy.Layout == integratedLayout {
+		pause, lastSound = closingPause(scene.Cues)
+	}
+
 	for _, job := range jobs {
 		ref, err := tx.scriptTakeSelection(id, job)
 		if err != nil {
@@ -267,10 +273,20 @@ func (p *Project) VerifySelectedRecordings(id string) (RecordingVerification, er
 				return RecordingVerification{}, err
 			}
 			entry.Status = "damaged"
-			source := p.scriptAudioSource(assetForTake(take), "")
-			facts, _, err := mix.Open(source, mix.OpenOptions{Peaks: true})
-			if err == nil && facts.Digest == take.Digest && slices.Max(facts.Peaks.Channels) > 0 {
-				entry.Status = RecordingUsable
+			if pause != nil && job == performanceJob {
+				checked, err := p.checkSelectedRecording(tx, take, pause, lastSound, make(map[string]string))
+				if err != nil {
+					return RecordingVerification{}, err
+				}
+				if checked.Status == RecordingUsable && take.Peak > 0 {
+					entry = checked
+				}
+			} else {
+				source := p.scriptAudioSource(assetForTake(take), "")
+				facts, _, err := mix.Open(source, mix.OpenOptions{Peaks: true})
+				if err == nil && facts.Digest == take.Digest && slices.Max(facts.Peaks.Channels) > 0 {
+					entry.Status = RecordingUsable
+				}
 			}
 		}
 		report.Jobs = append(report.Jobs, entry)

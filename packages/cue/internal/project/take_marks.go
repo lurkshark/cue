@@ -83,15 +83,7 @@ func (p *Project) MarkTake(mark TakeMark) (Identity, error) {
 	if prior != nil && *prior == mark {
 		return identity, nil
 	}
-	if !tx.hasTakeMarks {
-		if _, err := tx.Exec(takeMarkSchema); err != nil {
-			return Identity{}, err
-		}
-	}
-	if _, err := tx.Exec(`INSERT INTO take_marks (take_id, name, digest, start_ms, end_ms)
-		VALUES (?, ?, ?, ?, ?) ON CONFLICT(take_id, name) DO UPDATE
-		SET digest = excluded.digest, start_ms = excluded.start_ms, end_ms = excluded.end_ms`,
-		strings.TrimPrefix(mark.Take, TakePrefix), mark.Name, mark.Digest, mark.StartMS, mark.EndMS); err != nil {
+	if err := tx.saveTakeMark(mark); err != nil {
 		return Identity{}, err
 	}
 	// A hosted apply must reject a concurrent change to confirmation evidence.
@@ -99,6 +91,20 @@ func (p *Project) MarkTake(mark TakeMark) (Identity, error) {
 		return Identity{}, err
 	}
 	return identity, tx.Commit()
+}
+
+func (tx *catalogTx) saveTakeMark(mark TakeMark) error {
+	if !tx.hasTakeMarks {
+		if _, err := tx.Exec(takeMarkSchema); err != nil {
+			return err
+		}
+		tx.hasTakeMarks = true
+	}
+	_, err := tx.Exec(`INSERT INTO take_marks (take_id, name, digest, start_ms, end_ms)
+		VALUES (?, ?, ?, ?, ?) ON CONFLICT(take_id, name) DO UPDATE
+		SET digest = excluded.digest, start_ms = excluded.start_ms, end_ms = excluded.end_ms`,
+		strings.TrimPrefix(mark.Take, TakePrefix), mark.Name, mark.Digest, mark.StartMS, mark.EndMS)
+	return err
 }
 
 func (c *catalogTx) takeMark(take Take, name string) (*TakeMark, error) {

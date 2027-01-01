@@ -65,7 +65,7 @@ func (p *Project) checkSelectedRecording(tx *catalogTx, take Take, pause *FinalP
 }
 
 func (p *FinalPause) describe(take Take, mark *TakeMark, ending media.QuietEnding) {
-	const leadInMS, unclearTailMS = 100, 5000
+	const leadInMS = 350
 	p.ListenEndMS = take.DurationMS
 	var startMS, endFrame int64
 	switch {
@@ -79,7 +79,7 @@ func (p *FinalPause) describe(take Take, mark *TakeMark, ending media.QuietEndin
 		endFrame = ending.EventEnd
 	default:
 		p.Status = "unclear"
-		p.ListenStartMS = max(0, media.FloorMS(take.Frames, take.SampleRate)-unclearTailMS)
+		p.ListenStartMS = max(0, media.FloorMS(ending.EventStart, take.SampleRate)-leadInMS)
 		return
 	}
 

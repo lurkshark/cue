@@ -122,10 +122,20 @@ type savedEdits struct {
 	Readings       map[string]*string         `json:"readings,omitempty"`
 	GlossaryNotes  []PronunciationNote        `json:"glossary_notes,omitempty"`
 	Programs       map[string]scriptProgram   `json:"programs,omitempty"`
+
+	TakeMarks       []TakeMark         `json:"take_marks,omitempty"`
+	TakeTranscripts []stagedTranscript `json:"take_transcripts,omitempty"`
 }
 
 func (w *WorkingCopy) savedEdits() savedEdits {
+	var marks []TakeMark
+	for _, take := range slices.Sorted(maps.Keys(w.edits.takeMarks)) {
+		for _, name := range slices.Sorted(maps.Keys(w.edits.takeMarks[take])) {
+			marks = append(marks, w.edits.takeMarks[take][name])
+		}
+	}
 	return savedEdits{
+		TakeMarks: marks, TakeTranscripts: slices.Clone(w.edits.takeTranscripts),
 		Takes: slices.Clone(w.edits.scriptTakes), Sounds: slices.Clone(w.edits.scriptSounds),
 		TakeSelections: w.edits.orderedTakeSelections(),
 		BriefAnswers:   maps.Clone(w.edits.briefAnswers), BriefText: w.edits.bible,
@@ -568,6 +578,9 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 			return ApplyResult{}, err
 		}
 		if err := edits.writeAudio(tx, takeRevisions); err != nil {
+			return ApplyResult{}, err
+		}
+		if err := edits.writeTimingEvidence(tx); err != nil {
 			return ApplyResult{}, err
 		}
 	}

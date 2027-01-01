@@ -74,7 +74,7 @@ func (m *endingMeter) terminalQuiet() QuietEnding {
 	}
 	// A partial envelope alone can be a zero crossing in sound cut off at EOF.
 	if m.lastEvent.EventEnd == 0 || m.frames-m.lastEvent.EventEnd < m.hop {
-		return QuietEnding{}
+		return QuietEnding{EventStart: m.lastEvent.EventStart}
 	}
 	return m.lastEvent
 }

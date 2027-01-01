@@ -46,6 +46,11 @@ func (w *WorkingCopy) snapshot() *WorkingCopy {
 	edits.scriptTakes = slices.Clone(edits.scriptTakes)
 	edits.scriptSounds = slices.Clone(edits.scriptSounds)
 	edits.takeSelections = maps.Clone(edits.takeSelections)
+	edits.takeMarks = maps.Clone(edits.takeMarks)
+	for ref, marks := range edits.takeMarks {
+		edits.takeMarks[ref] = maps.Clone(marks)
+	}
+	edits.takeTranscripts = slices.Clone(edits.takeTranscripts)
 	edits.placements = maps.Clone(edits.placements)
 	edits.placementMixes = maps.Clone(edits.placementMixes)
 	view.edits, view.approval = &edits, nil
@@ -79,6 +84,9 @@ type workingEdits struct {
 	newSounds      []string
 	placements     map[string]stagedPlacements
 	placementMixes map[string]stagedPlacementMix
+
+	takeMarks       map[string]map[string]TakeMark
+	takeTranscripts []stagedTranscript
 }
 
 func (v *Inspection) WorkingCopy() *WorkingCopy {

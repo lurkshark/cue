@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -197,6 +198,12 @@ func checkRecordings(root, id string) (any, *diagnostic) {
 	report, err := p.VerifySelectedRecordings(id)
 	if err != nil {
 		return nil, scriptDiagnostic(err)
+	}
+	for i := range report.Jobs {
+		job := &report.Jobs[i]
+		if pause := job.FinalPause; pause != nil {
+			pause.ListenArgs = []string{"listen", job.Take, "--start", strconv.FormatInt(pause.ListenStartMS, 10), "--end", strconv.FormatInt(pause.ListenEndMS, 10)}
+		}
 	}
 	for _, job := range report.Jobs {
 		if job.Status != project.RecordingUsable {

@@ -296,6 +296,48 @@ An unknown report MUST fail with `OBSERVATION_NOT_FOUND` and a blank reason with
 ### CUE-467
 An audio ID MUST name exact audio and a range. It stays usable for seven days, or as long as a change, a decision, an issue or a heard report refers to it. An unknown or expired ID, or one from another project, fails and says how to get a new one.
 
+### CUE-468
+`review.analyze` MUST measure any audio value, including staged edits and files outside a project, and report times from the start of that value. Without a range it covers the whole value.
+
+### CUE-469
+`review.windows` MUST return labeled ranges with their positions, ready to pass to `listen`. Endings include the last spoken passage. Silence has no events.
+
+### CUE-470
+`review.find` MUST rank the matches and mark weak ones as uncertain. A match is never treated as a placement, a mark or a decision.
+
+### CUE-471
+For an effect and a line of the same scene, `review.gap(scene, effect, line)` MUST return the planned and the actual distance in signed milliseconds, positive when the effect comes first, and say whether each position is confirmed, estimated or unknown.
+
+### CUE-472
+A mark MUST belong to one take, at positions on that take's own clock. Marks on dialogue lines and on named events are kept through restarts. A mark outside the recording fails.
+
+### CUE-473
+When a scene ends in a pause, `cue check` MUST compare the requested pause with the sound left after the last audible event of its selected take. Pauses in a row add up, and music cues don't count. Layered scenes and damaged takes have no `final_pause`.
+
+### CUE-474
+The pause MUST be `short` if less than half of it is there and `met` otherwise. It is `unclear` when the recording doesn't end in measurable quiet. A confirmed mark for the last line is used before a measurement.
+
+### CUE-475
+A short or unclear pause MUST NOT change the exit code, readiness, an approval or an issue. The report has audio from before the last event to the real end of the take.
+
+### CUE-476
+`take.set_transcript` MUST accept `{"segments": [{"start_ms", "end_ms", "text"}]}`, where a segment can be a single word, and attach it to that exact take. Its words are matched to the scene's lines in order, and repeated phrases keep their own positions. Times that contradict each other or lie outside the recording fail.
+
+### CUE-477
+Differences MUST be listed as substitutions, omissions and additions with their line, voice and range. A position from a transcript is marked as estimated. Neither a match nor a difference counts as heard or verified.
+
+### CUE-478
+Without chosen ranges, `review.voice` MUST take one passage from each scene the voice speaks in, preferring marks and then transcript estimates. Scenes without a position are listed as skipped.
+
+### CUE-479
+`review.term` MUST find every use of the term in the script, in order, whatever a transcript says, with its scene, line, voice and context. Ranges in `at` replace estimates.
+
+### CUE-480
+Uses without a known position MUST be returned next to the playable ones and marked as untimed. If none can be played, the result still lists them all.
+
+### CUE-481
+Playing or measuring in a script MUST count only the audio decoded for that range. A ten-second clip near the end of an hour of audio works within the default limits. When the budget runs out, `LIMIT_EXCEEDED` names `cue check` or `cue render` if either can do the work. The total length of the clips that a script returns is limited too.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -459,3 +501,21 @@ An audio ID MUST name exact audio and a range. It stays usable for seven days, o
 - listen: For a compact page, use the stronger channel when the peak of the average is at most one tenth of either channel's strongest peak. Measure only the selected page.
 
 - listen: Split an audio ID's range into shorter pages when fetching it in stereo would otherwise exceed the playback page limit. A script preview of a longer clip returns its first page and a continuation.
+
+- find-passages: Confirmed timing for a line belongs to one exact take. Authored script times and general listening reports never count as confirmed timing.
+
+- find-passages: An audition excerpt around a detected event or ending includes 350 ms on each side, clipped at the recording's boundaries.
+
+- find-passages: Estimate when a sound starts from the nearest attack candidate within 1,000 ms of its planned start, preferring the earlier one on a tie. Without evidence, report its position as unavailable.
+
+- find-passages: A scripted final pause is met if the take leaves at least half of the requested time, because generated performances don't time pauses exactly. Report both times.
+
+- find-passages: Never use a transcript as evidence of a final pause. Its segment times are estimates and often run past the last word.
+
+- find-passages: A final pause doesn't count if an ambience cue follows it, because an integrated recording includes ambience. A music cue after the pause doesn't matter.
+
+- find-passages: A transcript belongs to one performance take and the scene script that was current when it was added. Older transcripts stay readable after script edits or later transcripts.
+
+- find-passages: Voice comparison chooses the longest available line within its preferred timing source, taking the earlier scripted line on a tie. An explicit term range applies to each occurrence in the designated cue.
+
+- find-passages: Point marks can confirm a start for gap review. Comparison playback and final pause confirmation use marks with both a start and a later end.

@@ -308,7 +308,8 @@ func (r *ChangeRun) captureEdits() savedEdits {
 
 func (e savedEdits) empty() bool {
 	return !e.intakeChanged() && !e.authoringChanged() && len(e.Sources) == 0 && len(e.SourceHistory) == 0 && len(e.Programs) == 0 &&
-		len(e.Readings) == 0 && len(e.GlossaryNotes) == 0 && len(e.Takes) == 0 && len(e.Sounds) == 0 && len(e.TakeSelections) == 0
+		len(e.Readings) == 0 && len(e.GlossaryNotes) == 0 && len(e.Takes) == 0 && len(e.Sounds) == 0 && len(e.TakeSelections) == 0 &&
+		len(e.TakeMarks) == 0 && len(e.TakeTranscripts) == 0
 }
 
 func (e savedEdits) intakeChanged() bool {
@@ -323,6 +324,7 @@ func (e savedEdits) equal(other savedEdits) bool {
 		slices.Equal(e.Sources, other.Sources) && slices.Equal(e.SourceHistory, other.SourceHistory) &&
 		maps.Equal(e.Programs, other.Programs) && e.equalAuthoring(other) &&
 		maps.EqualFunc(e.Readings, other.Readings, pointerEqual) && slices.Equal(e.GlossaryNotes, other.GlossaryNotes) &&
+		slices.Equal(e.TakeMarks, other.TakeMarks) && slices.Equal(e.TakeTranscripts, other.TakeTranscripts) &&
 		slices.Equal(e.Takes, other.Takes) && slices.Equal(e.Sounds, other.Sounds) && slices.Equal(e.TakeSelections, other.TakeSelections)
 }
 
