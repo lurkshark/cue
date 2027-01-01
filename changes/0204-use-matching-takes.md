@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: audit
+phase: impl
 run: 20270101T234524-7b4a69a1c409aa897fafb933
 ---
 
@@ -48,4 +48,8 @@ The script operation can be added in `internal/scripthost/recordings.go`. The re
 ## Provenance
 
 - evals 2027-01-01T23:52:29.44721218Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1206 failing=9 passing=1197
+- audit 2027-01-01T23:53:20.015635821Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-665, CUE-666, CUE-667, CUE-668
