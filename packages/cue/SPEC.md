@@ -794,6 +794,36 @@ If fal refuses the finished request with HTTP 400 or 422, the part MUST be `fail
 ### CUE-633
 If a provider accepted a queued request and the catalog couldn't store its ID, the ID MUST be kept and recovered in the same way, so the request is never sent again.
 
+### CUE-634
+A new project's next task MUST be to add a story, then the first missing answer in the brief, then the strategy with what each choice means for the production. Each comes with a script that saves the answer.
+
+### CUE-635
+From a story to a recorded scene, `cue next` MUST always give one task that moves the production on: write a scene, fill in what a draft lacks, cast a voice, or order or add a recording. Its script or command works once `fill` is filled in.
+
+### CUE-636
+When several tasks compete, `cue next` MUST choose in this order: recordings or charges in doubt, the check of the last applied change, a saved change that waits for something in `needs`, a choice or check that an issue waits for, a producer's `revise`, a flagged or unresolved edit, missing recordings, passages not heard, a render, and approvals. `open` counts what it passed over.
+
+### CUE-637
+`cue next` MUST show the latest playable delivery or render first, whatever else is open. If the project has changed since, it says so and names the changed scenes. If the file is damaged, it offers an earlier one or a new render.
+
+### CUE-638
+`cue next REF` MUST limit the answer to that scene, issue, voice, order or change. Retired scenes are skipped, but their unsettled charges aren't.
+
+### CUE-639
+The answer MUST stay under 8 KB in a project of any size. Lists are cut to the most urgent entries, and what was left out is counted with an expression that returns it.
+
+### CUE-640
+`project.status()` MUST return the same facts as `cue next` uses, for one object or for the project, and see edits that the script has staged. Production, listening, editorial state and approvals are never merged into one stage.
+
+### CUE-641
+`project.status()` MUST be small for a finished project and list what is open: scenes without a recording, unsettled parts, open issues, waiting changes, flagged edits and ranges not heard.
+
+### CUE-642
+When a new take arrives for an issue that chose `regenerate`, `cue next` MUST lead to a script that compares it with the earlier take. Either can be selected, and both are kept.
+
+### CUE-643
+After a change that alters sound is applied, `cue next` MUST lead to checking it, with the range to listen to, until that range was heard or the change was undone.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -1173,3 +1203,13 @@ If a provider accepted a queued request and the catalog couldn't store its ID, t
 - fal-orders: `cue submit --wait` starts its collection window after the order's submission attempts finish. A wait of zero seconds makes one collection pass.
 
 - fal-orders: A fal recording collected after its charge was settled stays unselected even when the job has no current selection.
+
+- next: Present strategies as individual choices that pair each preset reference with its explanation. List the names of caller-supplied arguments, files and placeholders in `fill`.
+
+- next: In the JSON output, put `delivery` before the other guidance fields. Project and revision metadata may precede it.
+
+- next: Keep issue choices of equal priority in the order they were filed when truncating the editorial list.
+
+- next: Use the same `heard` and `remaining` range entries in `cue next` review and `project.status()` listening. Use the same pending count and blockers in both approval summaries. Status can include additional detail.
+
+- next: Once a published delivery is approved and fully heard, project-wide status summarizes final delivery and program listening. Scene scopes retain the coverage of individual recordings.

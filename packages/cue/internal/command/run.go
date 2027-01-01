@@ -1,13 +1,11 @@
 package command
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
@@ -88,10 +86,14 @@ func dispatch(args []string, in io.Reader, errOut io.Writer, getenv func(string)
 		}
 		return initProject(args[1])
 	case "next":
-		if len(args) != 1 {
-			return nil, usage("Use cue [--project PATH] next.")
+		if len(args) > 2 || len(args) == 2 && (args[1] == "" || args[1][0] == '-') {
+			return nil, usage("Use cue [--project PATH] next [REF].")
 		}
-		return next(root)
+		ref := ""
+		if len(args) == 2 {
+			ref = args[1]
+		}
+		return next(root, ref, now)
 	case "eval", "run":
 		return executeScript(root, args, in, getenv, now, rateAvailable)
 	case "budget":
@@ -143,77 +145,6 @@ func initProject(path string) (any, *diagnostic) {
 		return nil, problem("PROJECT_INIT_FAILED", err.Error(), "Check the destination path and write permissions, then retry cue init PATH.")
 	}
 	return projectResult{id, []string{"--project", path, "next"}}, nil
-}
-
-func next(root string) (any, *diagnostic) {
-	p, issue := resolveProject(root)
-	if issue != nil {
-		return nil, issue
-	}
-	defer p.Close()
-	view, err := p.Inspect(context.Background())
-	if err != nil {
-		return nil, catalogDiagnostic(err)
-	}
-	defer view.Close()
-	question, err := view.Intake()
-	if err != nil {
-		return nil, catalogDiagnostic(err)
-	}
-	policy, err := view.EditorialPolicy()
-	if err != nil {
-		return nil, catalogDiagnostic(err)
-	}
-	if issue, found, err := view.NextIssue(); err != nil {
-		return nil, catalogDiagnostic(err)
-	} else if found {
-		task := "Review issue " + issue.ID + " and choose a remedy."
-		expression := "project.issue(" + quote(issue.ID) + ")"
-		nextArgs := []string{"eval", expression}
-		switch {
-		case issue.UnavailableEvidence != "":
-			task = "Restore the exact audio for issue " + issue.ID + " or file a new report."
-		case issue.State == "verify":
-			task = "Check the committed audio for issue " + issue.ID + " over the indicated range."
-			audio := expression + ".audio"
-			if issue.Result != nil {
-				audio = "project.scene(" + quote(strings.TrimPrefix(issue.Scene, project.ScenePrefix)) + ").mix.render()"
-				audio += ".clip(" + strconv.FormatInt(issue.CheckRange.StartMS, 10) + ", " + strconv.FormatInt(issue.CheckRange.EndMS, 10) + ")"
-			}
-			nextArgs = []string{"run", "-e", "listen(" + audio + ")"}
-		case issue.State == "chosen":
-			task = "Carry out the chosen remedy for issue " + issue.ID + " and check the committed result."
-		}
-		if root != "" {
-			nextArgs = append([]string{"--project", root}, nextArgs...)
-		}
-		return struct {
-			projectResult
-			Stage  string                `json:"stage"`
-			Task   string                `json:"task"`
-			Policy string                `json:"policy"`
-			Issue  project.IssueGuidance `json:"issue"`
-		}{projectResult{view.Identity, nextArgs}, "issues", task, policy.Policy, issue}, nil
-	}
-	nextArgs := []string{"help", "brief.update"}
-	switch question.Field {
-	case "story":
-		nextArgs = []string{"help", "next"}
-	case "strategy":
-		nextArgs = []string{"eval", "project.strategies"}
-		if root != "" {
-			nextArgs = append([]string{"--project", root}, nextArgs...)
-		}
-	case "ready":
-		nextArgs = []string{"help", "workflow"}
-	}
-	return struct {
-		projectResult
-		Stage  string `json:"stage"`
-		Task   string `json:"task"`
-		Field  string `json:"field,omitempty"`
-		Policy string `json:"policy"`
-	}{projectResult{view.Identity, nextArgs}, question.Field, question.Question, question.Field, policy.Policy}, nil
 }
 
 func resolveProject(root string) (*project.Project, *diagnostic) {

@@ -251,14 +251,15 @@ func (v *Inspection) ListeningReports() ([]HeardReport, error) {
 }
 
 type ListeningCoverage struct {
-	Digest        string         `json:"digest"`
-	Ref           string         `json:"ref"`
-	Scene         string         `json:"scene,omitempty"`
-	Stage         string         `json:"stage"`
-	Status        string         `json:"status"`
-	CoveredFrames int64          `json:"covered_frames"`
-	TotalFrames   int64          `json:"total_frames"`
-	FirstUnheard  *PlaybackRange `json:"first_unheard"`
+	Digest           string         `json:"digest"`
+	Ref              string         `json:"ref"`
+	Scene            string         `json:"scene,omitempty"`
+	Stage            string         `json:"stage"`
+	Status           string         `json:"status"`
+	CoveredFrames    int64          `json:"covered_frames"`
+	TotalFrames      int64          `json:"total_frames"`
+	FirstUnheard     *PlaybackRange `json:"first_unheard"`
+	heard, remaining []PlaybackRange
 }
 
 func (r *ChangeRun) ListeningCoverage(scene string, base bool, options mix.ReadOptions) ([]ListeningCoverage, error) {
@@ -327,44 +328,28 @@ func (r *ChangeRun) ListeningCoverage(scene string, base bool, options mix.ReadO
 }
 
 func (c *catalogTx) listeningCoverage(source PlaybackSource, hasReports bool) (ListeningCoverage, error) {
-	item := ListeningCoverage{Digest: source.Digest, Ref: source.Ref, Scene: source.Scene, Stage: source.Stage, Status: "unknown", TotalFrames: source.Frames}
-	var mergedEnd int64
-	addGap := func(end int64) {
-		if item.FirstUnheard == nil && mergedEnd < end {
-			gap := playbackRange(mergedEnd, end, source.SampleRate)
-			item.FirstUnheard = &gap
-		}
-	}
+	var covered []ReviewSpan
 	if hasReports {
 		rows, err := c.Query(`SELECT start_frame, end_frame FROM listening_ranges
 			JOIN listening_reports ON listening_reports.id = listening_ranges.report_id
 			WHERE ref = ? AND stage = ? AND digest = ? AND withdrawn_reason IS NULL ORDER BY start_frame, end_frame`,
 			source.Ref, source.Stage, source.Digest)
 		if err != nil {
-			return item, err
+			return ListeningCoverage{}, err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var start, end int64
 			if err := rows.Scan(&start, &end); err != nil {
-				return item, err
+				return ListeningCoverage{}, err
 			}
-			start, end = min(start, source.Frames), min(end, source.Frames)
-			addGap(start)
-			item.CoveredFrames += max(0, end-max(start, mergedEnd))
-			mergedEnd = max(mergedEnd, end)
+			if start, end = max(0, start), min(end, source.Frames); start < end {
+				covered = append(covered, ReviewSpan{start, end})
+			}
 		}
 		if err := rows.Err(); err != nil {
-			return item, err
+			return ListeningCoverage{}, err
 		}
 	}
-	addGap(source.Frames)
-	switch {
-	case item.CoveredFrames == 0:
-	case item.FirstUnheard == nil:
-		item.Status = "complete"
-	default:
-		item.Status = "partial"
-	}
-	return item, nil
+	return summarizeSignalCoverage(source, covered), nil
 }

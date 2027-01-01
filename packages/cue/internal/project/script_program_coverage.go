@@ -294,6 +294,12 @@ func (r *ChangeRun) programSceneListening(record scriptMixRecord, base bool, cov
 	if err != nil {
 		return nil, err
 	}
+	if record.Ref != "" || !record.Settings.empty() {
+		covered, err = r.reuseDryListening(record, reports, covered)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if !slices.ContainsFunc(reports, func(report HeardReport) bool {
 		if report.Source.Stage == ProgramReviewStage {
 			return true
@@ -345,6 +351,50 @@ func (r *ChangeRun) programSceneListening(record scriptMixRecord, base bool, cov
 		}
 	}
 	return covered, nil
+}
+
+// A report on the selected take can also cover portions of a scene mix
+// whose signal and source offsets are identical to that recording.
+func (r *ChangeRun) reuseDryListening(record scriptMixRecord, reports []HeardReport, covered []ReviewSpan) ([]ReviewSpan, error) {
+	heard := make(heardProgramSignals)
+	sources := make(map[PlaybackSource][]editSignalSpan)
+	err := visitHeardWindows(reports, func(source PlaybackSource, span PlaybackRange) error {
+		if source.Scene != ScenePrefix+record.Scene || source.SampleRate <= 0 ||
+			source.Stage != RawReviewStage && source.Stage != EditReviewStage {
+			return nil
+		}
+		signals, known := sources[source]
+		if !known {
+			original, err := r.heardSceneMix(record.Scene, source)
+			if err != nil {
+				return err
+			}
+			signals, err = original.signals()
+			if err != nil {
+				return err
+			}
+			sources[source] = signals
+		}
+		// Round inward: a source report never certifies extra samples on
+		// the working clock.
+		from := (span.StartFrame*mix.WorkingRate + source.SampleRate - 1) / source.SampleRate
+		to := span.EndFrame * mix.WorkingRate / source.SampleRate
+		if from < to {
+			heard.add(signals, ReviewSpan{from, to})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(heard) == 0 {
+		return covered, nil
+	}
+	local, err := record.signals()
+	if err != nil {
+		return nil, err
+	}
+	return append(covered, heard.cover(local)...), nil
 }
 
 func (r *ChangeRun) sceneCoverageAudio(record scriptMixRecord, base bool) ScriptAudio {

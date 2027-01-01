@@ -133,33 +133,6 @@ func (w *WorkingCopy) ReplaceBrief(text string) error {
 	return nil
 }
 
-// Intake returns the story and brief prompts from the same content snapshot.
-func (v *Inspection) Intake() (Question, error) {
-	var source string
-	if v.tx != nil && v.tx.hasSources {
-		err := v.tx.QueryRow(`SELECT id FROM sources ORDER BY position LIMIT 1`).Scan(&source)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return Question{}, err
-		}
-	}
-	if source == "" {
-		return Question{Field: "story", Question: "This project needs a story."}, nil
-	}
-	for _, field := range briefFields {
-		if v.briefAnswer(field.key) == "" {
-			return field.prompt(sourcePrefix + source), nil
-		}
-	}
-	id, err := v.tx.authoringStrategy()
-	if err != nil {
-		return Question{}, err
-	}
-	if id == "" {
-		return interviewFields[len(briefFields)].prompt(""), nil
-	}
-	return Question{Field: "ready", Question: "The production brief and strategy are ready."}, nil
-}
-
 type BriefReplacement struct {
 	OldRevision string `json:"old_revision"`
 	NewRevision string `json:"new_revision"`

@@ -390,7 +390,10 @@ func (p *Project) retainProgram(spool *programSpool, plan *ProgramPlan) (Identit
 		}
 		_, err = tx.Exec(`INSERT INTO latest_program_render (id, receipt) VALUES (1, ?)
 			ON CONFLICT (id) DO UPDATE SET receipt = excluded.receipt`, string(receipt))
-		return err
+		if err != nil {
+			return err
+		}
+		return tx.recordOutput(result.Ref)
 	}
 	if spool.arrangement == nil {
 		err = p.publishMixArtifacts(staged, "", record)

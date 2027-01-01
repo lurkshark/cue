@@ -67,6 +67,9 @@ func (p *Project) recordSceneRender(result *RenderedScene, scene string, record 
 		WHERE json_type(excluded.receipt, '$.stems') = 'object' OR json_type(excluded.receipt, '$.stale') = 'true'`, result.Ref, string(body)); err != nil {
 		return err
 	}
+	if err := tx.recordOutput(result.Ref); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

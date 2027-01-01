@@ -329,38 +329,6 @@ func (issue Issue) Guidance(policy string) IssueGuidance {
 	return out
 }
 
-func (v *Inspection) NextIssue() (IssueGuidance, bool, error) {
-	items, err := v.tx.issues("", true)
-	if err != nil {
-		return IssueGuidance{}, false, err
-	}
-	var selected *Issue
-	for i := range items {
-		issue := &items[i]
-		if issue.Verification != nil || issue.SupersededBy != "" {
-			continue
-		}
-		if selected == nil {
-			selected = issue
-		}
-		if issue.Resolution == nil {
-			selected = issue
-			break
-		}
-	}
-	if selected == nil {
-		return IssueGuidance{}, false, nil
-	}
-	policy, err := v.EditorialPolicy()
-	if err != nil {
-		return IssueGuidance{}, false, err
-	}
-	if err := v.project.verifyIssueEvidence(v.tx, selected.Scene, selected.issueInput); err != nil {
-		selected.UnavailableEvidence = selected.Ref
-	}
-	return selected.Guidance(policy.Policy), true, nil
-}
-
 func (p *Project) attestScriptIssue(tx *catalogTx, identity Identity, target, action, reason, reviewed string, now time.Time) (DecisionEvent, error) {
 	issue, err := tx.requireIssue(strings.TrimPrefix(target, IssuePrefix))
 	if err != nil {
