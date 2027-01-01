@@ -49,6 +49,11 @@ type Regeneration struct {
 // Save the request in effect at the choice, even for an originally imported
 // performance with no provider receipt.
 func (p *Project) saveIssueChoice(tx *catalogTx, issue *Issue, version string, resolution IssueResolution) error {
+	if issue.ScriptEvidence != nil && resolution.Action == "regenerate" {
+		if err := tx.pinIssueRecording(*issue, version); err != nil {
+			return err
+		}
+	}
 	if err := tx.saveIssueResolution(issue, version, resolution); err != nil {
 		return err
 	}
@@ -352,6 +357,29 @@ func (p *Project) checkRetakeChoice(tx *catalogTx, issue Issue, choice IssueReso
 	alreadyChosen := sceneProblem(ErrIssueResolved, IssuePrefix+issue.ID, "the selected remedy is "+issue.Resolution.Action)
 	if issue.Resolution.Action != "regenerate" {
 		return alreadyChosen
+	}
+	if issue.ScriptEvidence != nil {
+		linked, err := tx.scriptIssueReplacement(issue.resolutionVersion, "")
+		if err != nil {
+			return err
+		}
+		if linked && choice.Action == "accept" {
+			job, prior, err := tx.issueRecording(issue)
+			if err != nil {
+				return err
+			}
+			current, err := tx.scriptTakeSelection(strings.TrimPrefix(issue.Scene, ScenePrefix), job)
+			if err != nil {
+				return err
+			}
+			if current != prior {
+				return sceneProblem(ErrIssueResolved, IssuePrefix+issue.ID, "select the earlier reading before choosing to keep it")
+			}
+			if choice.Actor != "producer" {
+				return sceneProblem(ErrIssueAuthority, IssuePrefix+issue.ID, "report the producer's decision to keep the earlier reading")
+			}
+			return nil
+		}
 	}
 	task, err := tx.regenerationForVersion(issue.resolutionVersion)
 	if err != nil {

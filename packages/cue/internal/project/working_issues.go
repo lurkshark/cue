@@ -10,13 +10,14 @@ import (
 // issueChange records enough of a staged event to revalidate and append it in
 // order under the same write lock as its run receipt and performance edits.
 type issueChange struct {
-	id, version        string
-	report             *Issue
-	basedOn            string
-	predecessorVersion string
-	successorVersion   string
-	resolution         *IssueResolution
-	check              *IssueVerification
+	ID, Version        string
+	Report             *Issue
+	BasedOn            string
+	PredecessorVersion string
+	SuccessorVersion   string
+	PolicyVersion      string
+	Resolution         *IssueResolution
+	Check              *IssueVerification
 }
 
 func (v *Inspection) requireIssue(id string) (Issue, error) {
@@ -56,13 +57,17 @@ func (v *Inspection) prepareIssue(scene string, input issueInput) (Issue, Issue,
 }
 
 func (w *WorkingCopy) FileIssue(sceneRef string, body []byte) (Issue, error) {
-	id := strings.TrimPrefix(sceneRef, ScenePrefix)
-	if !catalogID.MatchString(id) {
-		return Issue{}, invalidSceneID(sceneRef)
-	}
 	input, err := parseIssue(body, sceneRef)
 	if err != nil {
 		return Issue{}, err
+	}
+	return w.fileIssue(sceneRef, input)
+}
+
+func (w *WorkingCopy) fileIssue(sceneRef string, input issueInput) (Issue, error) {
+	id := strings.TrimPrefix(sceneRef, ScenePrefix)
+	if !catalogID.MatchString(id) {
+		return Issue{}, invalidSceneID(sceneRef)
 	}
 	scene, err := w.Scene(id)
 	if err != nil {
@@ -73,10 +78,10 @@ func (w *WorkingCopy) FileIssue(sceneRef string, body []byte) (Issue, error) {
 		return issue, err
 	}
 	issue.IssueVersion = newIssueVersion()
-	change := issueChange{id: issue.ID, version: issue.IssueVersion, report: &issue, predecessorVersion: predecessor.IssueVersion}
+	change := issueChange{ID: issue.ID, Version: issue.IssueVersion, Report: &issue, PredecessorVersion: predecessor.IssueVersion}
 	if predecessor.ID != "" {
-		change.successorVersion = newIssueVersion()
-		predecessor.IssueVersion, predecessor.SupersededBy = change.successorVersion, issue.ID
+		change.SuccessorVersion = newIssueVersion()
+		predecessor.IssueVersion, predecessor.SupersededBy = change.SuccessorVersion, issue.ID
 		predecessor.history = append(slices.Clone(predecessor.history), IssueEvent{Action: "supersede", SupersededBy: issue.ID})
 		w.edits.issues[predecessor.ID] = predecessor
 	}
@@ -111,9 +116,17 @@ func (w *WorkingCopy) ResolveIssue(id, version, action, reason string) (Issue, e
 	if err != nil {
 		return Issue{}, err
 	}
+	if issue.Resolution != nil {
+		issue.PriorResolutions = append(slices.Clone(issue.PriorResolutions), *issue.Resolution)
+	}
+	issue.Result = nil
 	issue.IssueVersion, issue.Resolution = newIssueVersion(), &resolution
 	issue.history = append(slices.Clone(issue.history), IssueEvent{Action: "decide", Resolution: &resolution})
-	w.stageIssueChange(issue, issueChange{id: id, version: issue.IssueVersion, basedOn: version, resolution: &resolution})
+	policyVersion, err := w.tx.decisionReadVersion(policyTarget)
+	if err != nil {
+		return Issue{}, err
+	}
+	w.stageIssueChange(issue, issueChange{ID: id, Version: issue.IssueVersion, BasedOn: version, Resolution: &resolution, PolicyVersion: policyVersion})
 	return issue, nil
 }
 
@@ -137,7 +150,7 @@ func (w *WorkingCopy) VerifyIssue(id, version string, check IssueVerification) (
 		issue.PriorResolutions = append(slices.Clone(issue.PriorResolutions), *issue.Resolution)
 		issue.Resolution = nil
 	}
-	w.stageIssueChange(issue, issueChange{id: id, version: issue.IssueVersion, basedOn: version, check: &check})
+	w.stageIssueChange(issue, issueChange{ID: id, Version: issue.IssueVersion, BasedOn: version, Check: &check})
 	return issue, nil
 }
 
@@ -163,8 +176,8 @@ func (w *WorkingCopy) writeIssueChanges(tx *catalogTx, policy string) error {
 
 func (change issueChange) write(v *Inspection, policy string) error {
 	tx := v.tx
-	if change.report != nil {
-		issue, predecessor, err := v.prepareIssue(change.report.Scene, change.report.issueInput)
+	if change.Report != nil {
+		issue, predecessor, err := v.prepareIssue(change.Report.Scene, change.Report.issueInput)
 		if err != nil {
 			return err
 		}
@@ -172,36 +185,45 @@ func (change issueChange) write(v *Inspection, policy string) error {
 			return sceneProblem(ErrIssueConflict, IssuePrefix+issue.ID, "an issue with this ID was filed during the run")
 		}
 		if predecessor.ID != "" {
-			if err := predecessor.checkVersion(change.predecessorVersion); err != nil {
+			if err := predecessor.checkVersion(change.PredecessorVersion); err != nil {
 				return err
 			}
 		}
-		if err := tx.insertIssue(*change.report); err != nil {
+		if err := tx.insertIssue(*change.Report); err != nil {
 			return err
 		}
 		if predecessor.ID != "" {
-			return tx.saveIssueOutcome(predecessor, change.successorVersion, nil, change.id)
+			return tx.saveIssueOutcome(predecessor, change.SuccessorVersion, nil, change.ID)
 		}
 		return nil
 	}
 
-	issue, err := tx.requireIssue(change.id)
+	issue, err := tx.requireIssue(change.ID)
 	if err != nil {
 		return err
 	}
 	// Staging checked membership at the point of the operation. The run base
 	// check protects the committed membership, including a staged restoration.
 	issue.retired = false
-	if change.resolution != nil {
-		resolution, err := v.project.prepareIssueResolution(tx, issue, *change.resolution, policy)
+	if change.Resolution != nil {
+		if change.PolicyVersion != "" {
+			current, err := tx.decisionReadVersion(policyTarget)
+			if err != nil {
+				return err
+			}
+			if current != change.PolicyVersion {
+				return sceneProblem(ErrIssueVersion, IssuePrefix+issue.ID, "the editorial policy changed; choose a remedy under the current policy")
+			}
+		}
+		resolution, err := v.project.prepareIssueResolution(tx, issue, *change.Resolution, policy)
 		if err != nil {
 			return err
 		}
-		return v.project.saveIssueChoice(tx, &issue, change.version, resolution)
+		return v.project.saveIssueChoice(tx, &issue, change.Version, resolution)
 	}
-	check, err := v.project.prepareIssueVerification(tx, issue, change.basedOn, *change.check)
+	check, err := v.project.prepareIssueVerification(tx, issue, change.BasedOn, *change.Check)
 	if err != nil {
 		return err
 	}
-	return tx.saveIssueOutcome(issue, change.version, &check, "")
+	return tx.saveIssueOutcome(issue, change.Version, &check, "")
 }

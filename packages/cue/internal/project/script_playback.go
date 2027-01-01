@@ -47,7 +47,7 @@ func workingPlaybackRange(source PlaybackSource, start, end int64) PlaybackRange
 }
 
 func (a ScriptAudio) ClipForPlayback(value mix.Value, start, end int64) ScriptAudio {
-	clipped := ScriptAudio{Value: value, Origin: AudioOrigin{Kind: "edit"}, PlaybackOffset: a.PlaybackOffset + start, Playback: a.playbackSource()}
+	clipped := ScriptAudio{Value: value, Origin: AudioOrigin{Kind: "edit"}, PlaybackOffset: a.PlaybackOffset + start, Playback: a.playbackSource(), sceneMix: a.sceneMix, issueID: a.issueID}
 	clipped.Segments = clipPlaybackSegments(a.Segments, start, end)
 	if a.Recipe != nil {
 		clipped.Recipe = &AudioRecipe{Operation: "clip", Frames: value.Frames(), Inputs: []*AudioRecipe{a.Recipe},
@@ -186,5 +186,5 @@ func PrepareScriptPlayback(store PlaybackStore, audio ScriptAudio, label string,
 	if pages > 1 {
 		h.MoreArgs = playbackPageArgs(h.ID, 2, PlaybackOptions{})
 	}
-	return h.PlaybackEntry, PreparedPlayback{h, snapshot}, err
+	return h.PlaybackEntry, PreparedPlayback{handle: h, snapshot: snapshot, issue: audio.issueID}, err
 }

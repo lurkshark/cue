@@ -58,6 +58,7 @@ type issueInput struct {
 	Recommendation string                   `json:"recommendation"`
 	Tradeoffs      map[string]IssueTradeoff `json:"tradeoffs"`
 	Supersedes     string                   `json:"supersedes,omitempty"`
+	ScriptEvidence *scriptIssueEvidence     `json:"script_evidence,omitempty"`
 }
 
 type Issue struct {
@@ -75,6 +76,7 @@ type Issue struct {
 	RepairDurationMS    int64              `json:"-"`
 	retired             bool
 	resolutionVersion   string
+	Result              *scriptIssueResult `json:"-"`
 	history             []IssueEvent
 }
 
@@ -256,6 +258,9 @@ func (p *Project) FileIssue(scene, path string) (Identity, Issue, EditorialPolic
 }
 
 func (p *Project) verifyIssueEvidence(tx *catalogTx, scene string, input issueInput) error {
+	if input.ScriptEvidence != nil {
+		return p.verifyScriptIssueEvidence(tx, scene, input)
+	}
 	source, err := tx.reviewSource(input.Ref)
 	if err != nil {
 		return sceneProblem(err, input.Ref, "cite retained audio in "+scene)

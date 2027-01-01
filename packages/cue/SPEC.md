@@ -455,6 +455,39 @@ Under the delegated and autonomous policies, approvals by the agent MUST count f
 ### CUE-520
 `cue attest decision` MUST accept `--revision REV`, the project revision that the producer reviewed. If the target or a decision about it has changed since, it fails with `STALE_DECISION` and records nothing. Commands that Cue suggests for a producer's decision include it. The result always names the version that the decision covers.
 
+### CUE-521
+An issue MUST keep the exact audio and range it was heard in, with what was expected and what was observed. That audio stays playable. A blank field, a range outside the audio, or an unknown remedy fails.
+
+### CUE-522
+An open issue MUST show its remedies with the recommendation, who may choose, and the script that records the choice. Reporting or replaying an issue never chooses a remedy.
+
+### CUE-523
+Under the delegated policy the agent MUST be able to choose a reversible local edit. A remedy marked as significant or as extra spending needs the producer. The consultative policy leaves every choice to the producer. The autonomous policy leaves none, apart from spending.
+
+### CUE-524
+A choice MUST name one offered remedy and a reason, and hold for the issue as it is now. New evidence or a new policy asks for a new choice. Choosing `regenerate` orders nothing.
+
+### CUE-525
+`issue.verify` MUST be about the committed result, with `start_ms` and `end_ms` on the clock of `scene.mix.render()`, over a range that contains the changed passage. For `accept` it is the audio and clock of the issue. Audio from a change that hasn't been applied, or from something else, fails. The issue gives the range to check on that clock.
+
+### CUE-526
+A pass MUST close the issue, and a fail opens the choice again. Both keep their evidence. A new issue can replace a closed one with `supersedes=`. Neither one approves anything.
+
+### CUE-527
+A change that alters audio under an open issue MUST name the issue and follow its chosen remedy, or it fails and lists the issues it touches. This covers every way of changing the sound, including moving it. `cue apply` MUST check this again, so an issue filed or reopened after the run also blocks the change. Changes elsewhere in the scene need nothing.
+
+### CUE-528
+A producer's choice on an issue MUST also cover the edit that carries it out, or for `regenerate`, selecting the new take and going back to the old one. Anything else that the change edits needs its own choice.
+
+### CUE-529
+When audio under a closed issue changes, the issue MUST ask for a new check of the affected range. A change that leaves that audio as it was doesn't reopen it.
+
+### CUE-530
+`regenerate` MUST count as extra spending. `edit` and `accept` are local, unless the issue lists them in `significant`. A remedy has to be applied before the change that carries it out, so a change that does both fails and says to apply the choice first.
+
+### CUE-531
+`candidate.listen(start_ms, end_ms)` MUST play that range of the candidate's own mix, also after later edits in the script. The audio ID is in `previews` of that change, and the same frames of the applied scene are identical.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -694,3 +727,19 @@ Under the delegated and autonomous policies, approvals by the agent MUST count f
 - policy-and-decisions: Report the effective editorial mode in the top-level `policy` field of the existing `cue next` response, as specified in `changes/0191-next.md` and illustrated in `cue-design.md`. This makes the initial mode and subsequent policy transitions directly observable for CUE-509.
 
 - policy-and-decisions: A reviewed content revision is the beginning of the review window for an explicit `--revision` guard. A decision on the same target recorded against that revision invalidates the guard, including when both reports arrive concurrently.
+
+- issues: An issue can cite any retained recording of its scene, even when another take is selected.
+
+- issues: The remedies for an issue are edit, regenerate and accept. Compare them on quality, continuity, performance risk and cost.
+
+- issues: Filing an identical issue again returns the saved issue. A different report needs a new ID.
+
+- issues: Changing the editorial policy clears an issue's active remedy choice, even if the policy later returns to its earlier mode. History keeps the superseded choice.
+
+- issues: Resume the earliest open issue in an active scene, then the earliest chosen remedy awaiting follow-up. If the cited audio is missing or altered, ask for the exact bytes or a new report.
+
+- issues: A resolved issue can have one direct successor. A further correction can replace that successor only after it passes verification.
+
+- issues: After a replacement recording arrives, the producer can still keep the earlier take. That decision replaces the choice to regenerate and has its own reason and recheck.
+
+- issues: The script approval-status list omits the version for pending entries. Recorded decisions and actual approvals keep their versions.

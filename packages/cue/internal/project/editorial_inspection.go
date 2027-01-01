@@ -83,8 +83,8 @@ func (v *Inspection) Issues(scene, target string) ([]Issue, error) {
 				}
 			}
 			for _, change := range v.edits.issueChanges {
-				if change.report != nil {
-					issues = append(issues, v.edits.issues[change.id])
+				if change.Report != nil {
+					issues = append(issues, v.edits.issues[change.ID])
 				}
 			}
 		}

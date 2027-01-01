@@ -79,6 +79,7 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 	h.bindAuthoring(projectMembers)
 	h.bindRecordingProject(projectMembers)
 	h.bindListeningProject(projectMembers)
+	h.bindIssues(projectMembers)
 	h.bindDecisions(projectMembers)
 	changeMembers := map[string]script.Operation{
 		"id":         changeProperty("id", "Read the saved change ID.", "string", unitless),
@@ -119,6 +120,9 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 	types["scene.track"] = sceneTrackType()
 	types["gap"] = gapType()
 	h.decisionHistoryTypes(types)
+	types["issue"] = h.issueType()
+	types["candidate"] = h.candidateType()
+	bindSoundIssueMembers(types)
 	return types
 }
 

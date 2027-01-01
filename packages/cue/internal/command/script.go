@@ -329,6 +329,28 @@ func scriptDiagnostic(err error) *diagnostic {
 		result = problem("INVALID_PRONUNCIATION_NOTE", err.Error(), "Explain why the voice uses this reading.")
 	case errors.Is(err, project.ErrRecordingJob):
 		result = problem("INVALID_RECORDING_JOB", err.Error(), "Correct the cue or choose a compatible strategy.")
+	case errors.Is(err, project.ErrIssueOverlap):
+		result = problem("ISSUE_REMEDY_REQUIRED", err.Error(), "Apply a choice for each affected issue first.")
+	case errors.Is(err, project.ErrInvalidIssue), errors.Is(err, project.ErrIssueID):
+		result = problem("INVALID_ISSUE", err.Error(), "Supply a valid ID and cite retained scene audio.")
+	case errors.Is(err, project.ErrIssueMissing):
+		result = problem("ISSUE_NOT_FOUND", err.Error(), "Choose an ID from project.issues.")
+	case errors.Is(err, project.ErrIssueRange):
+		result = problem("ISSUE_RANGE", err.Error(), "Choose a range within the cited audio.")
+	case errors.Is(err, project.ErrIssueConflict):
+		result = problem("ISSUE_CONFLICT", err.Error(), "File a new report under a new ID.")
+	case errors.Is(err, project.ErrIssueSupersession):
+		result = problem("ISSUE_SUPERSESSION", err.Error(), "Choose a closed issue without a successor.")
+	case errors.Is(err, project.ErrIssueVersion):
+		result = problem("ISSUE_VERSION", err.Error(), "Read the current issue and make a new change.")
+	case errors.Is(err, project.ErrIssueAuthority):
+		result = problem("ISSUE_AUTHORITY", err.Error(), "Record the producer's choice with cue attest decision.")
+	case errors.Is(err, project.ErrIssueClosed):
+		result = problem("ISSUE_CLOSED", err.Error(), "Use a new report for additional evidence.")
+	case errors.Is(err, project.ErrIssueRemedy), errors.Is(err, project.ErrIssueResolved):
+		result = problem("ISSUE_REMEDY", err.Error(), "Read the offered and selected remedies on the issue.")
+	case errors.Is(err, project.ErrVerificationRemedy), errors.Is(err, project.ErrVerificationOutcome), errors.Is(err, project.ErrVerificationResult), errors.Is(err, project.ErrVerificationEvidence):
+		result = problem("ISSUE_VERIFICATION", err.Error(), "Check the committed result over the issue's check range and describe what you heard.")
 	case errors.Is(err, project.ErrStaleDecision):
 		result = problem("STALE_DECISION", err.Error(), "Review the current target and its decisions before reporting a decision.")
 	case errors.Is(err, project.ErrDecisionReason):

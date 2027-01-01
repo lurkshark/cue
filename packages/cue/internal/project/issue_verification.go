@@ -109,7 +109,11 @@ func (p *Project) prepareIssueVerification(tx *catalogTx, issue Issue, version s
 	if issue.Resolution == nil {
 		return IssueVerification{}, sceneProblem(ErrVerificationRemedy, target, "record a remedy before checking its result")
 	}
-	if err := p.verifyRemedyResult(tx, issue, &check); err != nil {
+	verify := p.verifyRemedyResult
+	if issue.ScriptEvidence != nil {
+		verify = p.verifyScriptIssueResult
+	}
+	if err := verify(tx, issue, &check); err != nil {
 		return IssueVerification{}, err
 	}
 	check.Actor = "agent"
@@ -261,9 +265,21 @@ func (c *catalogTx) readIssueEvents(issue *Issue) error {
 func (c *catalogTx) readIssueOutcomes(issue *Issue, version string) (bool, error) {
 	var last *IssueVerification
 	var successor string
-	for c.hasIssueOutcomeEvents {
+	var latest *scriptIssueResult
+	for {
+		nextResult, result, err := c.scriptIssueResultAfter(version)
+		if err != nil {
+			return false, err
+		}
+		if result != nil {
+			version, latest, last = nextResult, result, nil
+			continue
+		}
+		if !c.hasIssueOutcomeEvents {
+			break
+		}
 		var next, verification string
-		err := c.QueryRow(`SELECT version, COALESCE(verification, ''), COALESCE(superseded_by, '')
+		err = c.QueryRow(`SELECT version, COALESCE(verification, ''), COALESCE(superseded_by, '')
 			FROM issue_outcome_events WHERE based_on = ?`, version).Scan(&next, &verification, &successor)
 		if errors.Is(err, sql.ErrNoRows) {
 			break
@@ -299,6 +315,6 @@ func (c *catalogTx) readIssueOutcomes(issue *Issue, version string) (bool, error
 			issue.Verification = last
 		}
 	}
-	issue.SupersededBy = successor
+	issue.SupersededBy, issue.Result = successor, latest
 	return true, nil
 }

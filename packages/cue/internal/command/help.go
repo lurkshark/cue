@@ -84,7 +84,7 @@ func scriptNamespaces(operations []scripthost.OperationHelp) []string {
 
 func findHelp(name string) (helpPage, bool) {
 	if name == "attest decision" {
-		return helpPage{Topic: name, Usage: []string{decisionUsage}, Summary: "Report the producer's approval, revision request, or note. Use choose on a saved change, or set policy to delegated, consultative, or autonomous.",
+		return helpPage{Topic: name, Usage: []string{decisionUsage}, Summary: "Report the producer's approval, revision request, or note. Use choose on a saved change, choose an offered remedy on issue:ID, or set policy to delegated, consultative, or autonomous.",
 			Example: "cue attest decision scene:01 approve --reason TEXT --revision REV"}, true
 	}
 	for _, command := range helpCommands {

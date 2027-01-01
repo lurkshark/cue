@@ -314,8 +314,12 @@ func Test_CUE_515_RetakeRemedyGivesNoAuthorityToReplaceTheScriptOrSelectAnUnrela
 	requireScriptHelp(t, root, "scene.add_issue", "issues")
 	alternate, _ := recordingWAV(t, t.TempDir(), "unrelated.wav", 2, 48*150, 2100)
 	commitRecording(t, root, "07", "performance", "unrelated", alternate)
+	reviewed, _ := recordingWAV(t, t.TempDir(), "retained.wav", 2, 48*150, -1800)
+	commitRecording(t, root, "07", "performance", "reviewed", reviewed)
 	setEditorialPolicy(t, root, "consultative")
-	commitIntake(t, root, editScene+`scene.add_issue(id="opening", audio=project.take("keeper").audio, start_ms=10, end_ms=40, expected="A softer opening", observed="A sharp opening")`, "Record the defect in the selected reading")
+	// The issue cites a retained recording. Switching between the other readings
+	// leaves that evidence untouched, so this exercises the normal authority check.
+	commitIntake(t, root, editScene+`scene.add_issue(id="opening", audio=project.take("reviewed").audio, start_ms=10, end_ms=40, expected="A softer opening", observed="A sharp opening")`, "Record the defect in a retained reading")
 	successJSON[json.RawMessage](t, attestDecision(t, root, previewTime, "issue:opening", "regenerate", "The producer requests a retake of this reading"))
 	for _, code := range []string{
 		decisionLineEdit,

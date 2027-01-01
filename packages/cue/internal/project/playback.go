@@ -110,8 +110,9 @@ type playbackHandle struct {
 }
 
 type PreparedPlayback struct {
-	handle   playbackHandle
-	snapshot []byte
+	handle           playbackHandle
+	snapshot         []byte
+	candidate, issue string
 }
 
 func validSnapshot(name string) bool {
@@ -500,7 +501,7 @@ func (p *Project) Listen(ctx context.Context, store PlaybackStore, ref string, o
 	}
 	h.Mix = method
 	if save {
-		if err := p.savePlayback(ctx, store, PreparedPlayback{h, snapshot}); err != nil {
+		if err := p.savePlayback(ctx, store, PreparedPlayback{handle: h, snapshot: snapshot}); err != nil {
 			return PlaybackPage{}, err
 		}
 	}

@@ -41,7 +41,7 @@ type IssueResolution struct {
 }
 
 func (r IssueRemedy) RequiresProducer(policy string) bool {
-	return policy == "consultative" || policy == delegated && (r.Significant || r.AdditionalSpend)
+	return r.AdditionalSpend || policy == "consultative" || policy == delegated && r.Significant
 }
 
 func (p *Project) DecideIssue(id, version, action, actor, reason string, now time.Time) (Identity, Issue, EditorialPolicy, error) {
@@ -155,15 +155,18 @@ func (c *catalogTx) reopenSelectedIssues() error {
 	if !c.hasIssueResolutions {
 		return nil
 	}
-	// Moving the current version away from the decision preserves the receipt
-	// and prevents it from reviving if a later policy has the same name.
-	query := `UPDATE review_issues SET version = 'issue_' || lower(hex(randomblob(16)))
-		WHERE version IN (SELECT version FROM issue_resolutions)`
-	if c.hasPerformanceEdits {
-		query += ` OR version IN (SELECT issue_version FROM performance_repair_links)`
+	issues, err := c.issues("", false)
+	if err != nil {
+		return err
 	}
-	_, err := c.Exec(query)
-	return err
+	for _, issue := range issues {
+		if issue.Resolution != nil && issue.Verification == nil && issue.SupersededBy == "" {
+			if _, err := c.Exec("UPDATE review_issues SET version = ? WHERE id = ?", newIssueVersion(), issue.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (p *Project) resumeIssues(tx *catalogTx, state *Production, mode ProductionView, now time.Time) error {

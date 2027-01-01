@@ -110,10 +110,13 @@ type changeReceiptRecord struct {
 // savedEdits describes only the reproducible edits. Apply overlays them on the
 // current inspection, preserving unrelated edits made since the preview.
 type savedEdits struct {
-	EditorialCaptured bool              `json:"editorial_captured,omitempty"`
-	Decisions         []DecisionPreview `json:"decisions,omitempty"`
-	DecisionPosition  int64             `json:"decision_position,omitempty"`
-	RemedyPosition    int64             `json:"remedy_position,omitempty"`
+	EditorialCaptured bool                        `json:"editorial_captured,omitempty"`
+	Decisions         []DecisionPreview           `json:"decisions,omitempty"`
+	DecisionPosition  int64                       `json:"decision_position,omitempty"`
+	IssueChanges      []issueChange               `json:"issues,omitempty"`
+	SoundChanges      []soundChange               `json:"sound_changes,omitempty"`
+	SceneSound        map[string]sceneSoundChange `json:"scene_sound,omitempty"`
+	RemedyPosition    int64                       `json:"remedy_position,omitempty"`
 
 	Mixes            map[string]scriptMixRecord      `json:"scene_mixes,omitempty"`
 	MixSettingsEdits []string                        `json:"mix_settings_edits,omitempty"`
@@ -214,9 +217,10 @@ func (e savedEdits) install(work *WorkingCopy) error {
 }
 
 type savedCandidate struct {
-	preview ChangePreview
-	edits   savedEdits
-	writes  []changeDependency
+	preview        ChangePreview
+	edits          savedEdits
+	writes         []changeDependency
+	sceneCandidate bool
 }
 
 func (c savedCandidate) details() ChangeDetails {
@@ -341,7 +345,9 @@ func (p *PreparedChanges) AddPlayback(playback []PreparedPlayback) {
 	p.playback = playback
 	for i := range p.candidates {
 		for _, audio := range playback {
-			p.candidates[i].preview.Previews = append(p.candidates[i].preview.Previews, audio.handle.ID)
+			if audio.candidate == p.candidates[i].preview.ID || audio.candidate == "" && !p.candidates[i].sceneCandidate {
+				p.candidates[i].preview.Previews = append(p.candidates[i].preview.Previews, audio.handle.ID)
+			}
 		}
 	}
 }
@@ -415,7 +421,23 @@ func (p PreparedChanges) Save(ctx context.Context, pages ResultPages, inputs Sav
 			if err := tx.savePlayback(audio); err != nil {
 				return err
 			}
+			if audio.issue != "" {
+				var exists bool
+				if tx.hasIssues {
+					if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM review_issues WHERE id = ?)", audio.issue).Scan(&exists); err != nil {
+						return err
+					}
+				}
+				if exists {
+					if _, err := tx.Exec("INSERT INTO listening_audio_keeps VALUES (?, 'issue', ?)", audio.handle.ID, audio.issue); err != nil {
+						return err
+					}
+				}
+			}
 			for _, candidate := range p.candidates {
+				if !slices.Contains(candidate.preview.Previews, audio.handle.ID) {
+					continue
+				}
 				if _, err := tx.Exec("INSERT INTO listening_audio_keeps VALUES (?, 'change', ?)", audio.handle.ID, candidate.preview.ID); err != nil {
 					return err
 				}
@@ -581,6 +603,11 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 	if err != nil {
 		return ApplyResult{}, err
 	}
+	plan, err := tx.checkSoundIssues(edits)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	scope.applyIssueCoverage(edits, plan.covered)
 	used, missing, err := tx.editorialChoices(scope, interview.Policy().Policy, id)
 	if err != nil {
 		return ApplyResult{}, err
@@ -619,6 +646,26 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 		}
 		if err := tx.recordEditorialEdits(scope, result.Revision); err != nil {
 			return ApplyResult{}, err
+		}
+	}
+	if err := plan.write(tx, result.Revision, edits.Mixes); err != nil {
+		return ApplyResult{}, err
+	}
+	if len(edits.IssueChanges) > 0 {
+		work.edits.issueChanges = edits.IssueChanges
+		if err := work.writeIssueChanges(tx, interview.Policy().Policy); err != nil {
+			return ApplyResult{}, err
+		}
+		for _, change := range edits.IssueChanges {
+			if change.Resolution != nil || change.Check != nil || change.PredecessorVersion != "" {
+				target := change.ID
+				if change.PredecessorVersion != "" {
+					target = change.Report.Supersedes
+				}
+				if err := tx.recordIssueDecisionRevision(IssuePrefix+target, result.Revision); err != nil {
+					return ApplyResult{}, err
+				}
+			}
 		}
 	}
 	if err := tx.commitAgentDecisions(p, result.Identity, edits.Decisions, time.UnixMilli(instant)); err != nil {
