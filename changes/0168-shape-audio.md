@@ -1,6 +1,6 @@
 ---
 module: mix
-phase: audit
+phase: impl
 run: 20270101T004655-983af40de8b73d959bdfc1f8
 ---
 
@@ -86,4 +86,8 @@ Targeted fail-first verification ran `CGO_ENABLED=0 go test ./packages/mix/evals
 ## Provenance
 
 - evals 2027-01-01T00:54:55.580306886Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=122 failing=72 passing=50
+- audit 2027-01-01T00:55:22.738602758Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked MIX-010, MIX-011, MIX-012, MIX-013, MIX-014, MIX-015, MIX-016, MIX-017, MIX-018, MIX-019
