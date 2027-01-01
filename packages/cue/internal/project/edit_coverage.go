@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
-
-	"github.com/lurkshark/cue/packages/mix"
 )
 
 // A signal span pairs a presentation-independent description with its
@@ -348,7 +346,7 @@ func (r *ChangeRun) sceneEditCoverage(scene string, base, hasReports bool) (*Lis
 			savedPerformanceEdit: savedPerformanceEdit{Frames: staged.Value.Frames(), Digest: staged.Value.RecipeDigest()}}
 	}
 	current := record.source()
-	item := ListeningCoverage{Digest: current.Digest, Ref: current.Ref, Scene: current.Scene, Stage: current.Stage, Status: "unknown", TotalFrames: current.Frames}
+
 	var covered []ReviewSpan
 	if hasReports {
 		heard, err := r.base.tx.editHeardRanges(current.Ref)
@@ -374,22 +372,7 @@ func (r *ChangeRun) sceneEditCoverage(scene string, base, hasReports bool) (*Lis
 			covered = append(covered, mapped...)
 		}
 	}
-	var cursor int64
-	for _, span := range mergeEditSpans(covered) {
-		if cursor < span.StartFrame && item.FirstUnheard == nil {
-			item.FirstUnheard = new(playbackRange(cursor, span.StartFrame, mix.WorkingRate))
-		}
-		item.CoveredFrames += span.EndFrame - span.StartFrame
-		cursor = span.EndFrame
-	}
-	if cursor < current.Frames && item.FirstUnheard == nil {
-		item.FirstUnheard = new(playbackRange(cursor, current.Frames, mix.WorkingRate))
-	}
-	if item.FirstUnheard == nil {
-		item.Status = "complete"
-	} else if item.CoveredFrames != 0 {
-		item.Status = "partial"
-	}
+	item := summarizeSignalCoverage(current, covered)
 	return &item, nil
 }
 

@@ -71,14 +71,18 @@ func summarizeSignalCoverage(source PlaybackSource, covered []ReviewSpan) Listen
 		Status: "unknown", TotalFrames: source.Frames}
 	var cursor int64
 	for _, span := range mergeEditSpans(covered) {
-		if cursor < span.StartFrame && item.FirstUnheard == nil {
-			item.FirstUnheard = new(playbackRange(cursor, span.StartFrame, mix.WorkingRate))
+		if cursor < span.StartFrame {
+			item.remaining = append(item.remaining, playbackRange(cursor, span.StartFrame, source.SampleRate))
 		}
+		item.heard = append(item.heard, playbackRange(span.StartFrame, span.EndFrame, source.SampleRate))
 		item.CoveredFrames += span.EndFrame - span.StartFrame
 		cursor = span.EndFrame
 	}
-	if cursor < source.Frames && item.FirstUnheard == nil {
-		item.FirstUnheard = new(playbackRange(cursor, source.Frames, mix.WorkingRate))
+	if cursor < source.Frames {
+		item.remaining = append(item.remaining, playbackRange(cursor, source.Frames, source.SampleRate))
+	}
+	if len(item.remaining) != 0 {
+		item.FirstUnheard = &item.remaining[0]
 	}
 	if item.FirstUnheard == nil && source.Frames > 0 {
 		item.Status = "complete"

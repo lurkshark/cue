@@ -190,26 +190,16 @@ func (h *host) bindListeningProject(members map[string]script.Operation) {
 		return jsonScriptValue(reports)
 	}), "project.reports", "Read the agent's heard reports and withdrawals in order.", "list of reports",
 		"Milliseconds and source frames", "report(project.reports)")
-	members["status"] = document(script.Operation{Invoke: func(call *script.Call) (any, error) {
+	members["status"] = document(authoringMethod([]script.Parameter{parameter("ref", "string", true)}, false, func(call *script.Call) (any, error) {
 		view := call.Receiver.Data.(projectView)
 		defer h.pauseAudioClock(call)()
-		coverage, err := h.changeRun.ListeningCoverage("", view.base, h.audioReadOptions(call, project.ScriptAudio{}))
+		ref, _ := call.Arguments["ref"].(string)
+		status, err := h.changeRun.WorkStatus(ref, view.base, h.audioReadOptions(call, project.ScriptAudio{}))
 		if err != nil {
 			return nil, err
 		}
-		p, err := h.changeRun.Program(view.base)
-		if err != nil {
-			return nil, err
-		}
-		if len(p.Scenes) > 0 || p.Frames > 0 {
-			program, err := h.changeRun.ProgramListening(p, view.base, h.audioReadOptions(call, project.ScriptAudio{}))
-			if err != nil {
-				return nil, err
-			}
-			coverage = append(coverage, program)
-		}
-		return jsonScriptValue(map[string]any{"listening": coverage})
-	}}, "project.status()", "Read listening coverage for the project's recordings.", "dictionary", "Source frames", "report(project.status())")
+		return jsonScriptValue(status)
+	}), "project.status(ref=None)", "Read production, listening, editorial, and approval status for the working project or a scene, issue, voice, order, or change.", "dictionary", "Milliseconds and source frames", "report(project.status())")
 }
 
 func (h *host) sceneListening() script.Operation {

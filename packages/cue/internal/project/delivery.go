@@ -116,6 +116,9 @@ func (e savedEdits) writeDeliveries(view *Inspection) error {
 		if _, err := view.tx.Exec("INSERT INTO program_deliveries (ref, receipt) VALUES (?, ?)", delivery.Ref, string(receipt)); err != nil {
 			return err
 		}
+		if err := view.tx.recordOutput(delivery.Ref); err != nil {
+			return err
+		}
 	}
 	return nil
 }

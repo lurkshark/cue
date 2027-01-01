@@ -23,7 +23,7 @@ var helpCommands = []struct {
 	name, usage, summary string
 }{
 	{"init", "cue init PATH", "Create a Cue project in a new or empty directory."},
-	{"next", "cue [--project PATH] next", "Show the next story, brief, or strategy question for the selected project."},
+	{"next", "cue [--project PATH] next [REF]", "Show the latest playable output, the next action, and the remaining work. Use a scene, issue, voice, order, or change reference to focus the guidance."},
 	{"eval", "cue eval EXPR [--file NAME=PATH] [--arg NAME=VALUE]", "Return the JSON value of one expression without staging edits or producing reports or audio."},
 	{"run", "cue run FILE | - | -e CODE | @project/NAME | @builtin/NAME [--file NAME=PATH] [--arg NAME=VALUE]", "Preview a Starlark script or a named recipe."},
 	{"apply", "cue apply CHANGE --reason TEXT [--permit-generation VOICE ...]", "Commit a saved change and return its receipt. Repeat --permit-generation once for each voice that needs permission."},
