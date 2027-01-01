@@ -93,15 +93,16 @@ func dispatch(args []string, in io.Reader, getenv func(string) string, now func(
 		}
 		return checkRecordings(root, strings.TrimPrefix(args[1], project.ScenePrefix))
 	case "render":
-		if len(args) != 2 || !strings.HasPrefix(args[1], project.ScenePrefix) {
-			return nil, usage("Use cue render scene:ID to keep the finished scene.")
+		stems := len(args) == 3 && args[2] == "--stems"
+		if len(args) != 2 && !stems || !strings.HasPrefix(args[1], project.ScenePrefix) {
+			return nil, usage("Use cue render scene:ID [--stems] to keep the finished scene.")
 		}
 		p, issue := resolveProject(root)
 		if issue != nil {
 			return nil, issue
 		}
 		defer p.Close()
-		result, err := p.RenderScene(context.Background(), strings.TrimPrefix(args[1], project.ScenePrefix))
+		result, err := p.RenderScene(context.Background(), strings.TrimPrefix(args[1], project.ScenePrefix), stems)
 		if err != nil {
 			return nil, scriptDiagnostic(err)
 		}

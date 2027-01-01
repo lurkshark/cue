@@ -1,7 +1,7 @@
 ---
 audit_rounds: 1
 module: cue
-phase: impl
+phase: applied
 run: 20270101T041246-5525df1ff21fe6f8d126c97b
 ---
 
@@ -62,6 +62,10 @@ In a layered scene, `scene.edit` MUST mean the dialogue performance. `scene.trac
 
 - Suggest a cut for an effect only at a single quiet interval between its neighboring lines, within 750 ms of the preceding line's end. Without a unique cut, stage the effect as unresolved.
 
+- Suggested ambience starts at chapter zero and loops to dry dialogue end. Suggested music plays once from an existing point mark or from chapter zero.
+
+- A loop placed inside a gap requires a fixed gap length because a later loop endpoint would also move with an automatic gap.
+
 ## Notes
 
 - The cue evals exercise all nine assigned IDs through the public command interface with generated stereo PCM and an offline transport. `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_50[0-8]_' -count=1` compiled and reached behavioral failures for CUE-500 through CUE-508 with provider credentials unset. The baseline lacks the gap, track, and suggestion operations, and its check accepts a layered placement that starts beyond the dry dialogue.
@@ -70,12 +74,17 @@ In a layered scene, `scene.edit` MUST mean the dialogue performance. `scene.trac
 
 - The CUE-506 audit correction checks the staged sound reference for each of the six recorded cues, including `air` and `music`. With provider credentials unset, `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_506_' -count=1` compiled and both CUE-506 cases failed because the baseline has no `scene.suggest_mix` operation.
 
+- Implementation uses the placement and edit recipes for layered scenes. It snapshots named audio, retains live track references, measures cut safety and ducking when checking or listening, and keeps sample-aligned stems through the retained render path.
+
+- With provider credentials unset and CGO disabled, the focused cue evals passed for CUE-500 through CUE-508 and the help, editing, placement and listening contracts exercised by CUE-018, CUE-399, CUE-402, CUE-404 and CUE-481 through CUE-499. Three temporary overlay evals also passed. They covered cue objects and bare IDs for `scene.track`, a fixed audio snapshot beside the live edit, zero decoded frames and validation passes in both preview and apply, a loop kept inside a fixed gap, and attested listening coverage following unchanged dialogue after a gap was inserted.
+
 ## Provenance
 
 - evals 2027-01-01T04:24:04.782967943Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=565 failing=22 passing=530
 - audit 2027-01-01T04:24:35.444342721Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 - evals 2027-01-01T04:27:18.785537871Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=565 failing=22 passing=530
 - audit 2027-01-01T04:27:40.39034737Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-01T04:47:33.708368878Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=567 failing=0 passing=554
 
 ## Audit
 

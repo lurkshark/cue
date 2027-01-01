@@ -35,7 +35,7 @@ func (r *ChangeRun) appendMixCoverage(items []ListeningCoverage, scene string, b
 		if err != nil {
 			return nil, err
 		}
-		if committed.Ref != "" && current.DryPin == committed.DryPin && current.Settings.equal(committed.Settings) {
+		if committed.Ref != "" && committed.sameSettings(current) {
 			current.Ref, current.Revision = committed.Ref, committed.Revision
 		}
 		var covered []ReviewSpan
@@ -177,13 +177,16 @@ func (record scriptMixRecord) signals() ([]editSignalSpan, error) {
 	if len(record.Dry) == 0 {
 		return nil, nil
 	}
-	dry, err := record.Dry.shape()
+	dry, err := record.dryShape()
 	if err != nil {
 		return nil, err
 	}
 	base, err := recipeSignalSpans(dry, false)
 	if err != nil {
 		return nil, err
+	}
+	if record.Layered {
+		base = slices.DeleteFunc(base, func(span editSignalSpan) bool { return span.Key == "silence" })
 	}
 	for i, span := range base {
 		if span.Key == "silence" {
@@ -215,6 +218,7 @@ func (record scriptMixRecord) signals() ([]editSignalSpan, error) {
 		base = signalTreatment(base, end-out, end, fingerprint("envelope-out", out, e.GainDB), true)
 	}
 	var placed []editSignalSpan
+	var duckClock string
 	for _, p := range record.Settings.Placements {
 		if !p.HasTiming {
 			continue
@@ -222,8 +226,18 @@ func (record scriptMixRecord) signals() ([]editSignalSpan, error) {
 		if p.ReplaceMS > 0 {
 			base = withoutSignal(base, p.StartFrame, p.StartFrame+media.FrameAtMS(p.ReplaceMS, mix.WorkingRate))
 		}
-		parts := []editSignalSpan{{ReviewSpan: ReviewSpan{p.StartFrame, p.EndFrame},
-			Key: fingerprint(p.DryDigest, mix.WorkingRate, p.SourceEnd), At: p.SourceStart}}
+		key := fingerprint(p.DryDigest, mix.WorkingRate, p.SourceEnd)
+		if record.Layered {
+			key = fingerprint(key, p.Layer.Until.Kind != "", p.Layer.CrossfadeMS, p.Layer.NormalizePeak,
+				p.DirectEndFrame-p.StartFrame, p.EndFrame-p.StartFrame)
+			if p.Layer.DuckDB != 0 {
+				if duckClock == "" {
+					duckClock = fingerprint(record.Dry, record.Settings.Gaps, record.Settings.Envelopes)
+				}
+				key = fingerprint(key, p.Layer.DuckDB, duckClock, p.StartFrame)
+			}
+		}
+		parts := []editSignalSpan{{ReviewSpan: ReviewSpan{p.StartFrame, p.EndFrame}, Key: key, At: p.SourceStart}}
 		if p.GainDB != 0 {
 			parts = signalTreatment(parts, p.StartFrame, p.EndFrame, fingerprint("gain", p.GainDB), false)
 		}
@@ -232,8 +246,13 @@ func (record scriptMixRecord) signals() ([]editSignalSpan, error) {
 		}
 		in := media.FrameAtMS(p.Treatment.FadeInMS, mix.WorkingRate)
 		out := media.FrameAtMS(p.Treatment.FadeOutMS, mix.WorkingRate)
-		parts = signalTreatment(parts, p.StartFrame, p.StartFrame+in, fingerprint("fade-in", in), true)
-		parts = signalTreatment(parts, p.EndFrame-out, p.EndFrame, fingerprint("fade-out", out), true)
+		if record.Layered && p.Layer.TailFrames != 0 && in+out != 0 {
+			// Fades change both the direct samples and the delayed returns.
+			parts = signalTreatment(parts, p.StartFrame, p.EndFrame, fingerprint("fades-with-reflections", in, out), true)
+		} else {
+			parts = signalTreatment(parts, p.StartFrame, p.StartFrame+in, fingerprint("fade-in", in), true)
+			parts = signalTreatment(parts, p.EndFrame-out, p.EndFrame, fingerprint("fade-out", out), true)
+		}
 		placed = append(placed, parts...)
 	}
 	mixed := combineSignals(append(base, placed...))
@@ -299,7 +318,7 @@ func (r *ChangeRun) reuseMatchingMixSamples(current scriptMixRecord, heard []hea
 		if len(windows) == 0 {
 			continue
 		}
-		before, err := old.record.open(r.storage.openEditSource)
+		before, err := old.record.openWithOptions(r.storage.openEditSource, options)
 		if err != nil {
 			if errors.Is(err, ErrStaleAudio) {
 				continue
@@ -307,12 +326,12 @@ func (r *ChangeRun) reuseMatchingMixSamples(current scriptMixRecord, heard []hea
 			return nil, err
 		}
 		if after.Value.Frames() == 0 {
-			after, err = current.open(func(asset audioAsset) (ScriptAudio, error) {
+			after, err = current.openWithOptions(func(asset audioAsset) (ScriptAudio, error) {
 				if !base && r.audioStages[asset.name()] != "" {
 					return r.storedAudio(asset, AudioOrigin{Kind: "edit"}, false)
 				}
 				return r.storage.openEditSource(asset)
-			})
+			}, options)
 			if err != nil {
 				return nil, err
 			}
@@ -352,7 +371,7 @@ func (record scriptMixRecord) dryPositions() ([]EditMapSpan, error) {
 	if len(record.Dry) == 0 {
 		return nil, nil
 	}
-	shape, err := record.Dry.shape()
+	shape, err := record.dryShape()
 	if err != nil {
 		return nil, err
 	}

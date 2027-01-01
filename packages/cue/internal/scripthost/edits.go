@@ -14,23 +14,25 @@ const historicalEditRequired = editRequired + " Apply an edit to the scene and r
 type editView struct {
 	sceneView
 	revision string
+	key      string
 }
 
 func (e editView) audio() (project.ScriptAudio, error) {
-	return e.run.SceneEditAudio(e.id, e.revision, e.base)
+	return e.run.SceneEditAudio(e.key, e.revision, e.base)
 }
 
 func (e editView) result() (any, error) {
-	return e.run.SceneEditSummary(e.id, e.revision, e.base)
+	return e.run.SceneEditSummary(e.key, e.revision, e.base)
 }
 
-func editObject(s sceneView, revision string) *script.Object {
-	return &script.Object{Type: "scene.edit", Key: project.EditPrefix + s.id + ":" + revision, Data: editView{s, revision}}
+func editObject(s sceneView, key, revision string) *script.Object {
+	return &script.Object{Type: "scene.edit", Key: project.EditPrefix + key + ":" + revision + fmt.Sprint(s.base), Data: editView{s, revision, key}}
 }
 
 func bindSceneEdit(members map[string]script.Operation) {
 	members["edit"] = document(memberProperty(func(call *script.Call) (any, error) {
-		return editObject(call.Receiver.Data.(sceneView), ""), nil
+		view := call.Receiver.Data.(sceneView)
+		return editObject(view, view.id, ""), nil
 	}), "scene.edit", "Read the current performance edit.", "scene edit", unitless,
 		requiring(editExample+"\nreport(scene.edit)", editRequired))
 	members["set_edit"] = document(authoringMethod([]script.Parameter{parameter("audio", "Audio", false)}, true, func(call *script.Call) (any, error) {
@@ -42,6 +44,14 @@ func bindSceneEdit(members map[string]script.Operation) {
 		return nil, view.run.SetSceneEdit(view.id, audio)
 	}), "scene.set_edit(audio)", "Stage an immutable edit from the selected performance take, project sounds and silence.", "None", audioUnits,
 		requiring(editExample+"\nscene.set_edit(scene.edit.audio.clip(0, 100))", editRequired), "INVALID_PERFORMANCE_EDIT", "TAKE_NOT_FOUND", "SCENE_RETIRED")
+	members["remove_edit"] = document(authoringMethod(nil, true, func(call *script.Call) (any, error) {
+		view := call.Receiver.Data.(sceneView)
+		if view.base {
+			return nil, errReadOnlyView
+		}
+		return nil, view.run.RemoveSceneEdit(view.id)
+	}), "scene.remove_edit()", "Stage removal of the dialogue or performance edit.", "None", unitless,
+		requiring(editExample+"\nscene.remove_edit()", editRequired))
 }
 
 func sceneEditType() script.ObjectType {
@@ -56,7 +66,7 @@ func sceneEditType() script.ObjectType {
 			requiring(editExample+"\nreport(scene.edit.audio.frames)", editRequired), "TAKE_NOT_FOUND", "STALE_AUDIO_SOURCE"),
 		"history": document(authoringMethod(nil, false, func(call *script.Call) (any, error) {
 			view := call.Receiver.Data.(editView)
-			history, err := view.run.SceneEditHistory(view.id, view.base)
+			history, err := view.run.SceneEditHistory(view.key, view.base)
 			if err != nil {
 				return nil, err
 			}
@@ -69,10 +79,10 @@ func sceneEditType() script.ObjectType {
 			if revision == "" {
 				return nil, fmt.Errorf("%w: supply a revision from scene.edit.history()", project.ErrEditMissing)
 			}
-			if _, err := view.run.SceneEditSummary(view.id, revision, view.base); err != nil {
+			if _, err := view.run.SceneEditSummary(view.key, revision, view.base); err != nil {
 				return nil, err
 			}
-			return editObject(view.sceneView, revision), nil
+			return editObject(view.sceneView, view.key, revision), nil
 		}), "scene.edit.at(revision)", "Recall an immutable historical performance edit.", "scene edit", unitless,
 			requiring(editExample+"\n"+`report(scene.edit.at("REVISION").audio.frames)`, historicalEditRequired), "EDIT_NOT_FOUND"),
 		"remove": document(authoringMethod(nil, true, func(call *script.Call) (any, error) {
@@ -83,7 +93,7 @@ func sceneEditType() script.ObjectType {
 			if view.revision != "" {
 				return nil, fmt.Errorf("remove the current edit through scene.edit.remove()")
 			}
-			return nil, view.run.RemoveSceneEdit(view.id)
+			return nil, view.run.RemoveSceneEdit(view.key)
 		}), "scene.edit.remove()", "Stage removal of the current edit and return to the selected take.", "None", unitless,
 			requiring(editExample+"\nscene.edit.remove()", editRequired), "SCENE_RETIRED"),
 	}

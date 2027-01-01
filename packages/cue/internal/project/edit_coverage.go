@@ -344,7 +344,7 @@ func (r *ChangeRun) sceneEditCoverage(scene string, base, hasReports bool) (*Lis
 		return nil, err
 	}
 	if staged != nil {
-		record = scriptEditRecord{ScriptEditRevision: ScriptEditRevision{Scene: ScenePrefix + scene},
+		record = scriptEditRecord{key: scene, ScriptEditRevision: ScriptEditRevision{Scene: ScenePrefix + scene},
 			savedPerformanceEdit: savedPerformanceEdit{Frames: staged.Value.Frames(), Digest: staged.Value.RecipeDigest()}}
 	}
 	current := record.source()

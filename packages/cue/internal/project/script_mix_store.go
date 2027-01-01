@@ -30,6 +30,7 @@ type scriptMixRecord struct {
 	DryPin               string
 	Settings             SceneMixSettings
 	Frames               int64
+	Layered              bool
 }
 
 func (c *catalogTx) hasScriptMixes() (bool, error) {
@@ -68,21 +69,24 @@ func (r *ChangeRun) makeMixRecord(id string, settings SceneMixSettings, base boo
 	if err != nil {
 		return record, err
 	}
-	record.Settings, err = settings.resolve(dry, scene.Cues)
+	record.Settings, err = r.resolveSceneMix(settings, dry, scene.Scene, base)
+	record.Layered = dry.layered
 	if err != nil {
 		return record, err
 	}
 	record.DryPin, record.Frames = dry.pin, dry.frames
 	recipe := dry.recipe
 	if dry.take.Ref != "" && recipe == nil {
-		recipe = &AudioRecipe{Operation: "source", Asset: assetForTake(dry.take), Frames: dry.frames,
-			SourceFrames: dry.take.Frames, Rate: dry.take.SampleRate}
+		recipe = mixTakeRecipe(dry.take)
 	}
 	if recipe != nil {
 		record.Dry, err = recipe.saved()
 		if err != nil {
 			return record, err
 		}
+	}
+	for _, gap := range record.Settings.Gaps {
+		record.Frames += gap.EndFrame - gap.StartFrame
 	}
 	for _, p := range record.Settings.Placements {
 		if p.HasTiming {
@@ -97,16 +101,15 @@ func (r *ChangeRun) mixUpdateIDs() []string {
 	for id := range r.work.edits.scriptMixSettings {
 		ids[id] = true
 	}
-	for id := range r.work.edits.scriptEdits {
+	for key := range r.work.edits.scriptEdits {
+		id, _ := splitScriptEditKey(key)
 		ids[id] = true
 	}
 	for id := range r.work.edits.scenes {
 		ids[id] = true
 	}
 	for _, selection := range r.work.edits.takeSelections {
-		if selection.Job == performanceJob {
-			ids[strings.TrimPrefix(selection.Scene, ScenePrefix)] = true
-		}
+		ids[strings.TrimPrefix(selection.Scene, ScenePrefix)] = true
 	}
 	return slices.Sorted(maps.Keys(ids))
 }
@@ -125,7 +128,7 @@ func (r *ChangeRun) mixUpdates() (map[string]scriptMixRecord, error) {
 		if err != nil {
 			return nil, err
 		}
-		if committed.DryPin == record.DryPin && committed.Settings.equal(record.Settings) {
+		if committed.sameSettings(record) {
 			continue
 		}
 		result[id] = record
@@ -133,19 +136,35 @@ func (r *ChangeRun) mixUpdates() (map[string]scriptMixRecord, error) {
 	return result, nil
 }
 
-func (r *ChangeRun) captureMixInputs(records map[string]scriptMixRecord) {
-	for _, record := range records {
-		for _, node := range record.Dry {
-			if node.Asset != nil && r.audioStages[node.Asset.name()] == "" {
-				r.observeAudio(*node.Asset)
+func (record scriptMixRecord) sameSettings(other scriptMixRecord) bool {
+	return record.Layered == other.Layered && record.DryPin == other.DryPin && record.Settings.equal(other.Settings)
+}
+
+func (record scriptMixRecord) visitAssets(visit func(audioAsset)) {
+	visitRecipe := func(recipe savedRecipe) {
+		for _, node := range recipe {
+			if node.Asset != nil {
+				visit(*node.Asset)
 			}
 		}
-		for _, p := range record.Settings.Placements {
-			asset := mixSoundAsset(p)
+	}
+	visitRecipe(record.Dry)
+	for _, p := range record.Settings.Placements {
+		if record.Layered {
+			visitRecipe(p.Layer.Input)
+		} else {
+			visit(mixSoundAsset(p))
+		}
+	}
+}
+
+func (r *ChangeRun) captureMixInputs(records map[string]scriptMixRecord) {
+	for _, record := range records {
+		record.visitAssets(func(asset audioAsset) {
 			if r.audioStages[asset.name()] == "" {
 				r.observeAudio(asset)
 			}
-		}
+		})
 	}
 }
 
@@ -185,6 +204,14 @@ func (record scriptMixRecord) source() PlaybackSource {
 }
 
 func (record scriptMixRecord) open(openSource func(audioAsset) (ScriptAudio, error)) (ScriptAudio, error) {
+	return record.openWithOptions(openSource, mix.ReadOptions{})
+}
+
+func (record scriptMixRecord) openWithOptions(openSource func(audioAsset) (ScriptAudio, error), options mix.ReadOptions) (ScriptAudio, error) {
+	if record.Layered {
+		audio, _, err := record.openLayered(openSource, options, false)
+		return audio, err
+	}
 	if len(record.Dry) == 0 {
 		return ScriptAudio{}, sceneProblem(ErrTakeMissing, ScenePrefix+record.Scene, "select a performance take for this mix")
 	}
@@ -192,24 +219,9 @@ func (record scriptMixRecord) open(openSource func(audioAsset) (ScriptAudio, err
 	if err != nil {
 		return ScriptAudio{}, err
 	}
-	base := dry.Value
-	var envelopes []mix.EnvelopeInterval
-	for _, e := range record.Settings.Envelopes {
-		start, authoredEnd := e.frameBounds(base.Frames())
-		end := min(authoredEnd, base.Frames())
-		if start >= end {
-			continue
-		}
-		length := end - start
-		fadeIn := min(length, media.FrameAtMS(e.FadeInMS, mix.WorkingRate))
-		fadeOut := min(length-fadeIn, media.FrameAtMS(e.FadeOutMS, mix.WorkingRate))
-		envelopes = append(envelopes, mix.EnvelopeInterval{Start: start, End: end, FadeIn: fadeIn, FadeOut: fadeOut, Target: math.Pow(10, e.GainDB/20)})
-	}
-	if len(envelopes) != 0 {
-		base, err = base.Envelope(envelopes)
-		if err != nil {
-			return ScriptAudio{}, err
-		}
+	base, err := sceneMixEnvelopes(dry.Value, record.Settings.Envelopes)
+	if err != nil {
+		return ScriptAudio{}, err
 	}
 	sounds := make([]mix.PlacedSound, 0, len(record.Settings.Placements))
 	positions := make(map[string]ReviewSpan, len(record.Settings.Placements))
@@ -240,7 +252,7 @@ func (record scriptMixRecord) open(openSource func(audioAsset) (ScriptAudio, err
 	return ScriptAudio{Value: value, Origin: AudioOrigin{Kind: "edit"}, Playback: record.source(), PlacementPositions: positions}, nil
 }
 
-func (r *ChangeRun) RenderSceneMix(id string, base bool) (ScriptAudio, error) {
+func (r *ChangeRun) RenderSceneMix(id string, base bool, options mix.ReadOptions) (ScriptAudio, error) {
 	settings, committed, err := r.mixSettings(id, base)
 	if err != nil {
 		return ScriptAudio{}, err
@@ -249,12 +261,10 @@ func (r *ChangeRun) RenderSceneMix(id string, base bool) (ScriptAudio, error) {
 	if err != nil {
 		return ScriptAudio{}, err
 	}
-	if committed.Ref != "" && record.DryPin == committed.DryPin && record.Settings.equal(committed.Settings) {
+	if committed.Ref != "" && committed.sameSettings(record) {
 		record.Ref, record.Revision = committed.Ref, committed.Revision
 	}
-	return record.open(func(asset audioAsset) (ScriptAudio, error) {
-		return r.storedAudio(asset, AudioOrigin{Kind: "edit"}, base)
-	})
+	return record.openWithOptions(r.mixAudioOpener(base), options)
 }
 
 func meterScriptMix(check func() error, id string, value mix.Value) error {
@@ -323,4 +333,23 @@ func (p *Project) playbackScriptMix(h playbackHandle) ([]byte, string, error) {
 	}
 	method, err := mix.WriteListeningWAV(&wav, value, mix.ReadOptions{})
 	return wav.Bytes(), string(method), err
+}
+
+func sceneMixEnvelopes(base mix.Value, settings []SceneEnvelope) (mix.Value, error) {
+	var envelopes []mix.EnvelopeInterval
+	for _, e := range settings {
+		start, authoredEnd := e.frameBounds(base.Frames())
+		end := min(authoredEnd, base.Frames())
+		if start >= end {
+			continue
+		}
+		length := end - start
+		fadeIn := min(length, media.FrameAtMS(e.FadeInMS, mix.WorkingRate))
+		fadeOut := min(length-fadeIn, media.FrameAtMS(e.FadeOutMS, mix.WorkingRate))
+		envelopes = append(envelopes, mix.EnvelopeInterval{Start: start, End: end, FadeIn: fadeIn, FadeOut: fadeOut, Target: math.Pow(10, e.GainDB/20)})
+	}
+	if len(envelopes) != 0 {
+		return base.Envelope(envelopes)
+	}
+	return base, nil
 }

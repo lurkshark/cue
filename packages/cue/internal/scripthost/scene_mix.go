@@ -60,10 +60,37 @@ func (v timedMixView) result() (any, error) {
 		"start_frame": p.StartFrame, "end_frame": p.EndFrame, "gain_db": p.GainDB, "pan": p.Pan,
 		"fade_in_ms": p.Treatment.FadeInMS, "fade_out_ms": p.Treatment.FadeOutMS, "replace_ms": p.ReplaceMS,
 		"anchor": p.Anchor, "offset_ms": p.OffsetMS}
+	if p.Layer.AudioRef != "" {
+		result["sound"] = p.Layer.AudioRef
+	}
+	if p.Layer.Track != "" {
+		result["track"] = "track:" + v.sceneView.id + ":" + p.Layer.Track
+	}
+	if p.Layer.Gap != "" {
+		result["gap"] = p.Layer.Gap
+	}
+	if p.Layer.Stem != "" {
+		result["stem"] = p.Layer.Stem
+		result["duck_db"] = p.Layer.DuckDB
+		result["direct_end_frame"] = p.DirectEndFrame
+		result["direct_end_ms"] = durationMS(p.DirectEndFrame)
+		result["crossfade_ms"] = p.Layer.CrossfadeMS
+		result["normalize_peak"] = nil
+		if p.Layer.NormalizePeak != nil {
+			result["normalize_peak"] = *p.Layer.NormalizePeak
+		}
+		if p.Layer.Until.Kind != "" {
+			result["until"] = p.Layer.Until.Name
+			if p.Layer.Until.Kind == "end" {
+				result["until"] = "end"
+			}
+		}
+	}
 	if p.UnresolvedReason != "" {
 		result["unresolved_reason"] = p.UnresolvedReason
 	}
 	if !p.HasTiming {
+		result["direct_end_frame"], result["direct_end_ms"] = nil, nil
 		result["start_ms"], result["end_ms"], result["start_frame"], result["end_frame"] = nil, nil, nil, nil
 	}
 	return result, nil
@@ -78,13 +105,13 @@ func mixItem(view sceneView, id string, envelope bool) *script.Object {
 }
 
 func (h *host) bindSceneMix(members map[string]script.Operation) {
-	placeParams := append([]script.Parameter{parameter("audio", "Audio", false), parameter("id", "string", false)}, mixPositionParams...)
-	for _, name := range []string{"gain_db", "pan", "fade_in_ms", "fade_out_ms", "replace_ms"} {
+	placeParams := append([]script.Parameter{{Name: "audio"}, parameter("id", "string", false)}, mixPositionParams...)
+	for _, name := range []string{"gain_db", "pan", "fade_in_ms", "fade_out_ms", "replace_ms", "until", "crossfade_ms", "duck_db", "normalize_peak"} {
 		placeParams = append(placeParams, script.Parameter{Name: name, Optional: true})
 	}
 	members["place"] = document(authoringMethod(placeParams, true, h.placeSound),
-		"scene.place(audio, id, "+mixPositionSignature+", gain_db=0, pan=0, fade_in_ms=0, fade_out_ms=0, replace_ms=0)",
-		"Place a project sound in the scene mix. Replacement can silence dialogue under the placement.", "placement", mixTimes,
+		"scene.place(audio, id, "+mixPositionSignature+", gain_db=0, pan=0, fade_in_ms=0, fade_out_ms=0, replace_ms=0, until=None, crossfade_ms=0, duck_db=0, normalize_peak=None)",
+		"Place audio or a live scene track. In a layered scene, place it in a gap, repeat it to an endpoint, or duck it under dialogue.", "placement", mixTimes,
 		requiring(editExample+"\n"+`report(scene.place(project.sound("bell").audio, id="bell", at_ms=40))`, mixSetup),
 		"INVALID_PLACEMENT", "SCENE_RETIRED", "SOUND_NOT_FOUND")
 	members["placement"] = document(stringMethod("id", false, func(call *script.Call) (any, error) {
@@ -147,7 +174,7 @@ func (h *host) scenePlacements(call *script.Call) (any, error) {
 	}
 	items := make([]any, 0, len(settings.Placements))
 	for _, p := range settings.Placements {
-		if !filtered || filter == p.SoundID || filter == project.SoundPrefix+p.SoundID {
+		if !filtered || filter == p.SoundID || filter == project.SoundPrefix+p.SoundID || filter == p.Layer.AudioRef {
 			items = append(items, mixItem(view, p.ID, false))
 		}
 	}
@@ -187,14 +214,22 @@ func mixPosition(call *script.Call, view sceneView, id string) (*project.MixPosi
 			if value == nil {
 				continue
 			}
+			if obj, ok := value.(*script.Object); ok && obj.Type == "gap" {
+				gap := obj.Data.(gapView)
+				if gap.sceneView.id != view.id || gap.base != view.base {
+					return nil, project.InvalidPlacement(id, "at must be a gap in this scene")
+				}
+				position.Kind, position.Name = "gap", gap.id
+				continue
+			}
 			mark, ok := value.(map[string]any)
 			if !ok {
-				return nil, project.InvalidPlacement(id, "at must be a confirmed take marker")
+				return nil, project.InvalidPlacement(id, "at must be a scene gap or confirmed take marker")
 			}
 			position.Name, _ = mark["name"].(string)
 			position.Take, _ = mark["take"].(string)
 			if position.Name == "" || position.Take == "" {
-				return nil, project.InvalidPlacement(id, "at must be a confirmed take marker")
+				return nil, project.InvalidPlacement(id, "at must be a scene gap or confirmed take marker")
 			}
 		}
 	}
@@ -237,11 +272,19 @@ func (h *host) placeSound(call *script.Call) (any, error) {
 			return nil, project.InvalidPlacement(id, err.Error())
 		}
 	}
-	audio := passageAudio(call.Arguments["audio"])
+	audio, track, err := scenePlacementInput(view, id, call.Arguments["audio"])
+	if err != nil {
+		return nil, err
+	}
+	layer, err := layerOptions(call, view, id)
+	if err != nil {
+		return nil, err
+	}
+	layer.Track = track
 	if _, err := call.ReserveMemory(512); err != nil {
 		return nil, err
 	}
-	if err := view.run.ChangeMixPlacement(view.id, id, "add", &audio, pos, gain, pan, in, out, replace); err != nil {
+	if err := view.run.ChangeMixPlacement(view.id, id, "add", audio, pos, gain, pan, in, out, replace, layer); err != nil {
 		return nil, err
 	}
 	return mixItem(view, id, false), nil
@@ -319,7 +362,7 @@ func (h *host) mixTypes(types map[string]script.ObjectType) {
 	types["scene.mix"] = withSummary(map[string]script.Operation{"render": document(authoringMethod(nil, false, func(call *script.Call) (any, error) {
 		view := call.Receiver.Data.(sceneMixView)
 		defer h.pauseAudioClock(call)()
-		audio, err := view.run.RenderSceneMix(view.id, view.base)
+		audio, err := view.run.RenderSceneMix(view.id, view.base, h.audioReadOptions(call, sceneMixAudioScope(view.sceneView)))
 		if err != nil {
 			return nil, err
 		}
@@ -334,7 +377,7 @@ func (h *host) mixTypes(types map[string]script.ObjectType) {
 	}{
 		{"set_gain", "gain", "gain_db", "Replace the placement gain in decibels.", "p.set_gain(-6)", []script.Parameter{{Name: "gain_db"}}},
 		{"adjust_gain", "adjust", "delta_db", "Add decibels to the placement gain.", "p.adjust_gain(-3)", []script.Parameter{{Name: "delta_db"}}},
-		{"set_audio", "audio", "audio", "Replace the stored sound used by this placement.", `p.set_audio(project.sound("bell").audio)`, []script.Parameter{parameter("audio", "Audio", false)}},
+		{"set_audio", "audio", "audio", "Replace the stored sound used by this placement.", `p.set_audio(project.sound("bell").audio)`, []script.Parameter{{Name: "audio"}}},
 		{"set_position", "position", mixPositionSignature, "Move the placement and confirm its new timing.", "p.set_position(at_ms=60)", mixPositionParams},
 		{"confirm_timing", "confirm", "", "Confirm this placement against the current performance.", "p.confirm_timing()", nil},
 		{"remove", "remove", "", "Remove this placement.", "p.remove()", nil},
@@ -347,6 +390,7 @@ func (h *host) mixTypes(types map[string]script.ObjectType) {
 			var audio *project.ScriptAudio
 			var position *project.MixPosition
 			var gain float64
+			var layer project.SceneLayerOptions
 			var err error
 			switch op.action {
 			case "gain", "adjust":
@@ -355,18 +399,52 @@ func (h *host) mixTypes(types map[string]script.ObjectType) {
 					return nil, project.InvalidPlacement(v.id, err.Error())
 				}
 			case "audio":
-				audio = new(passageAudio(call.Arguments["audio"]))
+				audio, layer.Track, err = scenePlacementInput(v.sceneView, v.id, call.Arguments["audio"])
+				if err != nil {
+					return nil, err
+				}
 			case "position":
 				position, err = mixPosition(call, v.sceneView, v.id)
 				if err != nil {
 					return nil, err
 				}
 			}
-			return nil, v.run.ChangeMixPlacement(v.sceneView.id, v.id, op.action, audio, position, gain, 0, 0, 0, 0)
+			return nil, v.run.ChangeMixPlacement(v.sceneView.id, v.id, op.action, audio, position, gain, 0, 0, 0, 0, layer)
 		}), "placement."+op.name+"("+op.arguments+")", op.description, "None", mixTimes,
 			requiring(placementExample+op.example, placementSetup), "INVALID_PLACEMENT", "SCENE_RETIRED")
 	}
-	types["placement"] = withSummary(placements, "placement", requiring(placementExample+"report(p.summary())", placementSetup))
+	placements["duck_intervals"] = document(memberProperty(func(call *script.Call) (any, error) {
+		view := call.Receiver.Data.(timedMixView)
+		p, err := view.run.MixPlacement(view.sceneView.id, view.id, view.base)
+		if err != nil {
+			return nil, err
+		}
+		if p.Layer.DuckDB == 0 || !p.HasTiming {
+			return []any{}, nil
+		}
+		return h.placementSpeech(call, view)
+	}), "placement.duck_intervals", "Measure the active dialogue intervals affecting this placement.", "list of intervals", mixTimes,
+		requiring(placementExample+"report(p.duck_intervals)", placementSetup))
+	placementType := withSummary(placements, "placement", requiring(placementExample+"report(p.summary())", placementSetup))
+	summary := placements["summary"]
+	summary.Invoke = func(call *script.Call) (any, error) {
+		view := call.Receiver.Data.(timedMixView)
+		value, err := view.result()
+		if err != nil {
+			return nil, err
+		}
+		fields := value.(map[string]any)
+		if db, ok := fields["duck_db"].(float64); ok && db != 0 && fields["start_frame"] != nil {
+			ranges, err := h.placementSpeech(call, view)
+			if err != nil {
+				return nil, err
+			}
+			fields["duck_intervals"] = ranges
+		}
+		return projectFields(fields, call.Arguments["fields"], call.ReserveMemory, call.Check)
+	}
+	placements["summary"] = summary
+	types["placement"] = placementType
 
 	envelopes := timedMixMembers("envelope", "e", envelopeExample, envelopeSetup, "ref", "revision", "id", "start_ms", "end_ms", "gain_db", "fade_ms", "unresolved_reason")
 	for _, op := range []struct {
@@ -391,4 +469,24 @@ func (h *host) mixTypes(types map[string]script.ObjectType) {
 			requiring(envelopeExample+op.example, envelopeSetup), "INVALID_ENVELOPE", "SCENE_RETIRED")
 	}
 	types["envelope"] = withSummary(envelopes, "envelope", requiring(envelopeExample+"report(e.summary())", envelopeSetup))
+}
+
+func sceneMixAudioScope(view sceneView) project.ScriptAudio {
+	return project.ScriptAudio{Playback: project.PlaybackSource{Scene: project.ScenePrefix + view.id}}
+}
+
+func (h *host) placementSpeech(call *script.Call, view timedMixView) ([]any, error) {
+	defer h.pauseAudioClock(call)()
+	spans, err := view.run.MixDuckingIntervals(view.sceneView.id, view.id, view.base, h.audioReadOptions(call, sceneMixAudioScope(view.sceneView)))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := call.ReserveMemory(int64(len(spans)) * 220); err != nil {
+		return nil, err
+	}
+	ranges := make([]any, 0, len(spans))
+	for _, span := range spans {
+		ranges = append(ranges, passageRange(span.StartFrame, span.EndFrame))
+	}
+	return ranges, nil
 }

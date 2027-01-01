@@ -114,6 +114,8 @@ report(project.candidate("Alternate"))`, "INVALID_TITLE"),
 	types["review"] = h.reviewType()
 	types["transcript"] = h.transcriptType()
 	types["scene.edit"] = sceneEditType()
+	types["scene.track"] = sceneTrackType()
+	types["gap"] = gapType()
 	return types
 }
 

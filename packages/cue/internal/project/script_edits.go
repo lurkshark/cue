@@ -25,6 +25,43 @@ CREATE TABLE IF NOT EXISTS script_performance_edits (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS script_performance_edits_scene ON script_performance_edits (scene_id, position);`
 
+const scriptTrackEditSchema = `
+CREATE TABLE IF NOT EXISTS script_track_edits (
+	position INTEGER PRIMARY KEY,
+	scene_id TEXT NOT NULL REFERENCES scene_book(id),
+	job TEXT NOT NULL,
+	revision TEXT NOT NULL REFERENCES content_revisions(revision),
+	take_ref TEXT NOT NULL,
+	digest TEXT NOT NULL,
+	frames INTEGER NOT NULL,
+	recipe BLOB NOT NULL,
+	reason TEXT NOT NULL,
+	UNIQUE (scene_id, job, revision)
+) STRICT;`
+
+func scriptEditKey(scene, job string) string {
+	if job == performanceJob {
+		return scene
+	}
+	return scene + ":" + job
+}
+
+func splitScriptEditKey(key string) (scene, job string) {
+	scene, job, found := strings.Cut(key, ":")
+	if !found {
+		job = performanceJob
+	}
+	return scene, job
+}
+
+func scriptEditTarget(key string) (table, clause string, args []any) {
+	scene, job := splitScriptEditKey(key)
+	if job == performanceJob {
+		return "script_performance_edits", "scene_id = ?", []any{scene}
+	}
+	return "script_track_edits", "scene_id = ? AND job = ?", []any{scene, job}
+}
+
 type savedPerformanceEdit struct {
 	Take   string      `json:"take"`
 	Digest string      `json:"digest"`
@@ -45,6 +82,7 @@ type ScriptEditRevision struct {
 }
 
 type scriptEditRecord struct {
+	key string
 	ScriptEditRevision
 	savedPerformanceEdit
 }
@@ -54,22 +92,22 @@ type UnusedEdit struct {
 	Revision string `json:"revision"`
 }
 
-func (c *catalogTx) hasScriptEdits() (bool, error) {
+func (c *catalogTx) hasScriptEditTable(table string) (bool, error) {
 	if c == nil {
 		return false, nil
 	}
 	var exists bool
-	err := c.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'script_performance_edits')`).Scan(&exists)
+	err := c.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = ?)`, table).Scan(&exists)
 	return exists, err
 }
 
-func (c *catalogTx) scriptEdit(scene, revision string) (scriptEditRecord, error) {
-	var record scriptEditRecord
-	if exists, err := c.hasScriptEdits(); err != nil || !exists {
+func (c *catalogTx) scriptEdit(key, revision string) (scriptEditRecord, error) {
+	record := scriptEditRecord{key: key}
+	table, clause, args := scriptEditTarget(key)
+	if exists, err := c.hasScriptEditTable(table); err != nil || !exists {
 		return record, err
 	}
-	query := `SELECT revision, take_ref, digest, frames, recipe, reason FROM script_performance_edits WHERE scene_id = ?`
-	args := []any{scene}
+	query := "SELECT revision, take_ref, digest, frames, recipe, reason FROM " + table + " WHERE " + clause
 	if revision != "" {
 		query += " AND revision = ?"
 		args = append(args, revision)
@@ -83,29 +121,32 @@ func (c *catalogTx) scriptEdit(scene, revision string) (scriptEditRecord, error)
 	if err != nil {
 		return record, err
 	}
+	scene, _ := splitScriptEditKey(key)
 	record.Scene = ScenePrefix + scene
 	return record, json.Unmarshal(data, &record.Recipe)
 }
 
-func (c *catalogTx) scriptEditVersion(scene string) (string, error) {
-	if exists, err := c.hasScriptEdits(); err != nil || !exists {
+func (c *catalogTx) scriptEditVersion(key string) (string, error) {
+	table, clause, args := scriptEditTarget(key)
+	if exists, err := c.hasScriptEditTable(table); err != nil || !exists {
 		return "", err
 	}
 	var revision string
-	err := c.QueryRow(`SELECT revision FROM script_performance_edits WHERE scene_id = ? ORDER BY position DESC LIMIT 1`, scene).Scan(&revision)
+	err := c.QueryRow("SELECT revision FROM "+table+" WHERE "+clause+" ORDER BY position DESC LIMIT 1", args...).Scan(&revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	return revision, err
 }
 
-func editPlaybackSource(scene, revision, digest string, frames int64) PlaybackSource {
-	return PlaybackSource{Ref: EditPrefix + scene, Scene: ScenePrefix + scene, Revision: revision, Digest: digest,
+func editPlaybackSource(key, revision, digest string, frames int64) PlaybackSource {
+	scene, _ := splitScriptEditKey(key)
+	return PlaybackSource{Ref: EditPrefix + key, Scene: ScenePrefix + scene, Revision: revision, Digest: digest,
 		Stage: EditReviewStage, Frames: frames, SampleRate: mix.WorkingRate}
 }
 
 func (record scriptEditRecord) source() PlaybackSource {
-	return editPlaybackSource(strings.TrimPrefix(record.Scene, ScenePrefix), record.Revision, record.Digest, record.Frames)
+	return editPlaybackSource(record.key, record.Revision, record.Digest, record.Frames)
 }
 
 func (record scriptEditRecord) open(openSource func(audioAsset) (ScriptAudio, error)) (ScriptAudio, error) {
@@ -163,10 +204,11 @@ func (r *ChangeRun) SceneEditAudio(scene, revision string, base bool) (ScriptAud
 		}
 		return r.openScriptEdit(record, base)
 	}
-	if _, err := r.Scene(scene, base, true); err != nil {
+	id, job := splitScriptEditKey(scene)
+	if _, err := r.Scene(id, base, true); err != nil {
 		return ScriptAudio{}, err
 	}
-	selected, err := r.takeSelection(scene, performanceJob, base)
+	selected, err := r.takeSelection(id, job, base)
 	if err != nil {
 		return ScriptAudio{}, err
 	}
@@ -181,7 +223,7 @@ func (r *ChangeRun) SceneEditAudio(scene, revision string, base bool) (ScriptAud
 		return r.openScriptEdit(record, base)
 	}
 	if selected == "" {
-		return ScriptAudio{}, sceneProblem(ErrTakeMissing, ScenePrefix+scene, "select a performance take for the scene")
+		return ScriptAudio{}, sceneProblem(ErrTakeMissing, job, "select a recording for this job")
 	}
 	take, err := r.Take(selected, base)
 	if err != nil {
@@ -196,7 +238,8 @@ func (r *ChangeRun) openScriptEdit(record scriptEditRecord, base bool) (ScriptAu
 	})
 }
 
-func (r *ChangeRun) SetSceneEdit(id string, audio ScriptAudio) error {
+func (r *ChangeRun) SetSceneEdit(key string, audio ScriptAudio) error {
+	id, job := splitScriptEditKey(key)
 	scene, err := r.Scene(id, false, true)
 	if err != nil {
 		return err
@@ -204,12 +247,12 @@ func (r *ChangeRun) SetSceneEdit(id string, audio ScriptAudio) error {
 	if scene.Retired {
 		return sceneProblem(ErrSceneRetired, scene.Ref, "restore the scene before editing its performance")
 	}
-	take, err := r.selectedPerformance(id, false)
+	take, err := r.selectedTrack(id, job, false)
 	if err != nil {
 		return err
 	}
 	if take.Ref == "" {
-		return sceneProblem(ErrTakeMissing, scene.Ref, "select a performance take before editing")
+		return sceneProblem(ErrTakeMissing, job, "select a recording before editing")
 	}
 	if audio.Value.Frames() == 0 {
 		return sceneProblem(ErrInvalidPerformanceEdit, scene.Ref, "supply nonempty audio made from the selected take, project sounds or silence")
@@ -227,19 +270,20 @@ func (r *ChangeRun) SetSceneEdit(id string, audio ScriptAudio) error {
 	if r.audioStages[asset.name()] == "" {
 		r.observeAudio(asset)
 	}
-	if err := r.observe(EditPrefix + id); err != nil {
+	if err := r.observe(EditPrefix + key); err != nil {
 		return err
 	}
 	edit := savedPerformanceEdit{Take: take.Ref, Digest: audio.Value.RecipeDigest(), Frames: audio.Value.Frames(), Recipe: recipe}
 	audio.Source, audio.PlaybackOffset, audio.Segments = nil, 0, nil
 	audio.Origin = AudioOrigin{Kind: "edit"}
-	audio.Playback = editPlaybackSource(id, "", edit.Digest, edit.Frames)
+	audio.Playback = editPlaybackSource(key, "", edit.Digest, edit.Frames)
 	audio.Playback.Stage = previewPlaybackStage
-	r.work.edits.scriptEdits[id] = stagedScriptEdit{savedPerformanceEdit: edit, audio: audio}
+	r.work.edits.scriptEdits[key] = stagedScriptEdit{savedPerformanceEdit: edit, audio: audio}
 	return nil
 }
 
-func (r *ChangeRun) RemoveSceneEdit(id string) error {
+func (r *ChangeRun) RemoveSceneEdit(key string) error {
+	id, job := splitScriptEditKey(key)
 	scene, err := r.Scene(id, false, true)
 	if err != nil {
 		return err
@@ -247,29 +291,30 @@ func (r *ChangeRun) RemoveSceneEdit(id string) error {
 	if scene.Retired {
 		return sceneProblem(ErrSceneRetired, scene.Ref, "restore the scene before removing its performance edit")
 	}
-	selected, err := r.takeSelection(id, performanceJob, false)
+	selected, err := r.takeSelection(id, job, false)
 	if err != nil {
 		return err
 	}
-	record, staged, err := r.activeScriptEdit(id, selected, false)
+	record, staged, err := r.activeScriptEdit(key, selected, false)
 	if err != nil || (record.Frames == 0 && staged == nil) {
 		return err
 	}
-	original, err := r.base.tx.scriptEdit(id, "")
+	original, err := r.base.tx.scriptEdit(key, "")
 	if err != nil {
 		return err
 	}
 	if original.Frames != 0 && original.Take == selected {
-		r.work.edits.scriptEdits[id] = stagedScriptEdit{}
+		r.work.edits.scriptEdits[key] = stagedScriptEdit{}
 	} else {
-		delete(r.work.edits.scriptEdits, id)
+		delete(r.work.edits.scriptEdits, key)
 	}
 	return nil
 }
 
 func (r *ChangeRun) SceneEditHistory(scene string, base bool) ([]ScriptEditRevision, error) {
 	history := []ScriptEditRevision{}
-	selected, err := r.takeSelection(scene, performanceJob, base)
+	id, job := splitScriptEditKey(scene)
+	selected, err := r.takeSelection(id, job, base)
 	if err != nil {
 		return nil, err
 	}
@@ -277,16 +322,17 @@ func (r *ChangeRun) SceneEditHistory(scene string, base bool) ([]ScriptEditRevis
 	if err != nil {
 		return nil, err
 	}
-	if exists, err := r.base.tx.hasScriptEdits(); err != nil || !exists {
+	table, clause, args := scriptEditTarget(scene)
+	if exists, err := r.base.tx.hasScriptEditTable(table); err != nil || !exists {
 		return history, err
 	}
-	rows, err := r.base.tx.Query(`SELECT revision, reason FROM script_performance_edits WHERE scene_id = ? AND frames > 0 ORDER BY position`, scene)
+	rows, err := r.base.tx.Query("SELECT revision, reason FROM "+table+" WHERE "+clause+" AND frames > 0 ORDER BY position", args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		item := ScriptEditRevision{Scene: ScenePrefix + scene}
+		item := ScriptEditRevision{Scene: ScenePrefix + id}
 		if err := rows.Scan(&item.Revision, &item.Reason); err != nil {
 			return nil, err
 		}
@@ -299,15 +345,12 @@ func (r *ChangeRun) SceneEditHistory(scene string, base bool) ([]ScriptEditRevis
 func (r *ChangeRun) unusedEdits(selections []takeSelection) ([]UnusedEdit, error) {
 	var unused []UnusedEdit
 	for _, selection := range selections {
-		if selection.Job != performanceJob {
-			continue
-		}
 		scene := strings.TrimPrefix(selection.Scene, ScenePrefix)
-		priorTake, err := r.base.tx.scriptTakeSelection(scene, performanceJob)
+		priorTake, err := r.base.tx.scriptTakeSelection(scene, selection.Job)
 		if err != nil {
 			return nil, err
 		}
-		prior, _, err := r.activeScriptEdit(scene, priorTake, true)
+		prior, _, err := r.activeScriptEdit(scriptEditKey(scene, selection.Job), priorTake, true)
 		if err != nil {
 			return nil, err
 		}
@@ -332,10 +375,7 @@ func (w *WorkingCopy) savedPerformanceEdits() map[string]savedPerformanceEdit {
 func (e savedEdits) writePerformanceRecipes(tx *catalogTx, revision, reason string) error {
 	edits := maps.Clone(e.PerformanceEdits)
 	for _, selection := range e.TakeSelections {
-		if selection.Job != performanceJob {
-			continue
-		}
-		id := strings.TrimPrefix(selection.Scene, ScenePrefix)
+		id := scriptEditKey(strings.TrimPrefix(selection.Scene, ScenePrefix), selection.Job)
 		edit, staged := edits[id]
 		if staged && (edit.Frames == 0 || edit.Take == selection.Take) {
 			continue
@@ -356,8 +396,10 @@ func (e savedEdits) writePerformanceRecipes(tx *catalogTx, revision, reason stri
 	if len(edits) == 0 {
 		return nil
 	}
-	if _, err := tx.Exec(scriptEditSchema); err != nil {
-		return err
+	for _, schema := range []string{scriptEditSchema, scriptTrackEditSchema} {
+		if _, err := tx.Exec(schema); err != nil {
+			return err
+		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(edits)) {
 		edit := edits[id]
@@ -365,8 +407,15 @@ func (e savedEdits) writePerformanceRecipes(tx *catalogTx, revision, reason stri
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`INSERT INTO script_performance_edits (scene_id, revision, take_ref, digest, frames, recipe, reason)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`, id, revision, edit.Take, edit.Digest, edit.Frames, data, reason); err != nil {
+		scene, job := splitScriptEditKey(id)
+		if job == performanceJob {
+			_, err = tx.Exec(`INSERT INTO script_performance_edits (scene_id, revision, take_ref, digest, frames, recipe, reason)
+				VALUES (?, ?, ?, ?, ?, ?, ?)`, scene, revision, edit.Take, edit.Digest, edit.Frames, data, reason)
+		} else {
+			_, err = tx.Exec(`INSERT INTO script_track_edits (scene_id, job, revision, take_ref, digest, frames, recipe, reason)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, scene, job, revision, edit.Take, edit.Digest, edit.Frames, data, reason)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -386,7 +435,8 @@ func (r *ChangeRun) SceneEditSummary(scene, revision string, base bool) (map[str
 		result["revision"], result["frames"], result["reason"] = record.Revision, record.Frames, record.Reason
 		return result, nil
 	}
-	selected, err := r.takeSelection(scene, performanceJob, base)
+	id, job := splitScriptEditKey(scene)
+	selected, err := r.takeSelection(id, job, base)
 	if err != nil {
 		return nil, err
 	}
@@ -417,4 +467,27 @@ func (r *ChangeRun) SceneEditSummary(scene, revision string, base bool) (map[str
 func workingTakeFrames(take Take) int64 {
 	rate, frames := take.SampleRate, take.Frames
 	return frames/rate*mix.WorkingRate + (frames%rate*mix.WorkingRate+rate-1)/rate
+}
+
+func (r *ChangeRun) selectedTrack(scene, job string, base bool) (Take, error) {
+	ref, err := r.takeSelection(scene, job, base)
+	if err != nil || ref == "" {
+		return Take{}, err
+	}
+	return r.Take(ref, base)
+}
+
+func (r *ChangeRun) SceneTrack(scene, cue string, base bool) (string, error) {
+	doc, err := r.Scene(scene, base, true)
+	if err != nil {
+		return "", err
+	}
+	strategy, err := r.Strategy(base)
+	if err != nil {
+		return "", err
+	}
+	if strategy.Layout != layeredLayout || cue == performanceJob || !isTimingSound(timingCue(doc.Cues, cue)) {
+		return "", sceneProblem(ErrRecordingJob, cue, "choose a sound cue from this layered scene")
+	}
+	return scriptEditKey(scene, cue), nil
 }

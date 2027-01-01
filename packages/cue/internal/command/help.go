@@ -30,7 +30,7 @@ var helpCommands = []struct {
 	{"listen", listenUsage, "Fetch one WAV page with an audio ID, exact range and source. In a run, use listen(audio, label=TEXT) to return an excerpt."},
 	{"attest", attestUsage, "Record or withdraw the agent’s report of hearing an exact audio range."},
 	{"check", "cue check [scene:ID]", "Verify selected recordings and measure the performance edit or scene mix, including overloads."},
-	{"render", "cue render scene:ID", "Keep the finished scene as a retained WAV and return its reference, duration, digest and peak."},
+	{"render", "cue render scene:ID [--stems]", "Keep the finished scene as a retained WAV. Use --stems to retain dialogue, effects, ambience, music, unscored and master for a layered scene."},
 	{"help", "cue help [NAME | WORDS]", "Describe a command, workflow topic, namespace or script operation, or search the available help."},
 	{"--version", "cue --version", "Show version and build information for this executable."},
 }
@@ -109,7 +109,7 @@ func topicHelp(root string, args []string, getenv func(string) string) (any, *di
 	case "limits":
 		return limitsHelp(getenv)
 	case "place-sounds":
-		return helpPage{Topic: name, Usage: []string{"cue help scene.place", "cue help scene.add_envelope", "cue help scene.mix.render", "cue help review.compare"}, Summary: "Place sounds and shape the dry performance. Check and render the committed mix after confirming its timing."}, nil
+		return helpPage{Topic: name, Usage: []string{"cue help scene.place", "cue help scene.add_envelope", "cue help scene.add_gap", "cue help scene.track", "cue help scene.suggest_mix", "cue help scene.mix.render", "cue help review.compare"}, Summary: "Place sounds and shape the dry performance. Check and render the committed mix after confirming its timing."}, nil
 	case "workflow":
 		return helpPage{
 			Topic: name, Usage: []string{"cue help workflow"}, Summary: workflowTopics[0].Description, Example: workflowExample,

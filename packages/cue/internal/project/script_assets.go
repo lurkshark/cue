@@ -319,7 +319,7 @@ func (e savedEdits) intakeChanged() bool {
 
 func (e savedEdits) equal(other savedEdits) bool {
 	return maps.EqualFunc(e.Mixes, other.Mixes, func(a, b scriptMixRecord) bool {
-		return a.DryPin == b.DryPin && a.Settings.equal(b.Settings)
+		return a.sameSettings(b)
 	}) && maps.EqualFunc(e.PerformanceEdits, other.PerformanceEdits, func(a, b savedPerformanceEdit) bool {
 		return a.Take == b.Take && a.Digest == b.Digest && a.Frames == b.Frames
 	}) && pointerEqual(e.Title, other.Title) && pointerEqual(e.BriefText, other.BriefText) &&

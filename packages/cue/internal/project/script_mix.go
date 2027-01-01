@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -25,6 +26,7 @@ type ScenePlacement struct {
 	OffsetMS  int64
 	TimingPin string
 	HasTiming bool
+	Layer     SceneLayer
 }
 
 type SceneEnvelope struct {
@@ -37,26 +39,33 @@ type SceneEnvelope struct {
 type SceneMixSettings struct {
 	Placements []ScenePlacement
 	Envelopes  []SceneEnvelope
+	Gaps       []SceneGap
 }
 
-func (s SceneMixSettings) empty() bool { return len(s.Placements)+len(s.Envelopes) == 0 }
+func (s SceneMixSettings) empty() bool { return len(s.Placements)+len(s.Envelopes)+len(s.Gaps) == 0 }
 
 func (s SceneMixSettings) equal(other SceneMixSettings) bool {
 	return slices.EqualFunc(s.Placements, other.Placements, func(a, b ScenePlacement) bool {
-		return a.FixedMS == b.FixedMS && a.OffsetMS == b.OffsetMS && a.TimingPin == b.TimingPin && a.HasTiming == b.HasTiming && equalPlacements(a.Placement, b.Placement)
-	}) && slices.Equal(s.Envelopes, other.Envelopes)
+		return a.FixedMS == b.FixedMS && a.OffsetMS == b.OffsetMS && a.TimingPin == b.TimingPin && a.HasTiming == b.HasTiming && equalPlacements(a.Placement, b.Placement) && reflect.DeepEqual(a.Layer, b.Layer)
+	}) && slices.Equal(s.Envelopes, other.Envelopes) && slices.EqualFunc(s.Gaps, other.Gaps, func(a, b SceneGap) bool { return reflect.DeepEqual(a, b) })
 }
 
 type dryMixInput struct {
-	take   Take
-	frames int64
-	pin    string
-	recipe *AudioRecipe
+	take    Take
+	frames  int64
+	pin     string
+	recipe  *AudioRecipe
+	layered bool
 }
 
 func (r *ChangeRun) mixDry(id string, base bool) (dryMixInput, error) {
+	strategy, err := r.Strategy(base)
+	dry := dryMixInput{layered: strategy.Layout == layeredLayout}
+	if err != nil {
+		return dry, err
+	}
 	take, err := r.selectedPerformance(id, base)
-	dry := dryMixInput{take: take}
+	dry.take = take
 	if err != nil || take.Ref == "" {
 		return dry, err
 	}
@@ -64,11 +73,6 @@ func (r *ChangeRun) mixDry(id string, base bool) (dryMixInput, error) {
 	dry.pin = fingerprint(take.Ref, take.Digest)
 	record, staged, err := r.activeScriptEdit(id, take.Ref, base)
 	if err != nil {
-		return dry, err
-	}
-	// The selected performance is the dialogue input for a layered scene.
-	strategy, err := r.Strategy(base)
-	if err != nil || strategy.Layout == layeredLayout {
 		return dry, err
 	}
 	if staged != nil {
@@ -165,7 +169,7 @@ func (r *ChangeRun) SceneMixSettings(id string, base bool) (SceneMixSettings, er
 	if err != nil {
 		return settings, err
 	}
-	return settings.resolve(dry, scene.Cues)
+	return r.resolveSceneMix(settings, dry, scene.Scene, base)
 }
 
 func (s SceneMixSettings) resolve(dry dryMixInput, cues []Cue) (SceneMixSettings, error) {
@@ -232,6 +236,7 @@ type MixPosition struct {
 func (r *ChangeRun) placeAt(id string, p ScenePlacement, pos MixPosition, dry dryMixInput, cues []Cue) (ScenePlacement, error) {
 	p.Anchor, p.FixedMS, p.OffsetMS = pos.Kind, pos.AtMS, pos.OffsetMS
 	p.Source, p.TimingPin, p.UnresolvedReason = nil, "", ""
+	p.Layer.Gap, p.Layer.Uncertain = "", ""
 	const limit = media.MaxStereoWAVFrames / mixFramesPerMS
 	if pos.OffsetMS < -limit || pos.OffsetMS > limit {
 		return p, InvalidPlacement(p.ID, "offset_ms is outside the scene timeline")
@@ -244,6 +249,9 @@ func (r *ChangeRun) placeAt(id string, p ScenePlacement, pos MixPosition, dry dr
 		}
 		p.TimingPin, p.HasTiming = dry.pin, true
 		movePlacement(&p, at*mixFramesPerMS)
+	case "gap":
+		p.Layer.Gap = pos.Name
+		p.HasTiming = false
 	case "before", "after", "marker":
 		take := dry.take
 		if pos.Kind != "marker" && timingCue(cues, pos.Name).Kind != "dialogue" {
@@ -293,7 +301,7 @@ func movePlacement(p *ScenePlacement, start int64) {
 	p.StartFrame = start
 }
 
-func (r *ChangeRun) ChangeMixPlacement(id, name, action string, audio *ScriptAudio, position *MixPosition, gain, pan float64, fadeIn, fadeOut, replace int64) error {
+func (r *ChangeRun) ChangeMixPlacement(id, name, action string, audio *ScriptAudio, position *MixPosition, gain, pan float64, fadeIn, fadeOut, replace int64, layer SceneLayerOptions) error {
 	scene, err := r.Scene(id, false, true)
 	if err != nil {
 		return err
@@ -341,45 +349,15 @@ func (r *ChangeRun) ChangeMixPlacement(id, name, action string, audio *ScriptAud
 			position = &MixPosition{Kind: p.Anchor, Name: p.Source.Name, OffsetMS: p.Source.OffsetMS}
 		}
 	}
-	if audio != nil {
-		if audio.Recipe == nil || audio.Recipe.Operation != "source" ||
-			!strings.HasPrefix(audio.Recipe.Asset.Ref, SoundPrefix) {
-			return InvalidPlacement(name, "supply the whole dry audio from project.sound(id).audio")
-		}
-		p.SoundID = strings.TrimPrefix(audio.Recipe.Asset.Ref, SoundPrefix)
-	}
-	sound, err := r.Sound(p.SoundID, false)
-	if err != nil {
-		return err
-	}
-	if audio != nil && (sound.Digest != audio.Recipe.Asset.Digest || sound.Frames != audio.Value.Frames()) {
-		return InvalidPlacement(name, "supply the whole dry audio from project.sound(id).audio")
-	}
-	p.Placement, err = resolvePlacementSound(p.Placement, sound, p.SoundID)
-	if err != nil {
-		return err
-	}
-	if position != nil {
-		p, err = r.placeAt(id, p, *position, dry, scene.Cues)
+	if dry.layered {
+		p, err = r.editLayeredPlacement(id, p, dry, scene.Cues, action, audio, position, layer)
 		if err != nil {
 			return err
 		}
-	}
-	if action == "audio" && p.Source != nil {
-		spans, err := mixAnchorSpans(dry)
-		if err != nil {
-			return err
-		}
-		p.Placement = p.resolveAnchor(dry.take, scene.Cues, spans)
-		p.HasTiming = p.HasTiming || p.UnresolvedReason == ""
-	}
-	if p.EndFrame > media.MaxStereoWAVFrames {
-		return InvalidPlacement(name, "the sound extends past the scene timeline")
-	}
-	if p.UnresolvedReason == "" && (action == "add" || action == "position" || action == "audio" || action == "confirm") {
-		if err := p.CheckReplacement(dry.frames); err != nil {
-			return err
-		}
+	} else if layer.active() || position != nil && position.Kind == "gap" {
+		return InvalidPlacement(name, "tracks, gaps, looping, ducking and peak normalization require a layered scene")
+	} else if p, err = r.editIntegratedPlacement(id, p, dry, scene.Cues, action, audio, position); err != nil {
+		return err
 	}
 	if action == "add" {
 		settings.Placements = append(settings.Placements, p)
@@ -388,6 +366,51 @@ func (r *ChangeRun) ChangeMixPlacement(id, name, action string, audio *ScriptAud
 	}
 	r.keepMixSettings(id, settings, committed)
 	return nil
+}
+
+func (r *ChangeRun) editIntegratedPlacement(id string, p ScenePlacement, dry dryMixInput, cues []Cue, action string, audio *ScriptAudio, position *MixPosition) (ScenePlacement, error) {
+	name := p.ID
+	if audio != nil {
+		if audio.Recipe == nil || audio.Recipe.Operation != "source" ||
+			!strings.HasPrefix(audio.Recipe.Asset.Ref, SoundPrefix) {
+			return p, InvalidPlacement(name, "supply the whole dry audio from project.sound(id).audio")
+		}
+		p.SoundID = strings.TrimPrefix(audio.Recipe.Asset.Ref, SoundPrefix)
+	}
+	sound, err := r.Sound(p.SoundID, false)
+	if err != nil {
+		return p, err
+	}
+	if audio != nil && (sound.Digest != audio.Recipe.Asset.Digest || sound.Frames != audio.Value.Frames()) {
+		return p, InvalidPlacement(name, "supply the whole dry audio from project.sound(id).audio")
+	}
+	p.Placement, err = resolvePlacementSound(p.Placement, sound, p.SoundID)
+	if err != nil {
+		return p, err
+	}
+	if position != nil {
+		p, err = r.placeAt(id, p, *position, dry, cues)
+		if err != nil {
+			return p, err
+		}
+	}
+	if action == "audio" && p.Source != nil {
+		spans, err := mixAnchorSpans(dry)
+		if err != nil {
+			return p, err
+		}
+		p.Placement = p.resolveAnchor(dry.take, cues, spans)
+		p.HasTiming = p.HasTiming || p.UnresolvedReason == ""
+	}
+	if p.EndFrame > media.MaxStereoWAVFrames {
+		return p, InvalidPlacement(name, "the sound extends past the scene timeline")
+	}
+	if p.UnresolvedReason == "" && (action == "add" || action == "position" || action == "audio" || action == "confirm") {
+		if err := p.CheckReplacement(dry.frames); err != nil {
+			return p, err
+		}
+	}
+	return p, nil
 }
 
 type MixEnvelopeUpdate struct {
@@ -494,6 +517,11 @@ func (s SceneMixSettings) timingErrors(scene string) ([]UnresolvedPlacement, []U
 }
 
 func (s SceneMixSettings) checkTiming(scene string) error {
+	for _, gap := range s.Gaps {
+		if gap.UnresolvedReason != "" {
+			return invalidMixGap(gap.ID, gap.UnresolvedReason)
+		}
+	}
 	placements, envelopes := s.timingErrors(scene)
 	if len(placements) != 0 {
 		return sceneProblem(ErrMixTiming, placements[0].Placement, placements[0].Reason)

@@ -290,8 +290,10 @@ func (p *Project) verifySelectedRecordings(tx *catalogTx, id string) (RecordingV
 	if err != nil {
 		return report, err
 	}
-	if err := mixRecord.Settings.checkTiming(id); err != nil {
-		return report, err
+	if !mixRecord.Layered {
+		if err := mixRecord.Settings.checkTiming(id); err != nil {
+			return report, err
+		}
 	}
 	report.HasMix = mixRecord.Ref != ""
 
@@ -301,6 +303,7 @@ func (p *Project) verifySelectedRecordings(tx *catalogTx, id string) (RecordingV
 		pause, lastSound = closingPause(scene.Cues)
 	}
 
+	var performance Take
 	for _, job := range jobs {
 		ref, err := tx.scriptTakeSelection(id, job)
 		if err != nil {
@@ -311,6 +314,9 @@ func (p *Project) verifySelectedRecordings(tx *catalogTx, id string) (RecordingV
 			take, err := tx.requireTake(ref)
 			if err != nil {
 				return RecordingVerification{}, err
+			}
+			if job == performanceJob {
+				performance = take
 			}
 			entry.Status = "damaged"
 			if pause != nil && job == performanceJob {
@@ -332,11 +338,19 @@ func (p *Project) verifySelectedRecordings(tx *catalogTx, id string) (RecordingV
 		report.Jobs = append(report.Jobs, entry)
 	}
 	for _, job := range report.Jobs {
-		if job.Job == performanceJob && job.Status != RecordingUsable {
+		if (job.Job == performanceJob || mixRecord.Layered) && job.Status != RecordingUsable {
 			return report, nil
 		}
 	}
 	if report.HasMix {
+		if mixRecord.Layered {
+			if err := mixRecord.Settings.checkTiming(id); err != nil {
+				return report, err
+			}
+			if err := mixRecord.checkGapEvidence(tx, scene, performance); err != nil {
+				return report, err
+			}
+		}
 		audio, err := mixRecord.open(p.openEditSource)
 		if err != nil {
 			return report, err
