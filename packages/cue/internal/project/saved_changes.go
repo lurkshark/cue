@@ -102,6 +102,7 @@ type ChangeReceipt struct {
 // savedEdits describes only the reproducible edits. Apply overlays them on the
 // current inspection, preserving unrelated edits made since the preview.
 type savedEdits struct {
+	Mixes            map[string]scriptMixRecord      `json:"scene_mixes,omitempty"`
 	PerformanceEdits map[string]savedPerformanceEdit `json:"performance_edits,omitempty"`
 	Takes            []Take                          `json:"takes,omitempty"`
 	Sounds           []Sound                         `json:"sounds,omitempty"`
@@ -583,6 +584,9 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, now f
 			return ApplyResult{}, err
 		}
 		if err := edits.writePerformanceRecipes(tx, result.Revision, reason); err != nil {
+			return ApplyResult{}, err
+		}
+		if err := edits.writeScriptMixes(tx, result.Revision); err != nil {
 			return ApplyResult{}, err
 		}
 		if err := edits.writeTimingEvidence(tx); err != nil {

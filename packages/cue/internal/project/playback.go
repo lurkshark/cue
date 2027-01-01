@@ -170,6 +170,20 @@ func (p *Project) listenSource(ref string) (Identity, playbackHandle, []Cue, err
 			var err error
 			h.Source, h.Storage, err = p.renderPlayback(strings.TrimPrefix(ref, RenderPrefix))
 			return err
+		case strings.HasPrefix(ref, PlacementMixPrefix):
+			record, err := v.tx.scriptMixRecord("ref", ref)
+			if err != nil {
+				return err
+			}
+			if record.Ref == "" {
+				return ErrPlaybackUnavailable
+			}
+			audio, err := record.open(p.openEditSource)
+			if err != nil {
+				return err
+			}
+			h.Source = audio.Playback
+			return nil
 		case strings.HasPrefix(ref, SoundPrefix):
 			sound, err := v.tx.scriptSound(ref)
 			if err != nil {
@@ -185,6 +199,21 @@ func (p *Project) listenSource(ref string) (Identity, playbackHandle, []Cue, err
 					return err
 				}
 				cues = scene.Cues
+				if strings.HasPrefix(ref, ScenePrefix) {
+					record, err := v.tx.scriptMixRecord("scene_id", sceneID)
+					if err != nil {
+						return err
+					}
+					if record.Ref != "" {
+						audio, err := record.open(p.openEditSource)
+						if err != nil {
+							return err
+						}
+						h.Source = audio.Playback
+						cues = nil
+						return nil
+					}
+				}
 				takeRef, err = v.tx.scriptTakeSelection(sceneID, performanceJob)
 				if err != nil {
 					return err
@@ -360,6 +389,8 @@ func (p *Project) playbackWAV(h playbackHandle, snapshot []byte) ([]byte, string
 		input = bytes.NewReader(snapshot)
 	case h.Stage == EditReviewStage && h.Source.Revision != "":
 		return p.playbackEdit(h)
+	case h.Stage == MixReviewStage:
+		return p.playbackScriptMix(h)
 	case h.Storage != "":
 		file, err := p.openStoredMedia(h.Storage)
 		if err != nil {

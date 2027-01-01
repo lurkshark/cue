@@ -29,7 +29,7 @@ var helpCommands = []struct {
 	{"apply", "cue apply CHANGE --reason TEXT", "Commit a saved change from a preview and return its receipt."},
 	{"listen", listenUsage, "Fetch one WAV page with an audio ID, exact range and source. In a run, use listen(audio, label=TEXT) to return an excerpt."},
 	{"attest", attestUsage, "Record or withdraw the agent’s report of hearing an exact audio range."},
-	{"check", "cue check scene:ID", "Verify selected recordings and measure the performance edit, including loud cuts and overloads."},
+	{"check", "cue check [scene:ID]", "Verify selected recordings and measure the performance edit or scene mix, including overloads."},
 	{"render", "cue render scene:ID", "Keep the finished scene as a retained WAV and return its reference, duration, digest and peak."},
 	{"help", "cue help [NAME | WORDS]", "Describe a command, workflow topic, namespace or script operation, or search the available help."},
 	{"--version", "cue --version", "Show version and build information for this executable."},
@@ -38,6 +38,7 @@ var helpCommands = []struct {
 var workflowTopics = []helpMatch{
 	{"workflow", "Preview an edit, inspect its impact, and apply a saved change with a reason."},
 	{"limits", "Inspect the effective script resource ceilings and result size limit."},
+	{"place-sounds", "Place sounds, adjust dry scene gain and review a mix."},
 	{"recipes", "List built-in and committed project recipes and inspect their argument schemas."},
 }
 
@@ -107,6 +108,8 @@ func topicHelp(root string, args []string, getenv func(string) string) (any, *di
 	switch name {
 	case "limits":
 		return limitsHelp(getenv)
+	case "place-sounds":
+		return helpPage{Topic: name, Usage: []string{"cue help scene.place", "cue help scene.add_envelope", "cue help scene.mix.render", "cue help review.compare"}, Summary: "Place sounds and shape the dry performance. Check and render the committed mix after confirming its timing."}, nil
 	case "workflow":
 		return helpPage{
 			Topic: name, Usage: []string{"cue help workflow"}, Summary: workflowTopics[0].Description, Example: workflowExample,

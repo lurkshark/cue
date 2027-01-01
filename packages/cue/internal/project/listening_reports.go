@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/lurkshark/cue/packages/mix"
 )
 
 type HeardReport struct {
@@ -136,6 +138,22 @@ func (p *Project) verifyPlaybackBytes(ctx context.Context, h playbackHandle, sna
 		}
 		return ErrPlaybackUnavailable
 	}
+	if h.Stage == MixReviewStage {
+		record, err := p.playbackMixRecord(h.Source)
+		if err != nil {
+			return err
+		}
+		var assets []audioAsset
+		for _, node := range record.Dry {
+			if node.Asset != nil {
+				assets = append(assets, *node.Asset)
+			}
+		}
+		for _, placement := range record.Settings.Placements {
+			assets = append(assets, mixSoundAsset(placement))
+		}
+		return verifyAudioAssets(ctx, p, assets, make(map[string]bool))
+	}
 	if h.Stage == EditReviewStage && h.Source.Revision != "" {
 		record, err := p.playbackEditRecord(h)
 		if err != nil {
@@ -248,7 +266,7 @@ type ListeningCoverage struct {
 	FirstUnheard  *PlaybackRange `json:"first_unheard"`
 }
 
-func (r *ChangeRun) ListeningCoverage(scene string, base bool) ([]ListeningCoverage, error) {
+func (r *ChangeRun) ListeningCoverage(scene string, base bool, options mix.ReadOptions) ([]ListeningCoverage, error) {
 	coverage := []ListeningCoverage{}
 	hasReports, err := r.base.tx.hasListeningReports()
 	if err != nil {
@@ -294,7 +312,7 @@ func (r *ChangeRun) ListeningCoverage(scene string, base bool) ([]ListeningCover
 			})
 			for _, source := range sources {
 				key := recordingKey{source.Ref, source.Stage, source.Digest}
-				if source.Ref == "" || source.Stage == RawReviewStage || source.Stage == SoundStage || source.Stage == EditReviewStage || seen[key] || (scene != "" && ScenePrefix+scene != source.Scene) {
+				if source.Ref == "" || source.Stage == RawReviewStage || source.Stage == SoundStage || source.Stage == EditReviewStage || source.Stage == MixReviewStage || seen[key] || (scene != "" && ScenePrefix+scene != source.Scene) {
 					continue
 				}
 				seen[key] = true
@@ -306,7 +324,11 @@ func (r *ChangeRun) ListeningCoverage(scene string, base bool) ([]ListeningCover
 			}
 		}
 	}
-	return r.appendEditCoverage(coverage, scene, base, hasReports)
+	coverage, err = r.appendEditCoverage(coverage, scene, base, hasReports)
+	if err != nil {
+		return nil, err
+	}
+	return r.appendMixCoverage(coverage, scene, base, hasReports, options)
 }
 
 func (c *catalogTx) listeningCoverage(source PlaybackSource, hasReports bool) (ListeningCoverage, error) {

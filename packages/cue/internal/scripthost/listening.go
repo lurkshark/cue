@@ -47,10 +47,10 @@ func (h *host) reviewType() script.ObjectType {
 		}, false, h.reviewReel), "review.reel(clips, labels)", "Place labeled clips in order with 180 milliseconds of silence between them.",
 			"Audio", audioUnits, `listen(review.reel([audio.silence(80), audio.silence(120)], labels=["First", "Second"]), label="Pauses")`, "PLAYBACK_RANGE"),
 		"compare": document(authoringMethod([]script.Parameter{
-			parameter("before", "Audio", false), parameter("after", "Audio", false), timeParameter("start_ms", false),
-			timeParameter("end_ms", false), parameter("match_levels", "bool", true),
-		}, false, h.reviewCompare), "review.compare(before, after, start_ms, end_ms, match_levels=False)",
-			"Compare the same passage in two audio values with optional peak matching.", "Audio", audioUnits,
+			parameter("before", "Audio", false), parameter("after", "Audio", false), timeParameter("start_ms", true),
+			timeParameter("end_ms", true), parameter("match_levels", "bool", true), parameter("around", "string", true),
+		}, false, h.reviewCompare), "review.compare(before, after, start_ms=None, end_ms=None, match_levels=False, around=None)",
+			"Compare two audio passages by range or around the same placement in each mix, with optional peak matching.", "Audio", audioUnits,
 			`a = audio.silence(100)
 listen(review.compare(a, a, start_ms=20, end_ms=40), label="Compare pauses")`, "PLAYBACK_RANGE"),
 	}
@@ -104,15 +104,35 @@ func (h *host) reviewReel(call *script.Call) (any, error) {
 }
 
 func (h *host) reviewCompare(call *script.Call) (any, error) {
-	start, end, err := framesPair(call.Arguments, "start_ms", "end_ms")
-	if err != nil {
-		return nil, err
+	around, aroundPlacement := call.Arguments["around"].(string)
+	var start, end int64
+	if aroundPlacement {
+		if call.Arguments["start_ms"] != nil || call.Arguments["end_ms"] != nil {
+			return nil, fmt.Errorf("supply around or both start_ms and end_ms")
+		}
+	} else {
+		if call.Arguments["start_ms"] == nil || call.Arguments["end_ms"] == nil {
+			return nil, fmt.Errorf("supply both start_ms and end_ms")
+		}
+		var err error
+		start, end, err = framesPair(call.Arguments, "start_ms", "end_ms")
+		if err != nil {
+			return nil, err
+		}
 	}
 	match, _ := call.Arguments["match_levels"].(bool)
 	var gains []*float64
 	clips := make([]project.ScriptAudio, 0, 2)
 	for _, arg := range []string{"before", "after"} {
 		audio := call.Arguments[arg].(*script.Object).Data.(audioValue).ScriptAudio
+		if aroundPlacement {
+			position, found := audio.PlacementPositions[around]
+			if !found {
+				return nil, fmt.Errorf("placement %q must be in both rendered mixes. Supply start_ms and end_ms", around)
+			}
+			const margin = 500 * framesPerMS
+			start, end = max(0, position.StartFrame-margin), min(audio.Value.Frames(), position.EndFrame+margin)
+		}
 		value, err := audio.Value.Clip(start, end)
 		if err != nil {
 			return nil, err
@@ -152,7 +172,8 @@ func (h *host) bindListeningProject(members map[string]script.Operation) {
 		"Milliseconds and source frames", "report(project.reports)")
 	members["status"] = document(script.Operation{Invoke: func(call *script.Call) (any, error) {
 		view := call.Receiver.Data.(projectView)
-		coverage, err := h.changeRun.ListeningCoverage("", view.base)
+		defer h.pauseAudioClock(call)()
+		coverage, err := h.changeRun.ListeningCoverage("", view.base, h.audioReadOptions(call, project.ScriptAudio{}))
 		if err != nil {
 			return nil, err
 		}
@@ -160,11 +181,13 @@ func (h *host) bindListeningProject(members map[string]script.Operation) {
 	}}, "project.status()", "Read listening coverage for the project's recordings.", "dictionary", "Source frames", "report(project.status())")
 }
 
-func sceneListening() script.Operation {
+func (h *host) sceneListening() script.Operation {
 	return authoringProperty("scene.listening", "Read listening coverage for the scene's recordings.",
 		"list of recording coverage", "Source frames", "report(scene.listening)", func(call *script.Call) (any, error) {
 			view := call.Receiver.Data.(sceneView)
-			coverage, err := view.run.ListeningCoverage(view.id, view.base)
+			defer h.pauseAudioClock(call)()
+			audio := project.ScriptAudio{Playback: project.PlaybackSource{Stage: project.MixReviewStage, Scene: project.ScenePrefix + view.id}}
+			coverage, err := view.run.ListeningCoverage(view.id, view.base, h.audioReadOptions(call, audio))
 			if err != nil {
 				return nil, err
 			}

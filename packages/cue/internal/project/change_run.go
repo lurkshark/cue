@@ -249,12 +249,26 @@ func (r *ChangeRun) Changes(base bool, add func(ChangeSummary) error) error {
 }
 
 func (r *ChangeRun) Candidate(label string) (ChangeDetails, error) {
-	candidate, err := r.capture(label, r.captureEdits())
+	edits, err := r.captureWithMixes()
+	if err != nil {
+		return ChangeDetails{}, err
+	}
+	candidate, err := r.capture(label, edits)
 	if err != nil {
 		return ChangeDetails{}, err
 	}
 	r.candidates = append(r.candidates, candidate)
 	return candidate.details(), nil
+}
+
+func (r *ChangeRun) captureWithMixes() (savedEdits, error) {
+	edits := r.captureEdits()
+	var err error
+	edits.Mixes, err = r.mixUpdates()
+	if err == nil {
+		r.captureMixInputs(edits.Mixes)
+	}
+	return edits, err
 }
 
 func (r *ChangeRun) capture(label string, edits savedEdits) (savedCandidate, error) {
@@ -285,7 +299,10 @@ func (r *ChangeRun) capture(label string, edits savedEdits) (savedCandidate, err
 
 func (r *ChangeRun) Prepare() (PreparedChanges, error) {
 	candidates := slices.Clone(r.candidates)
-	final := r.captureEdits()
+	final, err := r.captureWithMixes()
+	if err != nil {
+		return PreparedChanges{}, err
+	}
 	if !final.empty() && !slices.ContainsFunc(candidates, func(c savedCandidate) bool { return c.edits.equal(final) }) {
 		candidate, err := r.capture("", final)
 		if err != nil {
@@ -350,6 +367,10 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 		position, err := c.changeCollectionVersion(ownRun)
 		return strconv.FormatInt(position, 10), err
 	default:
+		if scene, ok := strings.CutPrefix(ref, scriptMixDependency); ok {
+			record, err := c.scriptMixRecord("scene_id", scene)
+			return record.Revision, err
+		}
 		if scene, ok := strings.CutPrefix(ref, EditPrefix); ok {
 			return c.scriptEditVersion(scene)
 		}

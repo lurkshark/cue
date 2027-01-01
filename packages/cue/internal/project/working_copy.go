@@ -87,6 +87,8 @@ type workingEdits struct {
 	placements     map[string]stagedPlacements
 	placementMixes map[string]stagedPlacementMix
 
+	scriptMixSettings map[string]SceneMixSettings
+
 	takeMarks       map[string]map[string]TakeMark
 	takeTranscripts []stagedTranscript
 }
@@ -108,6 +110,7 @@ func (v *Inspection) WorkingCopy() *WorkingCopy {
 		briefAnswers:   make(map[string]string),
 		readings:       make(map[string]*string),
 	}
+	view.edits.scriptMixSettings = make(map[string]SceneMixSettings)
 	view.approval = nil
 	return &WorkingCopy{Inspection: &view, base: v}
 }

@@ -196,6 +196,12 @@ func scriptDiagnostic(err error) *diagnostic {
 		result = problem("UNSUPPORTED_AUDIO", err.Error(), "Supply a PCM16 WAV or MP3 file.")
 	case errors.Is(err, mix.ErrMixOverload):
 		result = problem("MIX_OVERLOAD", err.Error(), "Reduce the edit's level and check the scene again.")
+	case errors.Is(err, project.ErrInvalidPlacement):
+		result = problem("INVALID_PLACEMENT", err.Error(), "Check the placement ID and settings.")
+	case errors.Is(err, project.ErrInvalidEnvelope):
+		result = problem("INVALID_ENVELOPE", err.Error(), "Check the envelope ID and interval.")
+	case errors.Is(err, project.ErrMixTiming):
+		result = problem("MIX_TIMING", err.Error(), "Confirm the timing or move the indicated edit.")
 	case errors.Is(err, project.ErrInvalidPerformanceEdit):
 		result = problem("INVALID_PERFORMANCE_EDIT", err.Error(), "Build the edit from the scene's selected take, project sounds and silence.")
 	case errors.Is(err, project.ErrEditMissing):
