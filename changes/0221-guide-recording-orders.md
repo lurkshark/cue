@@ -1,7 +1,9 @@
 ---
-module: cue
 fixes:
-  - CUE-635
+    - CUE-635
+module: cue
+phase: audit
+run: 20270102T051016-e7d0f7ef3224a620aac12a66
 ---
 
 ## Motivation
@@ -25,10 +27,10 @@ Each answer that leads to a purchase says that a file can be added with `scene.a
 
 ## Added
 
-### new:guide-orders
+### CUE-680
 For a missing recording that the strategy can generate, `cue next` MUST lead to an order, then to the producer's grant, then to `cue submit`. It gives one step at a time, with the order, the estimate and the reserve. An order that still matches is continued, and never prepared twice.
 
-### new:name-order-actor
+### CUE-681
 A step that sets the budget or grants an order MUST name the producer as the one who decides. Reading `cue next` never prepares, grants or sends anything.
 
 ## Modified
@@ -37,7 +39,7 @@ A step that sets the budget or grants an order MUST name the producer as the one
 
 ## Decisions
 
-- @spec(new:guide-orders) One suggested order covers the missing jobs of one scene, so that the first purchase stays small enough to listen to before the next.
+- @spec(CUE-680) One suggested order covers the missing jobs of one scene, so that the first purchase stays small enough to listen to before the next.
 
 ## Notes
 
@@ -46,3 +48,10 @@ A step that sets the budget or grants an order MUST name the producer as the one
 Follow the printed commands with the offline provider fixture, from a cast scene to a stored recording, in a new process for each step. Cover a zero budget, a scene with two missing sounds, an expired grant, an order that no longer matches after an edit, a job without a price, and a scene whose strategy can't generate music. Use no real key and no network.
 
 The change `use-matching-takes` offers a matching recording from another scene before anything else. Keep that first.
+
+- The focused CGO-disabled eval run without provider keys reproduced the missing guidance for CUE-635, CUE-680, and CUE-681. After casting or when a job or order was ready, `next` still requested a file. The earlier ordering and recovery evals and the new pending, uncertain, matching-take, and music-import cases passed on this baseline.
+- The implementation can add decision logic in `packages/cue/internal/project/work_guidance.go` and use the existing planning and order storage functions in `packages/cue/internal/project`.
+## Provenance
+
+- evals 2027-01-02T05:18:14.129634933Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1364 failing=7 passing=1357
+

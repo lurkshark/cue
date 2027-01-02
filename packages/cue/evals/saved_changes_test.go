@@ -38,8 +38,9 @@ func runScriptProcess(clock string, args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
-	// Simultaneous callers wait for the parent to close a shared pipe.
-	if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+	// Read script input and let simultaneous callers wait for a shared pipe to close.
+	input, err := io.ReadAll(os.Stdin)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
@@ -77,7 +78,7 @@ func runScriptProcess(clock string, args []string) int {
 		}
 		progress = gate
 	}
-	return cue.RunWith(args, strings.NewReader(""), os.Stdout, progress, getenv,
+	return cue.RunWith(args, bytes.NewReader(input), os.Stdout, progress, getenv,
 		func() time.Time { return time.UnixMilli(ms) }, transport)
 }
 

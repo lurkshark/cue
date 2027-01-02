@@ -49,6 +49,15 @@ func runFilledNextStep(t *testing.T, root string, next nextGuidance, answer func
 
 func runNextStepWithInputs(t *testing.T, root string, next nextGuidance, answer func(string) string, file string, fillOnly bool) commandResult {
 	t.Helper()
+	argv, input := nextStepInputs(t, next, answer, file, fillOnly)
+	if slices.Contains(argv, "--project") {
+		root = ""
+	}
+	return callScript(t, root, input, previewTime, "", argv...)
+}
+
+func nextStepInputs(t *testing.T, next nextGuidance, answer func(string) string, file string, fillOnly bool) ([]string, string) {
+	t.Helper()
 	if len(next.NextArgs) == 0 {
 		t.Fatal("next must provide runnable next_args")
 	}
@@ -136,10 +145,7 @@ func runNextStepWithInputs(t *testing.T, root string, next nextGuidance, answer 
 			}
 		}
 	}
-	if slices.Contains(argv, "--project") {
-		return callScript(t, "", input, previewTime, "", argv...)
-	}
-	return callScript(t, root, input, previewTime, "", argv...)
+	return argv, input
 }
 
 func applyNextScript(t *testing.T, root string, next nextGuidance, answer func(string) string, file string) {
