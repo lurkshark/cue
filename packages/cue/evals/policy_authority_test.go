@@ -366,6 +366,129 @@ func Test_CUE_518_DeliveryDecisionsAlwaysBelongToTheProducer(t *testing.T) {
 	successJSON[json.RawMessage](t, attestDecision(t, root, previewTime, target, "approve", "The producer accepts the final delivery"))
 }
 
+func approvalVersion(t *testing.T, root, target string) string {
+	t.Helper()
+	for _, approval := range evalAt[[]struct{ Target, Version string }](t, root, previewTime, approvalsExpr) {
+		if approval.Target == target && approval.Version != "" {
+			return approval.Version
+		}
+	}
+	t.Fatalf("project.approvals must report the version of %s", target)
+	return ""
+}
+
+func requireProducerRevisionBlock(t *testing.T, root string, now time.Time, target, reason string) {
+	t.Helper()
+	before := decisionLedger(t, root, now)
+	result := callScript(t, root, "", now, "", "run", "-e", stageDecision(target, "approve", "Try to approve the requested version"))
+	if result.status == 0 {
+		t.Errorf("agent approval of %s succeeded despite the producer's revision request: %s", target, result.body)
+	} else {
+		diagnostic := scriptFailure(t, result, "APPROVAL_BLOCKED")
+		detail := strings.ToLower(diagnostic.Message)
+		namesRequest := strings.Contains(diagnostic.Message, reason) ||
+			(strings.Contains(detail, "producer") && (strings.Contains(detail, "revis") || strings.Contains(detail, "request")))
+		if diagnostic.Subject != target || !namesRequest {
+			t.Errorf("approval diagnostic must name the producer's revision request on %s, got %s", target, result.body)
+		}
+	}
+	assertEqualJSON(t, decisionLedger(t, root, now), before)
+	requireApprovalState(t, root, target, "revision_requested")
+}
+
+func Test_CUE_518_ProducerRevisionBlocksAgentApprovalOfTheSameVersion(t *testing.T) {
+	const changeReading = `project.glossary.set("lantern", "lan-tern")`
+	const restoreReading = `project.glossary.remove("lantern")`
+	const producerRequest = "Rework the opening before approval"
+	for _, mode := range []string{"delegated", "autonomous"} {
+		t.Run(mode, func(t *testing.T) {
+			for _, test := range []struct{ target, edit, restore string }{
+				{decisionVoice, `project.voice("keeper").set_direction("Speak with greater urgency")`, ""},
+				{decisionScript, changeReading, restoreReading},
+				{decisionTake, changeReading, restoreReading},
+				{decisionScene, changeReading, restoreReading},
+			} {
+				t.Run(test.target, func(t *testing.T) {
+					root := policyRecordingProject(t)
+					if mode != "delegated" {
+						setEditorialPolicy(t, root, mode)
+					}
+					approveSceneInputs := func() {
+						if test.target == decisionScene {
+							approveDecisionTargets(t, root, decisionVoice, decisionScript, decisionTake)
+						}
+					}
+					approveSceneInputs()
+					commitIntake(t, root, stageDecision(test.target, "revise", "The agent proposes a revision"), "Record the agent's request")
+					approveDecisionTargets(t, root, test.target)
+					requireApprovalState(t, root, test.target, "approved")
+					original := approvalVersion(t, root, test.target)
+
+					staged := saveRecordingScript(t, root, "", stageDecision(test.target, "approve", "Approve before the producer's request"))
+					now := previewTime.Add(time.Second)
+					successJSON[json.RawMessage](t, attestDecision(t, root, now, test.target, "revise", producerRequest))
+					beforeApply := decisionLedger(t, root, now)
+					requireStaleDecisionChange(t, applyAt(t, root, now, staged.ID, "Apply the earlier approval"), test.target)
+					assertEqualJSON(t, decisionLedger(t, root, now), beforeApply)
+					now = now.Add(time.Second)
+					applyNextFixture(t, root, titleEdit("The keeper at the pier"), now)
+					commitIntake(t, root, stageDecision(test.target, "note", "Discuss the producer's request"), "Record the agent's note")
+					requireProducerRevisionBlock(t, root, now, test.target, producerRequest)
+					successJSON[json.RawMessage](t, attestDecision(t, root, now, test.target, "approve", "The producer approves this same version"))
+					requireApprovalState(t, root, test.target, "approved")
+					if got := approvalVersion(t, root, test.target); got != original {
+						t.Fatalf("decisions changed the version of %s from %s to %s", test.target, original, got)
+					}
+
+					successJSON[json.RawMessage](t, attestDecision(t, root, now, test.target, "revise", producerRequest))
+					commitIntake(t, root, test.edit, "Revise what the producer reviewed")
+					approveSceneInputs()
+					approveDecisionTargets(t, root, test.target)
+					requireApprovalState(t, root, test.target, "approved")
+					if got := approvalVersion(t, root, test.target); got == original {
+						t.Fatalf("the edit left %s at its earlier version %s", test.target, got)
+					}
+
+					if test.restore != "" {
+						commitIntake(t, root, test.restore, "Return to the inputs the producer reviewed")
+						if got := approvalVersion(t, root, test.target); got != original {
+							t.Fatalf("restored %s has version %s, want %s", test.target, got, original)
+						}
+						approveSceneInputs()
+						requireProducerRevisionBlock(t, root, now, test.target, producerRequest)
+					}
+				})
+			}
+		})
+	}
+}
+
+func Test_CUE_518_ProducerScriptRevisionBlocksApprovalOfItsScene(t *testing.T) {
+	for _, mode := range []string{"delegated", "autonomous"} {
+		t.Run(mode, func(t *testing.T) {
+			root := policyRecordingProject(t)
+			if mode != "delegated" {
+				setEditorialPolicy(t, root, mode)
+			}
+			approveDecisionTargets(t, root, decisionVoice, decisionScript, decisionTake)
+			sceneCode := stageDecision(decisionScene, "approve", "Approve the scene after reviewing its inputs")
+			scene := saveRecordingScript(t, root, "", sceneCode)
+
+			now := previewTime.Add(time.Second)
+			const producerRequest = "Rethink the wording of the opening"
+			successJSON[json.RawMessage](t, attestDecision(t, root, now, decisionScript, "revise", producerRequest))
+			before := decisionLedger(t, root, now)
+			requireDecisionDiagnostic(t, applyAt(t, root, now, scene.ID, "Apply the earlier scene approval"), "", decisionScript)
+			assertEqualJSON(t, decisionLedger(t, root, now), before)
+			requireDecisionDiagnostic(t, callScript(t, root, "", now, "", "run", "-e", sceneCode), "APPROVAL_BLOCKED", decisionScene, decisionScript)
+
+			successJSON[json.RawMessage](t, attestDecision(t, root, now, decisionScript, "approve", "The producer approves the opening"))
+			approveDecisionTargets(t, root, decisionScene)
+			requireApprovalState(t, root, decisionScene, "approved")
+		})
+	}
+}
+
 func concurrentEditorialCommands(t *testing.T, root string, now time.Time, leftArgs, rightArgs []string) (commandResult, commandResult) {
 	t.Helper()
 	readEnd, writeEnd, err := os.Pipe()

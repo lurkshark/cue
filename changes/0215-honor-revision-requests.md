@@ -2,6 +2,8 @@
 bases:
     CUE-518: cb3dc882
 module: cue
+phase: audit
+run: 20270102T023434-dd47aa565d880a2fe71a0dff
 ---
 
 ## Motivation
@@ -30,3 +32,11 @@ Under the delegated and autonomous policies, approvals by the agent MUST count f
 The producer decided this after the review of `395386e`, where `project.decide("script:01", "approve", ...)` applies immediately after the producer's `revise` and counts.
 
 Cover a voice, a script, a take and a scene, under the delegated and the autonomous policy. Change the target and approve it, change it back and try again, and repeat the check in `cue apply` when the request arrives after the run (CUE-517). A `revise` on a scene's script also keeps the scene from being approved, because the scene waits for its script. The agent's own `revise` doesn't block its later approval.
+
+The offline eval `Test_CUE_518_ProducerRevisionBlocksAgentApprovalOfTheSameVersion` failed on the baseline for all four targets under both policies. The previews accepted an approval of the version under revision, including after a reversible glossary change restored the previous script, take and scene versions. The voice fixture changes the voice card, which creates a new version. The saved approvals returned `STALE_CHANGE` when the producer's request arrived after the preview. `Test_CUE_518_ProducerScriptRevisionBlocksApprovalOfItsScene` passed on the baseline under both policies.
+
+`packages/cue/internal/project/decision_run.go` handles agent approvals at preview and apply. `packages/cue/internal/project/review_ledger.go` resolves the current decision and open revision requests. Both files are implementation-writable.
+## Provenance
+
+- evals 2027-01-02T02:41:03.662179912Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1286 failing=11 passing=1275
+
