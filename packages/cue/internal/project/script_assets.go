@@ -331,9 +331,8 @@ func (e savedEdits) equal(other savedEdits) bool {
 		return a.Target == b.Target && a.Version == b.Version && a.Verdict == b.Verdict && a.Reason == b.Reason
 	}) && maps.EqualFunc(e.Mixes, other.Mixes, func(a, b scriptMixRecord) bool {
 		return a.sameSettings(b)
-	}) && maps.EqualFunc(e.PerformanceEdits, other.PerformanceEdits, func(a, b savedPerformanceEdit) bool {
-		return a.Take == b.Take && a.Digest == b.Digest && a.Frames == b.Frames
-	}) && pointerEqual(e.Title, other.Title) && pointerEqual(e.BriefText, other.BriefText) &&
+	}) && maps.EqualFunc(e.PerformanceEdits, other.PerformanceEdits, savedPerformanceEdit.equal) &&
+		pointerEqual(e.Title, other.Title) && pointerEqual(e.BriefText, other.BriefText) &&
 		maps.Equal(e.BriefAnswers, other.BriefAnswers) && e.Strategy == other.Strategy &&
 		slices.EqualFunc(e.Strategies, other.Strategies, func(a, b Strategy) bool { return a.equal(b) }) &&
 		slices.Equal(e.Sources, other.Sources) && slices.Equal(e.SourceHistory, other.SourceHistory) &&

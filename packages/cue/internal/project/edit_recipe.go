@@ -1,6 +1,7 @@
 package project
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -39,6 +40,42 @@ type savedRecipeNode struct {
 }
 
 type savedRecipe []savedRecipeNode
+
+func (nodes savedRecipe) equal(other savedRecipe) bool {
+	if len(nodes) == 0 || len(other) == 0 {
+		return len(nodes) == len(other)
+	}
+	// Identical inputs can be shared or built separately. Compare the recipe
+	// from its root using the same identity for structurally identical nodes.
+	identities := make(map[string]int)
+	rootID := func(recipe savedRecipe) int {
+		ids := make([]int, len(recipe))
+		for i, node := range recipe {
+			inputs := node.Inputs
+			node.Inputs = make([]int, len(inputs))
+			for j, input := range inputs {
+				if input < 0 || input >= i {
+					return 0
+				}
+				node.Inputs[j] = ids[input]
+			}
+			data, err := json.Marshal(node)
+			if err != nil {
+				return 0
+			}
+			key := string(data)
+			id, found := identities[key]
+			if !found {
+				id = len(identities) + 1
+				identities[key] = id
+			}
+			ids[i] = id
+		}
+		return ids[len(ids)-1]
+	}
+	id := rootID(nodes)
+	return id != 0 && id == rootID(other)
+}
 
 func recipeForSource(asset audioAsset, facts mix.Facts, value mix.Value) *AudioRecipe {
 	return &AudioRecipe{Operation: "source", Asset: asset, Frames: value.Frames(), SourceFrames: facts.Frames, Rate: facts.SampleRate}

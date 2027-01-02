@@ -69,6 +69,10 @@ type savedPerformanceEdit struct {
 	Recipe savedRecipe `json:"recipe"`
 }
 
+func (edit savedPerformanceEdit) equal(other savedPerformanceEdit) bool {
+	return edit.Take == other.Take && edit.Frames == other.Frames && edit.Digest == other.Digest && edit.Recipe.equal(other.Recipe)
+}
+
 type stagedScriptEdit struct {
 	savedPerformanceEdit
 	audio ScriptAudio
@@ -274,6 +278,22 @@ func (r *ChangeRun) SetSceneEdit(key string, audio ScriptAudio) error {
 		return err
 	}
 	edit := savedPerformanceEdit{Take: take.Ref, Digest: audio.Value.RecipeDigest(), Frames: audio.Value.Frames(), Recipe: recipe}
+	if job == performanceJob {
+		selected, err := r.takeSelection(id, job, true)
+		if err != nil {
+			return err
+		}
+		if selected == take.Ref {
+			original, _, err := r.activeScriptEdit(key, selected, true)
+			if err != nil {
+				return err
+			}
+			if edit.equal(original.savedPerformanceEdit) {
+				delete(r.work.edits.scriptEdits, key)
+				return nil
+			}
+		}
+	}
 	audio.Source, audio.PlaybackOffset, audio.Segments = nil, 0, nil
 	audio.Origin = AudioOrigin{Kind: "edit"}
 	audio.Playback = editPlaybackSource(key, "", edit.Digest, edit.Frames)
