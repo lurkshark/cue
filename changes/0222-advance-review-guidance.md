@@ -3,7 +3,7 @@ fixes:
     - CUE-636
     - CUE-642
 module: cue
-phase: audit
+phase: impl
 run: 20270102T055747-96744d323b0c5d3c2dc3e3c8
 ---
 
@@ -67,4 +67,8 @@ The existing CUE-497 overload measurement and CUE-636 priority and task-counting
 ## Provenance
 
 - evals 2027-01-02T06:01:04.082727828Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1374 failing=10 passing=1364
+- audit 2027-01-02T06:02:03.131219552Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-682, CUE-683, CUE-684, CUE-636, CUE-642
