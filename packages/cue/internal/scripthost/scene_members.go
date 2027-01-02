@@ -113,9 +113,9 @@ scene.set_location("The pier", exterior=True)`, "INVALID_SCENE", "SCENE_RETIRED"
 			view := call.Receiver.Data.(sceneView)
 			return &script.Object{Type: "script", Key: call.Receiver.Key, Data: sceneScriptView{view}}, nil
 		})
-	members["set_script"] = document(stringMethod("text", true, h.setScreenplay(false)), "scene.set_script(text)", "Replace the scene's cues from screenplay text.", "None", unitless,
-		authoringSceneExample+` 
-scene.set_script("@keeper #opening\nThe tide is high.")`, "INVALID_SCRIPT", "SCENE_RETIRED")
+	members["set_script"] = document(stringMethod("text", true, h.setScreenplay(false)), "scene.set_script(text)", "Replace the scene's cues from screenplay text. A dialogue heading can include at Nms after the ID and before the direction. Omit it to clear the start.", "None", unitless,
+		authoringSceneExample+`
+scene.set_script("@keeper #opening at 500ms (Quietly)\nThe tide is high.")`, "INVALID_SCRIPT", "SCENE_RETIRED")
 	for _, lookup := range []string{"cue", "line"} {
 		members[lookup] = document(stringMethod("id", false, h.cueLookup(lookup == "line")), "scene."+lookup+"(id)", "Look up a "+lookup+" by ID.", "cue", unitless,
 			authoringSceneExample+"\nreport(scene."+lookup+"(\"opening\"))", "CUE_NOT_FOUND")

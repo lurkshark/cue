@@ -3,7 +3,7 @@ fixes:
     - CUE-431
     - CUE-447
 module: cue
-phase: impl
+phase: applied
 run: 20270102T010420-76dc1895753c20f59e7a41b1
 ---
 
@@ -41,10 +41,14 @@ Reproduced at `395386e`. Add a line with `scene.say(..., at_ms=100)`, then run `
 The offline evals failed on the baseline at both assigned IDs. CUE-431 saved a change, cleared the dialogue starts and changed the compiled request digest after a direct round trip. The export dropped the start on a one-word edit, and the parser refused a timed line without an ID. CUE-447 restored the earlier words and selection with a null start in place of 620 ms. The invalid-time diagnostics and both existing untimed tests passed.
 
 The scene script, exports and take snapshots already share `ScriptText`. The formatter and parser are in `packages/cue/internal/project/screenplay.go`. The `scene.set_script` operation help is in `packages/cue/internal/scripthost/scene_members.go`, and the recording workflow help is in `packages/cue/internal/command/workflow_help.go`.
+
+`fireweed verify --quick` passed offline with CGO disabled, including the timed script and export round trips, invalid starts, and restoration from an earlier take.
+
 ## Provenance
 
 - evals 2027-01-02T01:09:18.699832288Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1225 failing=4 passing=1221
 - audit 2027-01-02T01:10:06.987673274Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-02T01:15:13.680574423Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1225 failing=0 passing=1225
 
 ## Audit
 

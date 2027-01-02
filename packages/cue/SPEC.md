@@ -1323,3 +1323,5 @@ When a script reaches its time limit or its caller cancels it, its audio work MU
 - use-matching-takes: The `take` argument accepts either a take object or its retained reference. Guidance supplies the reference and prompts for a new local ID.
 
 - use-matching-takes: The local take reports `reused` as its origin.
+
+- keep-line-times: @spec(CUE-431) A line's start time is written as `at Nms` between its ID and its direction, as it is for sounds and pauses.
