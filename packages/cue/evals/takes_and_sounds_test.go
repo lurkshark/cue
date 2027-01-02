@@ -265,6 +265,9 @@ scene.music("chord", description="A closing chord", id="score", duration_ms=1200
 	}
 	assertRecordingCheck(t, root, true, want)
 	commitRecording(t, root, "07", "score", "music", signal)
+	commitIntake(t, root, editScene+`scene.place(scene.track("signal"), id="placed-bell", at_ms=0)
+scene.place(scene.track("rain"), id="placed-rain", at_ms=0)
+scene.place(scene.track("score"), id="placed-score", at_ms=0)`, "Place the three recorded sound tracks")
 	want["score"] = recordingJobState{"usable", "take:music"}
 	assertRecordingCheck(t, root, false, want)
 

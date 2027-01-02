@@ -298,6 +298,7 @@ scene.effect("bell", description="A copper bell with a clear ring", id="bell", d
 	audition := createOrder(t, root, previewTime, "["+auditionExpression(keeperVoice, `"This private voice audition is outside the program."`, "")+"]", "An unrelated audition")
 	authorizeSubmit(t, root, audition, *audition.Estimate)
 	unrelated := submitChargeOrder(t, root, audition, "", "failed", *audition.Estimate)
+	commitIntake(t, root, editScene+`scene.place(scene.track("bell"), id="placed-bell", at_ms=140)`, "Place the recorded bell in the delivery")
 	approveDecisionTargets(t, root, bell.Take)
 	approveDeliveryScenes(t, root, "07")
 	render := programRenderRef(t, renderProgram(t, root))

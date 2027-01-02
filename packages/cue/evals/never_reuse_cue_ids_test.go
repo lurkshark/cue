@@ -20,12 +20,14 @@ func Test_CUE_432_NewSoundDoesNotInheritRemovedSoundsTake(t *testing.T) {
 	bell, _ := recordingWAV(t, dir, "bell.wav", 2, 19200, 2300)
 	commitRecording(t, root, "07", "performance", "keeper", voice)
 	commitRecording(t, root, "07", "cue-1", "bell", bell)
+	commitIntake(t, root, editScene+`scene.place(scene.track("cue-1"), id="original-bell", at_ms=20)`, "Place the original bell")
 	assertRecordingCheck(t, root, false, map[string]recordingJobState{
 		"performance": {"usable", "take:keeper"},
 		"cue-1":       {"usable", "take:bell"},
 	})
 
-	commitIntake(t, root, setScript+strconv.Quote(cueIDTestDialogue)+")", "Remove the bell from the script")
+	commitIntake(t, root, editScene+`scene.placement("original-bell").remove()
+`+setScript+strconv.Quote(cueIDTestDialogue)+")", "Remove the bell and its placement")
 	commitIntake(t, root, setScript+strconv.Quote(cueIDTestDialogue+"\n\n[effect footsteps 400ms] Two quick steps.")+")", "Add unnamed footsteps")
 	changed := evalAt[string](t, root, previewTime, scriptText)
 	assigned := regexp.MustCompile(`(?m)^\[effect footsteps #([a-zA-Z0-9_-]+) 400ms\]`).FindStringSubmatch(changed)
@@ -44,6 +46,7 @@ func Test_CUE_432_NewSoundDoesNotInheritRemovedSoundsTake(t *testing.T) {
 	if restored := evalAt[string](t, root, previewTime, scriptText); restored != original {
 		t.Errorf("restored script = %q, want %q", restored, original)
 	}
+	commitIntake(t, root, editScene+`scene.place(scene.track("cue-1"), id="restored-bell", at_ms=20)`, "Place the restored bell")
 	assertRecordingCheck(t, root, false, map[string]recordingJobState{
 		"performance": {"usable", "take:keeper"},
 		"cue-1":       {"usable", "take:bell"},

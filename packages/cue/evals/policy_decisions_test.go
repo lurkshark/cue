@@ -270,6 +270,7 @@ other.say(caller, "The gate is shut.", id="line")
 	commitRecording(t, root, "07", "performance", "keeper", performance)
 	commitRecording(t, root, "07", "signal", "bell", bell)
 	commitRecording(t, root, "08", "performance", "caller", caller)
+	commitIntake(t, root, editScene+`scene.place(scene.track("signal"), id="placed-bell", at_ms=55)`, "Place the recorded bell before approving the scene")
 	approveDecisionTargets(t, root, decisionVoice, decisionScript, decisionTake, "take:bell", "voice:caller", "script:08", "take:caller")
 	approveDecisionTargets(t, root, decisionScene, "scene:08")
 	const historyExpr = `project.take("keeper").history()`

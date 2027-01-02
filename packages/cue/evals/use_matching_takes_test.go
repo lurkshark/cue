@@ -202,6 +202,12 @@ func Test_CUE_668_NextOffersRunnableReuseBeforeRequestingAnExternalFile(t *testi
 	}
 	assertEqualJSON(t, evalAt[json.RawMessage](t, root, previewTime, retainedRequest(echoTake)),
 		evalAt[json.RawMessage](t, root, previewTime, retainedRequest(takeExpression(source.Take))))
+	placement := saveRecordingScript(t, root, "", "scene = "+echoScene+`
+scene.place(scene.track("echo"), id="echo-position", at_ms=150)`)
+	if len(placement.Needs) != 0 {
+		successJSON[json.RawMessage](t, attestDecision(t, root, previewTime, placement.ID, "choose", "The producer chooses the echo position"))
+	}
+	receiptOf(t, applyAt(t, root, previewTime, placement.ID, "Place the selected echo after reuse"))
 	report := successJSON[struct {
 		Scene string
 		Jobs  []struct {
