@@ -127,7 +127,7 @@ func (p *Project) CheckRecordings(id string) (Identity, RecordingCheck, error) {
 		return Identity{}, RecordingCheck{}, err
 	}
 	view := Inspection{Identity: identity, tx: tx, project: p}
-	requests, err := view.CompileScene(id, CompileOptions{})
+	requests, err := view.CompileScene(id, CompileOptions{matchExisting: true})
 	if err != nil && !isCompileBlocker(err) {
 		return Identity{}, RecordingCheck{}, err
 	}

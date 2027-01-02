@@ -76,7 +76,7 @@ func (p *Project) ImportRecordingReceipt(path, takeID string) (Identity, Recordi
 		return Identity{}, RecordingReceipt{}, err
 	}
 	view := Inspection{Identity: identity, tx: tx, project: p}
-	requests, err := view.CompileScene(strings.TrimPrefix(take.Scene, ScenePrefix), CompileOptions{})
+	requests, err := view.CompileScene(strings.TrimPrefix(take.Scene, ScenePrefix), CompileOptions{matchExisting: true})
 	if err != nil && !isCompileBlocker(err) && !errors.Is(err, ErrSceneDraft) && !errors.Is(err, ErrSceneRetired) {
 		return Identity{}, RecordingReceipt{}, err
 	}

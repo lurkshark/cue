@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 type recordingWorkCost struct {
@@ -217,6 +218,14 @@ func blockedRecordingWork(scene workScene, job ProductionJob) WorkStep {
 		code := fmt.Sprintf(`project.voice(%q).set_provider_voice(args["provider_voice"])`, blocker.subject)
 		return scriptStep("Cast "+VoicePrefix+blocker.subject+" for "+scene.Ref+".",
 			"The recording strategy needs a provider voice ID for this role.", "producer", "voice.set_provider_voice", code, "provider_voice")
+	case ErrGenerationPermission:
+		voice := strings.TrimPrefix(blocker.subject, VoicePrefix)
+		code := fmt.Sprintf(`project.voice(%q).set_reference(files["reference"].audio)`, voice)
+		step := scriptStep("Renew generation permission for "+blocker.subject+".",
+			"Supply the same recording, then confirm the producer's permission for this project and apply with --permit-generation "+voice+".",
+			"agent", "voice.set_reference", code, "reference")
+		step.NextArgs = []string{"run", "--file", "reference=<reference>", "-"}
+		return step
 	case ErrGenerationReferenceRequired, ErrInvalidGenerationReference:
 		step := importWorkTake(scene.Ref, job.Job, "")
 		step.Reason += " To generate it, fix the voice reference using voice.set_reference and obtain the producer's permission to use it. " + job.Reason

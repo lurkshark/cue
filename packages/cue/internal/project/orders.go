@@ -147,6 +147,13 @@ func (r *ChangeRun) PrepareOrder(requests []OrderRequest, label string, replaceD
 		if err != nil {
 			return Order{}, err
 		}
+		if state.RequestStatus != requestMatched && state.pending.Ref == "" {
+			for _, blocker := range request.blockers {
+				if errors.Is(blocker.err, ErrGenerationPermission) {
+					return Order{}, blocker.err
+				}
+			}
+		}
 		switch {
 		case state.RequestStatus == requestMatched:
 			part.State, part.Take = "reused", state.RequestTake

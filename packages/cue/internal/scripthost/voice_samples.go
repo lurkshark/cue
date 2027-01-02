@@ -132,7 +132,7 @@ func (h *host) voiceReference(call *script.Call) (any, error) {
 	}
 	key := "voice-reference:" + voice.id
 	return &script.Object{Type: "generation_ref", Key: key, Data: generationRefView{
-		ref: *ref, fields: record{"ref": key, "revision": h.id.Revision, "duration_ms": ref.DurationMS},
+		ref: *ref, fields: record{"ref": key, "revision": h.id.Revision, "duration_ms": ref.DurationMS, "permitted": ref.Permitted},
 	}}, nil
 }
 
@@ -163,6 +163,7 @@ func (h *host) voiceAudioTypes(types map[string]script.ObjectType) {
 		{"digest", "Read the digest of the prepared WAV sent to the provider.", "string", unitless, func(r project.GenerationReference) any { return r.Digest }},
 		{"source_digest", "Read the digest of the retained original file.", "string", unitless, func(r project.GenerationReference) any { return r.SourceDigest }},
 		{"duration_ms", "Read the original recording duration.", "integer", "Milliseconds", func(r project.GenerationReference) any { return r.DurationMS }},
+		{"permitted", "Read whether the recording is permitted for generation in this project.", "boolean", unitless, func(r project.GenerationReference) any { return r.Permitted }},
 	} {
 		members[field.name] = document(memberProperty(func(call *script.Call) (any, error) {
 			return field.read(call.Receiver.Data.(generationRefView).ref), nil

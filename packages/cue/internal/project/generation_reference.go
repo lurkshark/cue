@@ -23,6 +23,15 @@ var (
 	ErrInvalidGenerationReference  = errors.New("invalid generation reference")
 )
 
+// Copied events carry their source project. A local renewal carries the prior
+// recording revision so approval can follow the recording across permissions.
+const generationScopeSchema = `
+CREATE TABLE IF NOT EXISTS voice_generation_scope (
+	event INTEGER PRIMARY KEY REFERENCES voice_generation_events(position),
+	origin_project TEXT NOT NULL DEFAULT '',
+	reference_revision TEXT REFERENCES content_revisions(revision)
+) STRICT;`
+
 type GenerationReference struct {
 	SourcePath   string `json:"source_path"`
 	SourceDigest string `json:"source_digest"`
@@ -31,6 +40,7 @@ type GenerationReference struct {
 	SourceTake   string `json:"source_take,omitempty"`
 	SourceJob    string `json:"source_job,omitempty"`
 	SourceFormat string `json:"source_format,omitempty"`
+	Permitted    bool   `json:"permitted"`
 }
 
 func (r GenerationReference) filename() string { return "voice-generation-" + r.Digest + ".wav" }
@@ -81,12 +91,25 @@ type CompiledReference struct {
 }
 
 func (v *Inspection) compileReference(voice, slot string, options CompileOptions) (CompiledReference, error) {
+	return v.referenceForRequest(voice, slot, options, false)
+}
+
+func (v *Inspection) referenceForRequest(voice, slot string, options CompileOptions, matchExisting bool) (CompiledReference, error) {
 	binding, filename, err := v.tx.generationBinding(voice, v.generation)
 	if err != nil {
 		return CompiledReference{}, err
 	}
 	if binding == nil {
 		return CompiledReference{}, sceneProblem(ErrGenerationReferenceRequired, voice, "the voice needs an explicitly permitted generation reference")
+	}
+	summary := ReferenceSummary{Slot: slot, Voice: voice, Digest: binding.Digest}
+	if !binding.Permitted {
+		var ref CompiledReference
+		if matchExisting {
+			// A copy can match the retained digest without loading an attachment.
+			ref = CompiledReference{ReferenceSummary: summary, frames: binding.DurationMS * media.StereoRate / 1000}
+		}
+		return ref, copiedGenerationPermissionRequired(voice)
 	}
 	if !validMediaDigest(binding.Digest) {
 		return CompiledReference{}, sceneProblem(ErrInvalidGenerationReference, voice, "the active binding has an invalid WAV digest")
@@ -98,7 +121,6 @@ func (v *Inspection) compileReference(voice, slot string, options CompileOptions
 		}
 	}
 	key := filename + ":" + binding.Digest
-	summary := ReferenceSummary{Slot: slot, Voice: voice, Digest: binding.Digest}
 	if !options.IncludeAudio && options.references[key] {
 		observeGenerationAssets(options, voice, *binding)
 		return CompiledReference{ReferenceSummary: summary, frames: binding.DurationMS * media.StereoRate / 1000}, nil
@@ -146,6 +168,11 @@ func (v *Inspection) compileReference(voice, slot string, options CompileOptions
 	return CompiledReference{ReferenceSummary: summary, frames: info.Frames}, nil
 }
 
+func copiedGenerationPermissionRequired(voice string) error {
+	return sceneProblem(ErrGenerationPermission, VoicePrefix+voice,
+		"set the retained recording again and apply with --permit-generation "+voice+" to permit it in this project")
+}
+
 func observeGenerationAssets(options CompileOptions, voice string, binding GenerationReference) {
 	if options.observeAudio == nil {
 		return
@@ -188,6 +215,7 @@ func (p *Project) stageGenerationWAV(take media.Window, reference GenerationRefe
 	}
 	reference.SourceDigest, reference.DurationMS = take.Digest, take.DurationMS
 	reference.Digest = fmt.Sprintf("%x", digest.Sum(nil))
+	reference.Permitted = true
 	return stage, reference, nil
 }
 
@@ -286,11 +314,19 @@ func (c *catalogTx) insertGenerationEvent(id, revision string, ref GenerationRef
 }
 
 func (c *catalogTx) activeGenerationReference(id string) (*GenerationReference, error) {
-	ref, _, err := c.activeGenerationPermission(id)
+	ref, _, err := c.generationReference(id)
 	return ref, err
 }
 
 func (c *catalogTx) activeGenerationPermission(id string) (*GenerationReference, string, error) {
+	ref, revision, err := c.generationReference(id)
+	if ref != nil && !ref.Permitted {
+		return nil, "", nil
+	}
+	return ref, revision, err
+}
+
+func (c *catalogTx) generationReference(id string) (*GenerationReference, string, error) {
 	if c == nil || !c.hasVoiceSamples {
 		return nil, "", nil
 	}
@@ -314,6 +350,18 @@ func (c *catalogTx) activeGenerationPermission(id string) (*GenerationReference,
 	} else if exists {
 		err = c.QueryRow(`SELECT source_format FROM voice_generation_details WHERE event = ?`, position).Scan(&ref.SourceFormat)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, "", err
+		}
+	}
+	ref.Permitted = true
+	if exists, err := c.hasTable("voice_generation_scope"); err != nil {
+		return nil, "", err
+	} else if exists {
+		err = c.QueryRow(`SELECT NOT EXISTS (
+			SELECT 1 FROM voice_generation_scope WHERE event = ? AND origin_project <> ''
+		)`, position).
+			Scan(&ref.Permitted)
+		if err != nil {
 			return nil, "", err
 		}
 	}

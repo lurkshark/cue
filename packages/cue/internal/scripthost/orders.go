@@ -78,7 +78,7 @@ func (h *host) bindOrders(projectMembers map[string]script.Operation, types map[
 		},
 		Invoke: h.prepareOrder,
 	}, `production.order(requests, label="", replace_damaged=False)`, "Freeze recording requests when the run succeeds. Apply changes to their inputs first. Set replace_damaged to authorize preparing a replacement for paid audio that cannot be restored.", "order", orderTimeUnits,
-		requiring(orderExample, productionRequired), "INVALID_ORDER", "ORDER_AMOUNT_RANGE", "UNRESERVED_SPEND")
+		requiring(orderExample, productionRequired), "INVALID_ORDER", "GENERATION_PERMISSION_REQUIRED", "ORDER_AMOUNT_RANGE", "UNRESERVED_SPEND")
 
 	orderMembers := map[string]script.Operation{
 		"parts": document(memberProperty(func(call *script.Call) (any, error) {

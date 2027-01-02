@@ -852,7 +852,7 @@ A copy MUST be a project of its own, with its own identity and every file it nee
 A copy MUST keep the script, recordings with their receipts, edits, decisions, heard reports, issues with their audio, recipes and renders. If a file that these need is missing or damaged, the copy fails and names what uses it.
 
 ### CUE-653
-A copy MUST NOT carry over the budget, grants, open orders, holds, charges or unapplied changes. If the original has unsettled parts, the result lists them as staying there. An existing path fails, and no partial copy is left.
+A copy MUST NOT carry over the budget, grants, open orders, holds, charges, unapplied changes or any permission to send a voice's recording. If the original has unsettled parts, the result lists them as staying there, and it lists the voices that need a new permission. An existing path fails, and no partial copy is left.
 
 ### CUE-654
 `cue storage` MUST report the project's total size and its parts, which add up to it, and the size of Cue's playback files next to it. A file with two names counts once, and one that disappears while it is measured doesn't make the command fail.
@@ -946,6 +946,12 @@ When a scene's mix or the program exceeds full scale, `cue next` MUST lead to lo
 
 ### CUE-684
 A `revise` by the agent MUST appear in `cue next` as work on that target until the target changes or is approved. It ranks with the approvals, below a producer's `revise`.
+
+### CUE-685
+In a copy, an order or an audition that would send a voice's recording MUST fail with `GENERATION_PERMISSION_REQUIRED` and name the voice, until the producer permits that recording in the copy. A permission that the original gives or withdraws later never reaches the copy.
+
+### CUE-686
+A copy MUST keep each generation reference, and the recordings and approvals that depend on it stay current. Permitting the same recording in the copy changes none of them.
 
 ## Decisions
 
@@ -1396,3 +1402,7 @@ A `revise` by the agent MUST appear in `cue next` as work on that target until t
 - find-unfinished-scenes: @spec(CUE-677) Whether a recording is outdated depends on the script inputs that a take's approval covers. A changed strategy, provider or reference alone never makes a recording outdated.
 
 - guide-recording-orders: @spec(CUE-680) One suggested order covers the missing jobs of one scene, so that the first purchase stays small enough to listen to before the next.
+
+- renew-copied-permission: @spec(CUE-685) Permission to send a voice's recording belongs to one project. A copy is a different production and asks again.
+
+- renew-copied-permission: A copied permission or withdrawal identifies the project that recorded it in `origin_project`. Further copies retain that project ID in history.

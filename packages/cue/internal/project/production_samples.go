@@ -50,7 +50,7 @@ func (r *ChangeRun) ProductionLineTest(voice, scene, cue, term string, base bool
 		return ProductionJob{}, err
 	}
 	if !base {
-		if _, staged := r.voiceGeneration[voice]; staged {
+		if edit, staged := r.voiceGeneration[voice]; staged && !edit.Renewal {
 			return ProductionJob{}, sceneProblem(ErrGenerationReferenceRequired, voice, "apply a permitted reference for the voice before testing its reading")
 		}
 	}

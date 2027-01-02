@@ -259,7 +259,9 @@ func (s pronunciationEvidenceSearch) matchedPerformance(scene string, selections
 	if !s.view.tx.hasRecordingReceipts {
 		return "", nil
 	}
-	requests, err := s.view.CompileScene(scene, s.compile)
+	options := s.compile
+	options.matchExisting = true
+	requests, err := s.view.CompileScene(scene, options)
 	if isCompileBlocker(err) || errors.Is(err, ErrSceneDraft) || errors.Is(err, ErrBriefMissing) {
 		return "", nil
 	}

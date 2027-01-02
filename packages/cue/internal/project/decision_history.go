@@ -9,7 +9,8 @@ import (
 )
 
 type TargetHistoryEvent struct {
-	Kind string `json:"kind"`
+	Kind          string `json:"kind"`
+	OriginProject string `json:"origin_project,omitempty"`
 	DecisionEvent
 	order int64
 }
@@ -155,13 +156,22 @@ func (c *catalogTx) generationHistory(voice, target string) ([]TargetHistoryEven
 	if err != nil {
 		return nil, err
 	}
-	query := `SELECT e.revision, r.position, e.withdrawal_reason, '' FROM voice_generation_events e
-		JOIN content_revisions r USING (revision) WHERE e.voice_id = ? ORDER BY e.position`
-	if details {
-		query = `SELECT e.revision, r.position, e.withdrawal_reason, coalesce(d.permission_reason, '')
-			FROM voice_generation_events e JOIN content_revisions r USING (revision)
-			LEFT JOIN voice_generation_details d ON d.event = e.position WHERE e.voice_id = ? ORDER BY e.position`
+	scoped, err := c.hasTable("voice_generation_scope")
+	if err != nil {
+		return nil, err
 	}
+	permissionReason, originProject := "''", "''"
+	from := ` FROM voice_generation_events e JOIN content_revisions r USING (revision)`
+	if details {
+		permissionReason = "coalesce(d.permission_reason, '')"
+		from += " LEFT JOIN voice_generation_details d ON d.event = e.position"
+	}
+	if scoped {
+		originProject = "coalesce(s.origin_project, '')"
+		from += " LEFT JOIN voice_generation_scope s ON s.event = e.position"
+	}
+	query := `SELECT e.revision, r.position, e.withdrawal_reason, ` + permissionReason + ", " + originProject +
+		from + " WHERE e.voice_id = ? ORDER BY e.position"
 	rows, err := c.Query(query, voice)
 	if err != nil {
 		return nil, err
@@ -171,7 +181,7 @@ func (c *catalogTx) generationHistory(voice, target string) ([]TargetHistoryEven
 	for rows.Next() {
 		event := TargetHistoryEvent{Kind: "generation_permission", DecisionEvent: DecisionEvent{Target: target, Action: "permit"}}
 		var withdrawal string
-		if err := rows.Scan(&event.Revision, &event.order, &withdrawal, &event.Reason); err != nil {
+		if err := rows.Scan(&event.Revision, &event.order, &withdrawal, &event.Reason, &event.OriginProject); err != nil {
 			return nil, err
 		}
 		event.Version = event.Revision

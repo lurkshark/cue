@@ -23,6 +23,9 @@ func (p *Project) editorialScope(tx *catalogTx, edits savedEdits, spoken []Gloss
 	}
 	changedVoiceMedia := make(map[string]bool)
 	for voice, edit := range edits.VoiceGeneration {
+		if edit.Renewal {
+			continue
+		}
 		add(VoicePrefix + voice)
 		changedVoiceMedia[voice] = edit.Grant.Digest != ""
 	}

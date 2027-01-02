@@ -58,6 +58,7 @@ type stagedGenerationEdit struct {
 	Grant      GenerationReference
 	Withdrawal GenerationReference
 	Reason     string
+	Renewal    bool `json:",omitempty"`
 }
 
 func voiceSampleAsset(voice, digest, format string) audioAsset {
@@ -220,30 +221,31 @@ func (r *ChangeRun) SetVoiceGenerationReference(ctx context.Context, voice strin
 	}
 	prepared := generationAsset(voice, ref)
 	r.keepAudioStage(prepared, stage)
-	if _, changed := r.voiceGeneration[voice]; !changed {
-		current, err := r.base.tx.activeGenerationReference(voice)
-		if err != nil {
-			return err
+	current, err := r.base.tx.activeGenerationReference(voice)
+	if err != nil {
+		return err
+	}
+	edit, changed := r.voiceGeneration[voice]
+	sameRecording := current != nil && current.SourceDigest == ref.SourceDigest && current.Digest == ref.Digest
+	edit.Renewal = sameRecording && !current.Permitted && edit.Withdrawal.Digest == ""
+	if !changed && sameRecording {
+		var repaired bool
+		assets := []audioAsset{prepared}
+		if current.SourceFormat == asset.Format {
+			assets = append(assets, asset)
 		}
-		if current != nil && current.SourceDigest == ref.SourceDigest && current.Digest == ref.Digest {
-			var repaired bool
-			assets := []audioAsset{prepared}
-			if current.SourceFormat == asset.Format {
-				assets = append(assets, asset)
+		for _, stored := range assets {
+			repair, err := r.needsAudioRepair(ctx, stored)
+			if err != nil {
+				return err
 			}
-			for _, stored := range assets {
-				repair, err := r.needsAudioRepair(ctx, stored)
-				if err != nil {
-					return err
-				}
-				if repair {
-					r.keepAudioRepair(stored, "")
-					repaired = true
-				}
+			if repair {
+				r.keepAudioRepair(stored, "")
+				repaired = true
 			}
-			if repaired {
-				return nil
-			}
+		}
+		if repaired && !edit.Renewal {
+			return nil
 		}
 	}
 	if err := r.repairSharedAudio(ctx, asset); err != nil {
@@ -255,7 +257,9 @@ func (r *ChangeRun) SetVoiceGenerationReference(ctx context.Context, voice strin
 	if r.voiceGeneration == nil {
 		r.voiceGeneration = make(map[string]stagedGenerationEdit)
 	}
-	edit := r.voiceGeneration[voice]
+	if edit.Renewal && current.SourceFormat == ref.SourceFormat {
+		ref = *current
+	}
 	edit.Grant = ref
 	r.voiceGeneration[voice] = edit
 	return nil
@@ -338,12 +342,26 @@ func (c *catalogTx) voiceMediaVersion(ref string) (string, error) {
 		err = c.QueryRow(query, args...).Scan(&count)
 		return strconv.FormatInt(count, 10), err
 	}
-	voice = strings.TrimPrefix(ref, voiceReferencePrefix)
+	return c.generationReferenceVersion(strings.TrimPrefix(ref, voiceReferencePrefix), false)
+}
+
+func (c *catalogTx) generationReferenceVersion(voice string, recordingOnly bool) (string, error) {
 	if c == nil || !c.hasVoiceSamples {
 		return "", nil
 	}
+	query := `SELECT e.revision FROM voice_generation_events e`
+	if recordingOnly {
+		scoped, err := c.hasTable("voice_generation_scope")
+		if err != nil {
+			return "", err
+		}
+		if scoped {
+			query = `SELECT coalesce(s.reference_revision, e.revision) FROM voice_generation_events e
+				LEFT JOIN voice_generation_scope s ON s.event = e.position`
+		}
+	}
 	var revision string
-	err := c.QueryRow(`SELECT revision FROM voice_generation_events WHERE voice_id = ? ORDER BY position DESC LIMIT 1`, voice).Scan(&revision)
+	err := c.QueryRow(query+" WHERE e.voice_id = ? ORDER BY e.position DESC LIMIT 1", voice).Scan(&revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -400,8 +418,22 @@ func (e savedEdits) writeVoiceAudio(tx *catalogTx, revision, reason string) erro
 			}
 		}
 		if edit.Grant.Digest != "" {
+			var referenceRevision string
+			if edit.Renewal {
+				var err error
+				referenceRevision, err = tx.generationReferenceVersion(voice, true)
+				if err != nil {
+					return err
+				}
+			}
 			if err := tx.insertGenerationEvent(voice, revision, edit.Grant, ""); err != nil {
 				return err
+			}
+			if edit.Renewal {
+				if _, err := tx.Exec(`INSERT INTO voice_generation_scope (event, reference_revision)
+					VALUES (last_insert_rowid(), ?)`, referenceRevision); err != nil {
+					return err
+				}
 			}
 			if _, err := tx.Exec(`INSERT INTO voice_generation_details (event, permission_reason, source_format)
 				VALUES (last_insert_rowid(), ?, ?)`, reason, edit.Grant.SourceFormat); err != nil {

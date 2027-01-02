@@ -31,7 +31,7 @@ func (h *host) bindProductionSamples(members map[string]script.Operation, types 
 	}, "production.test_line(voice, line, term=None)", "Compile an optional pronunciation reading using the voice's permitted reference.",
 		"request", unitless, requiring(`report(production.test_line(`+sampleVoice+`, `+sampleLine+`).summary())`,
 			sampleSetup+" Apply a permitted generation reference for the voice."),
-		"INVALID_AUDITION_LINE", "GENERATION_REFERENCE_REQUIRED", "TEST_TERM_MISSING", "TEST_TERM_AMBIGUOUS")
+		"INVALID_AUDITION_LINE", "GENERATION_REFERENCE_REQUIRED", "GENERATION_PERMISSION_REQUIRED", "TEST_TERM_MISSING", "TEST_TERM_AMBIGUOUS")
 	types["voice_audition"] = withSummary(map[string]script.Operation{
 		"text":      h.auditionTextMember("text", "Read the exact spoken text sent.", func(a project.RoleAudition) string { return a.SpokenLine }),
 		"line":      h.auditionTextMember("line", "Read the original canonical line.", func(a project.RoleAudition) string { return a.Line }),

@@ -177,7 +177,7 @@ func (v *approvalView) voiceInputs(id string, status *ApprovalStatus) error {
 			status.Blockers = append(status.Blockers, "Restore the damaged listening sample "+sample.SourceDigest+".")
 		}
 	}
-	revision, err := v.tx.voiceMediaVersion(voiceReferencePrefix + id)
+	revision, err := v.tx.generationReferenceVersion(id, true)
 	if err != nil {
 		return err
 	}
@@ -189,7 +189,7 @@ func (v *approvalView) voiceInputs(id string, status *ApprovalStatus) error {
 		revision = v.generation.revision
 	}
 	if v.voiceAssets != nil {
-		if edit, ok := v.voiceAssets.voiceGeneration[id]; ok {
+		if edit, ok := v.voiceAssets.voiceGeneration[id]; ok && !edit.Renewal {
 			revision = fingerprint(revision, edit)
 			ref, filename = nil, ""
 			if edit.Grant.Digest != "" {

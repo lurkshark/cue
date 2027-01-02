@@ -2,7 +2,7 @@
 bases:
     CUE-653: 1707b8d6
 module: cue
-phase: impl
+phase: applied
 run: 20270102T060835-f13c572ec57a051115bea6ac
 ---
 
@@ -36,6 +36,7 @@ A copy MUST NOT carry over the budget, grants, open orders, holds, charges, unap
 ## Decisions
 
 - @spec(CUE-685) Permission to send a voice's recording belongs to one project. A copy is a different production and asks again.
+- A copied permission or withdrawal identifies the project that recorded it in `origin_project`. Further copies retain that project ID in history.
 
 ## Notes
 
@@ -51,10 +52,16 @@ Copy a project with a permitted reference, a recorded scene and an approval. Che
   - CUE-686 preserved the request match initially, but renewing the same recording made the voice and scene approvals stale. The public `generation_ref.permitted` property was also missing.
 - Existing copy, backup, voice reference, and approval evals passed in the focused baseline run. The earlier copy fixtures do not send a reference and need no setup changes.
 - These cases run through `cue.RunWith` and existing commands. Implementation can add the behavior in `internal/project`, `internal/scripthost`, and `internal/command` without changing the Go facade.
+
+- Implementation keeps inherited reference metadata available for matching recorded takes. A local renewal records a new permission event while preserving the reference revision used for approvals.
+- The focused copy, permission, and approval evals passed. Related reference, order, playback evidence, storage, and audio repair evals also passed with provider keys unset and `CGO_ENABLED=0`.
+- Fireweed quick verification passed with existing eval-count warnings.
+
 ## Provenance
 
 - evals 2027-01-02T06:15:32.498652293Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1384 failing=10 passing=1374
 - audit 2027-01-02T06:16:33.529234737Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-02T06:26:15.791916262Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1384 failing=0 passing=1384
 
 ## Audit
 

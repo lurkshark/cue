@@ -4,12 +4,13 @@ import (
 	"database/sql"
 	"errors"
 	"math"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/providers"
 	"github.com/lurkshark/cue/packages/requests"
-	"strings"
 )
 
 var ErrCompileStrategy = errors.New("the selected strategy does not support request compilation")
@@ -92,11 +93,12 @@ func (r CompiledRequest) referenceSummaries() []ReferenceSummary {
 }
 
 type CompileOptions struct {
-	IncludeAudio bool
-	Check        func() error
-	DebitFrames  func(int64) error
-	references   map[string]bool
-	observeAudio func(audioAsset)
+	IncludeAudio  bool
+	Check         func() error
+	DebitFrames   func(int64) error
+	references    map[string]bool
+	observeAudio  func(audioAsset)
+	matchExisting bool
 }
 
 // CompileScene uses the same snapshot for the script, route, voice cards,
@@ -136,11 +138,14 @@ func (v *Inspection) compileRequests(scene Scene, strategy Strategy, readings re
 	var blocked error
 	ready := make([]CompiledRequest, 0, len(all))
 	for _, request := range all {
+		index := slices.IndexFunc(request.blockers, func(blocker requestBlocker) bool {
+			return !options.matchExisting || !errors.Is(blocker.err, ErrGenerationPermission)
+		})
 		switch {
-		case len(request.blockers) == 0:
+		case index < 0:
 			ready = append(ready, request)
 		case blocked == nil:
-			blocked = request.blockers[0].err
+			blocked = request.blockers[index].err
 		}
 	}
 	return ready, blocked
@@ -164,14 +169,16 @@ func (v *Inspection) sceneRequests(scene Scene, strategy Strategy, readings read
 		}
 		inputVoice := requests.Voice{ID: id, Name: voice.Name, Direction: voice.Direction, ProviderVoiceID: voice.FishID}
 		if strategy.Performance.Adapter == seedScene {
-			// Only committed bindings have permission. A staged withdrawal or
-			// replacement removes the previous clip from the working request.
-			if _, staged := generationEdits[id]; !staged {
-				ref, err := v.compileReference(id, seedSlot(len(voices)+1), options)
-				switch {
-				case err == nil:
+			// A staged renewal leaves the retained recording in the request.
+			// A staged withdrawal or replacement removes the previous clip.
+			if edit, staged := generationEdits[id]; !staged || edit.Renewal {
+				ref, err := v.referenceForRequest(id, seedSlot(len(voices)+1), options, true)
+				if ref.Digest != "" {
 					references[id] = ref
 					inputVoice.Generation = &requests.Clip{Digest: ref.Digest, Duration: time.Duration(ref.frames) * time.Second / media.StereoRate}
+				}
+				switch {
+				case err == nil:
 				case isCompileBlocker(err):
 					referenceErrors[id] = err
 				default:
@@ -223,6 +230,9 @@ func (v *Inspection) sceneRequests(scene Scene, strategy Strategy, readings read
 		}
 		for _, ref := range item.References {
 			request.References = append(request.References, references[ref.Voice])
+			if err := referenceErrors[ref.Voice]; err != nil {
+				request.blockers = append(request.blockers, requestBlocker{err.Error(), err})
+			}
 		}
 		for _, blocker := range item.Blockers {
 			if route.Adapter == seedSound && item.Estimate == nil && strings.Contains(blocker.Message, "price range") {
@@ -268,7 +278,7 @@ func (v *Inspection) sceneRequests(scene Scene, strategy Strategy, readings read
 func isCompileBlocker(err error) bool {
 	return errors.Is(err, ErrSeedDirection) || errors.Is(err, ErrDramaDirection) ||
 		errors.Is(err, ErrFishIDRequired) || errors.Is(err, ErrGenerationReferenceRequired) ||
-		errors.Is(err, ErrInvalidGenerationReference) || errors.Is(err, ErrCompileStrategy) ||
+		errors.Is(err, ErrGenerationPermission) || errors.Is(err, ErrInvalidGenerationReference) || errors.Is(err, ErrCompileStrategy) ||
 		errors.Is(err, ErrVoiceMissing)
 }
 
