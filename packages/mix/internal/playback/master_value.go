@@ -15,16 +15,19 @@ type masterShape struct {
 	spool *masterSpool
 }
 
-func (s *masterShape) scan(session *readSession, selected frameRange) error {
+func (s *masterShape) scan(session *readSession, selected frameRange) (int64, error) {
+	memory := readerOverhead + 4*min(blockFrames, selected.length())
 	if s.spool == nil {
-		return s.dryShape.scan(session, selected)
+		input, err := s.dryShape.scan(session, selected)
+		return memory + input, err
 	}
 	// Materialized samples still depend on the original recipe's digests.
 	// Verify those sources before reading, without reserving native decoding.
 	wasVerifying := session.verifyOnly
 	session.verifyOnly = true
 	defer func() { session.verifyOnly = wasVerifying }()
-	return s.dryShape.scan(session, selected)
+	_, err := s.dryShape.scan(session, selected)
+	return memory + readerOverhead + 4*min(blockFrames, selected.length()), err
 }
 
 func (s *masterShape) open(session *readSession, selected frameRange) sampleReader {
@@ -35,6 +38,7 @@ func (s *masterShape) open(session *readSession, selected frameRange) sampleRead
 		input = &pcmReader{
 			input:    io.NewSectionReader(s.spool.file, 4*selected.start, 4*selected.length()),
 			channels: 2,
+			options:  session.options,
 		}
 	}
 	return &masterReader{input: input, remaining: selected.length(), spool: s.spool}

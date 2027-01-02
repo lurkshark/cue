@@ -20,7 +20,8 @@ type mediaSource struct {
 }
 
 func Open(source Source, options OpenOptions) (Facts, Value, error) {
-	stored, input, err := inspect(source, options.MP3Index)
+	read := ReadOptions{Context: options.Context, BeforeDecode: options.BeforeDecode}
+	stored, input, err := inspect(source, options.MP3Index, read)
 	if err != nil {
 		return Facts{}, Value{}, err
 	}
@@ -46,7 +47,7 @@ func Open(source Source, options OpenOptions) (Facts, Value, error) {
 		return Facts{}, Value{}, named(source, err)
 	}
 	if options.Peaks {
-		facts.Peaks, err = stored.measure(input, options.BeforeDecode)
+		facts.Peaks, err = stored.measure(input, read)
 		if err != nil {
 			return Facts{}, Value{}, err
 		}
@@ -56,26 +57,34 @@ func Open(source Source, options OpenOptions) (Facts, Value, error) {
 }
 
 func Check(source Source, options ReadOptions) (CheckResult, error) {
-	stored, input, err := inspect(source, nil)
+	stored, input, err := inspect(source, nil, options)
 	if err != nil {
 		return CheckResult{}, err
 	}
 	defer input.Close()
 
-	peaks, err := stored.measure(input, options.BeforeDecode)
+	peaks, err := stored.measure(input, options)
 	if err != nil {
 		return CheckResult{}, err
 	}
 	return CheckResult{Silent: peaks.Channels[0] == 0 && (stored.channels == 1 || peaks.Channels[1] == 0)}, nil
 }
 
-func inspect(source Source, savedIndex []byte) (*mediaSource, SourceReader, error) {
+func inspect(source Source, savedIndex []byte, options ReadOptions) (*mediaSource, SourceReader, error) {
+	if err := options.check(); err != nil {
+		return nil, nil, err
+	}
 	input, size, err := openInput(source)
 	if err != nil {
 		return nil, nil, named(source, err)
 	}
 	stored := &mediaSource{source: source, size: size}
-	if err := stored.inspect(input, savedIndex); err != nil {
+	err = stored.inspect(checkSource(input, options), savedIndex)
+	if canceled := options.check(); canceled != nil {
+		input.Close()
+		return nil, nil, canceled
+	}
+	if err != nil {
 		input.Close()
 		return nil, nil, named(source, err)
 	}
@@ -138,21 +147,30 @@ func byteDigest(input io.ReaderAt, size int64) ([sha256.Size]byte, error) {
 
 type checkedSourceReader struct {
 	io.ReaderAt
-	check func() error
+	options ReadOptions
 }
 
 func (r checkedSourceReader) ReadAt(p []byte, at int64) (int, error) {
-	if err := r.check(); err != nil {
+	if err := r.options.check(); err != nil {
 		return 0, err
 	}
-	return r.ReaderAt.ReadAt(p, at)
+	n, err := r.ReaderAt.ReadAt(p, at)
+	if canceled := r.options.check(); canceled != nil {
+		return 0, canceled
+	}
+	return n, err
 }
 
-func (s *mediaSource) reopen(check func() error) (SourceReader, error) {
-	if check != nil {
-		if err := check(); err != nil {
-			return nil, err
-		}
+func checkSource(input io.ReaderAt, options ReadOptions) io.ReaderAt {
+	if options.Context == nil {
+		return input
+	}
+	return checkedSourceReader{input, options}
+}
+
+func (s *mediaSource) reopen(options ReadOptions) (SourceReader, error) {
+	if err := options.check(); err != nil {
+		return nil, err
 	}
 	input, size, err := openInput(s.source)
 	if err != nil {
@@ -162,18 +180,13 @@ func (s *mediaSource) reopen(check func() error) (SourceReader, error) {
 		input.Close()
 		return nil, named(s.source, ErrChangedSource)
 	}
-	var reader io.ReaderAt = input
-	if check != nil {
-		reader = checkedSourceReader{input, check}
+	digest, err := byteDigest(checkSource(input, options), size)
+	if canceled := options.check(); canceled != nil {
+		input.Close()
+		return nil, canceled
 	}
-	digest, err := byteDigest(reader, size)
 	if err != nil {
 		input.Close()
-		if check != nil {
-			if canceled := check(); canceled != nil {
-				return nil, canceled
-			}
-		}
 		return nil, named(s.source, fmt.Errorf("%w: %w", ErrChangedSource, err))
 	}
 	if digest != s.digest {
@@ -201,19 +214,19 @@ func reserve(budget DecodeBudget, frames int64) error {
 	return nil
 }
 
-func (s *mediaSource) measure(input io.ReaderAt, budget DecodeBudget) (*Peaks, error) {
+func (s *mediaSource) measure(input io.ReaderAt, options ReadOptions) (*Peaks, error) {
 	raw := s.clock.frames
 	var skip int64
 	if s.mp3 != nil {
 		raw, skip = s.mp3.frames, s.mp3.lead
 	}
 	plan := s.planDecode(frameRange{0, raw}, true)
-	if err := reserve(budget, plan.cost()); err != nil {
+	if err := options.reserve(plan.cost()); err != nil {
 		return nil, err
 	}
 	meter := peakMeter{}
 	if raw > 0 {
-		reader, err := s.openPCM(input, plan)
+		reader, err := s.openPCM(input, plan, options)
 		if err != nil {
 			return nil, named(s.source, err)
 		}
@@ -229,6 +242,9 @@ func (s *mediaSource) measure(input io.ReaderAt, budget DecodeBudget) (*Peaks, e
 			}
 			at += n
 		}
+	}
+	if err := options.check(); err != nil {
+		return nil, err
 	}
 	return &Peaks{
 		Channels: []float64{float64(meter.left) / 32768, float64(meter.right) / 32768}[:s.channels:s.channels],

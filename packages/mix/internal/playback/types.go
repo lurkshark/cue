@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"context"
 	"errors"
 	"io"
 )
@@ -18,13 +19,33 @@ type SourceReader interface {
 type DecodeBudget func(sourceFrames int64) error
 
 type OpenOptions struct {
+	Context      context.Context
 	Peaks        bool
 	MP3Index     []byte
 	BeforeDecode DecodeBudget
 }
 
 type ReadOptions struct {
+	Context      context.Context
 	BeforeDecode DecodeBudget
+}
+
+func (o ReadOptions) check() error {
+	if o.Context != nil {
+		return o.Context.Err()
+	}
+	return nil
+}
+
+func (o ReadOptions) reserve(frames int64) error {
+	if err := o.check(); err != nil {
+		return err
+	}
+	err := reserve(o.BeforeDecode, frames)
+	if canceled := o.check(); canceled != nil {
+		return canceled
+	}
+	return err
 }
 
 type Facts struct {
@@ -70,6 +91,7 @@ const (
 )
 
 var (
+	ErrTooComplex    = errors.New("audio read exceeds the working-memory limit")
 	ErrMissing       = errors.New("missing audio source")
 	ErrUnsupported   = errors.New("unsupported audio format")
 	ErrTruncated     = errors.New("truncated audio source")

@@ -21,8 +21,8 @@ func WriteWAV(output io.Writer, value Value, options ReadOptions) error {
 		return err
 	}
 	defer session.close()
-	reader := &previewReader{input: value.openSamples(session, selected), strict: value.strictMixPCM()}
-	return writePCM(output, header, reader, value.frames, 2)
+	reader := value.openPreview(session, selected)
+	return writePCM(output, header, reader, value.frames, 2, options)
 }
 
 func WriteListeningWAV(output io.Writer, value Value, options ReadOptions) (ListeningChannel, error) {
@@ -46,17 +46,16 @@ func WriteListeningWAV(output io.Writer, value Value, options ReadOptions) (List
 		return "", err
 	}
 	defer session.close()
-	strict := value.strictMixPCM()
-	first := &previewReader{input: value.openSamples(session, selected), strict: strict}
+	first := value.openPreview(session, selected)
 	channel, err := listeningChannel(first, value.frames)
 	if err != nil {
 		return "", err
 	}
-	var reader frameReader = &previewReader{input: value.openSamples(session, selected), strict: strict}
+	var reader frameReader = value.openPreview(session, selected)
 	if length > 0 {
-		reader = newConverter(reader, clock, listeningRate, frameRange{0, length}, 1, channel)
+		reader = newConverter(reader, clock, listeningRate, frameRange{0, length}, 1, channel, options)
 	}
-	if err := writePCM(output, header, reader, length, 1); err != nil {
+	if err := writePCM(output, header, reader, length, 1, options); err != nil {
 		return "", err
 	}
 	return channel, nil
@@ -82,8 +81,15 @@ func listeningChannel(reader frameReader, frames int64) (ListeningChannel, error
 	return ListeningAverage, nil
 }
 
-func writePCM(output io.Writer, header [wavHeaderBytes]byte, reader frameReader, frames int64, channels int) error {
-	if err := writeBytes(output, header[:]); err != nil {
+func writePCM(output io.Writer, header [wavHeaderBytes]byte, reader frameReader, frames int64, channels int, options ReadOptions) error {
+	if err := options.check(); err != nil {
+		return err
+	}
+	err := writeBytes(output, header[:])
+	if canceled := options.check(); canceled != nil {
+		return canceled
+	}
+	if err != nil {
 		return err
 	}
 	var block [blockFrames]Frame
@@ -99,7 +105,11 @@ func writePCM(output io.Writer, header [wavHeaderBytes]byte, reader frameReader,
 				binary.LittleEndian.PutUint16(pcm[i*width+2*ch:], uint16(frame[ch]))
 			}
 		}
-		if err := writeBytes(output, pcm[:count*int64(width)]); err != nil {
+		err := writeBytes(output, pcm[:count*int64(width)])
+		if canceled := options.check(); canceled != nil {
+			return canceled
+		}
+		if err != nil {
 			return err
 		}
 		frames -= count

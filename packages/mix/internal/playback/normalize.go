@@ -10,6 +10,11 @@ type normalizeShape struct {
 	target float64 // PCM amplitude
 }
 
+type normalizationPeak struct {
+	level  float64
+	memory int64
+}
+
 func (v Value) normalize(target float64) (Value, error) {
 	if err := checkNumber("normalization target", target, math.SmallestNonzeroFloat64, 1); err != nil {
 		return Value{}, err
@@ -23,24 +28,29 @@ func (v Value) normalize(target float64) (Value, error) {
 	return recipe.value(&normalizeShape{dryShape{v}, target * 32768}, v.frames), nil
 }
 
-func (s *normalizeShape) scan(session *readSession, selected frameRange) error {
+func (s *normalizeShape) scan(session *readSession, selected frameRange) (int64, error) {
 	if session.verifyOnly {
 		return s.input.scan(session, frameRange{0, s.input.frames})
 	}
 	if session.peaks == nil {
-		session.peaks = make(map[*normalizeShape]float64)
+		session.peaks = make(map[*normalizeShape]normalizationPeak)
 	}
-	if _, exists := session.peaks[s]; !exists {
-		session.peaks[s] = 0
+	peak, exists := session.peaks[s]
+	if !exists {
+		session.peaks[s] = peak
 		previous, nested := session.cost, session.peakCost
-		if err := s.input.scan(session, frameRange{0, s.input.frames}); err != nil {
-			return err
+		var err error
+		peak.memory, err = s.input.scan(session, frameRange{0, s.input.frames})
+		if err != nil {
+			return 0, err
 		}
 		// The entire peak scan is shared across windows and read passes.
 		// Nested measurements are already included in its cost.
 		session.peakCost = nested + (session.cost - previous)
+		session.peaks[s] = peak
 	}
-	return s.input.scan(session, selected)
+	memory, err := s.input.scan(session, selected)
+	return readerOverhead + memory + peak.memory, err
 }
 
 func (s *normalizeShape) open(session *readSession, selected frameRange) sampleReader {
@@ -56,12 +66,13 @@ type normalizeReader struct {
 
 func (r *normalizeReader) next() (stereoSample, error) {
 	if r.peak == 0 {
-		peak := r.session.peaks[r.shape]
+		cached := r.session.peaks[r.shape]
+		peak := cached.level
 		if peak == 0 {
 			dry := r.shape.input.openSamples(r.session, frameRange{0, r.shape.input.frames})
 			for at := range r.shape.input.frames {
-				if r.session.check != nil && at%blockFrames == 0 {
-					if err := r.session.check(); err != nil {
+				if at%256 == 0 {
+					if err := r.session.options.check(); err != nil {
 						return stereoSample{}, err
 					}
 				}
@@ -71,10 +82,14 @@ func (r *normalizeReader) next() (stereoSample, error) {
 				}
 				peak = max(peak, math.Abs(frame[0]), math.Abs(frame[1]))
 			}
+			if err := r.session.options.check(); err != nil {
+				return stereoSample{}, err
+			}
 			if peak == 0 || math.IsNaN(peak) || math.IsInf(peak, 0) {
 				return stereoSample{}, fmt.Errorf("%w: normalization requires a finite nonzero peak in the trimmed sound", ErrInvalidRange)
 			}
-			r.session.peaks[r.shape] = peak
+			cached.level = peak
+			r.session.peaks[r.shape] = cached
 		}
 		r.peak = peak
 	}

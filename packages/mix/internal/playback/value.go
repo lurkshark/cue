@@ -97,7 +97,7 @@ func (v Value) Read(start int64, dst []Frame, options ReadOptions) error {
 // ReadWithClipping fills dst as Read does and calls onClip once per clipped channel
 // sample if supplied. Reported positions are on the value's working clock.
 func (v Value) ReadWithClipping(start int64, dst []Frame, options ReadOptions, onClip func(ClippedSample)) error {
-	return v.readPreview(start, dst, options, previewReader{onClip: onClip, strict: v.strictMixPCM()})
+	return v.readPreview(start, dst, options, previewReader{onClip: onClip})
 }
 
 func (v Value) readPreview(start int64, dst []Frame, options ReadOptions, reader previewReader) error {
@@ -111,7 +111,7 @@ func (v Value) readPreview(start int64, dst []Frame, options ReadOptions, reader
 		return err
 	}
 	if len(dst) == 0 {
-		return nil
+		return options.check()
 	}
 	selected := frameRange{start, start + int64(len(dst))}
 	session, err := v.prepareRead(selected, options, 1)
@@ -120,6 +120,8 @@ func (v Value) readPreview(start int64, dst []Frame, options ReadOptions, reader
 	}
 	defer session.close()
 	reader.input = v.openSamples(session, selected)
+	reader.strict = reader.measure == nil && v.strictMixPCM()
+	reader.options = options
 	reader.at = start
 	return reader.readFrames(dst)
 }
@@ -137,15 +139,15 @@ func (v Value) plan(output frameRange) decodePlan {
 	return v.media.planDecode(native, false)
 }
 
-func (v Value) render(input io.ReaderAt, output frameRange, plan decodePlan) (frameReader, error) {
-	pcm, err := v.media.openPCM(input, plan)
+func (v Value) render(input io.ReaderAt, output frameRange, plan decodePlan, options ReadOptions) (frameReader, error) {
+	pcm, err := v.media.openPCM(input, plan, options)
 	if err != nil {
 		return nil, err
 	}
 	if v.media.clock.rate == workingRate {
 		return pcm, nil
 	}
-	return newConverter(pcm, v.media.clock, workingRate, output, v.media.channels, ListeningAverage), nil
+	return newConverter(pcm, v.media.clock, workingRate, output, v.media.channels, ListeningAverage, options), nil
 }
 
 func (v Value) checkRange(start, end int64) error {

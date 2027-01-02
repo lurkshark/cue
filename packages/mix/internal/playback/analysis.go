@@ -61,10 +61,10 @@ func Analyze(value Value, interval *FrameInterval, options ReadOptions) (Analysi
 	}
 	defer session.close()
 	input := value.openPreview(session, selection.frameRange())
-	return analyzeSignal(input, selection)
+	return analyzeSignal(input, selection, session)
 }
 
-func analyzeSignal(input frameReader, selection FrameInterval) (Analysis, error) {
+func analyzeSignal(input frameReader, selection FrameInterval, session *readSession) (Analysis, error) {
 	result := Analysis{FrameInterval: selection, Peaks: Peaks{Channels: make([]float64, 2)}}
 	var history [3]float64
 	var sumSquares float64
@@ -97,6 +97,12 @@ func analyzeSignal(input frameReader, selection FrameInterval) (Analysis, error)
 		if tones.count == len(tones.samples[0]) || last == selection.End {
 			tones.measureBlock(&result, last-int64(tones.count), last)
 		}
+		// Allow for growth and the event, run and ending spans derived
+		// from the quiet spans after the audio has been consumed.
+		session.extra = int64(cap(result.Attacks))*32 + int64(cap(result.Tones))*64 + int64(cap(result.QuietSpans))*128
+		if err := session.checkMemory(0); err != nil {
+			return Analysis{}, err
+		}
 		first = last
 	}
 	tones.finish(&result)
@@ -106,8 +112,15 @@ func analyzeSignal(input frameReader, selection FrameInterval) (Analysis, error)
 	if length := selection.End - selection.Start; length > 0 {
 		result.RMS = math.Sqrt(sumSquares / float64(length))
 	}
-	result.Events = activitySpans(result.QuietSpans, selection, 3*envelopeFrames)
-	result.Endings = endingSpans(result.QuietSpans, selection)
+	var err error
+	result.Events, err = activitySpans(result.QuietSpans, selection, 3*envelopeFrames, session.options)
+	if err != nil {
+		return Analysis{}, err
+	}
+	result.Endings, err = endingSpans(result.QuietSpans, selection, session.options)
+	if err != nil {
+		return Analysis{}, err
+	}
 	return result, nil
 }
 
@@ -131,10 +144,15 @@ func (a *Analysis) describeEnvelope(start, end int64, level, baseline float64) {
 	}
 }
 
-func activitySpans(quiet []FrameInterval, selection FrameInterval, bridge int64) []FrameInterval {
+func activitySpans(quiet []FrameInterval, selection FrameInterval, bridge int64, options ReadOptions) ([]FrameInterval, error) {
 	var spans []FrameInterval
 	start := selection.Start
-	for _, gap := range quiet {
+	for i, gap := range quiet {
+		if i%256 == 0 {
+			if err := options.check(); err != nil {
+				return nil, err
+			}
+		}
 		if gap.Start > selection.Start && gap.End < selection.End && gap.End-gap.Start <= bridge {
 			continue
 		}
@@ -146,23 +164,31 @@ func activitySpans(quiet []FrameInterval, selection FrameInterval, bridge int64)
 	if start < selection.End {
 		spans = append(spans, FrameInterval{start, selection.End})
 	}
-	return spans
+	return spans, options.check()
 }
 
-func endingSpans(quiet []FrameInterval, selection FrameInterval) []FrameInterval {
+func endingSpans(quiet []FrameInterval, selection FrameInterval, options ReadOptions) ([]FrameInterval, error) {
 	const (
 		bridge = 15 * envelopeFrames
 		minRun = 8 * envelopeFrames
 		tail   = 45 * envelopeFrames
 	)
-	runs := activitySpans(quiet, selection, bridge)
+	runs, err := activitySpans(quiet, selection, bridge, options)
+	if err != nil {
+		return nil, err
+	}
 	var endings []FrameInterval
 	for i, run := range runs {
+		if i%256 == 0 {
+			if err := options.check(); err != nil {
+				return nil, err
+			}
+		}
 		if run.End-run.Start >= minRun || i == len(runs)-1 {
 			endings = append(endings, FrameInterval{max(run.Start, run.End-tail), run.End})
 		}
 	}
-	return endings
+	return endings, options.check()
 }
 
 func Windows(value Value, length, overlap int64) ([]FrameInterval, error) {

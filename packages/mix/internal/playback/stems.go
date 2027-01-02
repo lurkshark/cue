@@ -3,11 +3,17 @@ package playback
 import "fmt"
 
 func Stems(base Value, groups []StemGroup, options StemOptions) (StemSet, error) {
+	if err := options.check(); err != nil {
+		return StemSet{}, err
+	}
 	if !base.valid() {
 		return StemSet{}, invalidValue("base")
 	}
 	names := make(map[string]bool, len(groups))
 	for _, group := range groups {
+		if err := options.check(); err != nil {
+			return StemSet{}, err
+		}
 		if group.Name == "" || names[group.Name] {
 			return StemSet{}, fmt.Errorf("%w: stem group names must be nonempty and unique, got %q", ErrInvalidRange, group.Name)
 		}
@@ -18,6 +24,9 @@ func Stems(base Value, groups []StemGroup, options StemOptions) (StemSet, error)
 	}
 	unscoredNames := make(map[string]bool, len(options.UnscoredGroups))
 	for _, name := range options.UnscoredGroups {
+		if err := options.check(); err != nil {
+			return StemSet{}, err
+		}
 		if !names[name] || unscoredNames[name] {
 			return StemSet{}, fmt.Errorf("%w: unscored group %q must name a distinct stem group", ErrInvalidRange, name)
 		}
@@ -28,7 +37,7 @@ func Stems(base Value, groups []StemGroup, options StemOptions) (StemSet, error)
 	frames := base.frames
 	placements := make([][]mixTrack, len(groups))
 	for i, group := range groups {
-		tracks, intervals, extent, err := placeSounds(group.Sounds, frames)
+		tracks, intervals, extent, err := placeSounds(group.Sounds, frames, options.ReadOptions)
 		if err != nil {
 			return StemSet{}, fmt.Errorf("stem %q: %w", group.Name, err)
 		}
@@ -41,6 +50,9 @@ func Stems(base Value, groups []StemGroup, options StemOptions) (StemSet, error)
 	whole := make([]mixTrack, 0, len(groups))
 	unscored := make([]mixTrack, 0, len(options.UnscoredGroups))
 	for i, group := range groups {
+		if err := options.check(); err != nil {
+			return StemSet{}, err
+		}
 		tracks := placements[i]
 		if group.Name == options.BaseGroup {
 			tracks = append(baseTracks(base, suppressed), tracks...)
@@ -58,5 +70,8 @@ func Stems(base Value, groups []StemGroup, options StemOptions) (StemSet, error)
 	}
 	stems.Unscored = newMix(frames, pcmUnscored, unscored)
 	stems.Whole = newMix(frames, pcmWhole, whole)
+	if err := options.check(); err != nil {
+		return StemSet{}, err
+	}
 	return stems, nil
 }

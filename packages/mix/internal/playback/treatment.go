@@ -11,19 +11,21 @@ import (
 // dryShape forwards the source coordinates unchanged for an effect.
 type dryShape struct{ input Value }
 
-func (s dryShape) scan(session *readSession, selected frameRange) error {
-	return s.input.scan(session, selected)
+func (s dryShape) scan(session *readSession, selected frameRange) (int64, error) {
+	memory, err := s.input.scan(session, selected)
+	return readerOverhead + memory, err
 }
 
 func (s dryShape) origins(out []Origin, at int64) []Origin {
 	return s.input.appendOrigins(out, at)
 }
 
-func (s dryShape) joins(out []Join, selected frameRange) []Join {
-	return s.input.appendingJoins(out, selected)
+func (s dryShape) joins(scan *joinScan, selected frameRange) error {
+	return s.input.scanJoins(scan, selected)
 }
 
 func (s dryShape) strictMixPCM() bool { return s.input.strictMixPCM() }
+func (s dryShape) hasJoins() bool     { return s.input.hasJoins() }
 
 type sampleEffect func(int64, stereoSample) stereoSample
 
@@ -340,8 +342,8 @@ func (s filterShape) window(selected frameRange) frameRange {
 	return selected
 }
 
-func (s filterShape) scan(session *readSession, selected frameRange) error {
-	return s.input.scan(session, s.window(selected))
+func (s filterShape) scan(session *readSession, selected frameRange) (int64, error) {
+	return s.dryShape.scan(session, s.window(selected))
 }
 
 func (s filterShape) open(session *readSession, selected frameRange) sampleReader {
@@ -350,7 +352,7 @@ func (s filterShape) open(session *readSession, selected frameRange) sampleReade
 	if !s.band.active() {
 		return input
 	}
-	return &filterReader{input: input, at: window.start, first: selected.start, band: s.band}
+	return &filterReader{input: input, at: window.start, first: selected.start, band: s.band, options: session.options}
 }
 
 type filterReader struct {
@@ -358,10 +360,16 @@ type filterReader struct {
 	at, first int64
 	band      filterBand
 	state     [2]filterHistory
+	options   ReadOptions
 }
 
 func (r *filterReader) next() (stereoSample, error) {
 	for {
+		if r.at%256 == 0 {
+			if err := r.options.check(); err != nil {
+				return stereoSample{}, err
+			}
+		}
 		sample, err := r.input.next()
 		if err != nil {
 			return stereoSample{}, err

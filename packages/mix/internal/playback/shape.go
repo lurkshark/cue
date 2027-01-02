@@ -78,11 +78,11 @@ func checkFades(name string, in, out, frames int64) error {
 
 type silentShape struct{}
 
-func (silentShape) scan(*readSession, frameRange) error        { return nil }
-func (silentShape) open(*readSession, frameRange) sampleReader { return silentShape{} }
-func (silentShape) origins(out []Origin, _ int64) []Origin     { return out }
-func (silentShape) joins(out []Join, _ frameRange) []Join      { return out }
-func (silentShape) next() (stereoSample, error)                { return stereoSample{}, nil }
+func (silentShape) scan(*readSession, frameRange) (int64, error) { return 0, nil }
+func (silentShape) open(*readSession, frameRange) sampleReader   { return silentShape{} }
+func (silentShape) origins(out []Origin, _ int64) []Origin       { return out }
+func (silentShape) joins(*joinScan, frameRange) error            { return nil }
+func (silentShape) next() (stereoSample, error)                  { return stereoSample{}, nil }
 
 func Silence(frames int64) (Value, error) {
 	if err := checkInteger("frames", frames, 0, math.MaxInt64); err != nil {

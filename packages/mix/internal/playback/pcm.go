@@ -92,20 +92,29 @@ type pcmReader struct {
 	input    io.Reader
 	channels int
 	scratch  []byte
+	options  ReadOptions
 }
 
-func (s *mediaSource) openPCM(input io.ReaderAt, plan decodePlan) (*pcmReader, error) {
+func (s *mediaSource) openPCM(input io.ReaderAt, plan decodePlan, options ReadOptions) (*pcmReader, error) {
+	if err := options.check(); err != nil {
+		return nil, err
+	}
+	input = checkSource(input, options)
 	if s.mp3 != nil {
 		pcm, err := s.mp3.decoder(input, plan)
+		if canceled := options.check(); canceled != nil {
+			return nil, canceled
+		}
 		if err != nil {
 			return nil, err
 		}
-		return &pcmReader{input: pcm, channels: 2}, nil
+		return &pcmReader{input: pcm, channels: 2, options: options}, nil
 	}
 	width := int64(s.channels * 2)
 	return &pcmReader{
 		input:    io.NewSectionReader(input, s.wavData+plan.target.start*width, plan.target.length()*width),
 		channels: s.channels,
+		options:  options,
 	}, nil
 }
 
@@ -118,7 +127,11 @@ func (p *pcmReader) readFrames(dst []Frame) error {
 	for len(dst) > 0 {
 		count := min(len(dst), blockFrames)
 		buf := p.scratch[:count*width]
-		if _, err := io.ReadFull(p.input, buf); err != nil {
+		_, err := io.ReadFull(p.input, buf)
+		if canceled := p.options.check(); canceled != nil {
+			return canceled
+		}
+		if err != nil {
 			return decodeError(err)
 		}
 		for i := range dst[:count] {
@@ -144,16 +157,27 @@ type converter struct {
 	channels  int
 	listening ListeningChannel
 	block     int64
+	options   ReadOptions
 }
 
-func newConverter(source frameReader, clock sampleClock, rate int64, output frameRange, channels int, listening ListeningChannel) *converter {
+func (c sampleClock) converterBlock(rate int64) int64 {
+	return max(1, min(blockFrames, 4*blockFrames*rate/c.rate))
+}
+
+func (c sampleClock) converterWindow(rate, frames int64) int64 {
+	radius := int64(math.Ceil(filterSupport / min(1, float64(rate)/float64(c.rate))))
+	block := min(c.converterBlock(rate), frames)
+	return min(c.frames, block*c.rate/rate+2*radius+3)
+}
+
+func newConverter(source frameReader, clock sampleClock, rate int64, output frameRange, channels int, listening ListeningChannel, options ReadOptions) *converter {
 	// Hold only the filter margin and a block of native PCM, independent
 	// of the length of the requested range or the source.
-	block := max(1, min(blockFrames, 4*blockFrames*rate/clock.rate))
+	block := clock.converterBlock(rate)
 	first := clock.window(output, rate).start
 	return &converter{
 		source: source, clock: clock, rate: rate, window: frameRange{first, first},
-		remaining: output, channels: channels, listening: listening, block: block,
+		remaining: output, channels: channels, listening: listening, block: block, options: options,
 	}
 }
 
@@ -184,6 +208,9 @@ func (c *converter) readFrames(dst []Frame) error {
 		for ch := range c.channels {
 			samples, err := audio.Resample(c.clock.rate, c.rate, c.clock.frames, output.start, output.end,
 				func(start int64, dest []float64) error {
+					if err := c.options.check(); err != nil {
+						return err
+					}
 					if start < native.start || int64(len(dest)) > native.end-start {
 						return io.ErrUnexpectedEOF
 					}
@@ -199,6 +226,9 @@ func (c *converter) readFrames(dst []Frame) error {
 					}
 					return nil
 				})
+			if canceled := c.options.check(); canceled != nil {
+				return canceled
+			}
 			if err != nil {
 				return decodeError(err)
 			}
