@@ -29,7 +29,7 @@ For each role Cue MUST describe the source, compatible routes, limitations, refe
 For a new project `cue next` MUST lead through story and missing brief answers to recording configuration. Explain creative consequences of recording together or separately and choosing a score source. Offer compatible executable settings, identify required inputs in `fill` and ask one question at a time.
 
 ### CUE-645
-`cue help record` MUST explain the configured performance, timing, separate sounds, music exclusions and acting constraints, with runnable correct and corrected examples. The Seed correction restores foreground timing order. Help text never enters model requests.
+`cue help record` MUST explain the configured performance, timing, separate sounds, music exclusions and acting constraints, with runnable correct and corrected examples. The Seed correction restores foreground timing order. Show the explicit in-world flag and keep unsolicited music out of performance and isolated sound prompts. Help text never enters model requests.
 
 ## Removed
 

@@ -1,7 +1,9 @@
 ---
 bases:
+    CUE-575: a46c3447
     CUE-576: 056b8707
     CUE-577: 2cf29ab8
+    CUE-578: 1e905ae5
 module: cue
 ---
 
@@ -24,13 +26,22 @@ A committed piece MUST compile independently before first placement. Show its pr
 ### new:score-plan-scope
 Project planning MUST include each piece used by active scenes or direct program placements once and list all those uses. A scene subset includes only pieces used by those scenes. Ignore unused library entries, including retired-only uses. Deduplicate identical requests across pieces and show their distinct targets. Preserve separate review of the old selection.
 
+### new:score-candidates
+Planning and missing-recording inspection MUST distinguish a retained selection, available candidates awaiting choice, verified reuse elsewhere, pending generation and a missing recording. Never suggest a purchase solely because selection is outstanding. Report an older brief for review separately from the cost of an explicitly requested new rendition. A route change alone preserves the old audio and approval.
+
 ## Modified
+
+### CUE-575
+A blocked job MUST state its reason, retain its estimate when the text is complete and add nothing to purchases. Include all computable generation estimates in `forecast_micros`, including blocked work before casting. Count a shared score request once. Mark missing estimates incomplete only for jobs requiring generation. Keep the known subtotal separate.
 
 ### CUE-576
 The plan MUST show each job once with record, duplicate, kept, import, blocked or unpriced, subject to reuse and pending states. Missing imports include unlinked music and linked pieces configured for import. Generated pieces follow request availability. Selected imports are kept. Imports and kept jobs add no cost or incompleteness. Drafts are blocked and retired scenes omitted.
 
 ### CUE-577
-Totals MUST count only new recording jobs. Reserve 50 percent above the estimate for duration billing, exactly the estimate otherwise, including one per-track charge for a new piece. An unavailable price, blocked piece or blocked scene marks the total incomplete. Show the existing separate forecast for computable blocked work.
+Totals MUST count only new recording jobs. Reserve 50 percent above the estimate for duration billing, exactly the estimate otherwise, including one per-track charge for a new piece. An unavailable price on new work, blocked piece or blocked scene marks the total incomplete. Show the existing separate forecast for computable blocked work.
+
+### CUE-578
+Jobs stopped for one reason MUST share one entry in `blockers` identifying affected scenes, project pieces and program uses as applicable.
 
 ## Removed
 

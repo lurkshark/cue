@@ -11,23 +11,23 @@ A director should be able to keep live acting and embedded effects while selecti
 
 ## Interface
 
-Add `project.configure_recording(performance=..., effects=..., ambience=..., score=...)` and readable `project.recording` in Starlark. Each argument is a dictionary with `source` and, only for generated roles, `model` and `via`. Return resolved role summaries including supplier, constraints and cost basis. Use the scene plan from requests. While both APIs exist the last complete selection wins. The first configuration after a preset requires all roles and inherits no preset fields. Score supports imported or none until generation is available.
+Add `project.configure_recording(performance=..., effects=..., ambience=..., score=...)` and readable `project.recording` in Starlark. Each argument is a dictionary with `source` and, only for generated roles, `model` and `via`. Return resolved role summaries including supplier, constraints and cost basis. Use the scene plan from requests. A preset replaces all roles and the last complete selection wins until preset retirement. The first configuration after a preset requires all roles and inherits no preset fields. Score supports imported or none until generation is available.
 
 ## Added
 
 ### new:recording-settings
-The first configuration MUST specify all four roles. Later calls replace each named role in full and preserve omitted roles. Read back staged then committed choices without re-resolving defaults. Repeating equivalent settings stages nothing. A new unconfigured project reports None. While presets exist, choosing one replaces all roles and supplying a complete configuration replaces the preset.
+The first configuration MUST specify all four roles. Later calls replace each named role in full and preserve omitted roles. Read back staged then committed choices without re-resolving defaults. Repeating equivalent settings stages nothing. A new unconfigured project reports None.
 
 ### new:role-validation
 Performance MUST accept generated or imported. Effects and ambience also accept performance and none. Score has no performance source. Refuse unknown fields, missing or unsupported routes, embedded sounds with Drama or any active use of a disabled role. Identify offending fields and conflicts. Never infer a provider from credentials.
 
 ### new:apply-roles
-Preview MUST validate the final staged state, including edits removing conflicting cues in the same change. Revalidate active scenes, restorations and linked uses on apply. Missing takes or cast material leave work to do. Reject invalid or stale changes atomically. Persist settings in copies. Advance the project format and reject older formats without writes.
+Preview MUST validate the final staged state, including edits removing conflicting cues in the same change. Revalidate active scenes, restorations and linked uses on apply. Missing takes or cast material leave work to do. Reject invalid or stale changes atomically. Persist settings in copies. Advance the project format and reject older formats with `PROJECT_FORMAT` without writes.
 
 ## Modified
 
 ### CUE-581
-Changing recording settings MUST retain scripts, voices, takes, receipts and the selection history of removed jobs. Preview lists added, removed, changed and reusable jobs, stale approvals and affected timing. Provider changes affect only jobs using the route. Guidance alone changes no request. No provider is contacted.
+Changing recording settings MUST retain scripts, voices, takes, receipts, current selections for surviving jobs and selection history for removed jobs. Preview lists added, removed, changed and reusable jobs, stale approvals and affected timing. Provider changes affect only jobs using the route. Guidance alone changes no request. No provider is contacted.
 
 ### CUE-514
 Under the consultative policy, editing a scene with a selected take MUST list the producer's choice in `needs`, including script, edit, mix, placements, take, retirement, voices, readings or applicable recording settings. Apply the policy in force at `cue apply` and fail with `RUN_AUTHORITY_REQUIRED` for missing choices.

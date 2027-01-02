@@ -18,7 +18,7 @@ Use `cue render scene:ID --stems` on every scene. Report the base name and conte
 For isolated dialogue the base stem MUST be `dialogue`. For mixed or unknown audio return `performance` instead, identifying recorded contents. Independent effects and ambience contribute only to their own stems. In-world music remains with its owner. Empty groups are silent.
 
 ### new:stem-parity
-Ordinary and stem renders MUST produce identical master samples with or without a cached mix, including fractional levels, overlapping tails, suppression and gaps. Apply grouping and PCM16 rounding consistently to playback ranges and rendered samples. Report overload even when contributions from another group cancel it in the master.
+Ordinary and stem renders MUST produce identical master samples with or without a cached mix, including fractional levels, overlapping tails, suppression and gaps. Apply grouping and PCM16 rounding consistently to playback ranges and rendered samples. Checks report overload in any stem, unscored sum or master. Refuse both renders with `MIX_OVERLOAD` even if another group cancels it.
 
 ## Modified
 

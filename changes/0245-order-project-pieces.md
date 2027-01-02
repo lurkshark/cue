@@ -1,6 +1,7 @@
 ---
 bases:
     CUE-582: 12af81ca
+    CUE-592: c9489e01
 module: cue
 ---
 
@@ -15,18 +16,21 @@ Accept compiled project pieces in `production.order` alongside existing recordin
 ## Added
 
 ### new:order-piece
-A piece part MUST identify its piece independently of scenes. Freeze the exact submitted prompt, provider, model, supplier where applicable, format, digest, estimate and price availability. Group identical requests into one part, retaining the first target and listing other uses. A changed staged request returns an estimate without an order ID. An unsuccessful run retains no order.
+A piece part MUST identify its piece independently of scenes. Freeze the exact submitted prompt, provider, model, supplier where applicable, format, requested duration, digest, unit rate, billing basis, estimate and price availability. Group identical requests into one part, retaining the first target and listing other uses. A changed staged request returns an estimate without an order ID. An unsuccessful run retains no order.
 
 ### new:piece-grant
-Grant and submission eligibility MUST compare each frozen piece against committed generation inputs. Placement edits and scene retirement alone leave the part current. A changed route, brief, length or format prevents sending that part without invalidating unrelated valid parts. Existing grants never authorize a replacement order.
+Grant and submission eligibility MUST compare each frozen piece against committed generation inputs. Placement edits and scene retirement alone leave the part current. A changed route, brief, length or format prevents sending that part without invalidating unrelated valid parts. Never silently retarget a stale first occurrence to a duplicate. A replacement needs a new order and grant.
 
 ### new:piece-reserve
-A piece MUST follow the exact order budget, expiry, per-part hold and explicit unpriced reserve rules. Show the same totals in scripts and commands. Keep ordinary restrictions on pending work, unsettled charges and damaged paid audio, including explicit replacement. Preparing, reading and granting a piece never contact a provider.
+A piece MUST follow the order budget, expiry and per-part hold rules. Require a positive `--unpriced` reserve for each unpriced part. Show the same totals in scripts and commands. Keep ordinary restrictions on pending work, unsettled charges and damaged paid audio, including explicit replacement. Preparing, reading and granting a piece never contact a provider.
 
 ## Modified
 
 ### CUE-582
 An order MUST freeze the model, provider, exact text, references and generation controls of each part. A part has a stable ID and a scene job, audition or project piece target. Repeated requests form a single part. The first occurrence supplies its frozen target and references across inspection and later project edits.
+
+### CUE-592
+A part MUST become `recorded` only after complete audio is stored, decodes and is nonsilent, judging bytes independently of content type. Only a scene job may auto-select its first recording, and only for a still-current request subject to the fal late-collection exception. Keep every other recording available without replacing any selection. Piece recordings always require explicit selection.
 
 ## Removed
 

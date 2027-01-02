@@ -1,6 +1,7 @@
 ---
 bases:
     CUE-620: 4df181e1
+    CUE-666: db8622dc
 module: cue
 ---
 
@@ -21,12 +22,15 @@ Plans and submission MUST find intact verified identical requests across scenes'
 A paid recording with missing or damaged bytes MUST stay blocked with restoration guidance. Require the explicit replacement option, fresh exact grant and existing one-replacement safeguards. After a failed or uncertain attempt settles, a new approved order may buy the request again under the ordinary recovery exceptions. Preserve every old receipt.
 
 ### new:score-delivery
-Delivery evidence MUST trace every audible piece use to its actual take and source, with the frozen request and part when generated. Count each confirmed charge or outstanding hold only once across all uses, even when the same recording is reused by another piece. Preserve the earlier delivery when a selection changes.
+Delivery evidence MUST trace each performance and placement to its captured source, take and edit as applicable, including program-only music. Identify the frozen request and part for generated recordings. Treat embedded coverage as editorial judgment. Count each confirmed charge or outstanding hold only once across all uses, even when the same recording is reused by another piece. Preserve the earlier delivery when a selection changes.
 
 ## Modified
 
 ### CUE-620
 `cue sync` MUST report current prices for configured project models including Lyria on either route, beside the historical estimates without changing them. Report USD per track independently of speech rates. Send no project text or audio. A failed price lookup cannot prevent collection or settlement.
+
+### CUE-666
+Applying scene reuse MUST select the first take for an empty scene job and preserve an existing selection. Reusing a score recording creates an unselected candidate on the destination piece. Keep selections, edits and approvals independent between targets. Preserve original provenance and never transfer a grant.
 
 ## Removed
 

@@ -1,6 +1,7 @@
 ---
 bases:
     CUE-631: 1bf9a883
+    CUE-632: 758c3382
 module: cue
 ---
 
@@ -15,10 +16,10 @@ Connect `cue submit` and `cue sync` for fal piece targets to the model-specific 
 ## Added
 
 ### new:submit-fal-piece
-Submission MUST check the exact grant, deadline, key, committed inputs, digest reuse and available budget before sending. Record a single hold atomically before enqueue. Persist the queue ID even after an interrupted catalog write. Concurrent or repeated submissions cannot enqueue it twice. Never try another provider.
+Submission MUST check the exact grant, deadline, key, committed inputs, digest reuse and available budget before sending. Record a single hold atomically before enqueue. Persist the queue ID even after an interrupted catalog write. A lost reply without an ID stays uncertain with its hold, never requeued. Concurrent or repeated submissions cannot enqueue it twice. Never try another provider.
 
 ### new:collect-fal-piece
-Sync MUST poll the frozen Lyria route even after a provider change or charge settlement. Keep running and retryable collection pending. Report terminal refusal distinctly from unusable completed output. Preserve queue evidence and open holds until settlement. Recover kept audio or IDs after restart without another purchase.
+Sync MUST poll the frozen Lyria route even after a provider change or charge settlement. Keep running and retryable collection pending. Report terminal refusal distinctly from unusable completed output. Preserve queue evidence and open holds until manual settlement. Keep keys and signed media URLs out of storage and output. Recover kept audio or IDs after restart without another purchase.
 
 ### new:fal-score-candidate
 A complete verified nonsilent recording MUST become a score candidate with the actual measured length, original bytes, exact request, piece, part and provider evidence. Keep older-brief results inspectable. Reject damaged or silent results. Never auto-select a score candidate, even the first. Preserve any existing selection.
@@ -26,7 +27,10 @@ A complete verified nonsilent recording MUST become a score candidate with the a
 ## Modified
 
 ### CUE-631
-A finished fal request refused with HTTP 400 or 422 or an explicit terminal generation error MUST be failed with available status and reason. A transient collection error leaves it pending for sync. Preserve the distinction between a pending poll and completed work without usable audio.
+A finished fal request refused with HTTP 400 or 422 or an explicit terminal generation error MUST be failed with available status and reason. Transient poll or download failures stay pending for sync. Mark completed work with no usable result uncertain, retaining completion evidence and any unsettled hold. Never infer zero cost.
+
+### CUE-632
+`cue sync` MUST continue polling fal even after settlement until success, terminal refusal or confirmed completion without usable output. A recording arriving after settlement stays unselected. A confirmed unusable result permits a fresh order and grant after settlement. A retryable download failure alone never permits repurchase.
 
 ## Removed
 

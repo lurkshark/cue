@@ -30,7 +30,11 @@ Configuration validation MUST reject a preset ID, incompatible provider fields a
 
 - compile-requests: The supplier is part of each request digest. Correct a supplier in a new strategy version, because changing it in place would mark finished recordings as changed.
 
+- compile-requests: A Drama template receives bracketed card direction and bracketed whole-turn delivery. For inline delivery, the reading carries the acting tags and the delivery field is empty.
+
 ## Decisions
+
+- @spec(REQ-007) The Drama adapter brackets card direction and whole-turn delivery. Inline delivery stays in the reading with its acting tags and an empty delivery field.
 
 ## Notes
 

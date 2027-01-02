@@ -26,6 +26,9 @@ Compilation MUST omit imported jobs and score, even when a matching provider exi
 ### new:casting-route
 For auditions and line tests the configured compiler MUST use the first generated Seed route in performance, effects, ambience order, falling back to OpenRouter Seed. Keep the isolated line free of scene sounds. Only a line test uses the permitted reference.
 
+### new:fal-clip-limits
+For fal Seed, compilation MUST flag a generation reference outside 2–30 seconds or a WAV over 15,000,000 bytes when that information is available. Identify the voice and limit. Block only the dependent request, keeping its estimate. Do not apply fal limits to OpenRouter.
+
 ## Modified
 
 ### REQ-006
@@ -61,4 +64,4 @@ Drama MUST estimate 10 micros per UTF-8 byte of directed text, including acting 
 
 ## Notes
 
-Match existing acting and pronunciation fixtures. Put a long isolated cue before an earlier embedded event. Compare prompt, duration, attachment order and digest with that isolated cue absent. Check that moving only the isolated cue leaves the performance alone.
+Compare exact prompts, reference order, blockers and prices for the four former preset combinations and the hybrid. Check both duration boundaries and the first excess byte. Match existing acting and pronunciation fixtures. Put a long isolated cue before an earlier embedded event. Compare prompt, duration, attachment order and digest with that isolated cue absent. Check that moving only the isolated cue leaves the performance alone.

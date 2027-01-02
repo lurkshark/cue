@@ -16,7 +16,7 @@ Connect the same piece and order lifecycle to OpenRouter's music client. Use `cu
 Submission MUST use only the frozen OpenRouter music request after validating the exact grant, current inputs, deadline, key, reuse and funds. Atomically reserve before sending. A missing key takes no hold. Never send a held part twice or fall back to fal. Unaffected valid parts can continue.
 
 ### new:streamed-piece-recovery
-A successful stream MUST yield a verified nonsilent candidate with original media, actual duration, request and generation evidence. Preserve the first and later candidates unselected even after brief changes. Recover complete kept audio after a failed catalog write. An interrupted, corrupt or text-only stream yields no candidate and stays uncertain. A rejection stays failed.
+A successful stream MUST yield a verified nonsilent candidate with original media, actual duration, request and available generation evidence. A generation ID alone cannot recover missing audio. Keep all candidates unselected even after brief changes. Recover complete kept audio after a failed catalog write. An interrupted, corrupt or text-only stream yields no candidate and stays uncertain. A rejection stays failed. Retain valid IDs and unsettled holds in both cases.
 
 ### new:music-settlement
 A known valid generation ID MUST allow sync to settle a matching charge exactly once, rounding up to USD micros. Never infer a charge or repeat generation to recover missing audio. Missing or conflicting evidence retains the hold until ordinary settlement. Keep successful media playable even without billing evidence.

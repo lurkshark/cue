@@ -19,10 +19,13 @@ The planner MUST accept generated or imported performance, and performance, gene
 Each plan MUST start with `performance` for all dialogue and only the effects and ambience assigned to it. Return included cue IDs in script order. Seed and supplied performances own pauses. Drama leaves pauses to assembly. Name the owner of every cue, including music reserved for the separate score.
 
 ### new:independent-jobs
-The planner MUST list separate effects and ambience once per cue in script order after the performance, including imports. Return each cue ID, kind and source. Reject duplicate IDs and the reserved sound ID `performance`. Report music links as score uses and unlinked music as import requirements, never as scene generation jobs.
+The planner MUST list separate effects and ambience once per cue in script order after the performance, including imports. Key each job by scene and cue ID. Return kind and source. Reject duplicate IDs and the reserved sound ID `performance`. Report music links as score uses and unlinked music as import requirements, never as scene generation jobs.
 
 ### new:compatible-routes
 A generated performance MUST use Seed on OpenRouter or fal, or Drama on OpenRouter. Reject embedded effects or ambience with Drama. Generated effects and ambience each require Seed on their own chosen provider. Resolve suppliers to `seed`, `bytedance` and `fish-audio` for OpenRouter Seed, fal Seed and Drama respectively. Identify incompatible fields without choosing another route.
+
+### new:validate-before-filtering
+The planner MUST validate IDs, kinds, descriptions, durations and starts across the whole script, including imported sounds and score. Identify invalid cues. Apply adapter-specific timing and generation limits only to the inputs of the job that owns them.
 
 ## Modified
 

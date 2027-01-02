@@ -16,13 +16,16 @@ Use one performance timeline for `scene.edit`, `scene.mix`, `scene.place`, liste
 ## Added
 
 ### new:common-placement
-Any scene MUST accept fixed sounds with trim, gain, pan, fades, peak normalization, reflections and loops, and allow `replace_ms` to suppress exactly the covered base interval without muting other placements. Reject an out-of-range replacement. Allow starts from zero through the gapped performance end inclusive and let tails extend beyond it.
+Any scene MUST accept fixed sounds and independent tracks with trim, gain, pan, fades, peak normalization, reflections and loops, and allow `replace_ms` to suppress exactly the covered base interval without muting other placements. Reject an out-of-range replacement. Allow starts from zero through the gapped performance end inclusive and let tails extend beyond it.
 
 ### new:common-clock
 Scene preview, applied playback, checks, render and the corresponding input to program assembly MUST agree on anchor positions and audio with gaps, envelopes and replacements together. Confirmed anchors follow edits once. Fixed positions keep their time and flag changed underlying audio. Preserve unaffected listening coverage and recheck new joins.
 
 ### new:refresh-performance
 After a take, edit, placement or recording configuration changes, every reader MUST reflect current inputs including provider arrivals and removal of the last placement. Saved candidates and earlier renders retain their captured inputs. An unavailable linked recording leaves an identifiable unresolved placement. Keep independent fixed audio and valid gaps.
+
+### new:resolved-recipe
+Every scene MUST resolve its edited performance, confirmed anchors and gaps once, then apply envelopes and replacement intervals on that clock before adding treated placements. A short listen must equal that range of a full render without decoding unrelated material. Preserve the repair mapping to each source range, including repeated material, fade overlaps and inserted silence.
 
 ## Modified
 
@@ -46,4 +49,4 @@ In every scene `scene.edit` MUST edit the performance, including any embedded so
 
 ## Notes
 
-Consolidate the integrated and layered dispatch into one resolved scene recipe. Exercise a fixed loop in a fixed gap and replacement over an envelope. Compare short reads against a full render across restarts. Retain the bounded work and stale mix regressions from 0207–0212.
+Before replacing either dispatch, capture synthetic samples, positions, source mappings, coverage and errors from both paths. Include zero placements, moving a line anchor, a reflection tail, overload and removing the last placement before a take change. Consolidate both paths into one recipe using the mix module. Preserve CUE-496 for unresolved timing. Exercise a fixed loop in a fixed gap and replacement over an envelope. Compare short reads against a full render across restarts. Retain the bounded work and stale mix regressions from 0207–0212.

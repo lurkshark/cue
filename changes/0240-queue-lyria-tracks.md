@@ -16,10 +16,10 @@ Expose a music request builder and model-aware fal polling in the providers faca
 ## Added
 
 ### new:fal-track-body
-The fal builder MUST return queue path `google/lyria-4` and a JSON prompt of 1–5,000 characters, MP3 by default or explicit WAV, with safety checking enabled. Reject blank, overlong or unsupported fields before transport. Supply no voice, reference, separate duration field or caller endpoint.
+The fal builder MUST target `POST https://queue.fal.run/google/lyria-4` with JSON `prompt` of 1–5,000 characters after all direction is added, `output_format` of `mp3` by default or explicit `wav`, and safety checking enabled. Reject blank, overlong or unsupported fields before transport. Supply no voice, reference, separate duration field or caller endpoint.
 
 ### new:fal-track-result
-A successful Lyria result MUST resolve `audio.url` or a string `audio` under identical fal media protections. Ignore optional lyrics. Reject duplicate or conflicting fields, absent audio and unsafe URLs. Never forward credentials to media or expose signed URLs in errors. Keep completion evidence distinct from a failed download.
+A successful Lyria result MUST resolve `audio.url` or a string `audio` under identical fal media protections. Ignore optional lyrics. Reject duplicate or conflicting fields, absent audio and unsafe URLs. Never forward credentials to media or expose signed URLs in public results or errors. Keep completion evidence distinct from a failed download.
 
 ### new:fal-track-errors
 A completed job with a provider error MUST report terminal failure with its safe status and request identity, without fetching audio. A malformed result after completion retains evidence of completion. A transient poll or download failure leaves collection possible. Respect cancellation and existing response limits.

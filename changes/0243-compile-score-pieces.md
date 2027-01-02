@@ -13,7 +13,7 @@ Expose pure compilation of a project piece with brief, requested track duration 
 ## Added
 
 ### new:piece-direction
-A generated piece MUST produce one instrumental-only prompt containing the brief and the requested duration expressed in seconds without losing milliseconds. Include no dialogue, cast clips, placements or listening samples. Reject a blank brief or incompatible route with the offending field. Surface prompt length and unavailable controls before submission.
+A generated piece MUST produce one prompt explicitly requesting instrumental music without vocals, containing the brief and the requested duration expressed in seconds without losing milliseconds. Include no dialogue, cast clips, placements or listening samples. Reject a blank brief or incompatible route with the offending field. Validate the final composed prompt with the chosen builder and identify length or control errors before submission.
 
 ### new:piece-length
 A generation target outside 45,000 through 300,000 ms MUST be blocked with the requested duration and guidance to import, reuse or explicitly choose a different generation length. Never silently lengthen a purchase. This planning range does not constrain imported audio, placements or actual returned length.

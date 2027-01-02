@@ -16,7 +16,7 @@ Expose a boolean `diegetic` on request cues. It denotes music audible within the
 With no flagged embedded cue Seed MUST retain its instruction against music. With one or more, permit only those named in-world sources and still exclude underscore. Keep all spoken references to music intact. Never infer intent from dialogue or sound descriptions.
 
 ### new:isolated-music
-An isolated flagged Seed sound MUST request just the described in-world music without score or cast. Changing its flag changes only that request. Reject a flag on dialogue, a pause or score. For an unsupported route, name the cue and reason.
+An isolated flagged Seed sound MUST request just the described in-world music without score or cast. Without the flag, exclude music. Changing its flag changes only that request. Reject a flag on dialogue, a pause or score. For an unsupported route, name the cue and reason.
 
 ## Modified
 
