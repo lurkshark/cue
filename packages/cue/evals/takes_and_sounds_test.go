@@ -304,6 +304,29 @@ scene.select_take("performance", previous)`, "Restore earlier words and performa
 	}
 }
 
+func Test_CUE_447_TakeScriptRestoresEarlierDialogueStart(t *testing.T) {
+	root := recordingProject(t, "integrated-scene@2", `
+scene.say(voice, "Close the gate.", id="gate", at_ms=620, direction="Firmly")`)
+	first, _ := recordingWAV(t, t.TempDir(), "earlier.wav", 2, 48000, 1000)
+	later, _ := recordingWAV(t, t.TempDir(), "later.wav", 2, 48000, 2300)
+	commitRecording(t, root, "07", "performance", "earlier", first)
+	commitIntake(t, root, `scene = project.scene("07")
+scene.line("gate").remove()
+scene.say("keeper", "Close the door.", id="gate", at_ms=340, direction="Firmly")`, "Revise the words and start time")
+	commitRecording(t, root, "07", "performance", "later", later)
+	commitIntake(t, root, authoringScene+`.select_take("performance", project.take("later"))`, "Use the revised reading")
+
+	earlier := evalAt[string](t, root, previewTime, `project.take("earlier").script`)
+	assertScriptIncludes(t, earlier, "@keeper #gate at 620ms (Firmly)\nClose the gate.")
+	commitIntake(t, root, `scene = project.scene("07")
+previous = project.take("earlier")
+scene.set_script(previous.script)
+scene.select_take("performance", previous)`, "Restore the earlier performance and its planned start")
+	const line = authoringScene + `.line("gate")`
+	got := evalAt[json.RawMessage](t, root, previewTime, "["+line+".text, "+line+".at_ms, "+selectedPerformance+".ref]")
+	assertEqualJSON(t, got, []byte(`["Close the gate.", 620, "take:earlier"]`))
+}
+
 func Test_CUE_448_SelectTakeKeepsAlternativesAndReportsScriptMatch(t *testing.T) {
 	root := recordingProject(t, "layered-scene@2", `
 scene.effect("bell", description="One strike", id="signal")
