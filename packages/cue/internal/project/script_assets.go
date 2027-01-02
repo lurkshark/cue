@@ -340,7 +340,8 @@ func (e savedEdits) equal(other savedEdits) bool {
 		maps.Equal(e.Programs, other.Programs) && e.equalAuthoring(other) &&
 		maps.EqualFunc(e.Readings, other.Readings, pointerEqual) && slices.Equal(e.GlossaryNotes, other.GlossaryNotes) &&
 		slices.Equal(e.TakeMarks, other.TakeMarks) && slices.Equal(e.TakeTranscripts, other.TakeTranscripts) &&
-		slices.Equal(e.Takes, other.Takes) && slices.Equal(e.Sounds, other.Sounds) && slices.Equal(e.TakeSelections, other.TakeSelections) &&
+		slices.Equal(e.Takes, other.Takes) && reflect.DeepEqual(e.ReusedRequests, other.ReusedRequests) &&
+		slices.Equal(e.Sounds, other.Sounds) && slices.Equal(e.TakeSelections, other.TakeSelections) &&
 		slices.Equal(e.VoiceSamples, other.VoiceSamples) && maps.Equal(e.VoiceGeneration, other.VoiceGeneration)
 }
 

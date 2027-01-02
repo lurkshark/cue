@@ -488,6 +488,12 @@ func (e savedEdits) writeAudio(tx *catalogTx, revisions []string) error {
 			strings.TrimPrefix(take.Ref, TakePrefix), take.Script); err != nil {
 			return err
 		}
+		if inputs, ok := e.ReusedRequests[take.Ref]; ok {
+			receipt := RecordingReceipt{RequestDigest: inputs.Request.RequestDigest, Provider: inputs.Request.Via, AudioSHA256: take.Digest}
+			if err := tx.writeRecordingReceipt(take, receipt, inputs); err != nil {
+				return err
+			}
+		}
 	}
 	for _, selection := range e.TakeSelections {
 		if _, err := tx.Exec(`INSERT INTO raw_recordings (scene_id, job, take_id) VALUES (?, ?, ?)

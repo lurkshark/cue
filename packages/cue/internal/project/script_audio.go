@@ -194,7 +194,7 @@ func (r *ChangeRun) TakeAudio(take Take, base bool) (ScriptAudio, error) {
 	asset := assetForTake(take)
 	audio, err := r.storedAudio(asset, AudioOrigin{Kind: "take", Take: take.Ref}, base)
 	audio.Playback = sourceForTake(take)
-	if !base && r.audioStages[asset.name()] != "" {
+	if !base && (take.Revision() == "" || r.audioStages[asset.name()] != "") {
 		audio.Playback.Stage = previewPlaybackStage
 	}
 	return audio, err

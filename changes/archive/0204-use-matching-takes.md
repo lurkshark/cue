@@ -1,6 +1,6 @@
 ---
 module: cue
-phase: impl
+phase: applied
 run: 20270101T234524-7b4a69a1c409aa897fafb933
 ---
 
@@ -34,6 +34,9 @@ For a missing selection with a verified reusable recording, `cue next` MUST offe
 
 ## Decisions
 
+- The `take` argument accepts either a take object or its retained reference. Guidance supplies the reference and prompts for a new local ID.
+- The local take reports `reused` as its origin.
+
 ## Notes
 
 Reproduced at `395386e` with an offline transport and two layered scenes. Give scene 07 an effect named `bell` and scene 08 one named `echo`, both described as “A copper bell with a clear ring” for 400 ms. Record only the first effect and give the second scene a local performance.
@@ -45,10 +48,14 @@ Follow the proposed script through apply and a fresh process. Compare the retain
 The focused offline eval run used `CGO_ENABLED=0 go test ./packages/cue/evals -run '^Test_CUE_66[5-8]_'` with provider keys unset. CUE-665 through CUE-667 reached the missing `scene.reuse_take` operation. CUE-668 reached the fallback file import despite a verified match. Its pending-request case passed.
 
 The script operation can be added in `internal/scripthost/recordings.go`. The recording, receipt and saved change code under `internal/project` can stage and apply the local take. The recording guidance lives in `internal/project/work_guidance.go`.
+
+Fireweed quick verification passed. A focused offline rerun passed CUE-665 through CUE-668 after guidance was refined to check all unfilled jobs in the scene.
+
 ## Provenance
 
 - evals 2027-01-01T23:52:29.44721218Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1206 failing=9 passing=1197
 - audit 2027-01-01T23:53:20.015635821Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-02T00:02:24.256587905Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1206 failing=0 passing=1206
 
 ## Audit
 

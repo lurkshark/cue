@@ -139,6 +139,12 @@ func (h *host) bindRecordingScene(members map[string]script.Operation) {
 	}, true, h.addTake), "scene.add_take(job, audio, id=None)", "Validate and stage an imported take, preserving a named file's original bytes.", "take", audioUnits,
 		requiring(`project.scene("01").add_take("performance", files["recording"].audio, id="first")`, readyRecordingRequired),
 		"INVALID_RECORDING_JOB", "SILENT_AUDIO", "TAKE_EXISTS", "TAKE_ID", "STALE_AUDIO_SOURCE", "SCENE_RETIRED")
+	members["reuse_take"] = document(authoringMethod([]script.Parameter{
+		parameter("job", "string", false), {Name: "take", Types: []string{"take", "string"}}, parameter("id", "string", false),
+	}, true, h.reuseTake), "scene.reuse_take(job, take, id)", "Stage a local take from a matching verified recording, supplied as a take or its reference.", "take", audioUnits,
+		requiring(`project.scene("02").reuse_take("performance", project.take("first"), id="second")`,
+			"Retain a verified take with ID first and prepare scene 02 with a matching performance request."),
+		"INVALID_RECORDING_JOB", "INVALID_RECORDING_RECEIPT", "TAKE_NOT_FOUND", "TAKE_EXISTS", "TAKE_ID", "STALE_AUDIO_SOURCE", "SCENE_RETIRED")
 	members["select_take"] = document(authoringMethod([]script.Parameter{
 		parameter("job", "string", false), parameter("take", "take", false),
 	}, true, h.selectTake), "scene.select_take(job, take)", "Stage the selection of a take recorded for this job.", "None", unitless,
@@ -152,7 +158,7 @@ func (h *host) bindRecordingScene(members map[string]script.Operation) {
 
 func (h *host) takeRequest(call *script.Call) (any, error) {
 	view := call.Receiver.Data.(takeView)
-	job, err := h.changeRun.TakeRequest(view.take)
+	job, err := h.changeRun.TakeRequest(view.take, view.base)
 	if err != nil || job == nil {
 		return nil, err
 	}
@@ -210,6 +216,23 @@ func (h *host) selectTake(call *script.Call) (any, error) {
 	}
 	take := call.Arguments["take"].(*script.Object).Data.(takeView).take
 	return nil, view.run.SelectTake(view.id, call.Arguments["job"].(string), take)
+}
+
+func (h *host) reuseTake(call *script.Call) (any, error) {
+	view := call.Receiver.Data.(sceneView)
+	if view.base {
+		return nil, errReadOnlyView
+	}
+	source, ok := call.Arguments["take"].(string)
+	if !ok {
+		source = call.Arguments["take"].(*script.Object).Data.(takeView).take.Ref
+	}
+	defer h.pauseAudioClock(call)()
+	take, err := view.run.ReuseTake(view.id, call.Arguments["job"].(string), source, call.Arguments["id"].(string), h.requestCompileOptions(call))
+	if err != nil {
+		return nil, err
+	}
+	return h.takeObject(take, false), nil
 }
 
 func (h *host) addSound(call *script.Call) (any, error) {

@@ -245,6 +245,16 @@ func (r *ChangeRun) recordingWorkStep(scene workScene, s WorkStatus) (WorkStep, 
 		return inspectWork("Review recording jobs for "+scene.Ref+".", "The scene needs a usable recording job.",
 			"production.compile", "production.compile("+expr+")"), nil
 	}
+	reuseJob, source, err := r.reusableWorkTake(scene)
+	if err != nil {
+		return WorkStep{}, err
+	}
+	if source != "" {
+		code := fmt.Sprintf(`%s.reuse_take(%q, %q, id=args["take_id"])`, expr, reuseJob, source)
+		task := fmt.Sprintf("Reuse %s for %s (%s).", source, scene.Ref, reuseJob)
+		return scriptStep(task, "The verified recording matches this job. Supply a new take ID and review the proposed change.",
+			"agent", "scene.reuse_take", code, "take_id"), nil
+	}
 	need := scene.missing[0]
 	if need.Take != "" {
 		return r.recoverWorkTake(need)

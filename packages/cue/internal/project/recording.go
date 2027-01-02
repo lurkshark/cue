@@ -258,6 +258,17 @@ func (c *catalogTx) take(id string) (Take, error) {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return Take{}, err
 		}
+		if err == nil && c.hasRecordingReceipts {
+			var reused bool
+			err := c.QueryRow(`SELECT EXISTS(SELECT 1 FROM recording_receipts WHERE take_id = ?
+				AND CASE WHEN json_valid(inputs) THEN json_type(inputs, '$.ReusedFor') = 'text' END)`, id).Scan(&reused)
+			if err != nil {
+				return Take{}, err
+			}
+			if reused {
+				take.Origin = "reused"
+			}
+		}
 	}
 	return take, nil
 }

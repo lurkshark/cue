@@ -146,6 +146,8 @@ type savedEdits struct {
 	GlossaryNotes    []PronunciationNote             `json:"glossary_notes,omitempty"`
 	Programs         map[string]scriptProgram        `json:"programs,omitempty"`
 
+	ReusedRequests map[string]compiledRequestInputs `json:"reused_requests,omitempty"`
+
 	VoiceSamples    []stagedVoiceSample             `json:"voice_samples,omitempty"`
 	VoiceGeneration map[string]stagedGenerationEdit `json:"voice_generation,omitempty"`
 
@@ -165,7 +167,8 @@ func (w *WorkingCopy) savedEdits() savedEdits {
 		SceneOrder:       slices.Clone(w.edits.scriptSceneOrder),
 		PerformanceEdits: w.savedPerformanceEdits(),
 		TakeMarks:        marks, TakeTranscripts: slices.Clone(w.edits.takeTranscripts),
-		Takes: slices.Clone(w.edits.scriptTakes), Sounds: slices.Clone(w.edits.scriptSounds),
+		Takes: slices.Clone(w.edits.scriptTakes), ReusedRequests: maps.Clone(w.edits.reusedRequests),
+		Sounds:         slices.Clone(w.edits.scriptSounds),
 		TakeSelections: w.edits.orderedTakeSelections(),
 		BriefAnswers:   maps.Clone(w.edits.briefAnswers), BriefText: w.edits.bible,
 		Strategy: w.edits.strategy, Strategies: slices.Clone(w.edits.strategies),
@@ -635,6 +638,9 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, permi
 	}
 	work := view.WorkingCopy()
 	if err := edits.install(work); err != nil {
+		return ApplyResult{}, err
+	}
+	if err := edits.checkReusedRequests(work, ctx); err != nil {
 		return ApplyResult{}, err
 	}
 	var saved ChangePreview

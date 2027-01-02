@@ -38,9 +38,10 @@ type RecordingReceipt struct {
 // The reference digests pin the already verified attachments without copying
 // WAV bytes into the catalog.
 type compiledRequestInputs struct {
-	Request  CompiledRequest
-	Route    strategyRoute
-	Audition *AuditionSource `json:",omitempty"`
+	Request   CompiledRequest
+	Route     strategyRoute
+	Audition  *AuditionSource `json:",omitempty"`
+	ReusedFor string          `json:",omitempty"`
 }
 
 func (request CompiledRequest) receiptInputs() compiledRequestInputs {
@@ -156,20 +157,28 @@ func (tx *catalogTx) bindRecordingReceipt(take Take, request CompiledRequest, re
 	if receipt.RequestDigest != request.RequestDigest || receipt.RequestDigest != current.RequestDigest {
 		return invalid("the request digest must match the canonical model inputs")
 	}
-	inputs, err := json.Marshal(compiledRequestInputs{Request: request, Route: current.route, Audition: current.audition})
-	if err != nil {
+	inputs := compiledRequestInputs{Request: request, Route: current.route, Audition: current.audition}
+	if err := tx.writeRecordingReceipt(take, receipt, inputs); err != nil {
 		return RecordingReceipt{}, err
+	}
+	return receipt, nil
+}
+
+func (tx *catalogTx) writeRecordingReceipt(take Take, receipt RecordingReceipt, inputs compiledRequestInputs) error {
+	body, err := json.Marshal(inputs)
+	if err != nil {
+		return err
 	}
 	if !tx.hasRecordingReceipts {
 		if _, err := tx.Exec(recordingReceiptSchema); err != nil {
-			return RecordingReceipt{}, err
+			return err
 		}
 		tx.hasRecordingReceipts = true
 	}
 	_, err = tx.Exec(`INSERT INTO recording_receipts (take_id, request_digest, provider, audio_sha256, inputs)
 	VALUES (?, ?, ?, ?, ?) ON CONFLICT (take_id, request_digest) DO NOTHING`,
-		strings.TrimPrefix(take.Ref, TakePrefix), receipt.RequestDigest, receipt.Provider, receipt.AudioSHA256, string(inputs))
-	return receipt, err
+		strings.TrimPrefix(take.Ref, TakePrefix), receipt.RequestDigest, receipt.Provider, receipt.AudioSHA256, string(body))
+	return err
 }
 
 func (c *catalogTx) recordingReceiptHistory(takeID string) ([]RecordingReceipt, error) {
@@ -204,25 +213,47 @@ func (v *Inspection) TakeRequestReferences(take Take) ([]ReferenceSummary, error
 	return request.referenceSummaries(), nil
 }
 
-func (r *ChangeRun) TakeRequest(take Take) (*ProductionJob, error) {
-	if err := r.observe(takeReceiptPrefix + strings.TrimPrefix(take.Ref, TakePrefix)); err != nil {
+func (r *ChangeRun) TakeRequest(take Take, base bool) (*ProductionJob, error) {
+	inputs, err := r.recordedInputs(take, "", base)
+	if err != nil || inputs == nil {
 		return nil, err
 	}
-	request, err := r.base.takeRecordedRequest(take)
-	if err != nil || request == nil {
-		return nil, err
-	}
-	return &ProductionJob{Job: request.Job, Digest: request.RequestDigest, Request: *request}, nil
+	request := inputs.Request
+	return &ProductionJob{Job: request.Job, Digest: request.RequestDigest, Request: request}, nil
 }
 
 func (v *Inspection) takeRecordedRequest(take Take) (*CompiledRequest, error) {
+	inputs, err := v.takeRecordedInputs(take, "")
+	if err != nil || inputs == nil {
+		return nil, err
+	}
+	return &inputs.Request, nil
+}
+
+func (r *ChangeRun) recordedInputs(take Take, digest string, base bool) (*compiledRequestInputs, error) {
+	if !base {
+		if inputs, ok := r.work.edits.reusedRequests[take.Ref]; ok {
+			if digest != "" && inputs.Request.RequestDigest != digest {
+				return nil, nil
+			}
+			return &inputs, nil
+		}
+	}
+	if err := r.observe(takeReceiptPrefix + strings.TrimPrefix(take.Ref, TakePrefix)); err != nil {
+		return nil, err
+	}
+	return r.base.takeRecordedInputs(take, digest)
+}
+
+func (v *Inspection) takeRecordedInputs(take Take, digest string) (*compiledRequestInputs, error) {
 	if v.tx == nil || !v.tx.hasRecordingReceipts {
 		return nil, nil
 	}
 	var receipt RecordingReceipt
 	var body string
 	err := v.tx.QueryRow(`SELECT request_digest, provider, audio_sha256, inputs FROM recording_receipts
-		WHERE take_id = ? ORDER BY position DESC LIMIT 1`, strings.TrimPrefix(take.Ref, TakePrefix)).
+		WHERE take_id = ? AND (? = '' OR request_digest = ?) ORDER BY position DESC LIMIT 1`,
+		strings.TrimPrefix(take.Ref, TakePrefix), digest, digest).
 		Scan(&receipt.RequestDigest, &receipt.Provider, &receipt.AudioSHA256, &body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -235,13 +266,16 @@ func (v *Inspection) takeRecordedRequest(take Take) (*CompiledRequest, error) {
 		return nil, sceneProblem(ErrRecordingReceipt, take.Ref, "the retained request receipt disagrees with the take or request identity")
 	}
 	inputs.Request.route, inputs.Request.audition = inputs.Route, inputs.Audition
-	return &inputs.Request, nil
+	return &inputs, nil
 }
 
 func (inputs compiledRequestInputs) verifies(receipt RecordingReceipt, take Take) bool {
 	request, route := inputs.Request, inputs.Route
 	jobMatches := request.Job == take.Job
-	if route.Adapter == seedAudition || route.Adapter == seedLineTest {
+	switch {
+	case inputs.ReusedFor != "":
+		jobMatches = !take.isAudition() && inputs.ReusedFor == take.Job && route.Adapter != seedAudition && route.Adapter != seedLineTest
+	case route.Adapter == seedAudition || route.Adapter == seedLineTest:
 		jobMatches = take.isAudition() && request.validAuditionInputs(route.Adapter, inputs.Audition)
 	}
 	return jobMatches && request.Via == route.Via && request.Model == route.Model &&

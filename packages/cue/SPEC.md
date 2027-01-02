@@ -887,6 +887,18 @@ The server MUST NOT offer anything that commits, spends or reports. A `run` thro
 ### CUE-664
 A failed command MUST return a tool error with the same JSON that the command prints. A tool's `project` argument selects the project, with the server's working directory as the default.
 
+### CUE-665
+`scene.reuse_take` MUST stage a local take with the original audio and verified request when that request matches the destination job. Reuse makes no provider call, order, hold or charge.
+
+### CUE-666
+Applying reuse MUST select the first take for an empty job and leave an existing selection alone. The source scene and the new scene keep independent selections, edits and approvals.
+
+### CUE-667
+Reuse MUST reject a missing or damaged source, an unverified recording or a mismatched request, name the take and job and leave the destination unchanged. A change to the destination request after preview makes the saved change stale. A missing or damaged recording at apply time gives `STALE_AUDIO_SOURCE`.
+
+### CUE-668
+For a missing selection with a verified reusable recording, `cue next` MUST offer a working script to use the matching take before requesting an external file. A pending request alone never counts as a recording.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -1304,3 +1316,7 @@ A failed command MUST return a tool error with the same JSON that the command pr
 - track-scene-render-revisions: A scene render has a distinct retained reference for each scene document revision, even when those renders share the same WAV digest. Retained receipts that stored the project revision derive their scene document revision from the original project snapshot.
 
 - identify-issue-and-order-summaries: Expose an issue's evidence source as `source_ref` and use its saved issue version as its summary revision. An order part uses its parent order's frozen revision.
+
+- use-matching-takes: The `take` argument accepts either a take object or its retained reference. Guidance supplies the reference and prompts for a new local ID.
+
+- use-matching-takes: The local take reports `reused` as its origin.

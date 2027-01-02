@@ -45,6 +45,7 @@ func (w *WorkingCopy) snapshot() *WorkingCopy {
 	edits.sounds = maps.Clone(edits.sounds)
 	edits.newSounds = slices.Clone(edits.newSounds)
 	edits.scriptTakes = slices.Clone(edits.scriptTakes)
+	edits.reusedRequests = maps.Clone(edits.reusedRequests)
 	edits.scriptSounds = slices.Clone(edits.scriptSounds)
 	edits.takeSelections = maps.Clone(edits.takeSelections)
 	edits.takeMarks = maps.Clone(edits.takeMarks)
@@ -63,6 +64,7 @@ type workingEdits struct {
 	scriptSceneOrder []string
 
 	scriptTakes    []Take
+	reusedRequests map[string]compiledRequestInputs
 	scriptSounds   []Sound
 	takeSelections map[string]takeSelection
 	references     []stagedVoiceReference
