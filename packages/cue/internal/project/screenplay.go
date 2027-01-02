@@ -3,6 +3,7 @@ package project
 import (
 	"errors"
 	"fmt"
+	"math/big"
 	"regexp"
 	"slices"
 	"strconv"
@@ -247,7 +248,7 @@ func parseScreenplayStart(at string) (*int64, error) {
 	return &start, nil
 }
 
-func (r *ChangeRun) SetScreenplay(id, text string, projectScope bool, check func() error) error {
+func (r *ChangeRun) SetScreenplay(id, text string, projectScope bool, check func() error, reserve func(int64) (func(), error)) error {
 	if !projectScope && strings.HasPrefix(text, textExportPrefix) {
 		base, err := r.Scene(id, true, true)
 		if err != nil {
@@ -308,33 +309,32 @@ func (r *ChangeRun) SetScreenplay(id, text string, projectScope bool, check func
 		if projectScope {
 			scene.Title = part.title
 		}
-		known := make(map[string]bool, len(part.cues)+len(scene.Cues))
 		previous := make(map[string]Cue, len(scene.Cues))
 		for _, cue := range scene.Cues {
-			known[cue.ID] = true
 			previous[cue.ID] = cue
-		}
-		for _, cue := range part.cues {
-			if cue.ID != "" {
-				known[cue.ID] = true
-			}
 		}
 		scene.Cues, scene.Turns = nil, nil
 		seen := make(map[string]bool, len(part.cues))
 		directions := make(map[string]string)
-		next := 1
+		var last *big.Int
+		one := big.NewInt(1)
 		for _, cue := range part.cues {
 			if err := check(); err != nil {
 				return err
 			}
 			if cue.ID == "" {
-				for {
-					cue.ID = "cue-" + strconv.Itoa(next)
-					next++
-					if !known[cue.ID] {
-						break
+				if last == nil {
+					last, err = r.screenplayCueNumber(work, id, part.cues)
+					if err != nil {
+						return err
 					}
 				}
+				last.Add(last, one)
+				digits := last.String()
+				if _, err := reserve(int64(2*len(digits) + len(numberedCuePrefix))); err != nil {
+					return err
+				}
+				cue.ID = numberedCuePrefix + digits
 			}
 			if seen[cue.ID] {
 				problems.add(cue.line, sceneProblem(ErrInvalidScene, cue.ID, "duplicate cue ID"))

@@ -498,6 +498,9 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 	case pronunciationReceipts:
 		return c.receiptVersion("(t.job = 'performance' OR t.job LIKE 'job:%')")
 	default:
+		if scene, ok := strings.CutPrefix(ref, sceneCueNumberPrefix); ok {
+			return c.sceneCueNumber(scene)
+		}
 		if scene, ok := strings.CutPrefix(ref, sceneStatusIssuesPrefix); ok {
 			issues, err := c.issuesForScene("", scene, false)
 			return sceneStatusIssueVersion(issues), err

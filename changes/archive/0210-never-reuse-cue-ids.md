@@ -2,7 +2,7 @@
 bases:
     CUE-432: 7a0dabb0
 module: cue
-phase: impl
+phase: applied
 run: 20270102T011516-41924e0e5788d926048bf749
 ---
 
@@ -40,10 +40,14 @@ The IDs are assigned in `packages/cue/internal/project/screenplay.go`, which loo
 Fail-first evidence from `env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLED=0 GOPROXY=off GOSUMDB=off go test ./packages/cue/evals -count=1 -run '^Test_CUE_432_' -v`. All five new evals failed on the unchanged implementation, and the three existing CUE-432 evals passed. Cue assigned the footsteps `cue-1` and reported the bell take usable, then resolved an old placement at 225 ms when an unnamed replacement dialogue line reused its marked ID. After several scene edits and a restart, `project.set_script` returned `cue-1` instead of `cue-10`. Both same-run removal cases returned `cue-1` instead of `cue-2`. The parser assigned `cue-1` and `cue-2` around an explicit `cue-17` instead of `cue-18` and `cue-19`. The explicit restoration control selected the original bell take.
 
 The allocation and authoring paths are implementation-writable in `packages/cue/internal/project/screenplay.go` and `packages/cue/internal/project/author_scenes.go`. Working-copy and persisted scene state are also implementation-writable under `packages/cue/internal/project`.
+
+`fireweed verify --quick` passed. All eight CUE-432 evals passed. Additional public command checks confirmed that a mark added after preview makes the earlier allocation stale and that a saved take's script, a removed placement anchor, and a cue staged and removed before a scene edit was applied all reserve their IDs.
+
 ## Provenance
 
 - evals 2027-01-02T01:21:10.866670595Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1232 failing=7 passing=1225
 - audit 2027-01-02T01:21:58.692587466Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-02T01:30:57.326602575Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1232 failing=0 passing=1232
 
 ## Audit
 

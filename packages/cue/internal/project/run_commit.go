@@ -383,12 +383,12 @@ func (w *WorkingCopy) writeEdits(tx *catalogTx, interview Interview, revision st
 		if slices.Contains(w.edits.newScenes, id) {
 			continue
 		}
-		if err := saveStagedScene(tx, id, revision, w.edits.scenes[id], false); err != nil {
+		if err := saveStagedScene(tx, id, revision, w.edits.scenes[id], w.edits.sceneCueNumbers[id], false); err != nil {
 			return err
 		}
 	}
 	for _, id := range w.edits.newScenes {
-		if err := saveStagedScene(tx, id, revision, w.edits.scenes[id], true); err != nil {
+		if err := saveStagedScene(tx, id, revision, w.edits.scenes[id], w.edits.sceneCueNumbers[id], true); err != nil {
 			return err
 		}
 		if after := w.edits.sceneAfter[id]; after != "" {
@@ -409,7 +409,7 @@ func (w *WorkingCopy) writeEdits(tx *catalogTx, interview Interview, revision st
 	return tx.writeGlossaryEdits(w.edits, revision)
 }
 
-func saveStagedScene(tx *catalogTx, id, revision string, scene InspectionScene, added bool) error {
+func saveStagedScene(tx *catalogTx, id, revision string, scene InspectionScene, cueNumber string, added bool) error {
 	if added && scene.placeholder {
 		return tx.appendScene(id, revision, scene.Source, scene.Draft, nil)
 	}
@@ -424,7 +424,10 @@ func saveStagedScene(tx *catalogTx, id, revision string, scene InspectionScene, 
 	if err := doc.validate(tx, scene.Ref, true); err != nil {
 		return err
 	}
-	body, err := json.Marshal(scene.SceneScript)
+	body, err := json.Marshal(struct {
+		SceneScript
+		CueIDWatermark string `json:"cue_id_watermark,omitempty"`
+	}{scene.SceneScript, cueNumber})
 	if err != nil {
 		return err
 	}

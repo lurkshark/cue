@@ -22,6 +22,7 @@ func (w *WorkingCopy) snapshot() *WorkingCopy {
 	view := *w.Inspection
 	edits := *w.edits
 	edits.scenes = maps.Clone(edits.scenes)
+	edits.sceneCueNumbers = maps.Clone(edits.sceneCueNumbers)
 	for id, scene := range edits.scenes {
 		scene.Cues = slices.Clone(scene.Cues)
 		scene.Turns = slices.Clone(scene.Turns)
@@ -60,6 +61,8 @@ func (w *WorkingCopy) snapshot() *WorkingCopy {
 }
 
 type workingEdits struct {
+	sceneCueNumbers map[string]string
+
 	scriptProgram    *scriptProgramPlan
 	scriptSceneOrder []string
 
@@ -168,6 +171,9 @@ func (w *WorkingCopy) stageScene(id string, scene InspectionScene) error {
 	original, err := w.base.Scene(id)
 	if err != nil && !errors.Is(err, ErrSceneMissing) {
 		return err
+	}
+	for _, cue := range scene.Cues {
+		w.rememberCueID(id, cue.ID)
 	}
 	// Membership is staged independently of document revisions.
 	scene.Retired = original.Retired

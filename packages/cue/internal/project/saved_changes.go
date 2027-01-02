@@ -137,6 +137,7 @@ type savedEdits struct {
 	Sources          []stagedSource                  `json:"sources,omitempty"`
 	SourceHistory    []stagedSource                  `json:"source_history,omitempty"`
 	Scenes           map[string]InspectionScene      `json:"scenes,omitempty"`
+	SceneCueNumbers  map[string]string               `json:"scene_cue_numbers,omitempty"`
 	NewScenes        []string                        `json:"new_scenes,omitempty"`
 	SceneAfter       map[string]string               `json:"scene_after,omitempty"`
 	Membership       map[string]SceneEvent           `json:"membership,omitempty"`
@@ -156,6 +157,15 @@ type savedEdits struct {
 }
 
 func (w *WorkingCopy) savedEdits() savedEdits {
+	var cueNumbers map[string]string
+	for id := range w.edits.scenes {
+		if number := w.edits.sceneCueNumbers[id]; number != "" {
+			if cueNumbers == nil {
+				cueNumbers = make(map[string]string)
+			}
+			cueNumbers[id] = number
+		}
+	}
 	var marks []TakeMark
 	for _, take := range slices.Sorted(maps.Keys(w.edits.takeMarks)) {
 		for _, name := range slices.Sorted(maps.Keys(w.edits.takeMarks[take])) {
@@ -173,7 +183,8 @@ func (w *WorkingCopy) savedEdits() savedEdits {
 		BriefAnswers:   maps.Clone(w.edits.briefAnswers), BriefText: w.edits.bible,
 		Strategy: w.edits.strategy, Strategies: slices.Clone(w.edits.strategies),
 		Scenes: maps.Clone(w.edits.scenes), NewScenes: slices.Clone(w.edits.newScenes),
-		SceneAfter: maps.Clone(w.edits.sceneAfter), Membership: maps.Clone(w.edits.membership),
+		SceneCueNumbers: cueNumbers,
+		SceneAfter:      maps.Clone(w.edits.sceneAfter), Membership: maps.Clone(w.edits.membership),
 		Voices: maps.Clone(w.edits.voices), NewVoices: slices.Clone(w.edits.newVoices),
 		Readings: maps.Clone(w.edits.readings), GlossaryNotes: slices.Clone(w.edits.glossaryNotes),
 	}
@@ -199,6 +210,7 @@ func (e savedEdits) install(work *WorkingCopy) error {
 	}
 	work.edits.scriptProgram, work.edits.scriptSceneOrder = e.ProgramPlan, e.SceneOrder
 	work.edits.scenes, work.edits.newScenes = e.Scenes, e.NewScenes
+	work.edits.sceneCueNumbers = e.SceneCueNumbers
 	work.edits.sceneAfter, work.edits.membership = e.SceneAfter, e.Membership
 	work.edits.voices, work.edits.newVoices = e.Voices, e.NewVoices
 	work.edits.readings, work.edits.glossaryNotes = e.Readings, e.GlossaryNotes
@@ -815,6 +827,8 @@ func (c *catalogTx) compareChangeDependencies(dependencies []changeDependency, r
 		if current != expected.Version {
 			ref := expected.Ref
 			if id, ok := strings.CutPrefix(ref, sceneMembershipPrefix); ok {
+				ref = ScenePrefix + id
+			} else if id, ok := strings.CutPrefix(ref, sceneCueNumberPrefix); ok {
 				ref = ScenePrefix + id
 			} else if id, ok := strings.CutPrefix(ref, voiceSamplePrefix); ok {
 				ref = VoicePrefix + id

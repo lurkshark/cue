@@ -94,6 +94,9 @@ func (r *ChangeRun) SetMark(take Take, name string, start, end int64) (TakeMark,
 		r.work.edits.takeMarks[take.Ref] = make(map[string]TakeMark)
 	}
 	r.work.edits.takeMarks[take.Ref][name] = mark
+	if scene, ok := strings.CutPrefix(take.Scene, ScenePrefix); ok {
+		r.work.rememberCueID(scene, name)
+	}
 	r.observeEvidenceAudio(take)
 	return mark, nil
 }

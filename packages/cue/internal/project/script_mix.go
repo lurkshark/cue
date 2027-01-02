@@ -365,6 +365,12 @@ func (r *ChangeRun) ChangeMixPlacement(id, name, action string, audio *ScriptAud
 		settings.Placements[index] = p
 	}
 	r.keepMixSettings(id, settings, committed)
+	if p.Source != nil {
+		r.work.rememberCueID(id, p.Source.Name)
+	}
+	if p.Layer.UntilLine != nil {
+		r.work.rememberCueID(id, p.Layer.UntilLine.Name)
+	}
 	return nil
 }
 

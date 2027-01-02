@@ -189,7 +189,7 @@ An unknown voice, a duplicate cue ID, an invalid duration or a cue that `before`
 `scene.script.text` MUST return the scene's cues in the script format, including staged edits. Passing it back to `set_script` stages nothing.
 
 ### CUE-432
-`scene.set_script(text)` MUST replace the scene's cues. A cue whose ID stays keeps its identity, recordings and anchors when only its words change. A cue without an ID gets one, which `script.text` then shows.
+`scene.set_script(text)` MUST replace the scene's cues. A cue whose ID stays keeps its identity, recordings and anchors when only its words change. A cue without an ID gets one that the scene has never used, not even for a cue that was removed since. `script.text` then shows it.
 
 ### CUE-433
 An unknown voice, a malformed line, a duplicate ID or an invalid duration in a script text MUST fail with the line number and the offending text, and stage nothing. Every bad line is reported at once.
@@ -996,8 +996,6 @@ When a script reaches its time limit or its caller cancels it, its audio work MU
 
 - write-scenes: In screenplay output, sound descriptions with no ending punctuation are displayed as sentences. Setting the generated screenplay back on the same cue preserves the original description, including its exact punctuation.
 
-- write-scenes: Cue IDs assigned by the screenplay parser use the next available `cue-N` in that scene. The parser reserves the IDs already in the scene and any explicit IDs in the replacement text.
-
 - glossary: Suggest glossary terms from capitalization, name particles, word length and Unicode spelling in active dialogue, including drafts. Exact lookup is case-sensitive and finds whole phrases by Unicode letters, numbers, marks, connectors and internal apostrophes.
 
 - glossary: A glossary change affects only scenes whose spoken text changes. If no spoken text changes, no scene needs review or new recordings.
@@ -1325,3 +1323,5 @@ When a script reaches its time limit or its caller cancels it, its audio work MU
 - use-matching-takes: The local take reports `reused` as its origin.
 
 - keep-line-times: @spec(CUE-431) A line's start time is written as `at Nms` between its ID and its direction, as it is for sounds and pauses.
+
+- never-reuse-cue-ids: @spec(CUE-432) Cue IDs assigned by the screenplay parser use the next `cue-N` after every one the scene has used. That includes earlier versions of its script, its takes, marks and placements, and the explicit IDs in the replacement text.

@@ -14,6 +14,7 @@ func (e savedEdits) authoringChanged() bool {
 
 func (e savedEdits) equalAuthoring(other savedEdits) bool {
 	return maps.EqualFunc(e.Scenes, other.Scenes, func(a, b InspectionScene) bool { return reflect.DeepEqual(a, b) }) &&
+		maps.Equal(e.SceneCueNumbers, other.SceneCueNumbers) &&
 		slices.Equal(e.NewScenes, other.NewScenes) && maps.Equal(e.SceneAfter, other.SceneAfter) &&
 		maps.Equal(e.Membership, other.Membership) && maps.Equal(e.Voices, other.Voices) &&
 		slices.Equal(e.NewVoices, other.NewVoices)

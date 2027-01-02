@@ -227,7 +227,7 @@ func (h *host) setScreenplay(projectScope bool) func(*script.Call) (any, error) 
 		if _, err := call.ReserveMemory(int64(len(text))*2 + int64(countLines(text))*384); err != nil {
 			return nil, err
 		}
-		return nil, h.changeRun.SetScreenplay(id, text, projectScope, call.Check)
+		return nil, h.changeRun.SetScreenplay(id, text, projectScope, call.Check, call.ReserveMemory)
 	}
 }
 
