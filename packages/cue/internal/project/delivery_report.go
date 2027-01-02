@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -42,7 +43,7 @@ type DeliveryIssue struct {
 	State string `json:"state"`
 }
 
-func (r *ChangeRun) DeliveryReport(delivery Delivery, base bool) (DeliveryReport, error) {
+func (r *ChangeRun) DeliveryReport(ctx context.Context, delivery Delivery, base bool) (DeliveryReport, error) {
 	saved, err := r.base.tx.programRenderForPublication(delivery.Render)
 	if err != nil {
 		return DeliveryReport{}, err
@@ -52,7 +53,10 @@ func (r *ChangeRun) DeliveryReport(delivery Delivery, base bool) (DeliveryReport
 		Digest: saved.Digest, Settings: delivery.Settings, Media: "intact",
 		Scenes: []DeliveryReportScene{}, Findings: []AuditFinding{},
 	}
-	masterErr := r.storage.verifyProgramMaster(saved)
+	masterErr := r.storage.verifyMasterWAVChecked(saved.Ref, saved.Digest, ctx.Err)
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
 	if masterErr != nil {
 		report.Media = "damaged"
 		report.finding("DAMAGED_FILE", delivery.Ref, "Restore the exact retained master.")
@@ -96,10 +100,13 @@ func (r *ChangeRun) DeliveryReport(delivery Delivery, base bool) (DeliveryReport
 			Takes: []MixArtifactRef{}, OpenIssues: append([]DeliveryIssue{}, issuesByScene[chapter.Scene]...),
 			Unheard: ranges.chapterUnheard(delivery.Ref, saved, chapter), Approvals: []ApprovalStatus{},
 		}
-		if err := r.storage.verifyMasterWAV(artifact.Ref, artifact.Digest); err != nil {
+		if err := r.storage.verifyMasterWAVChecked(artifact.Ref, artifact.Digest, ctx.Err); err != nil {
+			if stopped := ctx.Err(); stopped != nil {
+				return report, stopped
+			}
 			report.finding("DAMAGED_FILE", artifact.Ref, "Restore the exact retained chapter for "+chapter.Scene+".")
 		}
-		if err := r.reportDeliveryTakes(&report, &entry, chapter, saved, i, verified); err != nil {
+		if err := r.reportDeliveryTakes(ctx, &report, &entry, chapter, saved, i, verified); err != nil {
 			return report, err
 		}
 
@@ -155,7 +162,7 @@ func (tx *catalogTx) reportDeliveryCosts(report *DeliveryReport, selections map[
 	return nil
 }
 
-func (r *ChangeRun) reportDeliveryTakes(report *DeliveryReport, entry *DeliveryReportScene, chapter ProgramChapter, saved savedProgramRender, index int, verified map[string]error) error {
+func (r *ChangeRun) reportDeliveryTakes(ctx context.Context, report *DeliveryReport, entry *DeliveryReportScene, chapter ProgramChapter, saved savedProgramRender, index int, verified map[string]error) error {
 	pins := make(map[string]string)
 	if saved.Arrangement != nil && index < len(saved.Arrangement.Scenes) {
 		assets := saved.Arrangement.Scenes[index].Mix.deliveryAssets()
@@ -167,7 +174,10 @@ func (r *ChangeRun) reportDeliveryTakes(report *DeliveryReport, entry *DeliveryR
 		for _, asset := range assets {
 			pins[asset.Ref] = asset.Digest
 			if !strings.HasPrefix(asset.Ref, TakePrefix) {
-				if err := r.verifyDeliveryAsset(asset, verified); err != nil {
+				if err := r.verifyDeliveryAsset(ctx, asset, verified); err != nil {
+					if stopped := ctx.Err(); stopped != nil {
+						return stopped
+					}
 					report.finding("DAMAGED_FILE", asset.Ref, "Restore the exact retained audio used in "+chapter.Scene+".")
 				}
 			}
@@ -188,17 +198,20 @@ func (r *ChangeRun) reportDeliveryTakes(report *DeliveryReport, entry *DeliveryR
 			asset.Digest = pin
 		}
 		entry.Takes = append(entry.Takes, MixArtifactRef{Ref: ref, Digest: asset.Digest})
-		if err := r.verifyDeliveryAsset(asset, verified); err != nil {
+		if err := r.verifyDeliveryAsset(ctx, asset, verified); err != nil {
+			if stopped := ctx.Err(); stopped != nil {
+				return stopped
+			}
 			report.finding("DAMAGED_FILE", ref, "Restore the exact retained take used in "+chapter.Scene+".")
 		}
 	}
 	return nil
 }
 
-func (r *ChangeRun) verifyDeliveryAsset(asset audioAsset, verified map[string]error) error {
+func (r *ChangeRun) verifyDeliveryAsset(ctx context.Context, asset audioAsset, verified map[string]error) error {
 	err, checked := verified[asset.name()]
 	if !checked {
-		err = asset.verify(r.storage)
+		err = asset.verifyChecked(r.storage, ctx.Err)
 		verified[asset.name()] = err
 	}
 	return err

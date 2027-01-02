@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -413,13 +414,13 @@ func (c *catalogTx) checkProgramIssues(edits savedEdits, before, after ScriptPro
 	return nil
 }
 
-func (p ScriptProgram) CandidateAudio(r *ChangeRun, start, end int64) (ScriptAudio, error) {
+func (p ScriptProgram) CandidateAudio(ctx context.Context, r *ChangeRun, start, end int64) (ScriptAudio, error) {
 	from, to, ok := workingIssueRange(start, end, p.Frames)
 	if !ok {
 		return ScriptAudio{}, fmt.Errorf("%w: choose a range within the candidate's program", ErrPlaybackRange)
 	}
 	p.committed = false
-	audio, err := r.RenderProgram(p, false)
+	audio, err := r.RenderProgram(ctx, p, false)
 	if err != nil {
 		return ScriptAudio{}, err
 	}

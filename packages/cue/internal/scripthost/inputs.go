@@ -2,6 +2,7 @@ package scripthost
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -90,12 +91,18 @@ func (h *host) readFileAudio(call *script.Call) (any, error) {
 	if result := h.namedAudio[file.name]; result != nil {
 		return result, nil
 	}
-	defer h.pauseAudioClock(call)()
 	source := mix.Source{Name: file.name, Open: func() (mix.SourceReader, int64, error) {
 		return namedAudioReader{file.File}, file.Size, nil
 	}}
-	facts, value, err := mix.Open(source, mix.OpenOptions{})
+	// Validate the named input's format and digest before it becomes an Audio
+	// value. Its PCM is read separately when the script uses the audio.
+	resume := h.pauseAudioClock(call)
+	facts, value, err := mix.Open(source, mix.OpenOptions{Context: call.Context})
+	resume()
 	if err != nil {
+		if cause := context.Cause(call.Context); cause != nil {
+			return nil, cause
+		}
 		kind := ErrDamagedInputAudio
 		if errors.Is(err, mix.ErrUnsupported) {
 			kind = ErrUnsupportedInputAudio

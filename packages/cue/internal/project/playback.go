@@ -389,7 +389,7 @@ type borrowedPlaybackReader struct{ io.ReaderAt }
 
 func (borrowedPlaybackReader) Close() error { return nil }
 
-func (p *Project) playbackWAV(h playbackHandle, snapshot []byte) ([]byte, string, error) {
+func (p *Project) playbackWAV(ctx context.Context, h playbackHandle, snapshot []byte) ([]byte, string, error) {
 	var input playbackReader
 	expected := h.Source.Digest
 	switch {
@@ -429,7 +429,7 @@ func (p *Project) playbackWAV(h playbackHandle, snapshot []byte) ([]byte, string
 	if string(signature[:]) != "RIFF" {
 		return indexedMP3Playback(input, h, expected, rate, channels)
 	}
-	window, mixMethod, err := media.ReadListenWindow(input, h.Source.Path, rate, func(int64) (media.ListenInterval, int64, int64) {
+	window, mixMethod, err := media.ReadListenWindow(programCheckedReader{input, ctx.Err}, h.Source.Path, rate, func(int64) (media.ListenInterval, int64, int64) {
 		return h.Conversion, h.PhysicalStart, h.PhysicalEnd
 	})
 	if err != nil {
@@ -503,11 +503,11 @@ func (p *Project) Listen(ctx context.Context, store PlaybackStore, ref string, o
 	if save {
 		h.ID, h.Created = newAudioID(), store.now
 	}
-	wav, method, err := p.playbackWAV(h, snapshot)
+	wav, method, err := p.playbackWAV(ctx, h, snapshot)
 	if err != nil {
 		return PlaybackPage{}, err
 	}
-	h.URL, err = store.publish(wav)
+	h.URL, err = store.publish(ctx, wav)
 	if err != nil {
 		return PlaybackPage{}, err
 	}

@@ -899,6 +899,9 @@ Reuse MUST reject a missing or damaged source, an unverified recording or a mism
 ### CUE-668
 For a missing selection with a verified reusable recording, `cue next` MUST offer a working script to use the matching take before requesting an external file. A pending request alone never counts as a recording.
 
+### CUE-669
+When a script reaches its time limit or its caller cancels it, its audio work MUST stop within a second. The run saves no change and returns no audio.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.

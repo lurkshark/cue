@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -209,13 +210,13 @@ func (r *ChangeRun) Renders(base bool) ([]ScriptRender, error) {
 	return out, nil
 }
 
-func (r *ChangeRun) RenderAudio(render ScriptRender) (ScriptAudio, error) {
+func (r *ChangeRun) RenderAudio(ctx context.Context, render ScriptRender) (ScriptAudio, error) {
 	storage := "scene"
 	if render.program {
 		storage = "program"
 	}
 	asset := audioAsset{Ref: render.Ref, Digest: render.Digest, Format: "wav", Render: storage}
-	audio, err := r.storedAudio(asset, AudioOrigin{Kind: "render"}, true)
+	audio, err := r.storedAudio(ctx, asset, AudioOrigin{Kind: "render"}, true)
 	if err != nil {
 		return ScriptAudio{}, err
 	}

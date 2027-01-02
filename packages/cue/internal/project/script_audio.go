@@ -92,10 +92,19 @@ func (a audioAsset) name() string {
 }
 
 func (a audioAsset) verify(p *Project) error {
+	return a.verifyChecked(p, nil)
+}
+
+func (a audioAsset) verifyChecked(p *Project, check func() error) error {
 	if !validMediaDigest(a.Digest) || (a.Format != "wav" && a.Format != "mp3") {
 		return sceneProblem(ErrStaleAudio, a.Ref, "invalid audio identity")
 	}
-	err := p.verifyMedia(a.name(), a.Digest)
+	err := p.verifyMediaChecked(a.name(), a.Digest, check)
+	if check != nil {
+		if stopped := check(); stopped != nil {
+			return stopped
+		}
+	}
 	if a.Invalid {
 		if err == nil {
 			return sceneProblem(ErrStaleAudio, a.Ref, "the unavailable recording has since been restored")
@@ -115,7 +124,7 @@ func verifyAudioAssets(ctx context.Context, p *Project, assets []audioAsset, ver
 		}
 		name := asset.readKey()
 		if !verified[name] {
-			if err := asset.verify(p); err != nil {
+			if err := asset.verifyChecked(p, ctx.Err); err != nil {
 				return err
 			}
 			verified[name] = true
@@ -149,14 +158,17 @@ func (p *Project) openScriptAudioFile(name string) (mix.SourceReader, int64, err
 	return file, info.Size(), nil
 }
 
-func (r *ChangeRun) storedAudio(asset audioAsset, origin AudioOrigin, base bool) (ScriptAudio, error) {
+func (r *ChangeRun) storedAudio(ctx context.Context, asset audioAsset, origin AudioOrigin, base bool) (ScriptAudio, error) {
 	stage := ""
 	if !base {
 		stage = r.audioStages[asset.name()]
 	}
 	source := r.storage.scriptAudioSource(asset, stage)
-	facts, value, err := mix.Open(source, mix.OpenOptions{})
+	facts, value, err := mix.Open(source, mix.OpenOptions{Context: ctx})
 	if err != nil {
+		if ctx != nil && ctx.Err() != nil {
+			return ScriptAudio{}, context.Cause(ctx)
+		}
 		return ScriptAudio{}, sceneProblem(ErrStaleAudio, asset.Ref, err.Error())
 	}
 	if facts.Digest != asset.Digest {
@@ -190,9 +202,9 @@ func assetForSound(sound Sound) audioAsset {
 	return audioAsset{Ref: sound.Ref, Digest: sound.Digest, Format: "wav"}
 }
 
-func (r *ChangeRun) TakeAudio(take Take, base bool) (ScriptAudio, error) {
+func (r *ChangeRun) TakeAudio(ctx context.Context, take Take, base bool) (ScriptAudio, error) {
 	asset := assetForTake(take)
-	audio, err := r.storedAudio(asset, AudioOrigin{Kind: "take", Take: take.Ref}, base)
+	audio, err := r.storedAudio(ctx, asset, AudioOrigin{Kind: "take", Take: take.Ref}, base)
 	audio.Playback = sourceForTake(take)
 	if !base && (take.Revision() == "" || r.audioStages[asset.name()] != "") {
 		audio.Playback.Stage = previewPlaybackStage
@@ -200,8 +212,8 @@ func (r *ChangeRun) TakeAudio(take Take, base bool) (ScriptAudio, error) {
 	return audio, err
 }
 
-func (r *ChangeRun) SoundAudio(sound Sound, base bool) (ScriptAudio, error) {
-	audio, err := r.storedAudio(assetForSound(sound), AudioOrigin{Kind: "edit"}, base)
+func (r *ChangeRun) SoundAudio(ctx context.Context, sound Sound, base bool) (ScriptAudio, error) {
+	audio, err := r.storedAudio(ctx, assetForSound(sound), AudioOrigin{Kind: "edit"}, base)
 	audio.Playback = sourceForSound(sound)
 	return audio, err
 }
@@ -245,11 +257,12 @@ func (r *ChangeRun) materializeAudio(ctx context.Context, ref string, audio Scri
 				return err
 			}
 			defer input.Close()
-			if _, err := io.Copy(file, io.NewSectionReader(input, 0, size)); err != nil {
+			reader := programCheckedReader{io.NewSectionReader(input, 0, size), ctx.Err}
+			if _, err := io.Copy(file, reader); err != nil {
 				return err
 			}
 			source := r.storage.scriptAudioSource(audioAsset{Ref: ref}, stage)
-			facts, _, err = mix.Open(source, mix.OpenOptions{Peaks: true, BeforeDecode: beforeDecode})
+			facts, _, err = mix.Open(source, mix.OpenOptions{Context: ctx, Peaks: true, BeforeDecode: beforeDecode})
 			if err != nil {
 				return err
 			}
@@ -259,7 +272,7 @@ func (r *ChangeRun) materializeAudio(ctx context.Context, ref string, audio Scri
 		} else {
 			hash := sha256.New()
 			output := &measuredWAV{writer: io.MultiWriter(file, hash), ctx: ctx}
-			options := mix.ReadOptions{BeforeDecode: beforeDecode}
+			options := mix.ReadOptions{Context: ctx, BeforeDecode: beforeDecode}
 			value, err := audio.ValueForRead(0, audio.Value.Frames(), options)
 			if err != nil {
 				return err

@@ -152,7 +152,7 @@ func (r *ChangeRun) suggestMixEvidence(id string, dry dryMixInput, cues []Cue, o
 			}
 		}
 	}
-	audio, err := r.SceneEditAudio(id, "", false)
+	audio, err := r.SceneEditAudio(options.Context, id, "", false)
 	evidence.audio = audio.Value
 	return evidence, err
 }

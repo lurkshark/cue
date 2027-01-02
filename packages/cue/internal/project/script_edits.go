@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -197,7 +198,7 @@ func (r *ChangeRun) activeScriptEdit(scene, selected string, base bool) (scriptE
 	return record, nil, err
 }
 
-func (r *ChangeRun) SceneEditAudio(scene, revision string, base bool) (ScriptAudio, error) {
+func (r *ChangeRun) SceneEditAudio(ctx context.Context, scene, revision string, base bool) (ScriptAudio, error) {
 	if revision != "" {
 		record, err := r.base.tx.scriptEdit(scene, revision)
 		if err != nil {
@@ -206,7 +207,7 @@ func (r *ChangeRun) SceneEditAudio(scene, revision string, base bool) (ScriptAud
 		if record.Frames == 0 {
 			return ScriptAudio{}, sceneProblem(ErrEditMissing, revision, "choose an edit revision from scene.edit.history()")
 		}
-		return r.openScriptEdit(record, base)
+		return r.openScriptEdit(ctx, record, base)
 	}
 	id, job := splitScriptEditKey(scene)
 	if _, err := r.Scene(id, base, true); err != nil {
@@ -224,7 +225,7 @@ func (r *ChangeRun) SceneEditAudio(scene, revision string, base bool) (ScriptAud
 		return *staged, nil
 	}
 	if record.Frames > 0 {
-		return r.openScriptEdit(record, base)
+		return r.openScriptEdit(ctx, record, base)
 	}
 	if selected == "" {
 		return ScriptAudio{}, sceneProblem(ErrTakeMissing, job, "select a recording for this job")
@@ -233,12 +234,12 @@ func (r *ChangeRun) SceneEditAudio(scene, revision string, base bool) (ScriptAud
 	if err != nil {
 		return ScriptAudio{}, err
 	}
-	return r.TakeAudio(take, base)
+	return r.TakeAudio(ctx, take, base)
 }
 
-func (r *ChangeRun) openScriptEdit(record scriptEditRecord, base bool) (ScriptAudio, error) {
+func (r *ChangeRun) openScriptEdit(ctx context.Context, record scriptEditRecord, base bool) (ScriptAudio, error) {
 	return record.open(func(asset audioAsset) (ScriptAudio, error) {
-		return r.storedAudio(asset, AudioOrigin{Kind: "edit"}, base)
+		return r.storedAudio(ctx, asset, AudioOrigin{Kind: "edit"}, base)
 	})
 }
 

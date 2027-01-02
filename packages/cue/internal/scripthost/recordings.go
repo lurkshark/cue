@@ -68,10 +68,9 @@ func (h *host) takeMembers() map[string]script.Operation {
 		"audio": assetProperty("take", "audio", "Access the take's retained audio.", "Audio", audioUnits,
 			`report(project.take("first").audio.frames)`, savedTakeRequired, func(call *script.Call) (any, error) {
 				view := call.Receiver.Data.(takeView)
-				defer h.pauseAudioClock(call)()
-				audio, err := h.changeRun.TakeAudio(view.take, view.base)
+				audio, err := h.changeRun.TakeAudio(call.Context, view.take, view.base)
 				if err != nil {
-					return nil, err
+					return nil, audioReadError(call, audio, err)
 				}
 				return audioObject(audio), nil
 			}, "STALE_AUDIO_SOURCE"),
@@ -102,8 +101,7 @@ func (h *host) soundMembers() map[string]script.Operation {
 		"audio": assetProperty("sound", "audio", "Access the stored stereo audio for a sound.", "Audio", audioUnits,
 			`report(project.sound("bell").audio.frames)`, savedSoundRequired, func(call *script.Call) (any, error) {
 				view := call.Receiver.Data.(soundView)
-				defer h.pauseAudioClock(call)()
-				audio, err := h.changeRun.SoundAudio(view.sound, view.base)
+				audio, err := h.changeRun.SoundAudio(call.Context, view.sound, view.base)
 				if err != nil {
 					return nil, err
 				}
@@ -227,7 +225,6 @@ func (h *host) reuseTake(call *script.Call) (any, error) {
 	if !ok {
 		source = call.Arguments["take"].(*script.Object).Data.(takeView).take.Ref
 	}
-	defer h.pauseAudioClock(call)()
 	take, err := view.run.ReuseTake(view.id, call.Arguments["job"].(string), source, call.Arguments["id"].(string), h.requestCompileOptions(call))
 	if err != nil {
 		return nil, err

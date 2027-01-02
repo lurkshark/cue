@@ -341,7 +341,7 @@ func (r *ChangeRun) programSceneListening(record scriptMixRecord, base bool, cov
 		if len(windows) == 0 {
 			continue
 		}
-		before, err := r.programAudio(old.program, true, nil)
+		before, err := r.programAudio(options.Context, old.program, true, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -399,9 +399,8 @@ func (r *ChangeRun) reuseDryListening(record scriptMixRecord, reports []HeardRep
 
 func (r *ChangeRun) sceneCoverageAudio(record scriptMixRecord, base bool) ScriptAudio {
 	value, _ := mix.Silence(record.Frames)
-	open := r.mixAudioOpener(base)
 	return ScriptAudio{Value: value, deferredValue: func(windows []ReviewSpan, options mix.ReadOptions) (mix.Value, error) {
-		return record.valueForProgram(open, windows, options)
+		return record.valueForProgram(r.mixAudioOpener(options.Context, base), windows, options)
 	}}
 }
 
@@ -426,7 +425,7 @@ func (r *ChangeRun) matchProgramListening(p ScriptProgram, base bool, programs [
 	if len(programs)+len(scenes) == 0 || len(unheardMixSpans(p.Frames, covered)) == 0 {
 		return covered, nil
 	}
-	after, err := r.programAudio(p, base, nil)
+	after, err := r.programAudio(options.Context, p, base, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -451,7 +450,7 @@ func (r *ChangeRun) matchProgramListening(p ScriptProgram, base bool, programs [
 		if len(windows) == 0 {
 			continue
 		}
-		before, err := r.programAudio(old.program, true, nil)
+		before, err := r.programAudio(options.Context, old.program, true, nil)
 		if err != nil {
 			return nil, err
 		}

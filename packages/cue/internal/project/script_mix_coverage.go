@@ -358,7 +358,7 @@ func (r *ChangeRun) reuseMatchingMixSamples(current scriptMixRecord, heard []hea
 		if after.Value.Frames() == 0 {
 			after, err = current.openWithOptions(func(asset audioAsset) (ScriptAudio, error) {
 				if !base && r.audioStages[asset.name()] != "" {
-					return r.storedAudio(asset, AudioOrigin{Kind: "edit"}, false)
+					return r.storedAudio(options.Context, asset, AudioOrigin{Kind: "edit"}, false)
 				}
 				return r.storage.openEditSource(asset)
 			}, options)

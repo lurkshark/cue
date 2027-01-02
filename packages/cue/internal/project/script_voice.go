@@ -91,8 +91,8 @@ func (r *ChangeRun) appendVoiceSamples(voice string, samples []ListeningSample) 
 	return samples
 }
 
-func (r *ChangeRun) VoiceSampleAudio(voice string, sample ListeningSample, base bool) (ScriptAudio, error) {
-	return r.storedAudio(voiceSampleAsset(voice, sample.SourceDigest, sample.format), AudioOrigin{Kind: "sample"}, base)
+func (r *ChangeRun) VoiceSampleAudio(ctx context.Context, voice string, sample ListeningSample, base bool) (ScriptAudio, error) {
+	return r.storedAudio(ctx, voiceSampleAsset(voice, sample.SourceDigest, sample.format), AudioOrigin{Kind: "sample"}, base)
 }
 
 func (r *ChangeRun) AddVoiceSample(ctx context.Context, voice string, audio ScriptAudio, label string, work *AudioWork) error {
@@ -133,7 +133,8 @@ func (r *ChangeRun) stageVoiceSample(ctx context.Context, voice string, audio Sc
 		}
 		defer input.Close()
 		hash := sha256.New()
-		if _, err := io.Copy(io.MultiWriter(output, hash), io.NewSectionReader(input, 0, size)); err != nil {
+		reader := programCheckedReader{io.NewSectionReader(input, 0, size), ctx.Err}
+		if _, err := io.Copy(io.MultiWriter(output, hash), reader); err != nil {
 			return err
 		}
 		if fmt.Sprintf("%x", hash.Sum(nil)) != asset.Digest {
@@ -187,7 +188,7 @@ func (r *ChangeRun) SetVoiceGenerationReference(ctx context.Context, voice strin
 		return err
 	}
 	source := r.storage.scriptAudioSource(asset, r.audioStages[asset.name()])
-	_, frozen, err := mix.Open(source, mix.OpenOptions{})
+	_, frozen, err := mix.Open(source, mix.OpenOptions{Context: ctx})
 	if err != nil {
 		return sceneProblem(ErrStaleAudio, subject, err.Error())
 	}

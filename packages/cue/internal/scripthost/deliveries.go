@@ -35,8 +35,7 @@ func (h *host) bindDeliveries(members map[string]script.Operation, types map[str
 				return nil, errReadOnlyView
 			}
 			render := call.Arguments["render"].(*script.Object).Data.(renderView)
-			defer h.pauseAudioClock(call)()
-			delivery, err := view.run.Publish(render.ScriptRender)
+			delivery, err := view.run.Publish(call.Context, render.ScriptRender)
 			if err != nil {
 				return nil, err
 			}
@@ -67,8 +66,7 @@ func (h *host) bindDeliveries(members map[string]script.Operation, types map[str
 		Invoke: func(call *script.Call) (any, error) {
 			view := call.Receiver.Data.(projectView)
 			delivery := call.Arguments["delivery"].(*script.Object).Data.(deliveryView)
-			defer h.pauseAudioClock(call)()
-			report, err := view.run.DeliveryReport(delivery.Delivery, view.base)
+			report, err := view.run.DeliveryReport(call.Context, delivery.Delivery, view.base)
 			if err != nil {
 				return nil, err
 			}

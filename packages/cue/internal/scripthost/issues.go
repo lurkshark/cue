@@ -156,7 +156,6 @@ func (h *host) issueType() script.ObjectType {
 			if err != nil {
 				return nil, err
 			}
-			defer h.pauseAudioClock(call)()
 			audio, err := view.run.IssueAudio(issue, view.base, h.audioReadOptions(call, project.ScriptAudio{}))
 			if err != nil {
 				return nil, err
@@ -257,7 +256,6 @@ func (h *host) candidateType() script.ObjectType {
 			if err != nil {
 				return nil, err
 			}
-			defer h.pauseAudioClock(call)()
 			audio, err := candidate.Audio(start, end, h.audioReadOptions(call, project.ScriptAudio{}))
 			if err != nil {
 				return nil, err

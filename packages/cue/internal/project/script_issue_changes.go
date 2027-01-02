@@ -579,7 +579,7 @@ func (c SceneCandidate) Audio(start, end int64, options mix.ReadOptions) (Script
 	if !valid {
 		return ScriptAudio{}, fmt.Errorf("%w: choose a range within the candidate's mix", ErrPlaybackRange)
 	}
-	audio, err := c.record.openWithOptions(c.run.mixAudioOpener(false), options)
+	audio, err := c.record.openWithOptions(c.run.mixAudioOpener(options.Context, false), options)
 	if err != nil {
 		return ScriptAudio{}, err
 	}

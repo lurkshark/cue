@@ -57,7 +57,6 @@ func (h *host) setVoiceReference(call *script.Call) (any, error) {
 	if _, err := call.ReserveMemory(512); err != nil {
 		return nil, err
 	}
-	defer h.pauseAudioClock(call)()
 	var audio project.ScriptAudio
 	switch value := call.Arguments["audio_or_take"].(*script.Object).Data.(type) {
 	case takeView:
@@ -65,13 +64,14 @@ func (h *host) setVoiceReference(call *script.Call) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		audio, err = voice.run.TakeAudio(take, value.base)
+		audio, err = voice.run.TakeAudio(call.Context, take, value.base)
 		if err != nil {
 			return nil, err
 		}
 	case audioValue:
 		audio = value.ScriptAudio
 	}
+	defer h.pauseAudioClock(call)()
 	return nil, voice.run.SetVoiceGenerationReference(call.Context, voice.id, audio, &h.audioWork)
 }
 
@@ -146,8 +146,7 @@ func (h *host) voiceAudioTypes(types map[string]script.ObjectType) {
 			requiring("report("+sample+".label)", sampleRequired)),
 		"audio": document(memberProperty(func(call *script.Call) (any, error) {
 			view := call.Receiver.Data.(voiceSampleView)
-			defer h.pauseAudioClock(call)()
-			audio, err := view.voice.run.VoiceSampleAudio(view.voice.id, view.sample, view.voice.base)
+			audio, err := view.voice.run.VoiceSampleAudio(call.Context, view.voice.id, view.sample, view.voice.base)
 			if err != nil {
 				return nil, err
 			}

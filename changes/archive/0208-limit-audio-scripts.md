@@ -3,7 +3,7 @@ fixes:
     - CUE-387
     - CUE-395
 module: cue
-phase: impl
+phase: applied
 run: 20270102T004412-ba010fd7a5a6cf299b896c95
 ---
 
@@ -47,10 +47,15 @@ Fail-first evidence from the CGO-disabled offline Cue evals:
 - CUE-669 let a two-million-frame repeat return audio and save a change after its budget elapsed. The MCP server answered the canceled call and its follow-up, then continued processing audio. It used 2.35 seconds of CPU against the test's 1.30-second allowance.
 
 The CLI interrupt, catalog wait, hour-long recording validation, and late ten-second playback and measurement controls passed on the same run.
+
+The implementation connects script cancellation to audio reads through `mix.ReadOptions.Context`, including analysis, playback, and mastering. Named-file intake validates the input's format and digest before the script can use it as audio. It decodes no PCM during this check, and caller cancellation can stop the check. Charging this input validation to the script led to an intermittent failure of the 100 ms long-sound control during parallel verification.
+
+The focused offline evals passed for retained and generated audio timeouts, repeated playback, working-memory limits, Ctrl-C, and MCP cancellation. The long recording, long sound, and late-clip controls also passed in the focused run.
 ## Provenance
 
 - evals 2027-01-02T00:50:56.397192272Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1220 failing=6 passing=1214
 - audit 2027-01-02T00:51:37.941198548Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-02T01:04:17.923672109Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1220 failing=0 passing=1220
 
 ## Audit
 

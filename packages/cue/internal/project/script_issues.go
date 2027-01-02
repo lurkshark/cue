@@ -196,19 +196,19 @@ func (r *ChangeRun) IssueAudio(issue Issue, base bool, options mix.ReadOptions) 
 		if evidence.Program == nil {
 			return ScriptAudio{}, ErrReviewSource
 		}
-		audio, err = r.RenderProgram(*evidence.Program, true)
+		audio, err = r.RenderProgram(options.Context, *evidence.Program, true)
 	case RawReviewStage:
 		var take Take
 		take, err = r.Take(issue.Ref, base)
 		if err == nil {
-			audio, err = r.TakeAudio(take, base)
+			audio, err = r.TakeAudio(options.Context, take, base)
 		}
 	case EditReviewStage:
-		audio, err = r.SceneEditAudio(strings.TrimPrefix(issue.Ref, EditPrefix), evidence.Source.Revision, base)
+		audio, err = r.SceneEditAudio(options.Context, strings.TrimPrefix(issue.Ref, EditPrefix), evidence.Source.Revision, base)
 	case MixReviewStage:
 		record := *evidence.Mix
 		record.Scene = strings.TrimPrefix(issue.Scene, ScenePrefix)
-		audio, err = record.openWithOptions(r.mixAudioOpener(base), options)
+		audio, err = record.openWithOptions(r.mixAudioOpener(options.Context, base), options)
 	}
 	if err != nil {
 		return ScriptAudio{}, err

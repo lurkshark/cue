@@ -37,15 +37,18 @@ const (
 
 func (l Limit) Error() string { return string(l) + " limit exceeded" }
 
-type AudioLimit struct{ Scene string }
+type AudioLimit struct {
+	Scene string
+	Err   error
+}
 
 type MasteringLimit struct{ Err error }
 
 func (e *MasteringLimit) Error() string { return e.Err.Error() }
 func (e *MasteringLimit) Unwrap() error { return e.Err }
 
-func (e *AudioLimit) Error() string { return e.Unwrap().Error() }
-func (e *AudioLimit) Unwrap() error { return Limit("audio_frames") }
+func (e *AudioLimit) Error() string { return e.Err.Error() }
+func (e *AudioLimit) Unwrap() error { return e.Err }
 
 func ReadLimits(setting string) (Limits, error) {
 	engine := script.DefaultLimits()

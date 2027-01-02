@@ -104,10 +104,10 @@ func (h *host) bindSceneGaps(members map[string]script.Operation) {
 		if view.base {
 			return nil, errReadOnlyView
 		}
-		defer h.pauseAudioClock(call)()
-		suggestion, err := view.run.SuggestSceneMix(view.id, h.audioReadOptions(call, sceneMixAudioScope(view)))
+		scope := sceneMixAudioScope(view)
+		suggestion, err := view.run.SuggestSceneMix(view.id, h.audioReadOptions(call, scope))
 		if err != nil {
-			return nil, err
+			return nil, audioReadError(call, scope, err)
 		}
 		return jsonScriptValue(suggestion)
 	}), "scene.suggest_mix()", "Stage a first layered mix based on selected recordings, marks and transcript timing. List uncertain placements.", "dictionary", mixTimes,

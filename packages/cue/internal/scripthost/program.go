@@ -1,7 +1,6 @@
 package scripthost
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
@@ -93,7 +92,7 @@ func (h *host) bindProgram(members map[string]script.Operation, types map[string
 		if err != nil {
 			return nil, err
 		}
-		audio, err := v.run.RenderProgram(p, v.base)
+		audio, err := v.run.RenderProgram(call.Context, p, v.base)
 		if err != nil {
 			return nil, err
 		}
@@ -150,7 +149,6 @@ func (h *host) bindProgram(members map[string]script.Operation, types map[string
 		if err != nil {
 			return nil, err
 		}
-		defer h.pauseAudioClock(call)()
 		coverage, err := v.run.ProgramListening(p, v.base, h.audioReadOptions(call, project.ScriptAudio{}))
 		if err != nil {
 			return nil, err
@@ -254,8 +252,7 @@ func (h *host) programMaster(call *script.Call) (any, error) {
 	if _, err := call.ReserveMemory(44 + 4*p.Frames); err != nil {
 		return nil, &MasteringLimit{err}
 	}
-	defer h.pauseAudioClock(call)()
-	audio, err := v.run.MasterScriptProgram(context.Background(), p, v.base, h.audioReadOptions(call, project.ScriptAudio{ProgramMaster: true}))
+	audio, err := v.run.MasterScriptProgram(p, v.base, h.audioReadOptions(call, project.ScriptAudio{ProgramMaster: true}))
 	if err != nil {
 		return nil, &MasteringLimit{err}
 	}
@@ -589,13 +586,12 @@ func (h *host) programOccurrences() script.Operation {
 		}
 		embedded, _ := call.Arguments["include_embedded"].(bool)
 		var sample *project.ScriptAudio
-		defer h.pauseAudioClock(call)()
 		if embedded {
 			sound, err := h.changeRun.Sound(id, base)
 			if err != nil {
 				return nil, err
 			}
-			wave, err := h.changeRun.SoundAudio(sound, base)
+			wave, err := h.changeRun.SoundAudio(call.Context, sound, base)
 			if err != nil {
 				return nil, err
 			}
@@ -629,8 +625,7 @@ func (h *host) programCandidateListen() script.Operation {
 		if err != nil {
 			return nil, err
 		}
-		defer h.pauseAudioClock(call)()
-		audio, err := view.program.CandidateAudio(h.changeRun, start, end)
+		audio, err := view.program.CandidateAudio(call.Context, h.changeRun, start, end)
 		if err != nil {
 			return nil, err
 		}

@@ -2,6 +2,7 @@ package project
 
 import (
 	"encoding/hex"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -80,4 +81,15 @@ func (p *Project) openStoredMedia(name string) (*os.File, error) {
 
 func (p *Project) verifyMedia(name, digest string) error {
 	return store.Verify(p.metadata, name, digest)
+}
+
+func (p *Project) verifyMediaChecked(name, digest string, check func() error) error {
+	actual, _, err := store.Measure(p.metadata, name, check)
+	if err != nil {
+		return err
+	}
+	if actual != digest {
+		return fmt.Errorf("%q: %w", name, store.ErrDigestMismatch)
+	}
+	return nil
 }

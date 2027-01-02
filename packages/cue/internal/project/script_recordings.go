@@ -157,7 +157,7 @@ func (r *ChangeRun) AddTake(ctx context.Context, sceneID, job, id string, audio 
 	if stored.Ref != "" && audio.Source != nil {
 		asset := assetForTake(stored)
 		if r.audioStages[asset.name()] == "" {
-			if err := asset.verify(r.storage); err != nil {
+			if err := asset.verifyChecked(r.storage, ctx.Err); err != nil {
 				return Take{}, err
 			}
 			r.observeAudio(asset)
@@ -175,7 +175,7 @@ func (r *ChangeRun) AddTake(ctx context.Context, sceneID, job, id string, audio 
 		}
 		asset := assetForTake(stored)
 		if r.audioStages[asset.name()] == "" {
-			if err := asset.verify(r.storage); err != nil {
+			if err := asset.verifyChecked(r.storage, ctx.Err); err != nil {
 				return Take{}, err
 			}
 			r.observeAudio(asset)

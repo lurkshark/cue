@@ -60,8 +60,7 @@ func (h *host) bindRenders(members map[string]script.Operation, types map[string
 		requiring(renderExample+"report(r.stems)", renderSetup))
 	renderMembers["audio"] = document(memberProperty(func(call *script.Call) (any, error) {
 		v := call.Receiver.Data.(renderView)
-		defer h.pauseAudioClock(call)()
-		audio, err := v.run.RenderAudio(v.ScriptRender)
+		audio, err := v.run.RenderAudio(call.Context, v.ScriptRender)
 		if err != nil {
 			return nil, err
 		}

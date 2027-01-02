@@ -2,6 +2,7 @@ package project
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"maps"
 	"math"
@@ -569,7 +570,7 @@ func (p ScriptProgram) source() PlaybackSource {
 	return PlaybackSource{Ref: programDependency, Revision: p.Revision, Stage: stage, Digest: digest, Frames: p.Frames, SampleRate: mix.WorkingRate}
 }
 
-func (r *ChangeRun) RenderProgram(p ScriptProgram, base bool) (ScriptAudio, error) {
+func (r *ChangeRun) RenderProgram(ctx context.Context, p ScriptProgram, base bool) (ScriptAudio, error) {
 	for _, scene := range p.Scenes {
 		if len(scene.Mix.Dry) == 0 {
 			return ScriptAudio{}, sceneProblem(ErrTakeMissing, ScenePrefix+scene.ID, "select a recording before rendering the program")
@@ -582,18 +583,18 @@ func (r *ChangeRun) RenderProgram(p ScriptProgram, base bool) (ScriptAudio, erro
 		}
 		positions[item.ID] = ReviewSpan{item.StartFrame, item.EndFrame}
 	}
-	return r.programAudio(p, base, positions)
+	return r.programAudio(ctx, p, base, positions)
 }
 
-func (r *ChangeRun) programAudio(p ScriptProgram, base bool, positions map[string]ReviewSpan) (ScriptAudio, error) {
-	open := r.mixAudioOpener(base)
-	value, err := p.programValue(open, nil, mix.ReadOptions{})
+func (r *ChangeRun) programAudio(ctx context.Context, p ScriptProgram, base bool, positions map[string]ReviewSpan) (ScriptAudio, error) {
+	read := mix.ReadOptions{Context: ctx}
+	value, err := p.programValue(r.mixAudioOpener(ctx, base), nil, read)
 	if err != nil {
 		return ScriptAudio{}, err
 	}
 	return ScriptAudio{Value: value, Origin: AudioOrigin{Kind: "edit"}, Playback: p.source(), scriptProgram: &p, PlacementPositions: positions,
 		deferredValue: func(windows []ReviewSpan, options mix.ReadOptions) (mix.Value, error) {
-			return p.programValue(open, windows, options)
+			return p.programValue(r.mixAudioOpener(options.Context, base), windows, options)
 		}}, nil
 }
 

@@ -419,6 +419,9 @@ func (p PreparedChanges) Previews() []ChangePreview {
 func (p PreparedChanges) Save(ctx context.Context, pages ResultPages, inputs SavedRunInputs, playback PlaybackStore) error {
 	if p.project == nil {
 		for _, audio := range p.playback {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if err := playback.saveLoose(audio.handle, audio.snapshot); err != nil {
 				return err
 			}

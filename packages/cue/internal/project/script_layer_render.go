@@ -156,7 +156,7 @@ func (r *ChangeRun) MixDuckingIntervals(id, placement string, base bool, options
 		return nil, InvalidPlacement(placement, "choose a placement in this scene")
 	}
 	p := record.Settings.Placements[i]
-	dialogue, err := record.layeredDialogue(r.mixAudioOpener(base), options, nil)
+	dialogue, err := record.layeredDialogue(r.mixAudioOpener(options.Context, base), options, nil)
 	if err != nil {
 		return nil, err
 	}

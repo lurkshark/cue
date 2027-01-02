@@ -194,9 +194,6 @@ func scriptDiagnostic(err error) *diagnostic {
 	switch {
 	case errors.As(err, &limit):
 		result = limitDiagnostic(string(limit))
-		if errors.As(err, &audioLimit) && audioLimit.Scene != "" {
-			result.Hint += " Use cue check " + audioLimit.Scene + " to verify selected recordings."
-		}
 	case errors.As(err, &engineLimit):
 		name := string(engineLimit)
 		switch engineLimit {
@@ -206,6 +203,8 @@ func scriptDiagnostic(err error) *diagnostic {
 			name = "time_ms"
 		}
 		result = limitDiagnostic(name)
+	case errors.Is(err, mix.ErrTooComplex):
+		result = limitDiagnostic(string(script.MemoryLimit))
 	case orderDiagnostic(err) != nil:
 		result = orderDiagnostic(err)
 	case listeningDiagnostic(err) != nil:
@@ -462,8 +461,12 @@ func scriptDiagnostic(err error) *diagnostic {
 			result.Subject = failure.Argument
 		}
 	}
-	if result.Code == "LIMIT_EXCEEDED" && errors.As(err, &masteringLimit) {
-		result.Hint += " Use cue render program to master the whole program."
+	if result.Code == "LIMIT_EXCEEDED" {
+		if errors.As(err, &masteringLimit) {
+			result.Hint += " Use cue render program to master the whole program."
+		} else if errors.As(err, &audioLimit) {
+			result.Hint += " Use cue check " + audioLimit.Scene + " to verify selected recordings."
+		}
 	}
 	return result
 }

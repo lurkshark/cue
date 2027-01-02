@@ -1,6 +1,7 @@
 package scripthost
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
@@ -17,8 +18,8 @@ type editView struct {
 	key      string
 }
 
-func (e editView) audio() (project.ScriptAudio, error) {
-	return e.run.SceneEditAudio(e.key, e.revision, e.base)
+func (e editView) audio(ctx context.Context) (project.ScriptAudio, error) {
+	return e.run.SceneEditAudio(ctx, e.key, e.revision, e.base)
 }
 
 func (e editView) result() (any, error) {
@@ -57,7 +58,7 @@ func bindSceneEdit(members map[string]script.Operation) {
 func sceneEditType() script.ObjectType {
 	members := map[string]script.Operation{
 		"audio": document(memberProperty(func(call *script.Call) (any, error) {
-			audio, err := call.Receiver.Data.(editView).audio()
+			audio, err := call.Receiver.Data.(editView).audio(call.Context)
 			if err != nil {
 				return nil, err
 			}

@@ -264,7 +264,7 @@ func (r *ChangeRun) RenderSceneMix(id string, base bool, options mix.ReadOptions
 	if committed.Ref != "" && committed.sameSettings(record) {
 		record.Ref, record.Revision = committed.Ref, committed.Revision
 	}
-	audio, err := record.openWithOptions(r.mixAudioOpener(base), options)
+	audio, err := record.openWithOptions(r.mixAudioOpener(options.Context, base), options)
 	if err == nil {
 		// A working mix with unapplied audio is useful for auditions only.
 		if staged, e := r.sceneAudioStaged(id); e != nil {

@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"math"
 	"slices"
 	"strings"
@@ -576,8 +577,8 @@ func (s SceneMixSettings) resolveLayer(p *ScenePlacement, dry dryMixInput, cues 
 	return nil
 }
 
-func (r *ChangeRun) mixAudioOpener(base bool) func(audioAsset) (ScriptAudio, error) {
+func (r *ChangeRun) mixAudioOpener(ctx context.Context, base bool) func(audioAsset) (ScriptAudio, error) {
 	return func(asset audioAsset) (ScriptAudio, error) {
-		return r.storedAudio(asset, AudioOrigin{Kind: "edit"}, base)
+		return r.storedAudio(ctx, asset, AudioOrigin{Kind: "edit"}, base)
 	}
 }

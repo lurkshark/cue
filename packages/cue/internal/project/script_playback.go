@@ -2,6 +2,7 @@ package project
 
 import (
 	"bytes"
+	"context"
 	"math"
 	"path/filepath"
 	"strings"
@@ -193,11 +194,18 @@ func PrepareScriptPlayback(store PlaybackStore, audio ScriptAudio, label string,
 		WorkingOffset: audio.PlaybackOffset, AllSegments: audio.Segments, Created: store.now, Snapshot: snapshotName(snapshot), PhysicalStart: from, PhysicalEnd: to,
 		Conversion: media.ListenInterval{Start: 0, End: frames}, Page: 1, Pages: pages,
 	}
-	data, method, err := (*Project)(nil).playbackWAV(h, snapshot)
+	ctx := options.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	data, method, err := (*Project)(nil).playbackWAV(ctx, h, snapshot)
 	if err != nil {
 		return PlaybackEntry{}, PreparedPlayback{}, err
 	}
-	h.URL, err = store.publish(data)
+	if err := ctx.Err(); err != nil {
+		return PlaybackEntry{}, PreparedPlayback{}, err
+	}
+	h.URL, err = store.publish(ctx, data)
 	if err == nil && captureAudio != nil {
 		captureAudio(h.ID, data)
 	}
