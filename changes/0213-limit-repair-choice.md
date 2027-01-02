@@ -2,6 +2,8 @@
 bases:
     CUE-528: "82160963"
 module: cue
+phase: audit
+run: 20270102T020610-637928aea61d3ae95ab8b68e
 ---
 
 ## Motivation
@@ -34,3 +36,10 @@ Reproduced at `395386e` under the consultative policy. File an issue on 20 ms of
 `soundRemedyMatches` in `packages/cue/internal/project/script_issue_changes.go` accepts any operation that touches the issue's range. `checkSoundIssues` then marks the whole scene as covered, and `applyIssueCoverage` in `editorial_scope.go` removes the need for a choice. The existing eval for CUE-528 only tries a second, separate operation.
 
 Cover a cut inside the range that moves later audio, a fade that ends just inside and just outside the 250 ms, a level change of a sound that plays well beyond the issue, and an issue that spans the whole scene. `regenerate` and the delegated policy stay as they are.
+
+- Focused fail-first command was `env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_528_' -count=1 -v`. The oversized trim, fade ending 251 ms beyond the issue, and long placement gain all omitted the producer choice and uncovered ranges, then applied without authority. The local ripple cut, fades ending 249 and 250 ms beyond the issue, whole-scene issue, delegated trim, and existing `regenerate` and separate-operation cases passed.
+- The implementation can change repair coverage in `packages/cue/internal/project/script_issue_changes.go` and `editorial_scope.go`, preview impact in `impact.go` and `change_run.go`, and apply checks in `saved_changes.go`. The retained `cue.RunWith` facade provides fail-first evidence without a stub.
+## Provenance
+
+- evals 2027-01-02T02:11:18.119226155Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1256 failing=5 passing=1251
+
