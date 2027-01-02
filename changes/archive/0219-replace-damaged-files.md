@@ -2,7 +2,7 @@
 fixes:
     - CUE-637
 module: cue
-phase: impl
+phase: applied
 run: 20270102T035145-4418d84923ebd34d11846607
 ---
 
@@ -45,10 +45,16 @@ A take, an uncut render and a stem can share one digest, so check everything tha
 Fail-first on `31a93b9` with `CGO_ENABLED=0` and provider keys unset. CUE-637's suggested rerender fails with `STALE_AUDIO_SOURCE`. For CUE-674, a missing scene render is recreated without being listed in `restored`, a damaged scene render fails with `INVALID_CATALOG`, and concurrent program rerenders fail against a damaged master. For CUE-675, exact-file retries fail with `STALE_AUDIO_SOURCE` for takes and `SOUND_EXISTS` for sounds. Re-adding a listening sample or generation reference stages changes without repairing the original.
 
 Implementation can use the existing publication paths in `internal/project/scene_render.go`, `internal/project/program_artifact.go` and `internal/project/media_store.go`, and the script paths in `internal/project/script_recordings.go` and `internal/project/script_voice.go`. The internal command and script-host results can expose `restored` through the existing public command boundary.
+
+Repairs report project-relative paths and serialize publication with the catalog writer. Script repairs use the exact staged bytes and publish after script and result validation, including runs with no editable changes. A repair of the active generation reference preserves its permission. An explicitly new recording identity still stages its new entry when its bytes repair a shared file.
+
+`fireweed verify --quick` passed with CGO disabled and provider keys unset. The focused CUE-637, CUE-674 and CUE-675 evals exercised historical playback and export, concurrent repair, hard-link refusal, and reuse of a repaired paid take.
+
 ## Provenance
 
 - evals 2027-01-02T04:01:27.85514697Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1332 failing=12 passing=1320
 - audit 2027-01-02T04:02:23.849841704Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-02T04:12:47.978409283Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1332 failing=0 passing=1332
 
 ## Audit
 

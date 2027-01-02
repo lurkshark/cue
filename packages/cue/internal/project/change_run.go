@@ -44,6 +44,7 @@ type ChangeRun struct {
 	storage         *Project
 	audioReads      map[string]audioAsset
 	audioStages     map[string]string
+	audioRepairs    map[string]audioAsset
 	voiceSamples    []stagedVoiceSample
 	voiceGeneration map[string]stagedGenerationEdit
 	soundChanges    []soundChange
@@ -430,7 +431,7 @@ func (r *ChangeRun) Prepare() (PreparedChanges, error) {
 			candidates[i].writes = append(candidates[i].writes, changeDependency{Ref: ref, Version: version})
 		}
 	}
-	return PreparedChanges{project: r.storage, candidates: candidates, reads: reads, audioStages: r.audioStages, orders: r.orders}, nil
+	return PreparedChanges{project: r.storage, candidates: candidates, reads: reads, audioStages: r.audioStages, audioRepairs: r.audioRepairs, orders: r.orders}, nil
 }
 
 // The catalog supplies independent versions for content objects and ordered

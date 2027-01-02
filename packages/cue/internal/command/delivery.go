@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -35,6 +36,7 @@ type deliveryCommandResult struct {
 	Checks           []any                             `json:"checks,omitempty"`
 	Renders          []any                             `json:"renders,omitempty"`
 	NextArgs         []string                          `json:"next_args,omitempty"`
+	Restored         []string                          `json:"restored,omitempty"`
 	Error            *diagnostic                       `json:"error,omitempty"`
 }
 
@@ -123,8 +125,10 @@ func deliveryCommand(root, verb string, args []string, errOut io.Writer, immedia
 				switch report := entry.(type) {
 				case deliveryCommandResult:
 					programRenders = append(programRenders, report.Ref)
+					result.Restored = append(result.Restored, report.Restored...)
 				case sceneDeliveryCommandResult:
 					sceneRenders = append(sceneRenders, report.Ref)
+					result.Restored = append(result.Restored, report.Restored...)
 				}
 			}
 			result.Renders = append(result.Renders, entry)
@@ -132,6 +136,8 @@ func deliveryCommand(root, verb string, args []string, errOut io.Writer, immedia
 			result.Checks = append(result.Checks, entry)
 		}
 	}
+	slices.Sort(result.Restored)
+	result.Restored = slices.Compact(result.Restored)
 	if len(sceneRenders)+len(programRenders) != 0 {
 		stale, err := view.FinishRenders(ctx, sceneRenders, programRenders)
 		if err != nil && failure == nil {
@@ -169,7 +175,7 @@ func deliveryResult(ctx context.Context, view *project.DeliverySnapshot, root, r
 		report, artifact, err := view.InspectDelivery(ctx, keep, progress)
 		result := deliveryCommandResult{
 			Identity: report.Identity, Program: &report.ProgramManifest, Problems: &report.Problems,
-			Ref: artifact.Ref, ChapterArtifacts: artifact.ChapterArtifacts, Cache: &report.Cache, Stale: artifact.Stale,
+			Ref: artifact.Ref, ChapterArtifacts: artifact.ChapterArtifacts, Cache: &report.Cache, Stale: artifact.Stale, Restored: artifact.Restored,
 		}
 		if err != nil {
 			return result, scriptDiagnostic(err)

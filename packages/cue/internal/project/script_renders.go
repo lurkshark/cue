@@ -36,16 +36,20 @@ type ScriptRender struct {
 	program                       bool
 }
 
-func (p *Project) recordSceneRender(result *RenderedScene, scene, sceneRevision string, record scriptMixRecord) error {
+func (p *Project) recordSceneRender(ctx context.Context, result *RenderedScene, scene, sceneRevision string, record scriptMixRecord, staged map[string]string) error {
 	receipt := savedSceneRender{
 		RenderedScene: *result, Scene: scene, Inputs: fingerprint(record), Mix: record,
 		Chapter: ProgramChapter{Scene: ScenePrefix + scene, SceneRevision: sceneRevision, EndFrame: result.Frames, Peak: result.Peak, Takes: deliveryTakes(record)},
 	}
-	tx, err := p.beginCatalog(catalogWrite)
+	tx, err := p.beginCatalogContext(ctx, catalogWrite)
 	if err != nil {
 		return err
 	}
 	defer tx.close()
+	restored, err := p.publishRenderMedia(tx, staged, true, "", nil)
+	if err != nil {
+		return err
+	}
 	current, err := tx.identity(p.initial)
 	if err != nil {
 		return err
@@ -71,7 +75,11 @@ func (p *Project) recordSceneRender(result *RenderedScene, scene, sceneRevision 
 	if err := tx.recordOutput(result.Ref); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	result.Restored = restored
+	return nil
 }
 
 func (tx *catalogTx) sceneRender(ref string) (savedSceneRender, error) {

@@ -127,7 +127,7 @@ func (p *Project) SaveSceneMix(mix SceneMix, stage MixStage) (MixArtifacts, erro
 	if err != nil {
 		return MixArtifacts{}, err
 	}
-	err = p.publishMixArtifacts(staged, mix.SourceDigest, func(tx *catalogTx) error {
+	_, err = p.publishMixArtifacts(staged, mix.SourceDigest, func(tx *catalogTx) error {
 		return tx.recordMixArtifacts(refs, stage, manifest)
 	})
 	if err != nil {
@@ -150,10 +150,10 @@ func (tx *catalogTx) recordMixArtifacts(refs []MixArtifactRef, stage MixStage, m
 	return nil
 }
 
-func (p *Project) publishMixArtifacts(staged map[string]string, originalDigest string, record func(*catalogTx) error) error {
+func (p *Project) publishMixArtifacts(staged map[string]string, originalDigest string, record func(*catalogTx) error) ([]string, error) {
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.close()
 	var published []string
@@ -165,28 +165,18 @@ func (p *Project) publishMixArtifacts(staged map[string]string, originalDigest s
 			}
 		}
 	}()
-	if err := record(tx); err != nil {
-		return err
+	restored, err := p.publishRenderMedia(tx, staged, false, originalDigest, &published)
+	if err != nil {
+		return nil, err
 	}
-	for temp, digest := range staged {
-		// An uncut PCM16 render may share its original's immutable bytes.
-		if digest == originalDigest && p.verifyMedia(recordingMediaName(digest, "wav"), digest) == nil {
-			continue
-		}
-		name := mixWAVName(digest)
-		created, err := p.linkMedia(temp, name, digest)
-		if err != nil {
-			return fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
-		}
-		if created {
-			published = append(published, name)
-		}
+	if err := record(tx); err != nil {
+		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
-		return err
+		return nil, err
 	}
 	committed = true
-	return nil
+	return restored, nil
 }
 
 func mixWAVName(digest string) string { return "mix-" + digest + ".wav" }

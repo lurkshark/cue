@@ -8,12 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"slices"
 	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/mix"
+	"github.com/lurkshark/cue/packages/store"
 )
 
 var (
@@ -160,7 +162,7 @@ func (p *Project) openScriptAudioFile(name string) (mix.SourceReader, int64, err
 
 func (r *ChangeRun) storedAudio(ctx context.Context, asset audioAsset, origin AudioOrigin, base bool) (ScriptAudio, error) {
 	stage := ""
-	if !base {
+	if !base || r.audioRepairs[asset.name()].Digest != "" {
 		stage = r.audioStages[asset.name()]
 	}
 	source := r.storage.scriptAudioSource(asset, stage)
@@ -206,7 +208,7 @@ func (r *ChangeRun) TakeAudio(ctx context.Context, take Take, base bool) (Script
 	asset := assetForTake(take)
 	audio, err := r.storedAudio(ctx, asset, AudioOrigin{Kind: "take", Take: take.Ref}, base)
 	audio.Playback = sourceForTake(take)
-	if !base && (take.Revision() == "" || r.audioStages[asset.name()] != "") {
+	if !base && (take.Revision() == "" || r.audioStages[asset.name()] != "" && r.audioRepairs[asset.name()].Digest == "") {
 		audio.Playback.Stage = previewPlaybackStage
 	}
 	return audio, err
@@ -234,6 +236,77 @@ func (r *ChangeRun) keepAudioStage(asset audioAsset, stage string) {
 		return
 	}
 	r.audioStages[name] = stage
+}
+
+func (r *ChangeRun) needsAudioRepair(ctx context.Context, asset audioAsset) (bool, error) {
+	if _, planned := r.audioRepairs[asset.name()]; planned {
+		return true, nil
+	}
+	err := r.storage.verifyMediaChecked(asset.name(), asset.Digest, ctx.Err)
+	switch {
+	case err == nil:
+		return false, nil
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, store.ErrDigestMismatch), errors.Is(err, store.ErrFileChanged):
+		return true, nil
+	case ctx.Err() != nil:
+		return false, ctx.Err()
+	default:
+		return false, sceneProblem(ErrStaleAudio, restoredMediaPath(asset.name()), err.Error())
+	}
+}
+
+func (r *ChangeRun) keepAudioRepair(asset audioAsset, stage string) {
+	if r.audioRepairs == nil {
+		r.audioRepairs = make(map[string]audioAsset)
+	}
+	r.audioRepairs[asset.name()] = asset
+	r.observeAudio(asset)
+	if stage != "" {
+		r.keepAudioStage(asset, stage)
+	}
+}
+
+// More than one catalog entry can own the same content-addressed file.
+func (r *ChangeRun) repairSharedAudio(ctx context.Context, asset audioAsset) error {
+	if _, planned := r.audioRepairs[asset.name()]; planned {
+		return nil
+	}
+	known, err := r.base.tx.hasStoredAudio(asset)
+	if err != nil || !known {
+		return err
+	}
+	repair, err := r.needsAudioRepair(ctx, asset)
+	if repair {
+		r.keepAudioRepair(asset, "")
+	}
+	return err
+}
+
+func (tx *catalogTx) hasStoredAudio(asset audioAsset) (bool, error) {
+	switch {
+	case asset.VoiceMedia == ListeningPurpose:
+		for _, table := range []string{"voice_listening_samples", "voice_script_samples", "voice_generation_details"} {
+			query := "SELECT EXISTS(SELECT 1 FROM " + table + " WHERE source_digest = ? AND format = ?)"
+			if table == "voice_generation_details" {
+				query = `SELECT EXISTS(SELECT 1 FROM voice_generation_details d JOIN voice_generation_events e
+					ON d.event = e.position WHERE e.source_digest = ? AND d.source_format = ?)`
+			}
+			known, err := tx.hasAudioDigest(table, query, asset.Digest, asset.Format)
+			if err != nil || known {
+				return known, err
+			}
+		}
+		return false, nil
+	case asset.VoiceMedia == GenerationPurpose:
+		return tx.hasAudioDigest("voice_generation_events",
+			`SELECT EXISTS(SELECT 1 FROM voice_generation_events WHERE digest = ?)`, asset.Digest)
+	case strings.HasPrefix(asset.Ref, SoundPrefix):
+		return tx.hasAudioDigest("sound_assets",
+			`SELECT EXISTS(SELECT 1 FROM sound_assets WHERE digest = ?)`, asset.Digest)
+	default:
+		return tx.hasAudioDigest("recording_takes",
+			`SELECT EXISTS(SELECT 1 FROM recording_takes WHERE digest = ? AND format = ?)`, asset.Digest, asset.Format)
+	}
 }
 
 func (r *ChangeRun) materializeAudio(ctx context.Context, ref string, audio ScriptAudio, original, requireSignal bool, work *AudioWork) (mix.Facts, string, error) {

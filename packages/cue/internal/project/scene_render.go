@@ -23,9 +23,10 @@ const renderPlaybackStage = "rendered"
 type RenderedScene struct {
 	Identity
 	RenderedAudio
-	Stems map[string]RenderedAudio `json:"stems,omitempty"`
-	Cache *ProgramCacheStats       `json:"cache,omitempty"`
-	Stale *bool                    `json:"stale,omitempty"`
+	Stems    map[string]RenderedAudio `json:"stems,omitempty"`
+	Cache    *ProgramCacheStats       `json:"cache,omitempty"`
+	Stale    *bool                    `json:"stale,omitempty"`
+	Restored []string                 `json:"restored,omitempty"`
 }
 
 type RenderedAudio struct {
@@ -61,7 +62,7 @@ func (v *DeliverySnapshot) RenderScene(ctx context.Context, id string, keepStems
 		if saved, ok := v.cachedSceneRender(ctx, cache, key, id, keepStems, inputs); ok {
 			work.deliveryRange(ScenePrefix+id, ReviewSpan{EndFrame: saved.Frames}, true)
 			saved.Cache = &work
-			err := p.recordSceneRender(&saved, id, inputs.sceneRevision, inputs.record)
+			err := p.recordSceneRender(ctx, &saved, id, inputs.sceneRevision, inputs.record, nil)
 			progress.report(ScenePrefix+id, 0.98, true)
 			return saved, err
 		}
@@ -250,16 +251,11 @@ func (v *DeliverySnapshot) renderScene(ctx context.Context, id string, keepStems
 			return RenderedScene{}, err
 		}
 	}
-	for stage, digest := range staged {
-		if err := p.publishMedia(stage, renderWAVName(digest), digest); err != nil {
-			return RenderedScene{}, err
-		}
-	}
 	result.Ref = sceneRenderRef(id, sceneRevision, sourceRecord, result.Digest)
 	if keepStems {
 		result.Stems[media.MasterStem] = result.RenderedAudio
 	}
-	err = p.recordSceneRender(&result, id, sceneRevision, sourceRecord)
+	err = p.recordSceneRender(ctx, &result, id, sceneRevision, sourceRecord, staged)
 	return result, err
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -124,6 +125,8 @@ func Run(ctx context.Context, p *project.Project, input Input, now func() time.T
 	}()
 	var inputs project.SavedRunInputs
 	var output json.RawMessage
+	var envelope map[string]any
+	var restorationPaths []string
 	var pages project.ResultPages
 	err := readInspection(p, func(view *project.Inspection) error {
 		h := newHost(view, p, startedAt, limits)
@@ -147,7 +150,11 @@ func Run(ctx context.Context, p *project.Project, input Input, now func() time.T
 			inputs = project.SavedRunInputs{Files: h.usedFiles, Versions: h.versions}
 		}
 		prepared.AddPlayback(h.preparedAudio)
-		output, err = h.finishRun(ctx, prepared.Previews())
+		restorationPaths = prepared.RestorationPaths()
+		envelope, err = h.finishRun(ctx, prepared.Previews(), restorationPaths)
+		if err == nil {
+			output, err = h.encodeEnvelope(envelope, h.check(ctx))
+		}
 		if err != nil {
 			return executionError("run", err)
 		}
@@ -160,10 +167,19 @@ func Run(ctx context.Context, p *project.Project, input Input, now func() time.T
 	if err := prepared.Save(ctx, pages, inputs, playback); err != nil {
 		return nil, err
 	}
+	// A concurrent run can repair a path after preview and before Save.
+	if !slices.Equal(restorationPaths, prepared.Restored) {
+		if len(prepared.Restored) == 0 {
+			delete(envelope, "restored")
+		} else {
+			envelope["restored"] = prepared.Restored
+		}
+		return encodeValue(envelope, limits.ResultBytes-1, func() error { return nil })
+	}
 	return output, nil
 }
 
-func (h *host) finishRun(ctx context.Context, previews []project.ChangePreview) (json.RawMessage, error) {
+func (h *host) finishRun(ctx context.Context, previews []project.ChangePreview, restored []string) (map[string]any, error) {
 	check := h.check(ctx)
 	reports := make([]json.RawMessage, len(h.reports))
 	audio := h.audioEntries
@@ -173,6 +189,9 @@ func (h *host) finishRun(ctx context.Context, previews []project.ChangePreview) 
 	envelope := map[string]any{
 		"project": h.id.Project, "revision": h.id.Revision, "reports": noRows,
 		"audio": audio, "changes": previews,
+	}
+	if len(restored) != 0 {
+		envelope["restored"] = restored
 	}
 	if h.audioStats {
 		envelope["audio_work"] = h.audioWork
@@ -209,7 +228,7 @@ func (h *host) finishRun(ctx context.Context, previews []project.ChangePreview) 
 		budget -= int64(len(reports[i]))
 	}
 	envelope["reports"] = reports
-	return h.encodeEnvelope(envelope, check)
+	return envelope, nil
 }
 
 func (h *host) evalEnvelope() map[string]any {

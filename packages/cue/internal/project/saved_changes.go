@@ -404,12 +404,22 @@ func pendingSceneChangeVersion(changes []ChangeDetails) string {
 func changeNotFound(id string) error { return fmt.Errorf("%w: %q", ErrChangeNotFound, id) }
 
 type PreparedChanges struct {
-	project     *Project
-	candidates  []savedCandidate
-	reads       []changeDependency
-	audioStages map[string]string
-	playback    []PreparedPlayback
-	orders      []Order
+	project      *Project
+	candidates   []savedCandidate
+	reads        []changeDependency
+	audioStages  map[string]string
+	audioRepairs map[string]audioAsset
+	Restored     []string
+	playback     []PreparedPlayback
+	orders       []Order
+}
+
+func (p PreparedChanges) RestorationPaths() []string {
+	var paths []string
+	for _, name := range slices.Sorted(maps.Keys(p.audioRepairs)) {
+		paths = append(paths, restoredMediaPath(name))
+	}
+	return paths
 }
 
 func (p *PreparedChanges) AddPlayback(playback []PreparedPlayback) {
@@ -432,7 +442,7 @@ func (p PreparedChanges) Previews() []ChangePreview {
 }
 
 // Save publishes the complete set only after the run and result checks pass.
-func (p PreparedChanges) Save(ctx context.Context, pages ResultPages, inputs SavedRunInputs, playback PlaybackStore) error {
+func (p *PreparedChanges) Save(ctx context.Context, pages ResultPages, inputs SavedRunInputs, playback PlaybackStore) error {
 	if p.project == nil {
 		for _, audio := range p.playback {
 			if err := ctx.Err(); err != nil {
@@ -444,7 +454,7 @@ func (p PreparedChanges) Save(ctx context.Context, pages ResultPages, inputs Sav
 		}
 		return nil
 	}
-	if len(p.candidates) == 0 && len(pages.Pages) == 0 && len(p.playback) == 0 && len(p.orders) == 0 {
+	if len(p.candidates) == 0 && len(pages.Pages) == 0 && len(p.playback) == 0 && len(p.orders) == 0 && len(p.audioRepairs) == 0 {
 		return nil
 	}
 	tx, err := p.project.beginCatalogContext(ctx, catalogWrite)
@@ -462,6 +472,17 @@ func (p PreparedChanges) Save(ctx context.Context, pages ResultPages, inputs Sav
 		}
 	}()
 	verified := make(map[string]bool)
+	for _, name := range slices.Sorted(maps.Keys(p.audioRepairs)) {
+		asset := p.audioRepairs[name]
+		repaired, err := p.project.restoreMedia(p.audioStages[name], name, asset.Digest, ctx.Err)
+		if err != nil {
+			return sceneProblem(ErrStaleAudio, restoredMediaPath(name), err.Error())
+		}
+		if repaired {
+			p.Restored = append(p.Restored, restoredMediaPath(name))
+		}
+		verified[name] = true
+	}
 	for _, candidate := range p.candidates {
 		if err := verifyAudioAssets(ctx, p.project, candidate.edits.AudioSources, verified); err != nil {
 			return err

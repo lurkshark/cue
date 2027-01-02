@@ -32,6 +32,7 @@ type ProgramRender struct {
 	Manifest         ProgramManifest           `json:"manifest"`
 	ChapterArtifacts map[string]MixArtifactRef `json:"chapter_artifacts"`
 	Stale            *bool                     `json:"stale,omitempty"`
+	Restored         []string                  `json:"-"`
 }
 
 type savedProgramRender struct {
@@ -301,7 +302,7 @@ func (p *Project) retainProgram(spool *programSpool, plan *ProgramPlan) (Identit
 		}
 		actual := fmt.Sprintf("%x", digest.Sum(nil))
 		// Exact chapter copies can share immutable retained recording bytes.
-		if shareOriginal && p.verifyMedia(recordingMediaName(actual, "wav"), actual) == nil {
+		if shareOriginal && p.canShareRenderOriginal(actual) {
 			return actual, p.metadata.Remove(temp)
 		}
 		staged[temp] = actual
@@ -399,9 +400,9 @@ func (p *Project) retainProgram(spool *programSpool, plan *ProgramPlan) (Identit
 		return tx.recordOutput(result.Ref)
 	}
 	if spool.arrangement == nil {
-		err = p.publishMixArtifacts(staged, "", record)
+		result.Restored, err = p.publishMixArtifacts(staged, "", record)
 	} else {
-		err = p.publishProgramArtifacts(staged, record)
+		result.Restored, err = p.publishProgramArtifacts(staged, record)
 	}
 	if err != nil {
 		return Identity{}, ProgramRender{}, ProgramCacheStats{}, err
@@ -409,23 +410,27 @@ func (p *Project) retainProgram(spool *programSpool, plan *ProgramPlan) (Identit
 	return spool.identity, result, spool.cache, nil
 }
 
-func (p *Project) publishProgramArtifacts(staged map[string]string, record func(*catalogTx) error) error {
-	// Files are immutable and content-addressed. Publish before opening the
-	// write transaction so verifying an existing long render cannot block it.
-	for name, digest := range staged {
-		if err := p.publishMedia(name, mixWAVName(digest), digest); err != nil {
-			return fmt.Errorf("%w: %w", ErrMixArtifactStore, err)
+func (p *Project) publishProgramArtifacts(staged map[string]string, record func(*catalogTx) error) ([]string, error) {
+	// Verify reusable WAVs before taking the writer lock. Only publication
+	// and recovery of a name need to be serialized with other writers.
+	for stage, digest := range staged {
+		if p.verifyMedia(mixWAVName(digest), digest) == nil {
+			delete(staged, stage)
 		}
 	}
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.close()
-	if err := record(tx); err != nil {
-		return err
+	restored, err := p.publishRenderMedia(tx, staged, false, "", nil)
+	if err != nil {
+		return nil, err
 	}
-	return tx.Commit()
+	if err := record(tx); err != nil {
+		return nil, err
+	}
+	return restored, tx.Commit()
 }
 
 func (p *Project) ShowProgram() (Identity, ProgramRender, error) {

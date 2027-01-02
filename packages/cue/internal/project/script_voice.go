@@ -106,6 +106,24 @@ func (r *ChangeRun) AddVoiceSample(ctx context.Context, voice string, audio Scri
 	if err != nil {
 		return err
 	}
+	retained, err := r.base.tx.listeningSamples(voice)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(retained, func(sample ListeningSample) bool {
+		return sample.SourceDigest == asset.Digest && sample.format == asset.Format
+	}) {
+		repair, err := r.needsAudioRepair(ctx, asset)
+		if err != nil {
+			return err
+		}
+		if repair {
+			r.keepAudioRepair(asset, "")
+			return nil
+		}
+	} else if err := r.repairSharedAudio(ctx, asset); err != nil {
+		return err
+	}
 	r.voiceSamples = append(r.voiceSamples, stagedVoiceSample{Voice: voice, Label: label, Asset: asset, Path: audio.Origin.Path})
 	return nil
 }
@@ -200,7 +218,40 @@ func (r *ChangeRun) SetVoiceGenerationReference(ctx context.Context, voice strin
 		SourcePath: audio.Origin.Path, SourceTake: audio.Origin.Take, SourceFormat: asset.Format,
 		SourceDigest: asset.Digest, Digest: facts.Digest, DurationMS: audio.Facts.DurationMS,
 	}
-	r.keepAudioStage(generationAsset(voice, ref), stage)
+	prepared := generationAsset(voice, ref)
+	r.keepAudioStage(prepared, stage)
+	if _, changed := r.voiceGeneration[voice]; !changed {
+		current, err := r.base.tx.activeGenerationReference(voice)
+		if err != nil {
+			return err
+		}
+		if current != nil && current.SourceDigest == ref.SourceDigest && current.Digest == ref.Digest {
+			var repaired bool
+			assets := []audioAsset{prepared}
+			if current.SourceFormat == asset.Format {
+				assets = append(assets, asset)
+			}
+			for _, stored := range assets {
+				repair, err := r.needsAudioRepair(ctx, stored)
+				if err != nil {
+					return err
+				}
+				if repair {
+					r.keepAudioRepair(stored, "")
+					repaired = true
+				}
+			}
+			if repaired {
+				return nil
+			}
+		}
+	}
+	if err := r.repairSharedAudio(ctx, asset); err != nil {
+		return err
+	}
+	if err := r.repairSharedAudio(ctx, prepared); err != nil {
+		return err
+	}
 	if r.voiceGeneration == nil {
 		r.voiceGeneration = make(map[string]stagedGenerationEdit)
 	}

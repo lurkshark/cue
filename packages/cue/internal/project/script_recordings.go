@@ -156,26 +156,38 @@ func (r *ChangeRun) AddTake(ctx context.Context, sceneID, job, id string, audio 
 	ref := TakePrefix + id
 	if stored.Ref != "" && audio.Source != nil {
 		asset := assetForTake(stored)
-		if r.audioStages[asset.name()] == "" {
-			if err := asset.verifyChecked(r.storage, ctx.Err); err != nil {
-				return Take{}, err
-			}
-			r.observeAudio(asset)
+		if r.audioStages[asset.name()] != "" {
+			return stored, nil
 		}
-		return stored, nil
+		repair, err := r.needsAudioRepair(ctx, asset)
+		if err != nil {
+			return Take{}, err
+		}
+		if !repair {
+			r.observeAudio(asset)
+			return stored, nil
+		}
 	}
 	facts, stage, err := r.materializeAudio(ctx, ref, audio, true, true, work)
 	if err != nil {
 		return Take{}, err
 	}
 	if stored.Ref != "" {
-		r.storage.metadata.Remove(stage)
 		if stored.Digest != facts.Digest {
+			r.storage.metadata.Remove(stage)
 			return Take{}, fmt.Errorf("%w at %s", ErrTakeConflict, stored.Ref)
 		}
 		asset := assetForTake(stored)
-		if r.audioStages[asset.name()] == "" {
-			if err := asset.verifyChecked(r.storage, ctx.Err); err != nil {
+		if r.audioStages[asset.name()] != "" {
+			r.storage.metadata.Remove(stage)
+			return stored, nil
+		}
+		repair, err := r.needsAudioRepair(ctx, asset)
+		if repair {
+			r.keepAudioRepair(asset, stage)
+		} else {
+			r.storage.metadata.Remove(stage)
+			if err != nil {
 				return Take{}, err
 			}
 			r.observeAudio(asset)
@@ -184,7 +196,11 @@ func (r *ChangeRun) AddTake(ctx context.Context, sceneID, job, id string, audio 
 	}
 	take := Take{Ref: ref, Scene: scene.Ref, Job: job, Origin: "imported", SourcePath: audio.Origin.Path,
 		Format: facts.Format, ProbeResult: takeFacts(facts), Script: scene.ScriptText()}
-	r.keepAudioStage(assetForTake(take), stage)
+	asset := assetForTake(take)
+	r.keepAudioStage(asset, stage)
+	if err := r.repairSharedAudio(ctx, asset); err != nil {
+		return Take{}, err
+	}
 	r.work.edits.scriptTakes = append(r.work.edits.scriptTakes, take)
 	if selected == "" {
 		r.stageTakeSelection(sceneID, job, take.Ref)
@@ -230,7 +246,27 @@ func (r *ChangeRun) AddSound(ctx context.Context, id string, audio ScriptAudio, 
 	}
 	existing, err := r.Sound(id, false)
 	if err == nil {
-		return Sound{}, soundConflict(existing.Ref)
+		asset := assetForSound(existing)
+		if audio.Source != nil && audio.Facts.Digest != existing.SourceDigest && audio.Facts.Digest != asset.Digest {
+			return Sound{}, soundConflict(existing.Ref)
+		}
+		repair, err := r.needsAudioRepair(ctx, asset)
+		if err != nil {
+			return Sound{}, err
+		}
+		if !repair || (r.audioStages[asset.name()] != "" && r.audioRepairs[asset.name()].Digest == "") {
+			return Sound{}, soundConflict(existing.Ref)
+		}
+		facts, stage, err := r.materializeAudio(ctx, ref, audio, false, true, work)
+		if err != nil {
+			return Sound{}, err
+		}
+		if facts.Digest != asset.Digest {
+			r.storage.metadata.Remove(stage)
+			return Sound{}, soundConflict(existing.Ref)
+		}
+		r.keepAudioRepair(asset, stage)
+		return existing, nil
 	}
 	if !errors.Is(err, ErrSoundMissing) {
 		return Sound{}, err
@@ -242,7 +278,11 @@ func (r *ChangeRun) AddSound(ctx context.Context, id string, audio ScriptAudio, 
 	sound := Sound{Ref: ref, Digest: facts.Digest, Frames: facts.Frames, Origin: audio.Origin,
 		SourceDigest: audio.Facts.Digest, SourceSampleRate: audio.Facts.SampleRate, SourceEndFrame: audio.Facts.Frames}
 	sound.setFormat()
-	r.keepAudioStage(assetForSound(sound), stage)
+	asset := assetForSound(sound)
+	r.keepAudioStage(asset, stage)
+	if err := r.repairSharedAudio(ctx, asset); err != nil {
+		return Sound{}, err
+	}
 	r.work.edits.scriptSounds = append(r.work.edits.scriptSounds, sound)
 	return sound, nil
 }

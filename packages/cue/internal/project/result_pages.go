@@ -56,7 +56,7 @@ func (v *Inspection) ResultPage(ctx context.Context, id string, now time.Time) (
 func missingPage(id string) error { return fmt.Errorf("%w: %q", ErrPageUnavailable, id) }
 
 func (p *Project) SaveResultPages(ctx context.Context, pages ResultPages) error {
-	return (PreparedChanges{project: p}).Save(ctx, pages, SavedRunInputs{}, PlaybackStore{})
+	return (&PreparedChanges{project: p}).Save(ctx, pages, SavedRunInputs{}, PlaybackStore{})
 }
 
 func (c *catalogTx) saveResultPages(ctx context.Context, pages ResultPages) error {

@@ -914,6 +914,12 @@ If its stdout or stderr is closed, `cue submit` MUST continue the order and stor
 ### CUE-673
 After an interrupt, `cue submit` MUST send no further part and store the answer to every part already sent before it exits. A part that wasn't sent takes no hold. A second interrupt ends the command at once.
 
+### CUE-674
+Rendering again MUST replace a missing or damaged file of an earlier render when the new audio has the same digest. The earlier render then plays and exports again.
+
+### CUE-675
+Adding a file whose bytes belong to a stored recording that is missing or damaged MUST put them back and keep the existing recording with its selection, edits and decisions. The result names what was restored.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -1355,3 +1361,5 @@ After an interrupt, `cue submit` MUST send no further part and store the answer 
 - finish-sent-parts: @spec(CUE-673) Waiting for a part that was sent is limited by the provider's time limit and never by the interrupt.
 
 - finish-sent-parts: @spec(CUE-673) Once an order has a stored submission, its part summaries show durable holds. The grant still shows its allocations, including for unsent parts.
+
+- replace-damaged-files: @spec(CUE-674,CUE-675) Replace a stored file only after reading it and finding that its bytes don't match its digest, and only with bytes that do. The name never holds a partial file.
