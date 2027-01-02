@@ -55,6 +55,10 @@ func runScriptProcess(clock string, args []string) int {
 		transport = processSubmitTransport(traffic, os.Getenv(submitProcessGate))
 		getenv = submitEnvironment
 	}
+	if traffic := os.Getenv(drainProcessTraffic); traffic != "" {
+		transport = drainProcessTransport(traffic, os.Getenv(drainProcessFalStatus))
+		getenv = drainProcessEnvironment
+	}
 	var progress io.Writer = os.Stderr
 	if os.Getenv("CUE_EVAL_AUDIO_STATS") == "1" {
 		base := getenv

@@ -1,7 +1,9 @@
 ---
-module: cue
 fixes:
-  - CUE-594
+    - CUE-594
+module: cue
+phase: audit
+run: 20270102T033157-60713314bbf26267c31f4355
 ---
 
 ## Motivation
@@ -16,10 +18,10 @@ After an interruption it sends nothing new, waits for the parts already sent, an
 
 ## Added
 
-### new:finish-without-reader
+### CUE-672
 If its stdout or stderr is closed, `cue submit` MUST continue the order and store every recording and answer that arrives.
 
-### new:finish-after-interrupt
+### CUE-673
 After an interrupt, `cue submit` MUST send no further part and store the answer to every part already sent before it exits. A part that wasn't sent takes no hold. A second interrupt ends the command at once.
 
 ## Modified
@@ -28,10 +30,22 @@ After an interrupt, `cue submit` MUST send no further part and store the answer 
 
 ## Decisions
 
-- @spec(new:finish-after-interrupt) Waiting for a part that was sent is limited by the provider's time limit and never by the interrupt.
+- @spec(CUE-673) Waiting for a part that was sent is limited by the provider's time limit and never by the interrupt.
 
 ## Notes
 
 Reproduced at `395386e` with the offline provider fixture and a child process whose stderr is a closed pipe. Go ends a process that writes to a closed stdout or stderr with SIGPIPE. `submitOrder` in `packages/cue/internal/command/submit.go` writes "Sending ..." after the hold is stored and while other parts are in flight, so the process ends at the worst moment.
 
 Test closing stdout, stderr and both, with several parts in flight. Check the stored takes, holds and states in a new process, and that running the command again sends only the remaining parts. Also interrupt during `--wait`, where no new answer is owed and the command can end as soon as its requests have returned. `cue sync` writes no holds, but should survive a closed output in the same way.
+
+Fail-first command: `env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLED=0 GOPROXY=off GOSUMDB=off go test ./packages/cue/evals -run '^Test_CUE_(594|672|673)_' -count=1 -v`.
+
+- CUE-594 failed on resuming an order after its progress pipe closed. The resumed order still had pending parts and could not deliver all five answers. The four existing CUE-594 evals passed.
+- CUE-672 failed with SIGPIPE on closed stdout, closed stderr and both streams, and on the closed-output sync case. Closing stderr also left paid parts without recordings and prevented the fifth request from reaching the fixture.
+- CUE-673 failed because the first SIGINT or SIGTERM terminated the process with four answers blocked at the offline provider. A first SIGTERM also killed a submit process while it was polling an existing fal request. The two-signal eval stopped at the first signal on this baseline.
+
+The evals run the public Cue facade in a child process with real pipes and synthetic provider traffic. The command runner and output handling in `packages/cue/internal/command/run.go`, submission dispatch in `submit.go`, and the fal collection path in `fal_orders.go` are implementation-writable. The declared facade needs no stub.
+## Provenance
+
+- evals 2027-01-02T03:40:24.003847084Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1320 failing=11 passing=1309
+
