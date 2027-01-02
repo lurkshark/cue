@@ -2,7 +2,7 @@
 fixes:
     - CUE-533
 module: cue
-phase: audit
+phase: impl
 run: 20270102T031434-df4599024c2898557b86e7e3
 ---
 
@@ -50,4 +50,8 @@ The implementation can address preview in `packages/cue/internal/project/author_
 ## Provenance
 
 - evals 2027-01-02T03:20:35.604391328Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1309 failing=10 passing=1299
+- audit 2027-01-02T03:21:41.389708152Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-670, CUE-671, CUE-533
