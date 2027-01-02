@@ -2,7 +2,7 @@
 bases:
     CUE-432: 7a0dabb0
 module: cue
-phase: audit
+phase: impl
 run: 20270102T011516-41924e0e5788d926048bf749
 ---
 
@@ -43,4 +43,8 @@ The allocation and authoring paths are implementation-writable in `packages/cue/
 ## Provenance
 
 - evals 2027-01-02T01:21:10.866670595Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1232 failing=7 passing=1225
+- audit 2027-01-02T01:21:58.692587466Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-432
