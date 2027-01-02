@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -92,6 +93,7 @@ func summarizeSignalCoverage(source PlaybackSource, covered []ReviewSpan) Listen
 type heardMix struct {
 	record scriptMixRecord
 	spans  []ReviewSpan
+	joins  []editSignalSpan
 }
 
 func (c *catalogTx) heardMixes(scene string) ([]heardMix, error) {
@@ -148,16 +150,18 @@ func (r *ChangeRun) reuseMixListening(current scriptMixRecord, base bool, option
 	}
 	known := make(map[string][]ReviewSpan)
 	var covered []ReviewSpan
-	for _, mix := range heard {
-		if mix.record.Ref == current.Ref {
-			covered = append(covered, mix.spans...)
+	for i := range heard {
+		old := &heard[i]
+		if old.record.Ref == current.Ref {
+			covered = append(covered, old.spans...)
 			continue
 		}
-		spans, err := mix.record.signals()
+		spans, err := old.record.signals()
 		if err != nil {
 			return nil, err
 		}
-		ranges := mix.spans
+		old.joins = signalJoins(spans)
+		ranges := old.spans
 		for _, span := range spans {
 			i, _ := slices.BinarySearchFunc(ranges, span.StartFrame, func(r ReviewSpan, at int64) int {
 				if r.EndFrame <= at {
@@ -186,7 +190,7 @@ func (r *ChangeRun) reuseMixListening(current scriptMixRecord, base bool, option
 			}
 		}
 	}
-	return r.reuseMatchingMixSamples(current, heard, covered, base, options)
+	return r.reuseMatchingMixSamples(current, signalJoins(currentSignals), heard, covered, base, options)
 }
 
 func (record scriptMixRecord) signals() ([]editSignalSpan, error) {
@@ -201,7 +205,9 @@ func (record scriptMixRecord) mapSignals(plainSilence bool) ([]editSignalSpan, e
 	if err != nil {
 		return nil, err
 	}
-	base, err := recipeSignalSpans(dry, false)
+	// The concat added by dryShape lays out scene gaps. The dialogue's
+	// own edits supply the joins used for listening coverage.
+	base, err := recipeSignalSpans(dry, len(record.Settings.Gaps) != 0)
 	if err != nil {
 		return nil, err
 	}
@@ -320,7 +326,7 @@ func withoutSignal(spans []editSignalSpan, start, end int64) []editSignalSpan {
 // The signal description proves most coverage without reading PCM. Compare
 // remaining windows on the same clock or aligned to the same source frames,
 // so a setting change that cancels in the sum can retain its exact coverage.
-func (r *ChangeRun) reuseMatchingMixSamples(current scriptMixRecord, heard []heardMix, covered []ReviewSpan, base bool, options mix.ReadOptions) ([]ReviewSpan, error) {
+func (r *ChangeRun) reuseMatchingMixSamples(current scriptMixRecord, joins []editSignalSpan, heard []heardMix, covered []ReviewSpan, base bool, options mix.ReadOptions) ([]ReviewSpan, error) {
 	unheard := unheardMixSpans(current.Frames, covered)
 	if len(unheard) == 0 {
 		return covered, nil
@@ -341,7 +347,7 @@ func (r *ChangeRun) reuseMatchingMixSamples(current scriptMixRecord, heard []hea
 		if err != nil {
 			return nil, err
 		}
-		windows := mixComparisonWindows(alignments, unheard, old.spans)
+		windows := mixComparisonWindows(alignments, unheard, old.spans, old.joins, joins)
 		if len(windows) == 0 {
 			continue
 		}
@@ -442,7 +448,17 @@ func (record scriptMixRecord) alignMix(current []EditMapSpan, frames int64) ([]m
 	return alignments, nil
 }
 
-func mixComparisonWindows(alignments []mixAlignment, unheard, heard []ReviewSpan) []mixAlignment {
+func signalJoins(signals []editSignalSpan) []editSignalSpan {
+	var joins []editSignalSpan
+	for _, span := range signals {
+		if span.join != "" {
+			joins = append(joins, span)
+		}
+	}
+	return joins
+}
+
+func mixComparisonWindows(alignments []mixAlignment, unheard, heard []ReviewSpan, beforeJoins, afterJoins []editSignalSpan) []mixAlignment {
 	var windows []mixAlignment
 	endingAfter := func(spans []ReviewSpan, first int64) []ReviewSpan {
 		index, _ := slices.BinarySearchFunc(spans, first, func(span ReviewSpan, frame int64) int {
@@ -465,10 +481,36 @@ func mixComparisonWindows(alignments []mixAlignment, unheard, heard []ReviewSpan
 				}
 				first, last := max(start, old.StartFrame-alignment.offset), min(end, old.EndFrame-alignment.offset)
 				if first < last {
-					windows = append(windows, mixAlignment{ReviewSpan{first, last}, alignment.offset})
+					window := mixAlignment{ReviewSpan{first, last}, alignment.offset}
+					windows = appendMixComparisonWindow(windows, window, beforeJoins, afterJoins)
 				}
 			}
 		}
+	}
+	return windows
+}
+
+func appendMixComparisonWindow(windows []mixAlignment, window mixAlignment, before, after []editSignalSpan) []mixAlignment {
+	// Equal samples cannot show that someone heard the current edit's join.
+	// Compare those frames only when the old report covers the same join.
+	byFrame := func(span editSignalSpan, frame int64) int { return cmp.Compare(span.StartFrame, frame) }
+	index, _ := slices.BinarySearchFunc(after, window.StartFrame, byFrame)
+	start := window.StartFrame
+	for _, join := range after[index:] {
+		if join.StartFrame >= window.EndFrame {
+			break
+		}
+		old, found := slices.BinarySearchFunc(before, join.StartFrame+window.offset, byFrame)
+		if found && before[old].join == join.join {
+			continue
+		}
+		if start < join.StartFrame {
+			windows = append(windows, mixAlignment{ReviewSpan{start, join.StartFrame}, window.offset})
+		}
+		start = join.EndFrame
+	}
+	if start < window.EndFrame {
+		windows = append(windows, mixAlignment{ReviewSpan{start, window.EndFrame}, window.offset})
 	}
 	return windows
 }

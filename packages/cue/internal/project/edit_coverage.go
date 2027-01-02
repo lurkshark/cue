@@ -14,6 +14,8 @@ type editSignalSpan struct {
 	ReviewSpan
 	Key string
 	At  int64
+	// A join identifies the hard edits at this frame independently of the mix.
+	join string
 }
 
 func signalWindow(span editSignalSpan, start, end int64) editSignalSpan {
@@ -25,7 +27,7 @@ func signalWindow(span editSignalSpan, start, end int64) editSignalSpan {
 func appendSignal(spans []editSignalSpan, span editSignalSpan) []editSignalSpan {
 	if len(spans) != 0 {
 		last := &spans[len(spans)-1]
-		if last.EndFrame == span.StartFrame && last.Key == span.Key && last.At+last.EndFrame-last.StartFrame == span.At {
+		if last.EndFrame == span.StartFrame && last.Key == span.Key && last.join == "" && span.join == "" && last.At+last.EndFrame-last.StartFrame == span.At {
 			last.EndFrame = span.EndFrame
 			return spans
 		}
@@ -99,7 +101,25 @@ func signalTreatmentOf(r *AudioRecipe, spans []editSignalSpan) []editSignalSpan 
 		// A filter carries state from earlier input. Match it only if
 		// the entire filter input and the filter settings match.
 		recipe, _ := r.saved()
-		return []editSignalSpan{{ReviewSpan: signalExtent(spans), Key: fingerprint(recipe), At: spans[0].StartFrame}}
+		filtered := editSignalSpan{ReviewSpan: signalExtent(spans), Key: fingerprint(recipe), At: spans[0].StartFrame}
+		var result []editSignalSpan
+		start := filtered.StartFrame
+		for _, span := range spans {
+			if span.join == "" {
+				continue
+			}
+			if start < span.StartFrame {
+				result = append(result, signalWindow(filtered, start, span.StartFrame))
+			}
+			part := signalWindow(filtered, span.StartFrame, span.EndFrame)
+			part.join = span.join
+			result = append(result, part)
+			start = span.EndFrame
+		}
+		if start < filtered.EndFrame {
+			result = append(result, signalWindow(filtered, start, filtered.EndFrame))
+		}
+		return result
 	}
 	return spans
 }
@@ -148,6 +168,13 @@ func combineSignals(spans []editSignalSpan) []editSignalSpan {
 			for _, index := range active {
 				span := spans[index]
 				keys = append(keys, contribution{span.Key, span.At + at - span.StartFrame - part.At})
+				if index != active[0] && span.join != "" {
+					if part.join == "" {
+						part.join = span.join
+					} else {
+						part.join = fingerprint(part.join, span.join)
+					}
+				}
 			}
 			part.Key = fingerprint("overlap", keys)
 		}
@@ -176,16 +203,18 @@ func markSignalCuts(spans []editSignalSpan, cuts []int64) []editSignalSpan {
 					key := fingerprint("cut", left.Key, leftAt, span.Key, span.At)
 					if len(result) != 0 {
 						last := result[len(result)-1]
+						join := fingerprint(last.join, key, 0)
 						if last.EndFrame > last.StartFrame+1 {
 							last.EndFrame--
 							result[len(result)-1] = last
-							result = append(result, editSignalSpan{ReviewSpan: ReviewSpan{cut - 1, cut}, Key: key})
+							result = append(result, editSignalSpan{ReviewSpan: ReviewSpan{cut - 1, cut}, Key: key, join: join})
 						} else {
 							result[len(result)-1].Key = fingerprint(last.Key, key)
 							result[len(result)-1].At = 0
+							result[len(result)-1].join = join
 						}
 					}
-					right := editSignalSpan{ReviewSpan: ReviewSpan{cut, cut + 1}, Key: key, At: 1}
+					right := editSignalSpan{ReviewSpan: ReviewSpan{cut, cut + 1}, Key: key, At: 1, join: fingerprint(span.join, key, 1)}
 					result = append(result, right)
 					span = signalWindow(span, cut+1, span.EndFrame)
 				}
@@ -199,10 +228,10 @@ func markSignalCuts(spans []editSignalSpan, cuts []int64) []editSignalSpan {
 }
 
 func recipeSignals(recipe *AudioRecipe) ([]editSignalSpan, error) {
-	return recipeSignalSpans(recipe, true)
+	return recipeSignalSpans(recipe, false)
 }
 
-func recipeSignalSpans(recipe *AudioRecipe, includeCuts bool) ([]editSignalSpan, error) {
+func recipeSignalSpans(recipe *AudioRecipe, skipRootCuts bool) ([]editSignalSpan, error) {
 	remaining := editMapWorkLimit
 	var scan func(*AudioRecipe, int64, int64) ([]editSignalSpan, error)
 	scan = func(r *AudioRecipe, start, end int64) ([]editSignalSpan, error) {
@@ -264,7 +293,7 @@ func recipeSignalSpans(recipe *AudioRecipe, includeCuts bool) ([]editSignalSpan,
 		if len(result) == 0 {
 			return result, nil
 		}
-		if includeCuts {
+		if !skipRootCuts || r != recipe {
 			result = markSignalCuts(result, cuts)
 		}
 		return signalTreatmentOf(r, result), nil

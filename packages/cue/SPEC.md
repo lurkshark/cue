@@ -390,7 +390,7 @@ A mix that exceeds full scale MUST be reported by `cue check` and refused by `cu
 `review.compare(before, after, around=ID)` MUST find that placement in both renders and play it with the sound around it. If it isn't in both, the call fails and asks for `start_ms` and `end_ms`.
 
 ### CUE-499
-Listening coverage of a scene's mix MUST carry over to a later version exactly where the audio is unchanged, including where it moved. A changed level, sound or gap needs another listen only where it can be heard. A report on a preview doesn't count for the applied scene.
+Listening coverage of a scene's mix MUST carry over to a later version exactly where the audio is unchanged, including where it moved. A changed level, sound or gap needs another listen only where it can be heard. A new join in the dialogue needs one too, even if the audio on both sides is unchanged. A report on a preview doesn't count for the applied scene.
 
 ### CUE-500
 A gap MUST open at a quiet point of the dialogue and move everything later in the scene by its length, once. The dialogue is otherwise unchanged. A gap at a point that isn't quiet is reported with a quieter point nearby.

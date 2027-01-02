@@ -118,6 +118,7 @@ func (h heardProgramSignals) cover(signals []editSignalSpan) []ReviewSpan {
 type heardProgram struct {
 	program ScriptProgram
 	spans   []ReviewSpan
+	joins   []editSignalSpan
 }
 
 func (r *ChangeRun) heardPrograms(reports []HeardReport, current *ScriptProgram) (heardProgramSignals, []heardProgram, error) {
@@ -159,7 +160,7 @@ func (r *ChangeRun) heardPrograms(reports []HeardReport, current *ScriptProgram)
 		if !exists {
 			index = len(versions)
 			byDigest[source.Digest] = index
-			versions = append(versions, heardProgram{program: p})
+			versions = append(versions, heardProgram{program: p, joins: signalJoins(shape)})
 		}
 		versions[index].spans = append(versions[index].spans, ReviewSpan{span.StartFrame, span.EndFrame})
 		return nil
@@ -227,11 +228,12 @@ func (r *ChangeRun) ProgramListening(p ScriptProgram, base bool, options mix.Rea
 		if err != nil {
 			return ListeningCoverage{}, err
 		}
+		scene.joins = signalJoins(local)
 		for _, span := range scene.spans {
 			heard.add(local, span)
 		}
 	}
-	covered, err := r.matchProgramListening(p, base, programs, scenes, heard.cover(signals), options)
+	covered, err := r.matchProgramListening(p, base, signalJoins(signals), programs, scenes, heard.cover(signals), options)
 	if err != nil {
 		return ListeningCoverage{}, err
 	}
@@ -323,6 +325,7 @@ func (r *ChangeRun) programSceneListening(record scriptMixRecord, base bool, cov
 		return nil, err
 	}
 	covered = append(covered, heard.cover(local)...)
+	joins := signalJoins(local)
 	after := r.sceneCoverageAudio(record, base)
 	for _, old := range programs {
 		missing := unheardMixSpans(record.Frames, covered)
@@ -337,7 +340,7 @@ func (r *ChangeRun) programSceneListening(record scriptMixRecord, base bool, cov
 		if err != nil {
 			return nil, err
 		}
-		windows := mixComparisonWindows(alignments, missing, old.spans)
+		windows := mixComparisonWindows(alignments, missing, old.spans, old.joins, joins)
 		if len(windows) == 0 {
 			continue
 		}
@@ -428,7 +431,7 @@ func alignProgramChapters(before, after ScriptProgramScene) ([]mixAlignment, err
 	return alignments, err
 }
 
-func (r *ChangeRun) matchProgramListening(p ScriptProgram, base bool, programs []heardProgram, scenes []heardMix, covered []ReviewSpan, options mix.ReadOptions) ([]ReviewSpan, error) {
+func (r *ChangeRun) matchProgramListening(p ScriptProgram, base bool, joins []editSignalSpan, programs []heardProgram, scenes []heardMix, covered []ReviewSpan, options mix.ReadOptions) ([]ReviewSpan, error) {
 	if len(programs)+len(scenes) == 0 || len(unheardMixSpans(p.Frames, covered)) == 0 {
 		return covered, nil
 	}
@@ -453,7 +456,7 @@ func (r *ChangeRun) matchProgramListening(p ScriptProgram, base bool, programs [
 			}
 			alignments = append(alignments, local...)
 		}
-		windows := mixComparisonWindows(alignments, missing, old.spans)
+		windows := mixComparisonWindows(alignments, missing, old.spans, old.joins, joins)
 		if len(windows) == 0 {
 			continue
 		}
@@ -479,7 +482,7 @@ func (r *ChangeRun) matchProgramListening(p ScriptProgram, base bool, programs [
 		if err != nil {
 			return nil, err
 		}
-		windows := mixComparisonWindows(alignments, missing, old.spans)
+		windows := mixComparisonWindows(alignments, missing, old.spans, old.joins, joins)
 		covered, err = compareProgramCoverage(r.sceneCoverageAudio(old.record, true), after, windows, covered, options)
 		if err != nil {
 			return nil, err
