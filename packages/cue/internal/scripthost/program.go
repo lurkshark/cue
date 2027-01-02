@@ -77,7 +77,7 @@ func (h *host) bindProgram(members map[string]script.Operation, types map[string
 			return nil, v.run.SetProgramGap("", ms, issueArgument(call))
 		}),
 		"overlap":    programEdit("overlap", []script.Parameter{programSceneParameter("first", false), programSceneParameter("second", false), timeParameter("ms", false)}, "first, second, ms", "Apply an equal-power stereo crossfade between neighboring scenes.", `program.overlap("01", "02", ms=50)`, programJoin(false)),
-		"clear_join": programEdit("clear_join", []script.Parameter{programSceneParameter("first", false), programSceneParameter("second", false)}, "first, second", "Clear the gap or overlap at this boundary.", `program.clear_join("01", "02")`, programJoin(true)),
+		"clear_join": programEdit("clear_join", []script.Parameter{programSceneParameter("first", false), programSceneParameter("second", false)}, "first, second", "Clear the stored overlap or the explicit gap before the second scene, even after moving or retiring a scene.", `program.clear_join("01", "02")`, programJoin(true)),
 		"restore": programEdit("restore", []script.Parameter{programSceneParameter("scene", false), parameter("revision", "string", false)}, "scene, revision", "Restore a scene's saved gap, joins and anchored placements.", `program.restore("01", program.history()[0].revision)`, func(v programView, call *script.Call) (any, error) {
 			id, err := programSceneArgument(call.Arguments["scene"])
 			if err != nil {
@@ -279,8 +279,10 @@ func programEdit(name string, params []script.Parameter, signature, description,
 	switch name {
 	case "set_gap":
 		setup = "Use a project with scene 01."
-	case "overlap", "clear_join":
+	case "overlap":
 		setup = "Use recorded neighboring scenes 01 and 02."
+	case "clear_join":
+		setup = "Use scenes 01 and 02 with a stored gap or overlap."
 	case "place":
 		setup = programPlacementSetup
 	case "restore":

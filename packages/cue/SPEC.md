@@ -902,6 +902,12 @@ For a missing selection with a verified reusable recording, `cue next` MUST offe
 ### CUE-669
 When a script reaches its time limit or its caller cancels it, its audio work MUST stop within a second. The run saves no change and returns no audio.
 
+### CUE-670
+Adding, restoring or moving a scene between two scenes that overlap MUST fail, name both and change nothing. `cue apply` checks this again, so that an overlap applied after the run also stops the change.
+
+### CUE-671
+`program.clear_join` MUST remove the gap or overlap stored for two scenes, whether or not they are neighbors or active now. If nothing is stored for them, it stages nothing.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -1337,3 +1343,5 @@ When a script reaches its time limit or its caller cancels it, its audio work MU
 - honor-revision-requests: A producer approval resolves the request for the version it covers. A newer producer revision request replaces the earlier request for that target.
 
 - reopen-program-issues: Use an enclosing placement or the reported chapter to locate a passage that moves and changes in the same edit. For a passage spanning contributions with no single anchor, use its prior program range unless the entire passage matches at a new position.
+
+- keep-overlapped-scenes-together: @spec(CUE-670) An overlap is never dropped as a side effect of moving scenes, because its length was chosen by ear.

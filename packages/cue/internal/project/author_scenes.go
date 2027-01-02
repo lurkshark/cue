@@ -80,6 +80,11 @@ func (w *WorkingCopy) addAuthoringScene(id string, scene InspectionScene, after 
 		}
 		return sceneProblem(ErrSceneConflict, old.Ref, "choose an unused scene ID")
 	}
+	if after != "" {
+		if err := w.checkInsertionAgainstOverlaps(after); err != nil {
+			return err
+		}
+	}
 	if err := w.stageAuthoringScene(id, scene, true); err != nil {
 		return err
 	}

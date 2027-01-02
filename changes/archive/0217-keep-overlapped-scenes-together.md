@@ -2,7 +2,7 @@
 fixes:
     - CUE-533
 module: cue
-phase: impl
+phase: applied
 run: 20270102T031434-df4599024c2898557b86e7e3
 ---
 
@@ -47,10 +47,14 @@ Fail-first evidence from `env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLED=0 GOP
 - CUE-671: Clearing a stored overlap with a retired scene failed with `SCENE_NOT_FOUND`. Clearing a stored gap or an absent join for nonneighbors failed with `INVALID_PROGRAM`.
 
 The implementation can address preview in `packages/cue/internal/project/author_scenes.go` and `packages/cue/internal/project/script_program.go`, and apply in `packages/cue/internal/project/saved_changes.go` or `packages/cue/internal/project/script_program_store.go`. The public command facade needs no stub. `project.set_script` appends new scenes and updates existing scenes in place under CUE-434. The screenplay control supplies a new section between existing headings and verifies that the resulting scene appends after the overlap.
+
+The focused CUE-670, CUE-671 and CUE-533 evals passed with the implementation. Additional public command checks passed for saved restorations and reorders that would split an overlap committed after preview. A saved reorder still reported `STALE_CHANGE` after an unrelated gap edit.
+
 ## Provenance
 
 - evals 2027-01-02T03:20:35.604391328Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1309 failing=10 passing=1299
 - audit 2027-01-02T03:21:41.389708152Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-02T03:31:54.817070545Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1309 failing=0 passing=1309
 
 ## Audit
 

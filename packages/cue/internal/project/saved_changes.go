@@ -190,6 +190,12 @@ func (w *WorkingCopy) savedEdits() savedEdits {
 	}
 }
 
+func (e savedEdits) installSceneRoster(work *WorkingCopy) {
+	work.edits.scriptProgram, work.edits.scriptSceneOrder = e.ProgramPlan, e.SceneOrder
+	work.edits.scenes, work.edits.newScenes = e.Scenes, e.NewScenes
+	work.edits.sceneAfter, work.edits.membership = e.SceneAfter, e.Membership
+}
+
 func (e savedEdits) install(work *WorkingCopy) error {
 	if e.Title != nil {
 		// Older saved changes stored the working title on its own.
@@ -208,10 +214,8 @@ func (e savedEdits) install(work *WorkingCopy) error {
 			return err
 		}
 	}
-	work.edits.scriptProgram, work.edits.scriptSceneOrder = e.ProgramPlan, e.SceneOrder
-	work.edits.scenes, work.edits.newScenes = e.Scenes, e.NewScenes
+	e.installSceneRoster(work)
 	work.edits.sceneCueNumbers = e.SceneCueNumbers
-	work.edits.sceneAfter, work.edits.membership = e.SceneAfter, e.Membership
 	work.edits.voices, work.edits.newVoices = e.Voices, e.NewVoices
 	work.edits.readings, work.edits.glossaryNotes = e.Readings, e.GlossaryNotes
 	if e.Strategy != "" {
@@ -630,12 +634,12 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, permi
 		return ApplyResult{}, ErrChangeExpired
 	}
 
-	if err := tx.compareSavedChangeDependencies(reads, writes, run, instant); err != nil {
-		return ApplyResult{}, err
-	}
 	var edits savedEdits
 	if err := json.Unmarshal(data, &edits); err != nil {
 		return ApplyResult{}, err
+	}
+	if err := tx.compareSavedChangeDependencies(reads, writes, run, instant); err != nil {
+		return ApplyResult{}, p.savedProgramJoinConflict(tx, edits, err)
 	}
 	if err := edits.checkGenerationPermissions(permissions); err != nil {
 		return ApplyResult{}, err
@@ -654,6 +658,11 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, permi
 	work := view.WorkingCopy()
 	if err := edits.install(work); err != nil {
 		return ApplyResult{}, err
+	}
+	if edits.maySplitProgramJoins() {
+		if err := work.validateRosterJoins(""); err != nil {
+			return ApplyResult{}, err
+		}
 	}
 	if err := edits.checkReusedRequests(work, ctx); err != nil {
 		return ApplyResult{}, err
@@ -780,6 +789,26 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, permi
 		return ApplyResult{}, err
 	}
 	return result, tx.Commit()
+}
+
+func (p *Project) savedProgramJoinConflict(tx *catalogTx, edits savedEdits, dependencyErr error) error {
+	var stale *StaleChange
+	if edits.ProgramPlan != nil || !edits.maySplitProgramJoins() || !errors.As(dependencyErr, &stale) ||
+		!slices.Equal(stale.Changed, []string{programDependency}) {
+		return dependencyErr
+	}
+	// An order edit observes the program. If a newly applied overlap would
+	// be split, give the author the same correction as at preview time.
+	view, err := p.inspectCatalog(tx)
+	if err != nil {
+		return dependencyErr
+	}
+	work := view.WorkingCopy()
+	edits.installSceneRoster(work)
+	if err := work.validateRosterJoins(""); errors.Is(err, ErrInvalidProgramPlan) {
+		return err
+	}
+	return dependencyErr
 }
 
 func (c *catalogTx) publishAppliedChange(ctx context.Context, run, id string, receipt ChangeReceipt, contentChanged bool) error {

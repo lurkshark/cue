@@ -3,6 +3,7 @@ package project
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -89,11 +90,11 @@ func (p ScriptProgram) Placement(id string) (ProgramPlacementView, error) {
 	return ProgramPlacementView{}, InvalidPlacement(id, "use program.placements to list available placement IDs")
 }
 
-func (r *ChangeRun) scriptProgramPlan(base bool) (scriptProgramPlan, error) {
-	if !base && r.work.edits.scriptProgram != nil {
-		return *r.work.edits.scriptProgram, nil
+func (v *Inspection) scriptProgramPlan() (scriptProgramPlan, error) {
+	if v.edits != nil && v.edits.scriptProgram != nil {
+		return *v.edits.scriptProgram, nil
 	}
-	return r.base.tx.currentScriptProgramPlan()
+	return v.tx.currentScriptProgramPlan()
 }
 
 func (r *ChangeRun) Program(base bool) (ScriptProgram, error) {
@@ -104,7 +105,7 @@ func (r *ChangeRun) Program(base bool) (ScriptProgram, error) {
 	if err != nil {
 		return ScriptProgram{}, err
 	}
-	plan, err := r.scriptProgramPlan(base)
+	plan, err := r.view(base).scriptProgramPlan()
 	if err != nil {
 		return ScriptProgram{}, err
 	}
@@ -304,6 +305,7 @@ func (r *ChangeRun) SetProgramOrder(ids []string, issue string) error {
 	if len(active) != 0 {
 		return InvalidProgramPlan(slices.Sorted(maps.Keys(active))[0], "include every active scene in the order")
 	}
+	activeOrder := slices.Clone(order)
 	for i, scene := range all {
 		if scene.Retired {
 			order = slices.Insert(order, i, programSceneID(scene.Ref))
@@ -314,6 +316,9 @@ func (r *ChangeRun) SetProgramOrder(ids []string, issue string) error {
 	}
 	before, err := r.Program(false)
 	if err != nil {
+		return err
+	}
+	if err := validateProgramJoins(before.Plan, activeOrder); err != nil {
 		return err
 	}
 	r.work.edits.scriptSceneOrder = order
@@ -332,26 +337,31 @@ func (r *ChangeRun) SetProgramOrder(ids []string, issue string) error {
 	if slices.EqualFunc(order, original, func(id string, scene InspectionScene) bool { return id == programSceneID(scene.Ref) }) {
 		r.work.edits.scriptSceneOrder = nil
 	}
-	if err := validateProgramJoins(after); err != nil {
-		return err
-	}
 	r.noteProgramOperation(before, after, issue)
 	return nil
 }
 
-func validateProgramJoins(p ScriptProgram) error {
-	for _, key := range slices.Sorted(maps.Keys(p.Plan.Joins)) {
+func validateProgramJoins(plan scriptProgramPlan, order []string) error {
+	if len(plan.Joins) == 0 {
+		return nil
+	}
+	positions := make(map[string]int, len(order))
+	for i, id := range order {
+		positions[id] = i
+	}
+	for _, key := range slices.Sorted(maps.Keys(plan.Joins)) {
 		a, b, _ := strings.Cut(key, ":")
-		first, firstErr := p.Scene(a)
-		second, secondErr := p.Scene(b)
-		if firstErr != nil || secondErr != nil {
-			continue
-		}
-		if err := p.checkNeighbors(first.ID, second.ID); err != nil {
-			return err
+		first, hasFirst := positions[a]
+		second, hasSecond := positions[b]
+		if hasFirst && hasSecond && second != first+1 {
+			return splitProgramOverlap(a, b)
 		}
 	}
 	return nil
+}
+
+func splitProgramOverlap(a, b string) error {
+	return InvalidProgramPlan(b, fmt.Sprintf("scenes %q and %q overlap. Run program.clear_join(%q, %q) first", a, b, a, b))
 }
 
 func (p ScriptProgram) checkNeighbors(a, b string) error {
@@ -370,6 +380,10 @@ func (p ScriptProgram) checkNeighbors(a, b string) error {
 }
 
 func (r *ChangeRun) changeProgram(issue string, edit func(ScriptProgram, *scriptProgramPlan) error) error {
+	return r.changeProgramPlan(issue, true, edit)
+}
+
+func (r *ChangeRun) changeProgramPlan(issue string, checkJoins bool, edit func(ScriptProgram, *scriptProgramPlan) error) error {
 	before, err := r.Program(false)
 	if err != nil {
 		return err
@@ -393,8 +407,10 @@ func (r *ChangeRun) changeProgram(issue string, edit func(ScriptProgram, *script
 	if err := after.layout(); err != nil {
 		return err
 	}
-	if err := validateProgramJoins(after); err != nil {
-		return err
+	if checkJoins {
+		if err := validateProgramJoins(after.Plan, programIDs(after)); err != nil {
+			return err
+		}
 	}
 	committed, err := r.base.tx.currentScriptProgramPlan()
 	if err != nil {
@@ -434,14 +450,24 @@ func (r *ChangeRun) SetProgramGap(scene string, ms int64, issue string) error {
 
 func (r *ChangeRun) SetProgramJoin(first, second string, ms int64, clear bool, issue string) error {
 	a, b := programSceneID(first), programSceneID(second)
+	if clear {
+		return r.changeProgramPlan(issue, false, func(_ ScriptProgram, plan *scriptProgramPlan) error {
+			delete(plan.Joins, joinKey(a, b))
+			if _, ok := plan.Gaps[b]; ok && a != b {
+				if _, err := r.work.Scene(a); err != nil {
+					if errors.Is(err, ErrSceneMissing) {
+						return nil
+					}
+					return err
+				}
+				delete(plan.Gaps, b)
+			}
+			return nil
+		})
+	}
 	return r.changeProgram(issue, func(p ScriptProgram, plan *scriptProgramPlan) error {
 		if err := p.checkNeighbors(a, b); err != nil {
 			return err
-		}
-		if clear {
-			delete(plan.Joins, joinKey(a, b))
-			delete(plan.Gaps, b)
-			return nil
 		}
 		if ms <= 0 || !programMilliseconds(ms) {
 			return InvalidProgramPlan(b, "use a positive overlap")

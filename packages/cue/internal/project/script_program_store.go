@@ -220,6 +220,46 @@ func (v *Inspection) programSceneRoster() ([]InspectionScene, error) {
 	return scenes, nil
 }
 
+func (v *Inspection) checkInsertionAgainstOverlaps(after string) error {
+	plan, err := v.scriptProgramPlan()
+	if err != nil || len(plan.Joins) == 0 {
+		return err
+	}
+	scenes, err := v.Scenes()
+	if err != nil {
+		return err
+	}
+	for i := 1; i < len(scenes); i++ {
+		if scenes[i-1].Ref == ScenePrefix+after {
+			next := programSceneID(scenes[i].Ref)
+			if _, ok := plan.Joins[joinKey(after, next)]; ok {
+				return splitProgramOverlap(after, next)
+			}
+			break
+		}
+	}
+	return nil
+}
+
+func (v *Inspection) validateRosterJoins(restoring string) error {
+	plan, err := v.scriptProgramPlan()
+	if err != nil || len(plan.Joins) == 0 {
+		return err
+	}
+	scenes, err := v.programSceneRoster()
+	if err != nil {
+		return err
+	}
+	order := make([]string, 0, len(scenes))
+	for _, scene := range scenes {
+		id := programSceneID(scene.Ref)
+		if !scene.Retired || id == restoring {
+			order = append(order, id)
+		}
+	}
+	return validateProgramJoins(plan, order)
+}
+
 func (c *catalogTx) writeScriptSceneOrder(ids []string) error {
 	if ids == nil || len(ids) == 0 {
 		return nil
@@ -237,6 +277,18 @@ func (c *catalogTx) writeScriptSceneOrder(ids []string) error {
 
 func (e savedEdits) mayChangeProgram() bool {
 	return e.ProgramPlan != nil || e.SceneOrder != nil || len(e.NewScenes)+len(e.Membership)+len(e.SceneSound)+len(e.Mixes)+len(e.TakeSelections)+len(e.PerformanceEdits) != 0 || e.Strategy != ""
+}
+
+func (e savedEdits) maySplitProgramJoins() bool {
+	if len(e.SceneAfter) != 0 || e.SceneOrder != nil {
+		return true
+	}
+	for _, event := range e.Membership {
+		if event.Action == "restore" {
+			return true
+		}
+	}
+	return false
 }
 
 func programIDs(p ScriptProgram) []string {
