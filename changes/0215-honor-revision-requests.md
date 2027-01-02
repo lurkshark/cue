@@ -3,7 +3,7 @@ audit_rounds: 1
 bases:
     CUE-518: cb3dc882
 module: cue
-phase: evals
+phase: audit
 run: 20270102T023434-dd47aa565d880a2fe71a0dff
 ---
 
@@ -36,11 +36,14 @@ Cover a voice, a script, a take and a scene, under the delegated and the autonom
 
 The offline eval `Test_CUE_518_ProducerRevisionBlocksAgentApprovalOfTheSameVersion` failed on the baseline for all four targets under both policies. The previews accepted an approval of the version under revision, including after a reversible glossary change restored the previous script, take and scene versions. The voice fixture changes the voice card, which creates a new version. The saved approvals returned `STALE_CHANGE` when the producer's request arrived after the preview. `Test_CUE_518_ProducerScriptRevisionBlocksApprovalOfItsScene` passed on the baseline under both policies.
 
+The audit correction covers two distinct versions of each reversible target (script, take and scene) under both policies. After the producer requests a revision of the newer version, the agent can approve the restored earlier version. Returning to the newer version still requires `APPROVAL_BLOCKED`. The focused offline baseline run reached both versions in all six cases. Approval of the earlier version applied successfully, and the baseline incorrectly accepted approval previews of the newer version before and after that apply.
+
 `packages/cue/internal/project/decision_run.go` handles agent approvals at preview and apply. `packages/cue/internal/project/review_ledger.go` resolves the current decision and open revision requests. Both files are implementation-writable.
 ## Provenance
 
 - evals 2027-01-02T02:41:03.662179912Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1286 failing=11 passing=1275
 - audit 2027-01-02T02:42:05.100672105Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- evals 2027-01-02T02:45:53.274118816Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1286 failing=11 passing=1275
 
 ## Audit
 

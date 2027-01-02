@@ -400,6 +400,7 @@ func Test_CUE_518_ProducerRevisionBlocksAgentApprovalOfTheSameVersion(t *testing
 	const changeReading = `project.glossary.set("lantern", "lan-tern")`
 	const restoreReading = `project.glossary.remove("lantern")`
 	const producerRequest = "Rework the opening before approval"
+	const latestRequest = "Adjust the emphasis in the revised opening"
 	for _, mode := range []string{"delegated", "autonomous"} {
 		t.Run(mode, func(t *testing.T) {
 			for _, test := range []struct{ target, edit, restore string }{
@@ -445,8 +446,9 @@ func Test_CUE_518_ProducerRevisionBlocksAgentApprovalOfTheSameVersion(t *testing
 					approveSceneInputs()
 					approveDecisionTargets(t, root, test.target)
 					requireApprovalState(t, root, test.target, "approved")
-					if got := approvalVersion(t, root, test.target); got == original {
-						t.Fatalf("the edit left %s at its earlier version %s", test.target, got)
+					revised := approvalVersion(t, root, test.target)
+					if revised == original {
+						t.Fatalf("the edit left %s at its earlier version %s", test.target, revised)
 					}
 
 					if test.restore != "" {
@@ -456,6 +458,33 @@ func Test_CUE_518_ProducerRevisionBlocksAgentApprovalOfTheSameVersion(t *testing
 						}
 						approveSceneInputs()
 						requireProducerRevisionBlock(t, root, now, test.target, producerRequest)
+
+						commitIntake(t, root, test.edit, "Return to the revised version for the producer's second review")
+						if got := approvalVersion(t, root, test.target); got != revised {
+							t.Fatalf("revised %s has version %s, want %s", test.target, got, revised)
+						}
+						approveSceneInputs()
+						now = now.Add(time.Second)
+						successJSON[json.RawMessage](t, attestDecision(t, root, now, test.target, "revise", latestRequest))
+						requireProducerRevisionBlock(t, root, now, test.target, latestRequest)
+
+						commitIntake(t, root, test.restore, "Restore the version from the producer's first review")
+						if got := approvalVersion(t, root, test.target); got != original {
+							t.Fatalf("restored %s has version %s, want %s", test.target, got, original)
+						}
+						approveSceneInputs()
+						approve := stageDecision(test.target, "approve", "Approve the restored version after the second review")
+						now = now.Add(time.Second)
+						_, output := preview(t, root, now, approve)
+						receiptOf(t, applyAt(t, root, now, onlyChange(t, output).ID, "Record approval of the earlier version"))
+						requireApprovalState(t, root, test.target, "approved")
+
+						commitIntake(t, root, test.edit, "Restore the version from the producer's second review")
+						if got := approvalVersion(t, root, test.target); got != revised {
+							t.Fatalf("restored %s has version %s, want %s", test.target, got, revised)
+						}
+						approveSceneInputs()
+						requireProducerRevisionBlock(t, root, now, test.target, latestRequest)
 					}
 				})
 			}
