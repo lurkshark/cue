@@ -1,8 +1,10 @@
 ---
-module: cue
 fixes:
-  - CUE-387
-  - CUE-395
+    - CUE-387
+    - CUE-395
+module: cue
+phase: audit
+run: 20270102T004412-ba010fd7a5a6cf299b896c95
 ---
 
 ## Motivation
@@ -17,7 +19,7 @@ When time runs out, `LIMIT_EXCEEDED` names `time`, and also `cue check` or `cue 
 
 ## Added
 
-### new:stop-audio-work
+### CUE-669
 When a script reaches its time limit or its caller cancels it, its audio work MUST stop within a second. The run saves no change and returns no audio.
 
 ## Modified
@@ -37,3 +39,15 @@ Cases that ran past the limit at `395386e`:
 - `a = a.mix(a)` repeated 18 to 30 times, followed by `listen`
 
 Lower the limits with `CUE_HOST_LIMITS` to keep the tests fast. As a control, a ten-second clip near the end of an hour of audio still works within the default limits (CUE-481), and adding an hour-long file still works (CUE-453). For MCP, cancel a call and check that the next one is answered promptly.
+
+Fail-first evidence from the CGO-disabled offline Cue evals:
+
+- CUE-387 returned `SCRIPT_ERROR` for a mix that exceeded the audio reader's working-memory limit. The eval expects `LIMIT_EXCEEDED` with `memory_bytes`.
+- CUE-395 let both generated silence and a retained recording finish analysis under a 50 ms budget. Both runs returned audio and saved their staged candidate. The retained-recording eval also checks for an applicable command in the time-limit diagnostic.
+- CUE-669 let a two-million-frame repeat return audio and save a change after its budget elapsed. The MCP server answered the canceled call and its follow-up, then continued processing audio. It used 2.35 seconds of CPU against the test's 1.30-second allowance.
+
+The CLI interrupt, catalog wait, hour-long recording validation, and late ten-second playback and measurement controls passed on the same run.
+## Provenance
+
+- evals 2027-01-02T00:50:56.397192272Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1220 failing=6 passing=1214
+
