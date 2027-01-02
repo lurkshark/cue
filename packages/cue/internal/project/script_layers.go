@@ -63,7 +63,7 @@ func (r *ChangeRun) ChangeMixGap(id, name, action string, pos *MixPosition, leng
 	if err != nil {
 		return err
 	}
-	if strategy.Layout != layeredLayout {
+	if strategy.Layout != layeredLayout && action != "remove" {
 		return invalidMixGap(name, "gaps require a layered scene")
 	}
 	if length != nil && (*length < 0 || *length > MaxSceneMixMS) {
@@ -258,6 +258,19 @@ func (r *ChangeRun) layerInput(id string, p *ScenePlacement, stems map[string]st
 		if err != nil {
 			return err
 		}
+	} else if len(input) == 0 && p.SoundID != "" {
+		// A whole project sound authored under the integrated strategy has no
+		// layer recipe of its own.
+		sound, err := r.Sound(p.SoundID, base)
+		if err != nil {
+			return err
+		}
+		recipe := AudioRecipe{Operation: "source", Asset: assetForSound(sound), Frames: sound.Frames,
+			SourceFrames: sound.Frames, Rate: sound.SampleRate}
+		input, err = recipe.saved()
+		if err != nil {
+			return err
+		}
 	}
 	if len(input) == 0 {
 		p.UnresolvedReason = "Select audio for this placement."
@@ -281,7 +294,7 @@ func (r *ChangeRun) layerInput(id string, p *ScenePlacement, stems map[string]st
 
 func (r *ChangeRun) resolveSceneMix(s SceneMixSettings, dry dryMixInput, scene Scene, base bool) (SceneMixSettings, error) {
 	if !dry.layered {
-		return s.resolve(dry, scene.Cues)
+		return r.resolveIntegratedSceneMix(s, dry, scene.Cues, base)
 	}
 	id := strings.TrimPrefix(scene.Ref, ScenePrefix)
 	s.Placements, s.Gaps, s.Envelopes = slices.Clone(s.Placements), slices.Clone(s.Gaps), slices.Clone(s.Envelopes)
@@ -354,6 +367,49 @@ func (r *ChangeRun) resolveSceneMix(s SceneMixSettings, dry dryMixInput, scene S
 		if s.Envelopes[i].TimingPin != dry.pin {
 			s.Envelopes[i].UnresolvedReason = dryTimingReason
 		}
+	}
+	return s, nil
+}
+
+func (p ScenePlacement) supportsIntegratedMix() bool {
+	layer := p.Layer
+	if layer.Track != "" || layer.Gap != "" || layer.Until.Kind != "" || layer.DuckDB != 0 || layer.NormalizePeak != nil {
+		return false
+	}
+	return len(layer.Audio) == 0 || len(layer.Audio) == 1 && layer.Audio[0].Operation == "source" &&
+		layer.Audio[0].Asset != nil && layer.Audio[0].Asset.Ref == SoundPrefix+p.SoundID
+}
+
+func (r *ChangeRun) resolveIntegratedSceneMix(s SceneMixSettings, dry dryMixInput, cues []Cue, base bool) (SceneMixSettings, error) {
+	s.Placements, s.Gaps = slices.Clone(s.Placements), slices.Clone(s.Gaps)
+	for i := range s.Placements {
+		p := &s.Placements[i]
+		if !p.supportsIntegratedMix() || len(p.Layer.Input) == 0 {
+			continue
+		}
+		sound, err := r.Sound(p.SoundID, base)
+		if err != nil {
+			return s, err
+		}
+		p.Placement, err = resolvePlacementSound(p.Placement, sound, p.SoundID)
+		if err != nil {
+			return s, err
+		}
+		p.Layer = SceneLayer{}
+	}
+	s, err := s.resolve(dry, cues)
+	if err != nil {
+		return s, err
+	}
+	for i := range s.Placements {
+		p := &s.Placements[i]
+		if !p.supportsIntegratedMix() {
+			p.HasTiming = false
+			p.UnresolvedReason = "This placement requires a layered strategy. Remove it or choose a layered strategy."
+		}
+	}
+	for i := range s.Gaps {
+		s.Gaps[i].UnresolvedReason = "This gap requires a layered strategy. Remove it or choose a layered strategy."
 	}
 	return s, nil
 }

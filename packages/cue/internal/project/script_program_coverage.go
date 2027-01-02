@@ -295,7 +295,7 @@ func (r *ChangeRun) programSceneListening(record scriptMixRecord, base bool, cov
 		return nil, err
 	}
 	if record.Ref != "" || !record.Settings.empty() {
-		covered, err = r.reuseDryListening(record, reports, covered)
+		covered, err = r.reuseSceneSourceListening(record, reports, covered)
 		if err != nil {
 			return nil, err
 		}
@@ -353,12 +353,19 @@ func (r *ChangeRun) programSceneListening(record scriptMixRecord, base bool, cov
 	return covered, nil
 }
 
-// A report on the selected take can also cover portions of a scene mix
-// whose signal and source offsets are identical to that recording.
-func (r *ChangeRun) reuseDryListening(record scriptMixRecord, reports []HeardReport, covered []ReviewSpan) ([]ReviewSpan, error) {
+// A report on dry audio covers portions of the mix with the same signal and
+// source offsets. A report on a rebuilt mix covers its exact recipe.
+func (r *ChangeRun) reuseSceneSourceListening(record scriptMixRecord, reports []HeardReport, covered []ReviewSpan) ([]ReviewSpan, error) {
 	heard := make(heardProgramSignals)
 	sources := make(map[PlaybackSource][]editSignalSpan)
+	snapshot := record.snapshotSource("")
 	err := visitHeardWindows(reports, func(source PlaybackSource, span PlaybackRange) error {
+		if source.Stage == snapshot.Stage && source.Ref == snapshot.Ref && source.Digest == snapshot.Digest {
+			if first, last := max(0, span.StartFrame), min(record.Frames, span.EndFrame); first < last {
+				covered = append(covered, ReviewSpan{first, last})
+			}
+			return nil
+		}
 		if source.Scene != ScenePrefix+record.Scene || source.SampleRate <= 0 ||
 			source.Stage != RawReviewStage && source.Stage != EditReviewStage {
 			return nil

@@ -255,7 +255,8 @@ func (p *Project) verifySelectedRecordings(tx *catalogTx, id string, work *Progr
 		return RecordingVerification{}, err
 	}
 	report := RecordingVerification{Identity: identity, Scene: ScenePrefix + id, Jobs: make([]RecordingJob, 0, len(jobs))}
-	mixRecord, err := tx.scriptMixRecord("scene_id", id)
+	view := Inspection{Identity: identity, project: p, tx: tx}
+	mixRecord, err := programRun(&view).currentMixRecord(id, true)
 	if err != nil {
 		return report, err
 	}
@@ -264,7 +265,7 @@ func (p *Project) verifySelectedRecordings(tx *catalogTx, id string, work *Progr
 			return report, err
 		}
 	}
-	report.HasMix = mixRecord.Ref != ""
+	report.HasMix = mixRecord.Ref != "" || !mixRecord.Settings.empty()
 
 	var pause *FinalPause
 	var lastSound Cue
@@ -307,7 +308,7 @@ func (p *Project) verifySelectedRecordings(tx *catalogTx, id string, work *Progr
 		report.Jobs = append(report.Jobs, entry)
 	}
 	for _, job := range report.Jobs {
-		if (job.Job == performanceJob || mixRecord.Layered) && job.Status != RecordingUsable {
+		if (job.Job == performanceJob || report.HasMix && mixRecord.Layered) && job.Status != RecordingUsable {
 			return report, nil
 		}
 	}

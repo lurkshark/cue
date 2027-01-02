@@ -544,7 +544,7 @@ func mixOverload(scene string, frame int64, peak float64) error {
 }
 
 func (r *ChangeRun) SceneMixRevision(id string, base bool) (string, error) {
-	_, record, err := r.mixSettings(id, base)
+	record, err := r.currentMixRecord(id, base)
 	if record.Revision == "" {
 		return r.base.Revision, err
 	}

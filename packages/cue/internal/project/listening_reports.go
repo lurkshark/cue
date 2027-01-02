@@ -139,9 +139,16 @@ func (p *Project) verifyPlaybackBytes(ctx context.Context, h playbackHandle, sna
 		return ErrPlaybackUnavailable
 	}
 	if h.Stage == MixReviewStage {
-		record, err := p.playbackMixRecord(h.Source)
-		if err != nil {
-			return err
+		record := h.SceneMix
+		if record == nil {
+			retained, err := p.playbackMixRecord(h.Source)
+			if err != nil {
+				return err
+			}
+			record = &retained
+		}
+		if record.source().Digest != h.Source.Digest {
+			return ErrPlaybackUnavailable
 		}
 		var assets []audioAsset
 		record.visitAssets(func(asset audioAsset) {

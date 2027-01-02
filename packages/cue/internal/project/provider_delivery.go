@@ -279,7 +279,7 @@ func (v *Inspection) finalizeDeliveryTake(take *Take, quote RecordingQuote, scen
 		return err
 	}
 	if selectTake {
-		return tx.selectFirstRecording(quote.sceneID, take.Job, takeID)
+		return v.selectFirstRecording(quote.sceneID, take.Job, takeID)
 	}
 	return nil
 }

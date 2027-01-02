@@ -24,20 +24,20 @@ type sceneSoundChange struct {
 }
 
 func (r *ChangeRun) soundRecord(id string, base bool) (scriptMixRecord, error) {
-	settings, _, err := r.mixSettings(id, base)
-	if err != nil {
-		return scriptMixRecord{}, err
-	}
-	record, err := r.makeMixRecord(id, settings, base)
+	record, err := r.currentMixRecord(id, base)
 	if base && errors.Is(err, ErrSceneMissing) {
 		return scriptMixRecord{}, nil
 	}
+	record.Ref, record.Revision = "", ""
 	return record, err
 }
 
 func (r *ChangeRun) sceneAudioStaged(id string) (bool, error) {
-	if !slices.Contains(r.mixUpdateIDs(), id) {
-		return false, nil
+	if r.work.edits.strategy == "" {
+		ids, err := r.mixUpdateIDs()
+		if err != nil || !ids[id] {
+			return false, err
+		}
 	}
 	before, err := r.soundRecord(id, true)
 	if err != nil {
@@ -76,9 +76,9 @@ func (r *ChangeRun) SoundChange(scene, issue, kind, job string, edit func() (str
 
 func (r *ChangeRun) captureSoundChanges(edits *savedEdits) error {
 	edits.SoundChanges = slices.Clone(r.soundChanges)
-	ids := make(map[string]bool)
-	for _, id := range r.mixUpdateIDs() {
-		ids[id] = true
+	ids, err := r.mixUpdateIDs()
+	if err != nil {
+		return err
 	}
 	for _, operation := range r.soundChanges {
 		ids[operation.Scene] = true

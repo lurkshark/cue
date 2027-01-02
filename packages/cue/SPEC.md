@@ -1325,3 +1325,7 @@ When a script reaches its time limit or its caller cancels it, its audio work MU
 - keep-line-times: @spec(CUE-431) A line's start time is written as `at Nms` between its ID and its direction, as it is for sounds and pauses.
 
 - never-reuse-cue-ids: @spec(CUE-432) Cue IDs assigned by the screenplay parser use the next `cue-N` after every one the scene has used. That includes earlier versions of its script, its takes, marks and placements, and the explicit IDs in the replacement text.
+
+- refresh-scene-mixes: @spec(CUE-489,CUE-490,CUE-501) Whatever reads a scene's audio compares the stored mix with the takes, edits, placements and strategy it was made from, and rebuilds it when they differ. Being stored is never taken as proof that a mix is current.
+
+- refresh-scene-mixes: Whole project sounds and envelopes carry across an integrated or layered strategy change. Layered-only gaps and placements stay in the scene and are reported as unresolved under the integrated strategy.

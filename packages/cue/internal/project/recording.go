@@ -134,7 +134,8 @@ func (p *Project) ImportTake(path, sceneID, job, id string) (Identity, Take, err
 	if err := tx.insertTake(&identity, &take); err != nil {
 		return Identity{}, Take{}, err
 	}
-	if err := tx.selectFirstRecording(sceneID, job, id); err != nil {
+	view := Inspection{Identity: identity, project: p, tx: tx}
+	if err := view.selectFirstRecording(sceneID, job, id); err != nil {
 		return Identity{}, Take{}, err
 	}
 	// Publish the complete original before committing any catalog reference to it.
@@ -144,10 +145,16 @@ func (p *Project) ImportTake(path, sceneID, job, id string) (Identity, Take, err
 	return identity, take, tx.Commit()
 }
 
-func (tx *catalogTx) selectFirstRecording(sceneID, job, takeID string) error {
-	_, err := tx.Exec(`INSERT INTO raw_recordings (scene_id, job, take_id)
+func (v *Inspection) selectFirstRecording(sceneID, job, takeID string) error {
+	insert, err := v.tx.Exec(`INSERT INTO raw_recordings (scene_id, job, take_id)
 		VALUES (?, ?, ?) ON CONFLICT (scene_id, job) DO NOTHING`, sceneID, job, takeID)
-	return err
+	if err != nil {
+		return err
+	}
+	if selected, err := insert.RowsAffected(); err != nil || selected == 0 {
+		return err
+	}
+	return v.refreshRecordedMix(sceneID)
 }
 
 func (tx *catalogTx) ensureRecordings() error {

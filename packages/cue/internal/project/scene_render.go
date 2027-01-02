@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/mix"
@@ -134,14 +133,11 @@ func (v *DeliverySnapshot) renderScene(ctx context.Context, id string, keepStems
 			return sceneProblem(ErrTakeMissing, scene.Ref, "a usable recording is missing for this active, ready scene")
 		}
 		sceneRevision = scene.Revision
-		sourceRecord, err = programRun(view).soundRecord(id, true)
+		recordedMix, err := programRun(view).currentMixRecord(id, true)
 		if err != nil {
 			return err
 		}
-		recordedMix, err := view.tx.scriptMixRecord("scene_id", id)
-		if err != nil {
-			return err
-		}
+		sourceRecord = recordedMix
 		if err := recordedMix.Settings.checkTiming(id); err != nil {
 			return err
 		}
@@ -157,20 +153,9 @@ func (v *DeliverySnapshot) renderScene(ctx context.Context, id string, keepStems
 			return err
 		}
 		if keepStems && !recordedMix.Layered {
-			strategy, err := view.tx.recordingStrategy()
-			if err != nil {
-				return err
-			}
-			if strategy.Layout != layeredLayout {
-				return sceneProblem(ErrMixStrategy, scene.Ref, "stems require a layered scene")
-			}
-			run := NewChangeRun(view, p, time.Time{})
-			recordedMix, err = run.makeMixRecord(id, recordedMix.Settings, true)
-			if err != nil {
-				return err
-			}
+			return sceneProblem(ErrMixStrategy, scene.Ref, "stems require a layered scene")
 		}
-		if recordedMix.Ref != "" || keepStems {
+		if recordedMix.Ref != "" || !recordedMix.Settings.empty() || keepStems {
 			if err := recordedMix.checkGapEvidence(view.tx, scene.Scene, chosen); err != nil {
 				return err
 			}

@@ -86,7 +86,9 @@ func (r *ChangeRun) makeMixRecord(id string, settings SceneMixSettings, base boo
 		}
 	}
 	for _, gap := range record.Settings.Gaps {
-		record.Frames += gap.EndFrame - gap.StartFrame
+		if gap.UnresolvedReason == "" {
+			record.Frames += gap.EndFrame - gap.StartFrame
+		}
 	}
 	for _, p := range record.Settings.Placements {
 		if p.HasTiming {
@@ -96,7 +98,7 @@ func (r *ChangeRun) makeMixRecord(id string, settings SceneMixSettings, base boo
 	return record, nil
 }
 
-func (r *ChangeRun) mixUpdateIDs() []string {
+func (r *ChangeRun) mixUpdateIDs() (map[string]bool, error) {
 	ids := make(map[string]bool)
 	for id := range r.work.edits.scriptMixSettings {
 		ids[id] = true
@@ -111,24 +113,37 @@ func (r *ChangeRun) mixUpdateIDs() []string {
 	for _, selection := range r.work.edits.takeSelections {
 		ids[strings.TrimPrefix(selection.Scene, ScenePrefix)] = true
 	}
-	return slices.Sorted(maps.Keys(ids))
+	if r.work.edits.strategy != "" {
+		scenes, err := r.Scenes(false, false)
+		if err != nil {
+			return nil, err
+		}
+		for _, scene := range scenes {
+			ids[strings.TrimPrefix(scene.Ref, ScenePrefix)] = true
+		}
+	}
+	return ids, nil
 }
 
 func (r *ChangeRun) mixUpdates() (map[string]scriptMixRecord, error) {
+	ids, err := r.mixUpdateIDs()
+	if err != nil {
+		return nil, err
+	}
 	result := make(map[string]scriptMixRecord)
-	for _, id := range r.mixUpdateIDs() {
+	for _, id := range slices.Sorted(maps.Keys(ids)) {
 		settings, committed, err := r.mixSettings(id, false)
 		if err != nil {
 			return nil, err
 		}
-		if settings.empty() && committed.Settings.empty() {
+		if settings.empty() && committed.Ref == "" {
 			continue
 		}
-		record, err := r.makeMixRecord(id, settings, false)
+		record, err := r.resolveMixRecord(id, settings, committed, false)
 		if err != nil {
 			return nil, err
 		}
-		if committed.sameSettings(record) {
+		if record.Ref != "" {
 			continue
 		}
 		result[id] = record
@@ -137,7 +152,42 @@ func (r *ChangeRun) mixUpdates() (map[string]scriptMixRecord, error) {
 }
 
 func (record scriptMixRecord) sameSettings(other scriptMixRecord) bool {
-	return record.Layered == other.Layered && record.DryPin == other.DryPin && record.Settings.equal(other.Settings)
+	return record.Layered == other.Layered && record.DryPin == other.DryPin && record.Frames == other.Frames &&
+		record.Dry.equal(other.Dry) && record.Settings.equal(other.Settings)
+}
+
+func (r *ChangeRun) currentMixRecord(id string, base bool) (scriptMixRecord, error) {
+	settings, committed, err := r.mixSettings(id, base)
+	if err != nil {
+		return scriptMixRecord{}, err
+	}
+	return r.resolveMixRecord(id, settings, committed, base)
+}
+
+// Only a recipe matching the current inputs may use the retained mix identity.
+func (r *ChangeRun) resolveMixRecord(id string, settings SceneMixSettings, committed scriptMixRecord, base bool) (scriptMixRecord, error) {
+	record, err := r.makeMixRecord(id, settings, base)
+	if err == nil && committed.Ref != "" && committed.sameSettings(record) {
+		return committed, nil
+	}
+	return record, err
+}
+
+func (v *Inspection) refreshRecordedMix(id string) error {
+	committed, err := v.tx.scriptMixRecord("scene_id", id)
+	if err != nil || committed.Ref == "" {
+		return err
+	}
+	record, err := programRun(v).resolveMixRecord(id, committed.Settings, committed, true)
+	if errors.Is(err, ErrInvalidPlacement) || errors.Is(err, ErrInvalidLayeredMix) {
+		// The retained recording can still be used after correcting the mix.
+		return nil
+	}
+	if err != nil || record.Ref != "" {
+		return err
+	}
+	edits := savedEdits{Mixes: map[string]scriptMixRecord{id: record}}
+	return edits.writeScriptMixes(v.tx, v.Revision)
 }
 
 func (record scriptMixRecord) visitAssets(visit func(audioAsset)) {
@@ -152,7 +202,7 @@ func (record scriptMixRecord) visitAssets(visit func(audioAsset)) {
 	for _, p := range record.Settings.Placements {
 		if record.Layered {
 			visitRecipe(p.Layer.Input)
-		} else {
+		} else if p.supportsIntegratedMix() {
 			visit(mixSoundAsset(p))
 		}
 	}
@@ -201,6 +251,12 @@ func (record scriptMixRecord) source() PlaybackSource {
 	}
 	return PlaybackSource{Ref: record.Ref, Scene: ScenePrefix + record.Scene, Revision: record.Revision,
 		Digest: fingerprint(record.Dry, record.Settings), Stage: stage, Frames: record.Frames, SampleRate: mix.WorkingRate}
+}
+
+func (record scriptMixRecord) snapshotSource(revision string) PlaybackSource {
+	source := record.source()
+	source.Ref, source.Stage, source.Revision = source.Scene+":mix", MixReviewStage, revision
+	return source
 }
 
 func (record scriptMixRecord) open(openSource func(audioAsset) (ScriptAudio, error)) (ScriptAudio, error) {
@@ -253,16 +309,9 @@ func (record scriptMixRecord) openWithOptions(openSource func(audioAsset) (Scrip
 }
 
 func (r *ChangeRun) RenderSceneMix(id string, base bool, options mix.ReadOptions) (ScriptAudio, error) {
-	settings, committed, err := r.mixSettings(id, base)
+	record, err := r.currentMixRecord(id, base)
 	if err != nil {
 		return ScriptAudio{}, err
-	}
-	record, err := r.makeMixRecord(id, settings, base)
-	if err != nil {
-		return ScriptAudio{}, err
-	}
-	if committed.Ref != "" && committed.sameSettings(record) {
-		record.Ref, record.Revision = committed.Ref, committed.Revision
 	}
 	audio, err := record.openWithOptions(r.mixAudioOpener(options.Context, base), options)
 	if err == nil {
@@ -270,6 +319,9 @@ func (r *ChangeRun) RenderSceneMix(id string, base bool, options mix.ReadOptions
 		if staged, e := r.sceneAudioStaged(id); e != nil {
 			return ScriptAudio{}, e
 		} else if base || !staged {
+			if record.Ref == "" && !record.Settings.empty() {
+				audio.Playback = record.snapshotSource(r.base.Revision)
+			}
 			canonical := record
 			canonical.Ref, canonical.Scene, canonical.Revision = "", "", ""
 			audio.sceneMix = &canonical
@@ -326,9 +378,16 @@ func (p *Project) playbackMixRecord(source PlaybackSource) (scriptMixRecord, err
 }
 
 func (p *Project) playbackScriptMix(h playbackHandle) ([]byte, string, error) {
-	record, err := p.playbackMixRecord(h.Source)
-	if err != nil {
-		return nil, "", err
+	var record scriptMixRecord
+	if h.SceneMix != nil {
+		record = *h.SceneMix
+		record.Scene = strings.TrimPrefix(h.Source.Scene, ScenePrefix)
+	} else {
+		var err error
+		record, err = p.playbackMixRecord(h.Source)
+		if err != nil {
+			return nil, "", err
+		}
 	}
 	audio, err := record.open(p.openEditSource)
 	if err != nil {

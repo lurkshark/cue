@@ -20,17 +20,16 @@ func (v *DeliverySnapshot) sceneDeliveryInputs(id string) (sceneDeliveryInputs, 
 		return inputs, err
 	}
 	inputs.sceneRevision = scene.Revision
-	record, err := programRun(v.Inspection).soundRecord(id, true)
+	record, err := programRun(v.Inspection).currentMixRecord(id, true)
 	if err != nil {
 		return inputs, err
 	}
 	inputs.record, inputs.frames = record, record.Frames
 	inputs.assets = record.deliveryAssets()
-	committed, err := v.tx.scriptMixRecord("scene_id", id)
-	if err != nil {
-		return inputs, err
+	var committed scriptMixRecord
+	if record.Ref != "" {
+		committed = record
 	}
-	inputs.assets = append(inputs.assets, committed.deliveryAssets()...)
 	edit, err := v.tx.scriptEdit(id, "")
 	if err != nil {
 		return inputs, err

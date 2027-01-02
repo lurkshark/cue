@@ -31,12 +31,9 @@ func (r *ChangeRun) appendMixCoverage(items []ListeningCoverage, scene string, b
 		if committed.Ref == "" && settings.empty() && !hasReports {
 			continue
 		}
-		current, err := r.makeMixRecord(id, settings, base)
+		current, err := r.resolveMixRecord(id, settings, committed, base)
 		if err != nil {
 			return nil, err
-		}
-		if committed.Ref != "" && committed.sameSettings(current) {
-			current.Ref, current.Revision = committed.Ref, committed.Revision
 		}
 		var covered []ReviewSpan
 		if hasReports {
