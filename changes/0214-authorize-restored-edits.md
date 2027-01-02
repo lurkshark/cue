@@ -2,7 +2,7 @@
 fixes:
     - CUE-514
 module: cue
-phase: audit
+phase: impl
 run: 20270102T022456-836d17df3266b3258de2cdcc
 ---
 
@@ -34,4 +34,8 @@ Fail-first verification at `edcf56c` ran `go test ./packages/cue/evals -run '^Te
 ## Provenance
 
 - evals 2027-01-02T02:29:04.789378133Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1272 failing=5 passing=1267
+- audit 2027-01-02T02:29:52.34373654Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-514
