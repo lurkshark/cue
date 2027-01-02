@@ -1,9 +1,11 @@
 ---
-module: cue
 fixes:
-  - CUE-391
-  - CUE-392
-  - CUE-512
+    - CUE-391
+    - CUE-392
+    - CUE-512
+module: cue
+phase: audit
+run: 20270102T000226-b69ebd2d43a673f02a372708
 ---
 
 ## Motivation
@@ -39,3 +41,11 @@ s.set_edit(original)
 Cue saves both `Quieter` and an unlabeled change. Omitting the candidate still saves the latter. Applying the round trip in delegated mode advances the revision, grows the edit history from one to two, and flips `scene.stale` to true. The before and after program digests match. In consultative mode even `s.set_edit(s.edit.audio)` asks for a producer choice.
 
 Verify that the named alternative remains independently applicable and audible. Check a round trip with an unrelated title edit and the existing restoration of a previous, different cut. Keep saving and applying edits free of audio decoding.
+
+The focused evals reproduced the failures on `868ac98` with `CGO_ENABLED=0`. `Test_CUE_391_ReturningToActiveEditKeepsOnlyFrozenAlternative` saved an extra unlabeled change even though the frozen quieter alternative applied and played as expected. `Test_CUE_392_IdenticalPerformanceRecipeSavesNothing` saved a change both after rebuilding the original clip and after assigning the active edit directly. The direct assignment under consultative policy also listed a producer choice. `Test_CUE_512_ApplyingAnIndependentTitleEditPreservesTheSceneApproval` listed a scene edit in the impact, added an edit-history entry and made the scene approval stale after applying the title change. The program audio digest stayed the same.
+
+The same-sample edit at different source times, the same recipe on a different selected take, and the existing restoration of a different historical edit all passed. The focused previews and applies checked for zero decoded frames. `packages/cue/internal/project/script_edits.go` and `packages/cue/internal/project/change_run.go` remain writable for implementation.
+## Provenance
+
+- evals 2027-01-02T00:08:15.583699387Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1213 failing=5 passing=1208
+

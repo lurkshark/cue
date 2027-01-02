@@ -186,6 +186,170 @@ func replacePerformance(t *testing.T, root, audio, reason string) {
 	commitIntake(t, root, editScene+"scene.set_edit("+audio+")", reason)
 }
 
+type performanceEditImpact struct {
+	ChangedFields  []string `json:"changed_fields"`
+	AffectedScenes []string `json:"affected_scenes"`
+}
+
+func Test_CUE_391_ReturningToActiveEditKeepsOnlyFrozenAlternative(t *testing.T) {
+	root, _ := performanceEditProject(t)
+	replacePerformance(t, root, `scene.edit.audio.clip(25, 125)`, "Keep the original cut")
+	original := currentEditWAV(t, root)
+	staged := callWithAudioStats(t, root, noDecodedFrames, "run", "-e", editScene+`
+original = scene.edit.audio
+scene.set_edit(original.gain(-2))
+project.candidate("Quieter")
+scene.set_edit(original)
+report(project.impact())
+`)
+	output := decodePreview(t, staged)
+	assertAudioWork(t, staged, audioWork{})
+	if len(output.Changes) != 1 {
+		t.Errorf("expected only the frozen quieter cut, got %s", staged.body)
+	}
+	impact := passageReport[performanceEditImpact](t, output, 0)
+	if len(impact.ChangedFields) != 0 || len(impact.AffectedScenes) != 0 {
+		t.Errorf("returning to the original cut should clear its impact, got %+v", impact)
+	}
+	assertSamples(t, currentEditWAV(t, root).PCM, original.PCM)
+	index := slices.IndexFunc(output.Changes, func(change savedChange) bool { return change.Label == "Quieter" })
+	if index < 0 {
+		t.Fatalf("no frozen alternative labeled Quieter in %s", staged.body)
+	}
+	change := output.Changes[index]
+	var frozenImpact performanceEditImpact
+	requireOK(t, json.Unmarshal(change.Impact, &frozenImpact))
+	if !slices.Contains(frozenImpact.ChangedFields, "edit") || !slices.Contains(frozenImpact.AffectedScenes, decisionScene) {
+		t.Errorf("the frozen alternative should keep its edit impact, got %s", change.Impact)
+	}
+	const reason = "Use the independently saved quieter cut"
+	applied := callWithAudioStats(t, root, noDecodedFrames, "apply", change.ID, "--reason", reason)
+	receiptOf(t, applied)
+	assertAudioWork(t, applied, audioWork{})
+	historyItem(t, performanceHistory(t, root), reason, true)
+	quieter := currentEditWAV(t, root)
+	assertWAVShape(t, quieter, original.Rate, original.Channels, len(original.PCM)/original.Channels)
+	factor := math.Pow(10, -2.0/20)
+	for i, sample := range quieter.PCM {
+		if math.Abs(float64(sample)-math.Round(float64(original.PCM[i])*factor)) > 1 {
+			t.Fatalf("quieter sample %d = %d, want original %d reduced by 2 dB", i, sample, original.PCM[i])
+		}
+	}
+}
+
+func Test_CUE_392_IdenticalPerformanceRecipeSavesNothing(t *testing.T) {
+	const recipe = `scene.take("performance").audio.clip(25, 125)`
+	for _, test := range []struct{ name, mode, code string }{
+		{"reconstructed round trip", "delegated", `scene.set_edit(scene.edit.audio.gain(-2))
+scene.set_edit(` + recipe + `)`},
+		{"direct assignment", "consultative", `scene.set_edit(scene.edit.audio)`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root, _ := performanceEditProject(t)
+			replacePerformance(t, root, recipe, "Keep a specific take window")
+			setEditorialPolicy(t, root, test.mode)
+			const expr = "project.changes"
+			before := callScript(t, root, "", previewTime, "", "eval", expr)
+			history := evalAt[json.RawMessage](t, root, previewTime, editExpression+".history()")
+			staged := callWithAudioStats(t, root, noDecodedFrames, "run", "-e", editScene+test.code+"\nreport(project.impact())")
+			output := decodePreview(t, staged)
+			assertAudioWork(t, staged, audioWork{})
+			if len(output.Changes) != 0 {
+				t.Errorf("an identical edit must save no changes or require producer choice, got %s", staged.body)
+			}
+			impact := passageReport[performanceEditImpact](t, output, 0)
+			if len(impact.ChangedFields) != 0 || len(impact.AffectedScenes) != 0 {
+				t.Errorf("an identical edit must have no impact, got %+v", impact)
+			}
+			after := callInNewProcess(t, root, previewTime, "eval", expr)
+			assertEqualJSON(t, evalValue[json.RawMessage](t, after), evalValue[json.RawMessage](t, before))
+			if after.projectIdentity != before.projectIdentity {
+				t.Errorf("project identity after identical assignment = %+v, want %+v", after.projectIdentity, before.projectIdentity)
+			}
+			assertEqualJSON(t, evalAt[json.RawMessage](t, root, previewTime, editExpression+".history()"), history)
+		})
+	}
+}
+
+func Test_CUE_392_EqualSamplesAtDifferentSourceTimesStillMakeAnEdit(t *testing.T) {
+	listeningCache(t)
+	root := recordingProject(t, "integrated-scene@2", "")
+	path := writeListeningSignal(t, t.TempDir(), "constant.wav", 48000, 2, 48*250, func(frame, channel int) int16 {
+		return int16(1300 + 170*channel)
+	})
+	commitRecording(t, root, "07", "performance", "keeper", path)
+	replacePerformance(t, root, `scene.edit.audio.clip(25, 125)`, "Use the earlier window")
+	before := currentEditWAV(t, root)
+	const reason = "Use the later window of the same take"
+	stage := callWithAudioStats(t, root, noDecodedFrames, "run", "-e", editScene+
+		`scene.set_edit(scene.take("performance").audio.clip(125, 225))`)
+	change := onlyChange(t, decodePreview(t, stage))
+	assertAudioWork(t, stage, audioWork{})
+	applied := callWithAudioStats(t, root, noDecodedFrames, "apply", change.ID, "--reason", reason)
+	receiptOf(t, applied)
+	assertAudioWork(t, applied, audioWork{})
+	assertSamples(t, currentEditWAV(t, root).PCM, before.PCM)
+	history := performanceHistory(t, root)
+	historyItem(t, history, reason, true)
+	mapping := evalAt[struct{ Spans []editMapSpan }](t, root, previewTime, editExpression+".audio.time_map")
+	if len(mapping.Spans) != 1 || mapping.Spans[0].SourceStart != 125*48 || mapping.Spans[0].SourceEnd != 225*48 {
+		t.Errorf("the active edit must map to the later source window, got %+v", mapping.Spans)
+	}
+}
+
+func Test_CUE_392_SameRecipeOnDifferentSelectedTakeStillMakesAnEdit(t *testing.T) {
+	root, _ := performanceEditProject(t)
+	alternate, _ := recordingWAV(t, t.TempDir(), "alternate.wav", 2, 48*210, -3000)
+	commitRecording(t, root, "07", "performance", "alternate", alternate)
+	const recipe = `audio.silence(75)`
+	replacePerformance(t, root, recipe, "Keep silence on the original selected take")
+	const reason = "Keep silence on the new selected take"
+	commitIntake(t, root, editScene+`scene.select_take("performance", project.take("alternate"))
+scene.set_edit(`+recipe+`)`, reason)
+	history := performanceHistory(t, root)
+	historyItem(t, history, reason, true)
+	assertSamples(t, currentEditWAV(t, root).PCM, make([]int16, 75*96))
+}
+
+func Test_CUE_512_ApplyingAnIndependentTitleEditPreservesTheSceneApproval(t *testing.T) {
+	root, _ := performanceEditProject(t)
+	replacePerformance(t, root, `scene.edit.audio.clip(25, 125)`, "Keep the cut approved for the scene")
+	approveDecisionTargets(t, root, decisionVoice, decisionScript, decisionTake)
+	approveDecisionTargets(t, root, decisionScene)
+	requireApprovalState(t, root, decisionScene, "approved")
+	requireSceneStale(t, root, false)
+	history := evalAt[json.RawMessage](t, root, previewTime, editExpression+".history()")
+	digest := readDeliverySummary(t, checkProgram(t, root)).Digest
+	const title = "A title for the approved recording"
+	staged := callWithAudioStats(t, root, noDecodedFrames, "run", "-e", editScene+`
+original = scene.edit.audio
+scene.set_edit(original.gain(-2))
+`+titleEdit(title)+`
+scene.set_edit(original)
+report(project.impact())
+`)
+	output := decodePreview(t, staged)
+	assertAudioWork(t, staged, audioWork{})
+	change := onlyChange(t, output)
+	var savedImpact performanceEditImpact
+	requireOK(t, json.Unmarshal(change.Impact, &savedImpact))
+	for _, impact := range []performanceEditImpact{passageReport[performanceEditImpact](t, output, 0), savedImpact} {
+		if !slices.Equal(impact.ChangedFields, []string{"title"}) || len(impact.AffectedScenes) != 0 {
+			t.Errorf("the title change must omit the unchanged performance, got %+v", impact)
+		}
+	}
+	applied := callWithAudioStats(t, root, noDecodedFrames, "apply", change.ID, "--reason", "Apply the independent title change")
+	receiptOf(t, applied)
+	assertAudioWork(t, applied, audioWork{})
+	evalTitle(t, root, previewTime, title, applied.projectIdentity)
+	assertEqualJSON(t, evalAt[json.RawMessage](t, root, previewTime, editExpression+".history()"), history)
+	requireApprovalState(t, root, decisionScene, "approved")
+	requireSceneStale(t, root, false)
+	if after := readDeliverySummary(t, checkProgram(t, root)).Digest; after != digest {
+		t.Errorf("the title change changed the program audio digest from %q to %q", digest, after)
+	}
+}
+
 func Test_CUE_484_HistoricalEditAndComparisonKeepTheirOriginalAudio(t *testing.T) {
 	root, _ := performanceEditProject(t)
 	replacePerformance(t, root, `scene.edit.audio.clip(25, 125)`, "Keep the first reading")
