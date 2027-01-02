@@ -2,7 +2,7 @@
 bases:
     CUE-499: cba46cd1
 module: cue
-phase: audit
+phase: impl
 run: 20270102T014930-a2d02984b81e9737b58f8c09
 ---
 
@@ -39,4 +39,8 @@ The join mapping and the sample comparison fallback can be changed in `packages/
 ## Provenance
 
 - evals 2027-01-02T01:56:24.034327419Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1246 failing=2 passing=1244
+- audit 2027-01-02T01:57:11.257447479Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-499
