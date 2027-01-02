@@ -447,7 +447,7 @@ Under the consultative policy, these MUST need no choice: work on scenes without
 If an approval, a `revise` or a remedy for something that a change edits or decides was recorded after the run, `cue apply` MUST fail with `STALE_CHANGE` and name it. A note doesn't block it. Neither does a producer's `choose` on that change, or a producer's `revise` that gives the choice it needs.
 
 ### CUE-518
-Under the delegated and autonomous policies, approvals by the agent MUST count for voices, scripts, takes and scenes. Under the consultative policy only the producer's count, and the agent can record just `note` and `revise`. A decision about a delivery is always the producer's.
+Under the delegated and autonomous policies, approvals by the agent MUST count for voices, scripts, takes and scenes, except for the version on which the producer last asked to `revise`. Approving that version fails with `APPROVAL_BLOCKED`. Under the consultative policy only the producer's count, and the agent can record just `note` and `revise`. A decision about a delivery is always the producer's.
 
 ### CUE-519
 `scene.stale` MUST be true exactly when an earlier approval of the scene, its script, its takes or its voices no longer covers the current version.
@@ -1331,3 +1331,7 @@ When a script reaches its time limit or its caller cancels it, its audio work MU
 - refresh-scene-mixes: Whole project sounds and envelopes carry across an integrated or layered strategy change. Layered-only gaps and placements stay in the scene and are reported as unresolved under the integrated strategy.
 
 - limit-repair-choice: @spec(CUE-528) A repair can change audio up to 250 ms before and after the issue's range. That leaves room for a fade or a cleaner cut and stays too short to rewrite a neighboring line.
+
+- honor-revision-requests: @spec(CUE-518) A producer's request to revise outranks the agent's own judgment under every policy. Going back to the version the producer saw brings the request back.
+
+- honor-revision-requests: A producer approval resolves the request for the version it covers. A newer producer revision request replaces the earlier request for that target.
