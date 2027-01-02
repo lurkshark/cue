@@ -2,7 +2,7 @@
 fixes:
     - CUE-635
 module: cue
-phase: audit
+phase: impl
 run: 20270102T051016-e7d0f7ef3224a620aac12a66
 ---
 
@@ -54,4 +54,8 @@ The change `use-matching-takes` offers a matching recording from another scene b
 ## Provenance
 
 - evals 2027-01-02T05:18:14.129634933Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1364 failing=7 passing=1357
+- audit 2027-01-02T05:19:31.267695054Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-680, CUE-681, CUE-635
