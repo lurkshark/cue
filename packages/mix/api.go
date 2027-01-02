@@ -24,9 +24,11 @@ type DecodeBudget = playback.DecodeBudget
 
 // OpenOptions requests optional peaks and supplies an optional saved MP3 index.
 // A cached index can be reused for an identical source and ignored otherwise.
+// A nil Context allows the operation to run without cancellation.
 type OpenOptions = playback.OpenOptions
 
-// ReadOptions supplies the decode budget for a read, check or write.
+// ReadOptions supplies cancellation and the decode budget for operations that
+// read samples. A nil Context allows the operation to run without cancellation.
 type ReadOptions = playback.ReadOptions
 
 // Facts describes the source on its native clock, after any confirmed MP3 trim.
@@ -105,7 +107,8 @@ type PlacedSound = playback.PlacedSound
 type StemGroup = playback.StemGroup
 
 // StemOptions assigns the base to a named group and selects the groups that
-// are summed into the unscored mix, in addition to the whole mix.
+// are summed into the unscored mix, in addition to the whole mix. It carries
+// the shared read options.
 type StemOptions = playback.StemOptions
 
 // StemSet contains the named groups and their unscored and whole sums.
@@ -136,6 +139,10 @@ var (
 	ErrInvalidRange  = playback.ErrInvalidRange
 	ErrMixOverload   = playback.ErrMixOverload
 )
+
+// ErrTooComplex indicates that reading the selected audio would exceed the
+// working-memory limit.
+var ErrTooComplex = playback.ErrTooComplex
 
 // Open identifies the format by content, validates its structure and returns
 // source facts and an immutable value. It decodes only if peaks are requested.
@@ -202,11 +209,10 @@ func WriteListeningWAV(w io.Writer, value Value, options ReadOptions) (Listening
 // respective measurement. Sample peak is linear relative to full scale.
 type Measurements = playback.Measurements
 
-// WorkOptions carries cancellation, decode budget and progress for Measure
-// and Master. A nil Context is equivalent to context.Background. Progress runs
-// synchronously and receives the completed and total frames in the current
-// pass. It may cancel the context. The completed count can restart when a new
-// pass begins.
+// WorkOptions carries ReadOptions and progress for Measure and Master.
+// Progress runs synchronously and receives the completed and total frames in
+// the current pass. It may cancel the read context. The completed count can
+// restart when a new pass begins.
 type WorkOptions = playback.WorkOptions
 
 // ErrUnmeasurable indicates that integrated loudness cannot be measured.
