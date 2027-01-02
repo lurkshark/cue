@@ -234,6 +234,11 @@ program.place(project.sound("distant").audio, id="outside", at_ms=18300)`, "Buil
 
 func assertProgramCoverage(t *testing.T, root, status string, covered, total int, gap *listeningRange) {
 	t.Helper()
+	assertProgramCoverageFrames(t, root, status, covered*48, total*48, gap)
+}
+
+func assertProgramCoverageFrames(t *testing.T, root, status string, covered, total int, gap *listeningRange) {
+	t.Helper()
 	for _, expression := range []string{"project.program.listening", "project.status()"} {
 		output := evalAt[json.RawMessage](t, root, previewTime, expression)
 		found := false
@@ -242,8 +247,8 @@ func assertProgramCoverage(t *testing.T, root, status string, covered, total int
 				continue
 			}
 			found = true
-			if row.Status != status || row.CoveredFrames != covered*48 || row.TotalFrames != total*48 {
-				t.Errorf("%s coverage = %+v, want %s, %d of %d ms", expression, row, status, covered, total)
+			if row.Status != status || row.CoveredFrames != covered || row.TotalFrames != total {
+				t.Errorf("%s coverage = %+v, want %s, %d of %d frames", expression, row, status, covered, total)
 			}
 			if gap == nil && row.FirstUnheard != nil || gap != nil && (row.FirstUnheard == nil || *row.FirstUnheard != *gap) {
 				t.Errorf("%s first unheard = %+v, want %+v", expression, row.FirstUnheard, gap)

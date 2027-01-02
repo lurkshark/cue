@@ -2,6 +2,8 @@
 bases:
     CUE-499: cba46cd1
 module: cue
+phase: audit
+run: 20270102T014930-a2d02984b81e9737b58f8c09
 ---
 
 ## Motivation
@@ -30,3 +32,11 @@ The producer decided this after the review of `395386e`.
 `mapSignals` in `packages/cue/internal/project/script_mix_coverage.go` builds the mix's map from the dialogue without its joins. Use the range that the edit's coverage already uses for a join, moved to the scene's clock. A join that an earlier heard report covered stays heard after it moves.
 
 Report a scene's mix as heard, cut 200 ms from a quiet passage without a fade, and check that exactly the range around the cut is left for the scene and for the program. Removing the cut again leaves nothing to hear. Cover a track with its own edit (CUE-508).
+
+The offline CUE-499 eval failed first. The existing implementation reports all 35,520 scene frames and all 54,720 program frames as heard after the cut, and `cue next scene:07` suggests rendering. The eval expects the two frames around the join at 340 ms in the scene and 740 ms in the program, with a 339–341 ms listen from `cue next`. The fixture also verifies undo and preservation of a heard join after it moves.
+
+The join mapping and the sample comparison fallback can be changed in `packages/cue/internal/project/script_mix_coverage.go` and `packages/cue/internal/project/script_program_coverage.go`. The existing join mapping is in `packages/cue/internal/project/edit_coverage.go`.
+## Provenance
+
+- evals 2027-01-02T01:56:24.034327419Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1246 failing=2 passing=1244
+

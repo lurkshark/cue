@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -208,15 +209,88 @@ listen(scene.mix.render(), label="The changed mix before apply")`)
 	}
 	committed := playbackWAV(t, listenAt(t, root, previewTime, placementScene, "--stereo").Audio)
 	assertSamples(t, committed.PCM, wav.PCM)
-	covered := 310 * 48
-	for _, window := range [][2]int{{20, 80}, {200, 240}, {350, 380}} {
-		gap := clipRange(window[0], window[1])
+	covered := 310*48 - 6
+	for _, gap := range []listeningRange{
+		clipRange(20, 80), hardCutRange(100),
+		{StartMS: 199, EndMS: 241, StartFrame: 200*48 - 1, EndFrame: 240*48 + 1},
+		hardCutRange(340), clipRange(350, 380),
+	} {
 		assertCoverage(t, root, "07", current.Ref, "mix", "partial", covered, 440*48, &gap)
-		page := listenAt(t, root, previewTime, placementScene, "--start", strconv.Itoa(window[0]), "--end", strconv.Itoa(window[1]))
+		page := listenAt(t, root, previewTime, placementScene, "--start", strconv.Itoa(gap.StartMS), "--end", strconv.Itoa(gap.EndMS))
 		attestHeard(t, root, previewTime, page.Audio.ID, "Heard the newly changed part of the committed mix")
 		covered += gap.EndFrame - gap.StartFrame
 	}
 	assertCoverage(t, root, "07", current.Ref, "mix", "complete", 440*48, 440*48, nil)
+}
+
+func hardCutRange(ms int) listeningRange {
+	return listeningRange{StartMS: ms - 1, EndMS: ms + 1, StartFrame: ms*48 - 1, EndFrame: ms*48 + 1}
+}
+
+func Test_CUE_499_NewDialogueJoinNeedsListeningInTheMixAndProgram(t *testing.T) {
+	root := layeredFixture(t, `scene.effect("Chain", description="A pulled chain", id="chain")`, 900,
+		func(frame, channel int) int16 {
+			if ms := frame / 48; (90 <= ms && ms < 110) || (280 <= ms && ms < 520) {
+				return 0
+			}
+			return int16(1000 + frame/30 + frame%29 + 150*channel)
+		})
+	layeredTake(t, root, "chain", "chain-take", 75, layeredStereo(1100, -1300))
+	commitIntake(t, root, editScene+`take = scene.take("performance")
+take.set_mark("chain-start", start_ms=60)
+take.set_mark("opening", start_ms=25, end_ms=100)
+track = scene.track("chain")
+track.set_edit(track.edit.audio.clip(11, 51))
+scene.place(track, id="chain-layer", at=take.marker("chain-start"))
+scene.add_gap("hold", after=scene.line("opening"), ms=40)`, "Place the edited chain track and add a pause after the opening line")
+	commitIntake(t, root, nextBrief+"\n"+addProgramScene("08", ""), "Complete the brief and add an opening scene")
+	programRecording(t, root, "08", 400, layeredStereo(1700, 2100))
+	commitIntake(t, root, programScript+`program.set_order(["08", "07"])`, "Put the other scene first")
+
+	whole := listenAt(t, root, previewTime, placementScene, "--stereo")
+	if whole.Audio.Stage != "mix" {
+		t.Fatalf("expected the committed mix, got stage %q", whole.Audio.Stage)
+	}
+	original := playbackWAV(t, whole.Audio)
+	attestHeard(t, root, previewTime, whole.Audio.ID, "Heard the original committed scene mix")
+	program := oneListeningEntry(t, root, "listen("+programMix+")")
+	attestHeard(t, root, previewTime, program.ID, "Heard both scenes in the original committed program")
+	assertCoverage(t, root, "07", currentMixCoverage(t, root).Ref, "mix", "complete", 940*48, 940*48, nil)
+	assertProgramCoverage(t, root, "complete", 1340, 1340, nil)
+
+	const cut = editScene + `scene.set_edit(scene.take("performance").audio.remove(300, 500, crossfade_ms=0))`
+	commitIntake(t, root, cut, "Cut two hundred milliseconds from the quiet passage without a fade")
+	shortened := scriptEditWAV(t, root, placementMix)
+	// The pause moves the cut from 300 ms to 340 ms in the scene mix, and
+	// the preceding scene moves it another 400 ms in the program.
+	assertSamples(t, shortened.PCM, slices.Concat(original.PCM[:340*96], original.PCM[540*96:]))
+	sceneJoin, programJoin := hardCutRange(340), hardCutRange(740)
+	assertCoverage(t, root, "07", currentMixCoverage(t, root).Ref, "mix", "partial", 740*48-2, 740*48, &sceneJoin)
+	assertProgramCoverageFrames(t, root, "partial", 1140*48-2, 1140*48, &programJoin)
+	_, next := readNext(t, root, placementScene)
+	joinArgs := []string{"listen", placementScene, "--start", "339", "--end", "341"}
+	if at := slices.Index(next.NextArgs, "listen"); at < 0 || !slices.Equal(next.NextArgs[at:], joinArgs) {
+		t.Errorf("next arguments = %q, want a short listen around the new join %q", next.NextArgs, joinArgs)
+	}
+
+	commitIntake(t, root, editScene+`scene.remove_edit()`, "Restore the original dialogue without hearing the cut")
+	assertSamples(t, scriptEditWAV(t, root, placementMix).PCM, original.PCM)
+	assertCoverage(t, root, "07", currentMixCoverage(t, root).Ref, "mix", "complete", 940*48, 940*48, nil)
+	assertProgramCoverage(t, root, "complete", 1340, 1340, nil)
+	_, next = readNext(t, root, placementScene)
+	if slices.Contains(next.NextArgs, "listen") {
+		t.Errorf("next still requests the removed join: %q", next.NextArgs)
+	}
+
+	commitIntake(t, root, cut, "Bring back the cut to review it")
+	join := listenAt(t, root, previewTime, placementScene, joinArgs[2:]...)
+	attestHeard(t, root, previewTime, join.Audio.ID, "Heard the committed join")
+	assertCoverage(t, root, "07", currentMixCoverage(t, root).Ref, "mix", "complete", 740*48, 740*48, nil)
+	assertProgramCoverage(t, root, "complete", 1140, 1140, nil)
+	commitIntake(t, root, editScene+`scene.set_edit(scene.edit.audio.clip(20, 700))`, "Trim the opening and move the already heard join")
+	assertSamples(t, scriptEditWAV(t, root, placementMix).PCM, shortened.PCM[20*96:])
+	assertCoverage(t, root, "07", currentMixCoverage(t, root).Ref, "mix", "complete", 720*48, 720*48, nil)
+	assertProgramCoverage(t, root, "complete", 1120, 1120, nil)
 }
 
 func commitCancellingPlacements(t *testing.T, root string) {
