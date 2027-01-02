@@ -908,6 +908,12 @@ Adding, restoring or moving a scene between two scenes that overlap MUST fail, n
 ### CUE-671
 `program.clear_join` MUST remove the gap or overlap stored for two scenes, whether or not they are neighbors or active now. If nothing is stored for them, it stages nothing.
 
+### CUE-672
+If its stdout or stderr is closed, `cue submit` MUST continue the order and store every recording and answer that arrives.
+
+### CUE-673
+After an interrupt, `cue submit` MUST send no further part and store the answer to every part already sent before it exits. A part that wasn't sent takes no hold. A second interrupt ends the command at once.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -1345,3 +1351,7 @@ Adding, restoring or moving a scene between two scenes that overlap MUST fail, n
 - reopen-program-issues: Use an enclosing placement or the reported chapter to locate a passage that moves and changes in the same edit. For a passage spanning contributions with no single anchor, use its prior program range unless the entire passage matches at a new position.
 
 - keep-overlapped-scenes-together: @spec(CUE-670) An overlap is never dropped as a side effect of moving scenes, because its length was chosen by ear.
+
+- finish-sent-parts: @spec(CUE-673) Waiting for a part that was sent is limited by the provider's time limit and never by the interrupt.
+
+- finish-sent-parts: @spec(CUE-673) Once an order has a stored submission, its part summaries show durable holds. The grant still shows its allocations, including for unsent parts.

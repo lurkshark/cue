@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
@@ -30,7 +33,32 @@ type submitPartResult struct {
 	Error    *diagnostic `json:"error,omitempty"`
 }
 
-func submitCommand(root string, args []string, stderr io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper) (any, *diagnostic) {
+func submitInterrupts() (context.Context, func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	interrupts := make(chan os.Signal, 2)
+	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
+	done := make(chan struct{})
+	go func() {
+		defer cancel()
+		select {
+		case <-done:
+			return
+		case <-interrupts:
+			cancel()
+		}
+		select {
+		case <-done:
+		case <-interrupts:
+			os.Exit(1)
+		}
+	}()
+	return ctx, func() {
+		signal.Stop(interrupts)
+		close(done)
+	}
+}
+
+func submitCommand(ctx context.Context, root string, args []string, stderr io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper) (any, *diagnostic) {
 	if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "-") {
 		return nil, usage("Use " + submitUsage + ".")
 	}
@@ -65,9 +93,11 @@ func submitCommand(root string, args []string, stderr io.Writer, getenv func(str
 			return nil
 		}
 	}
+	transport = interruptibleTransport(transport)
 	router := providers.NewClient("openrouter", routes["openrouter"].key, transport)
-	fal := providers.NewClient("fal", routes["fal"].key, interruptibleTransport(transport))
+	fal := providers.NewClient("fal", routes["fal"].key, transport)
 	result := submitCommandResult{Identity: identity, Order: order.ID, Parts: make([]submitPartResult, len(order.Parts))}
+	interrupted := problem("SUBMIT_INTERRUPTED", "Submission was interrupted.", "Run cue submit again to continue the order.")
 	type finishedPart struct {
 		index int
 		part  submitPartResult
@@ -79,12 +109,18 @@ func submitCommand(root string, args []string, stderr io.Writer, getenv func(str
 		result.Parts[done.index] = done.part
 		active--
 	}
-	process := func(i int, part project.OrderPart) {
+	process := func(prepareCtx context.Context, i int, part project.OrderPart) {
 		if active == submitConcurrency {
 			collect()
 		}
-		submission, err := p.PrepareOrderPart(order, part, now, checkTransport)
+		if prepareCtx.Err() != nil {
+			result.Parts[i] = submitPartResult{OrderPart: part, Error: interrupted}
+			return
+		}
+		submission, err := p.PrepareOrderPart(prepareCtx, order, part, now, checkTransport)
 		switch {
+		case err != nil && prepareCtx.Err() != nil:
+			result.Parts[i] = submitPartResult{OrderPart: part, Error: interrupted}
 		case err != nil:
 			result.Parts[i] = finishSubmitPart(submission.Part, err)
 		case submission.Recover:
@@ -94,6 +130,8 @@ func submitCommand(root string, args []string, stderr io.Writer, getenv func(str
 			}
 			result.Parts[i] = finishSubmitPart(submission.Part, err)
 		case len(submission.Send.Body) != 0:
+			// The hold is committed. The exchange runs to its provider deadline
+			// even if the context for preparing new parts is canceled.
 			if stderr != nil {
 				fmt.Fprintf(stderr, "Sending %s (%s, %s)\n", part.ID, part.Scene, part.Job)
 			}
@@ -112,12 +150,12 @@ func submitCommand(root string, args []string, stderr io.Writer, getenv func(str
 	// Recover this order's arrivals before taking any holds or sending requests.
 	for i, part := range order.Parts {
 		if part.HasSubmission() {
-			process(i, part)
+			process(context.Background(), i, part)
 		}
 	}
 	for i, part := range order.Parts {
 		if !part.HasSubmission() {
-			process(i, part)
+			process(ctx, i, part)
 		}
 	}
 	for active != 0 {
@@ -130,7 +168,7 @@ func submitCommand(root string, args []string, stderr io.Writer, getenv func(str
 				polls = append(polls, falPoll{index: i, ref: part.Attempt})
 			}
 		}
-		for _, poll := range collectFalParts(p, fal, polls, wait) {
+		for _, poll := range collectFalParts(ctx, p, fal, polls, wait) {
 			part := &result.Parts[poll.index]
 			if poll.attempt.Ref != "" {
 				part.SetOrderAttempt(poll.attempt, poll.state())
@@ -155,6 +193,8 @@ func submitCommand(root string, args []string, stderr io.Writer, getenv func(str
 				issue = problem("ORDER_INCOMPLETE", "Some order parts have no usable recording.", "Review the reported parts and their next steps.")
 			}
 			switch {
+			case part.Error == interrupted:
+				part.NextArgs = orderNextArgs(root, "submit", order.ID)
 			case part.Error != nil && part.Error.Code == "BUDGET_UNAVAILABLE":
 				part.NextArgs = orderNextArgs(root, "budget")
 			case part.State == "pending" && part.RequestID != "":
@@ -165,6 +205,9 @@ func submitCommand(root string, args []string, stderr io.Writer, getenv func(str
 				part.NextArgs = orderNextArgs(root, "eval", "project.order("+strconv.Quote(order.ID)+").summary()")
 			}
 		}
+	}
+	if ctx.Err() != nil {
+		issue = interrupted
 	}
 	return result, issue
 }

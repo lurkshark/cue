@@ -2,7 +2,7 @@
 fixes:
     - CUE-594
 module: cue
-phase: impl
+phase: applied
 run: 20270102T033157-60713314bbf26267c31f4355
 ---
 
@@ -31,6 +31,7 @@ After an interrupt, `cue submit` MUST send no further part and store the answer 
 ## Decisions
 
 - @spec(CUE-673) Waiting for a part that was sent is limited by the provider's time limit and never by the interrupt.
+- @spec(CUE-673) Once an order has a stored submission, its part summaries show durable holds. The grant still shows its allocations, including for unsent parts.
 
 ## Notes
 
@@ -45,10 +46,13 @@ Fail-first command: `env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLED=0 GOPROXY=
 - CUE-673 failed because the first SIGINT or SIGTERM terminated the process with four answers blocked at the offline provider. A first SIGTERM also killed a submit process while it was polling an existing fal request. The two-signal eval stopped at the first signal on this baseline.
 
 The evals run the public Cue facade in a child process with real pipes and synthetic provider traffic. The command runner and output handling in `packages/cue/internal/command/run.go`, submission dispatch in `submit.go`, and the fal collection path in `fal_orders.go` are implementation-writable. The declared facade needs no stub.
+
+The focused offline evals for CUE-589, CUE-590, CUE-594, CUE-672 and CUE-673 passed. They cover closed output, both interrupt signals, immediate exit on the second signal, fal polling, and resuming the order with only its unsent parts.
 ## Provenance
 
 - evals 2027-01-02T03:40:24.003847084Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1320 failing=11 passing=1309
 - audit 2027-01-02T03:41:15.383619676Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-02T03:51:42.999282697Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1320 failing=0 passing=1320
 
 ## Audit
 

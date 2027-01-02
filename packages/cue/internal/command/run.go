@@ -6,7 +6,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/lurkshark/cue/packages/cue/internal/project"
@@ -41,8 +44,35 @@ func runCommand(args []string, in io.Reader, out, errOut io.Writer, getenv func(
 	if len(args) == 1 && args[0] == "mcp" {
 		return serveMCP(in, out, errOut, getenv, now, rateAvailable, audioByteLimit)
 	}
-	result, problem := dispatch(args, in, errOut, getenv, now, transport, rateAvailable)
-	return writeCommandResult(out, result, problem)
+	var root string
+	if len(args) > 0 && args[0] == "--project" {
+		if len(args) < 3 || args[1] == "" {
+			return writeCommandResult(out, nil, usage(projectFlagUsage))
+		}
+		root, args = args[1], args[2:]
+	}
+	var verb string
+	if len(args) > 0 {
+		verb = args[0]
+	}
+	if verb == "submit" || verb == "sync" {
+		// On standard streams Go otherwise terminates the process on EPIPE.
+		brokenPipe := make(chan os.Signal, 1)
+		signal.Notify(brokenPipe, syscall.SIGPIPE)
+		defer signal.Stop(brokenPipe)
+	}
+	ctx := context.Background()
+	if verb == "submit" {
+		var stop func()
+		ctx, stop = submitInterrupts()
+		defer stop()
+	}
+	result, problem := dispatch(ctx, root, args, in, errOut, getenv, now, transport, rateAvailable)
+	status := writeCommandResult(out, result, problem)
+	if ctx.Err() != nil {
+		return 1
+	}
+	return status
 }
 
 func writeCommandResult(out io.Writer, result any, problem *diagnostic) int {
@@ -80,14 +110,7 @@ func writeCommandResult(out io.Writer, result any, problem *diagnostic) int {
 	return status
 }
 
-func dispatch(args []string, in io.Reader, errOut io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper, rateAvailable func(string, string) bool) (any, *diagnostic) {
-	var root string
-	if len(args) > 0 && args[0] == "--project" {
-		if len(args) < 3 || args[1] == "" {
-			return nil, usage(projectFlagUsage)
-		}
-		root, args = args[1], args[2:]
-	}
+func dispatch(ctx context.Context, root string, args []string, in io.Reader, errOut io.Writer, getenv func(string) string, now func() time.Time, transport http.RoundTripper, rateAvailable func(string, string) bool) (any, *diagnostic) {
 	if len(args) == 0 || len(args) == 1 && helpFlag(args[0]) {
 		return help(), nil
 	}
@@ -128,7 +151,7 @@ func dispatch(args []string, in io.Reader, errOut io.Writer, getenv func(string)
 	case "grant":
 		return grantCommand(root, args[1:], now)
 	case "submit":
-		return submitCommand(root, args[1:], errOut, getenv, now, transport)
+		return submitCommand(ctx, root, args[1:], errOut, getenv, now, transport)
 	case "sync":
 		return syncCommand(root, args[1:], getenv, now, transport, rateAvailable)
 	case "apply":

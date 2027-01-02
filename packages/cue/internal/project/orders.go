@@ -425,8 +425,13 @@ func (order *Order) inspect(tx *catalogTx, now int64) error {
 		}
 		if grant != nil && now < grant.ExpiresAt {
 			order.Grant = grant
-			for _, allocation := range grant.Parts {
-				holds[allocation.ID] = allocation.HoldMicros
+			// Before submission the part summary previews the grant's holds.
+			// Once sending starts, the part summary reports actual holds and
+			// the grant still reports the corresponding allocations.
+			if !slices.ContainsFunc(order.Parts, OrderPart.HasSubmission) {
+				for _, allocation := range grant.Parts {
+					holds[allocation.ID] = allocation.HoldMicros
+				}
 			}
 		}
 	}
