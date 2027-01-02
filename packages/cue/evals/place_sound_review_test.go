@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func overloadAtExpectedPosition(result commandResult) bool {
+func overloadAtPosition(result commandResult, start, end int) bool {
 	fields := regexp.MustCompile(`(?i)"(?:[a-z_]+_)?(ms|frame)"\s*:\s*(\d+(?:\.\d+)?)|\b(\d+(?:\.\d+)?)\s*(ms|frames?)\b|\b(frames?)\s+(\d+)\b`)
 	for _, match := range fields.FindAllStringSubmatch(string(result.body), -1) {
 		unit := strings.ToLower(match[1] + match[4] + match[5])
@@ -19,7 +19,7 @@ func overloadAtExpectedPosition(result commandResult) bool {
 		if strings.HasPrefix(unit, "frame") {
 			position /= 48
 		}
-		if position >= 120 && position < 150 {
+		if position >= float64(start) && position < float64(end) {
 			return true
 		}
 	}
@@ -51,7 +51,7 @@ func Test_CUE_497_OverloadMeasuresTheSumAndReportsTheRequiredReduction(t *testin
 		if diagnostic.Subject != "" && diagnostic.Subject != placementScene {
 			t.Errorf("%v overload subject = %q, want %q", cmd, diagnostic.Subject, placementScene)
 		}
-		if !overloadAtExpectedPosition(got) {
+		if !overloadAtPosition(got, 120, 150) {
 			t.Errorf("%v must locate the overloaded sum in 120–150 ms, got %s", cmd, got.body)
 		}
 		var found bool

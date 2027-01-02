@@ -241,6 +241,34 @@ func Test_CUE_636_NextRanksCompetingProductionWork(t *testing.T) {
 		requireOtherWork(t, next)
 	})
 
+	t.Run("issue check between waiting change and producer revise", func(t *testing.T) {
+		root := nextPriorityProject(t, 3)
+		const id = "check-needed"
+		fileIssue(t, root, id, `project.take("chapter-07").audio`, 10, 35, `, remedies=["accept"], recommend="accept"`)
+		change := nextWaitingChange(t, root, "08")
+		successJSON[json.RawMessage](t, attestDecision(t, root, previewTime, "issue:"+id, "accept", "Keep the original strike and check it"))
+		successJSON[json.RawMessage](t, attestDecision(t, root, previewTime, "scene:09", "revise", "The producer wants a clearer closing signal"))
+
+		assertNextIssueFixture(t, root, id, "07", "verify")
+		requireApprovalState(t, root, "scene:09", "revision_requested")
+		_, next := nextInNewProcess(t, root)
+		requireNextTask(t, next, regexp.QuoteMeta(change.ID))
+		const reason = "The producer chose the saved level change"
+		choice := runGuidanceInNewProcess(t, root, next, func(string) string { return reason })
+		decision := successJSON[struct{ Decision editorialEvent }](t, choice)
+		requireEvent(t, decision.Decision, previewTime, change.ID, "choose", "producer", reason)
+
+		requireApprovalState(t, root, "scene:09", "revision_requested")
+		_, next = nextInNewProcess(t, root)
+		requireNextTask(t, next, id)
+		audio := guidanceAudioInNewProcess(t, root, next)
+		if len(audio) != 1 {
+			t.Fatalf("the issue check should play its one pending passage, got %+v", audio)
+		}
+		want := listenAt(t, root, previewTime, "take:chapter-07", "--start", "10", "--end", "35", "--stereo")
+		assertSamples(t, listenInStereo(t, root, audio[0]).PCM, playbackWAV(t, want.Audio).PCM)
+	})
+
 	t.Run("producer revise before flagged edit", func(t *testing.T) {
 		root := nextPriorityProject(t, 2)
 		attestNextScene(t, root, "scene:07")
@@ -793,8 +821,13 @@ func Test_CUE_641_StatusListsEveryKindOfOpenWork(t *testing.T) {
 func nextAudio(t *testing.T, root string, next nextGuidance) (commandResult, []listeningAudio) {
 	t.Helper()
 	result := runNextStep(t, root, next, nil, "")
+	return result, decodeNextAudio(t, next, result)
+}
+
+func decodeNextAudio(t *testing.T, next nextGuidance, result commandResult) []listeningAudio {
+	t.Helper()
 	if slices.Contains(next.NextArgs, "listen") {
-		return result, []listeningAudio{decodeListeningPage(t, result).Audio}
+		return []listeningAudio{decodeListeningPage(t, result).Audio}
 	}
 	output := decodePreview(t, result)
 	var entries []listeningAudio
@@ -806,7 +839,7 @@ func nextAudio(t *testing.T, root string, next nextGuidance) (commandResult, []l
 	if len(entries) == 0 {
 		t.Fatalf("guidance should play the relevant audio: %s", result.body)
 	}
-	return result, entries
+	return entries
 }
 
 func Test_CUE_642_NextComparesAnIssueRetakeAndKeepsBothSelectable(t *testing.T) {
@@ -820,12 +853,12 @@ func Test_CUE_642_NextComparesAnIssueRetakeAndKeepsBothSelectable(t *testing.T) 
 	receiptOf(t, applyAt(t, root, previewTime, replacement.ID, "Retain the new reading"))
 	before := evalAt[json.RawMessage](t, root, previewTime, "project.takes")
 	requireIssueText(t, before, "take:keeper", "take:"+takeID)
-	_, next := readNext(t, root)
+	_, next := nextInNewProcess(t, root)
 	requireNextTask(t, next, "retake-signal")
 	if next.Script == "" {
 		t.Fatalf("next must include a comparison script for the original and replacement takes: %+v", next)
 	}
-	_, audio := nextAudio(t, root, next)
+	audio := guidanceAudioInNewProcess(t, root, next)
 	original, changed := false, false
 	for _, entry := range audio {
 		wav := listenInStereo(t, root, entry)
@@ -857,16 +890,48 @@ func Test_CUE_642_NextComparesAnIssueRetakeAndKeepsBothSelectable(t *testing.T) 
 		t.Errorf("comparison implicitly selected %s", selected.Ref)
 	}
 
-	for _, take := range []string{takeID, "keeper"} {
-		code := editScene + fmt.Sprintf(`scene.select_take("performance", project.take(%q), issue="retake-signal")`, take)
-		commitIntake(t, root, code, "Choose a reading after the comparison")
-		selected = evalAt[struct{ Ref string }](t, root, previewTime, selectedPerformance)
-		if selected.Ref != "take:"+take {
-			t.Errorf("selection did not switch to %s: %+v", take, selected)
+	// Once the original is heard, only the replacement still needs listening.
+	const issueRef = "issue:retake-signal"
+	prior := decodeListeningPage(t, callInNewProcess(t, root, previewTime, "listen", "take:keeper", "--start", "31", "--end", "67"))
+	hearInNewProcess(t, root, prior.Audio)
+	_, next = nextInNewProcess(t, root, issueRef)
+	remaining := guidanceAudioInNewProcess(t, root, next)
+	var heardReplacement bool
+	for _, entry := range remaining {
+		wav := listenInStereo(t, root, entry)
+		if slices.ContainsFunc(wav.PCM, func(sample int16) bool { return sample > 100 }) {
+			t.Error("after hearing the original, the suggested audio must exclude its positive signal")
 		}
-		retained := evalAt[json.RawMessage](t, root, previewTime, "project.takes")
-		requireIssueText(t, retained, "take:keeper", "take:"+takeID)
+		heardReplacement = heardReplacement || slices.ContainsFunc(wav.PCM, func(sample int16) bool { return sample < -100 })
+		hearInNewProcess(t, root, entry)
 	}
+	if !heardReplacement {
+		t.Fatal("after hearing the original, the suggested audio must include the replacement")
+	}
+	result, next := nextInNewProcess(t, root, issueRef)
+	if !strings.Contains(next.Script, ".select_take(") || !regexp.MustCompile(`\bissue\s*=`).MatchString(next.Script) {
+		t.Fatalf("after hearing both takes, next must lead to selection for the issue: %s", result.body)
+	}
+	requireNextTask(t, next, "keeper")
+	requireNextTask(t, next, takeID)
+	applyGuidanceInNewProcess(t, root, next, func(name string) string {
+		if name == "reason" {
+			return "Choose the replacement after hearing both readings"
+		}
+		return takeID
+	})
+	if selected = evalAt[struct{ Ref string }](t, root, previewTime, selectedPerformance); selected.Ref != "take:"+takeID {
+		t.Errorf("selection did not switch to %s: %+v", takeID, selected)
+	}
+	retained := evalAt[json.RawMessage](t, root, previewTime, "project.takes")
+	requireIssueText(t, retained, "take:keeper", "take:"+takeID)
+
+	commitIntake(t, root, editScene+`scene.select_take("performance", project.take("keeper"), issue="retake-signal")`, "Select the original reading again after the comparison")
+	if selected = evalAt[struct{ Ref string }](t, root, previewTime, selectedPerformance); selected.Ref != "take:keeper" {
+		t.Errorf("selection did not switch back to the original: %+v", selected)
+	}
+	retained = evalAt[json.RawMessage](t, root, previewTime, "project.takes")
+	requireIssueText(t, retained, "take:keeper", "take:"+takeID)
 }
 
 func nextCheckHasRange(result commandResult) bool {
