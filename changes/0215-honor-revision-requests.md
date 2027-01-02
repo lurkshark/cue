@@ -1,8 +1,9 @@
 ---
+audit_rounds: 1
 bases:
     CUE-518: cb3dc882
 module: cue
-phase: audit
+phase: evals
 run: 20270102T023434-dd47aa565d880a2fe71a0dff
 ---
 
@@ -39,4 +40,8 @@ The offline eval `Test_CUE_518_ProducerRevisionBlocksAgentApprovalOfTheSameVersi
 ## Provenance
 
 - evals 2027-01-02T02:41:03.662179912Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1286 failing=11 passing=1275
+- audit 2027-01-02T02:42:05.100672105Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+- CUE-518: "Under the delegated and autonomous policies, approvals by the agent MUST count for voices, scripts, takes and scenes, except for the version on which the producer last asked to `revise`." — Both producer requests cover the same version. No assertion checks that after the producer requests revisions on two different versions of one target, the agent can approve the earlier version when restored while the latest requested version remains blocked.
