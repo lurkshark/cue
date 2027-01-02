@@ -180,6 +180,23 @@ func Test_CUE_565_TakeExportRetainsOriginalBytesAndRejectsDamagedSources(t *test
 	}
 }
 
+func Test_CUE_431_EditingAnExportPreservesDialogueStart(t *testing.T) {
+	root := authoringProject(t)
+	commitIntake(t, root, authoringSetup+`scene.say(voice, "Close the gate.", id="gate", at_ms=680)`, "Add a line with a planned start")
+	path := filepath.Join(t.TempDir(), "scene.txt")
+	identity := currentDeliveryIdentity(t, root)
+	data := exportedBytes(t, exportResult(t, root, "script:07", path), path, "", identity)
+	assertScriptIncludes(t, string(data), "@keeper #gate at 680ms\nClose the gate.")
+	edited := bytes.Replace(data, []byte("Close the gate."), []byte("Close the door."), 1)
+	requireOK(t, os.WriteFile(path, edited, 0o600))
+	const reimport = authoringScene + `.set_script(files["exported"].text)`
+	change := saveRecordingScript(t, root, "", reimport, "exported="+path)
+	receiptOf(t, applyAt(t, root, previewTime, change.ID, "Apply the edited export"))
+	const line = authoringScene + `.line("gate")`
+	got := evalAt[json.RawMessage](t, root, previewTime, "["+line+".text, "+line+".at_ms]")
+	assertEqualJSON(t, got, []byte(`["Close the door.", 680]`))
+}
+
 func Test_CUE_566_TextExportsRoundTripAndCheckTheirOwnObjects(t *testing.T) {
 	for _, test := range []struct {
 		name, ref, expression, setter, seed, old, new, later string

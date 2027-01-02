@@ -361,10 +361,10 @@ func timedMixMembers(kind, receiver, example, setup string, names ...string) map
 func (h *host) mixTypes(types map[string]script.ObjectType) {
 	types["scene.mix"] = withSummary(map[string]script.Operation{"render": document(authoringMethod(nil, false, func(call *script.Call) (any, error) {
 		view := call.Receiver.Data.(sceneMixView)
-		defer h.pauseAudioClock(call)()
-		audio, err := view.run.RenderSceneMix(view.id, view.base, h.audioReadOptions(call, sceneMixAudioScope(view.sceneView)))
+		scope := sceneMixAudioScope(view.sceneView)
+		audio, err := view.run.RenderSceneMix(view.id, view.base, h.audioReadOptions(call, scope))
 		if err != nil {
-			return nil, err
+			return nil, audioReadError(call, scope, err)
 		}
 		return audioObject(audio), nil
 	}), "scene.mix.render()", "Describe the scene with its placements and envelopes for listening.", "Audio", audioUnits,
@@ -476,10 +476,10 @@ func sceneMixAudioScope(view sceneView) project.ScriptAudio {
 }
 
 func (h *host) placementSpeech(call *script.Call, view timedMixView) ([]any, error) {
-	defer h.pauseAudioClock(call)()
-	spans, err := view.run.MixDuckingIntervals(view.sceneView.id, view.id, view.base, h.audioReadOptions(call, sceneMixAudioScope(view.sceneView)))
+	scope := sceneMixAudioScope(view.sceneView)
+	spans, err := view.run.MixDuckingIntervals(view.sceneView.id, view.id, view.base, h.audioReadOptions(call, scope))
 	if err != nil {
-		return nil, err
+		return nil, audioReadError(call, scope, err)
 	}
 	if _, err := call.ReserveMemory(int64(len(spans)) * 220); err != nil {
 		return nil, err

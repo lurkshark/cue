@@ -115,6 +115,9 @@ func (w *WorkingCopy) SetSceneRetired(id, reason string, retire bool) error {
 		return err
 	}
 	if !retire {
+		if err := w.validateRosterJoins(id); err != nil {
+			return err
+		}
 		if err := w.validateSceneJobs(scene.Scene); err != nil {
 			return err
 		}

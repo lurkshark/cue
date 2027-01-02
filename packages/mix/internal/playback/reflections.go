@@ -123,14 +123,18 @@ func (s *reflectionShape) windows(selected frameRange) ([]returnWindow, []frameR
 	return taps, merged
 }
 
-func (s *reflectionShape) scan(session *readSession, selected frameRange) error {
+func (s *reflectionShape) scan(session *readSession, selected frameRange) (int64, error) {
 	_, inputs := s.windows(selected)
+	var peak int64
 	for _, input := range inputs {
-		if err := s.input.scan(session, input); err != nil {
-			return err
+		memory, err := s.input.scan(session, input)
+		if err != nil {
+			return 0, err
 		}
+		peak = max(peak, memory)
 	}
-	return nil
+	queue := 16 * (min(s.tail, selected.length()-1) + 1)
+	return peak + queue + 8*readerOverhead, nil
 }
 
 func (s *reflectionShape) open(session *readSession, selected frameRange) sampleReader {
@@ -169,6 +173,11 @@ func (r *reflectionReader) next() (stereoSample, error) {
 			r.inputAt = window.start
 		}
 		for r.inputAt <= at && r.inputAt < window.end {
+			if r.inputAt%256 == 0 {
+				if err := r.session.options.check(); err != nil {
+					return stereoSample{}, err
+				}
+			}
 			frame, err := r.dry.next()
 			if err != nil {
 				return stereoSample{}, err

@@ -206,6 +206,9 @@ scene.envelope("new-envelope").remove()`, "Isolate the original timing commitmen
 			move := saveRecordingScript(t, root, "", editScene+`scene.envelope("fixed-envelope").set(start_ms=95,end_ms=135,gain_db=-6)`)
 			assertTimingImpact(t, move.Impact, "fixed-envelope", false)
 			receiptOf(t, applyAt(t, root, previewTime, move.ID, "Move the envelope to confirm its timing"))
+			if strategy == "layered-scene@2" {
+				commitIntake(t, root, editScene+`scene.place(scene.track("knock"), id="knock-position", at_ms=310)`, "Place the selected knock after reviewing timing")
+			}
 			successJSON[json.RawMessage](t, callScript(t, root, "", previewTime, "", "check"))
 		})
 	}

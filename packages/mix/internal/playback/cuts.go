@@ -9,7 +9,12 @@ func (v Value) CutWarnings(options ReadOptions) ([]CutWarning, error) {
 	const sideFrames = 8
 	const quietPeak = 104 // About -50 dBFS.
 	var warnings []CutWarning
-	for _, join := range v.Joins() {
+	joins, err := v.collectJoins(joinScan{options: options, limited: true})
+	if err != nil {
+		return nil, err
+	}
+	// Joins are retained while each neighborhood is measured.
+	for _, join := range joins {
 		if join.Start != join.End {
 			continue
 		}
@@ -17,7 +22,17 @@ func (v Value) CutWarnings(options ReadOptions) ([]CutWarning, error) {
 		start := max(0, cut-searchFrames-sideFrames)
 		end := cut + min(v.frames-cut, searchFrames+sideFrames)
 		var frames [2 * (searchFrames + sideFrames)]Frame
-		if err := v.Read(start, frames[:end-start], options); err != nil {
+		session := newReadSession(options)
+		session.extra = int64(cap(joins))*16 + int64(cap(warnings))*32
+		err := session.plan(v, frameRange{start, end})
+		if err == nil {
+			err = session.prepare(1)
+		}
+		if err == nil {
+			err = v.openPreview(session, frameRange{start, end}).readFrames(frames[:end-start])
+		}
+		session.close()
+		if err != nil {
 			return nil, err
 		}
 		peakAt := func(frame int64) int {
@@ -51,5 +66,5 @@ func (v Value) CutWarnings(options ReadOptions) ([]CutWarning, error) {
 		}
 		warnings = append(warnings, warning)
 	}
-	return warnings, nil
+	return warnings, options.check()
 }

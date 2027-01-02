@@ -68,7 +68,8 @@ type Take struct {
 	Provider    string `json:"provider,omitempty"`
 	ProviderJob string `json:"provider_job,omitempty"`
 	media.ProbeResult
-	revision string
+	revision       string
+	recordedScript *recordedScript
 }
 
 func validTakeID(id string) bool {
@@ -134,7 +135,19 @@ func (p *Project) ImportTake(path, sceneID, job, id string) (Identity, Take, err
 	if err := tx.insertTake(&identity, &take); err != nil {
 		return Identity{}, Take{}, err
 	}
-	if err := tx.selectFirstRecording(sceneID, job, id); err != nil {
+	view := Inspection{Identity: identity, project: p, tx: tx}
+	scene, err := view.Scene(sceneID)
+	if err != nil {
+		return Identity{}, Take{}, err
+	}
+	script, err := view.captureTakeScript(scene.Scene, job)
+	if err != nil {
+		return Identity{}, Take{}, err
+	}
+	if err := tx.saveTakeScript(take, script); err != nil {
+		return Identity{}, Take{}, err
+	}
+	if err := view.selectFirstRecording(sceneID, job, id); err != nil {
 		return Identity{}, Take{}, err
 	}
 	// Publish the complete original before committing any catalog reference to it.
@@ -144,10 +157,16 @@ func (p *Project) ImportTake(path, sceneID, job, id string) (Identity, Take, err
 	return identity, take, tx.Commit()
 }
 
-func (tx *catalogTx) selectFirstRecording(sceneID, job, takeID string) error {
-	_, err := tx.Exec(`INSERT INTO raw_recordings (scene_id, job, take_id)
+func (v *Inspection) selectFirstRecording(sceneID, job, takeID string) error {
+	insert, err := v.tx.Exec(`INSERT INTO raw_recordings (scene_id, job, take_id)
 		VALUES (?, ?, ?) ON CONFLICT (scene_id, job) DO NOTHING`, sceneID, job, takeID)
-	return err
+	if err != nil {
+		return err
+	}
+	if selected, err := insert.RowsAffected(); err != nil || selected == 0 {
+		return err
+	}
+	return v.refreshRecordedMix(sceneID)
 }
 
 func (tx *catalogTx) ensureRecordings() error {
@@ -257,6 +276,17 @@ func (c *catalogTx) take(id string) (Take, error) {
 		err := c.QueryRow("SELECT body FROM script_take_texts WHERE id = ?", id).Scan(&take.Script)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return Take{}, err
+		}
+		if err == nil && c.hasRecordingReceipts {
+			var reused bool
+			err := c.QueryRow(`SELECT EXISTS(SELECT 1 FROM recording_receipts WHERE take_id = ?
+				AND CASE WHEN json_valid(inputs) THEN json_type(inputs, '$.ReusedFor') = 'text' END)`, id).Scan(&reused)
+			if err != nil {
+				return Take{}, err
+			}
+			if reused {
+				take.Origin = "reused"
+			}
 		}
 	}
 	return take, nil

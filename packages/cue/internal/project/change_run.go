@@ -10,11 +10,17 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/lurkshark/cue/packages/mix"
 )
 
 const (
-	changeLifetime        = 7 * 24 * time.Hour
-	sceneMembershipPrefix = "scene-membership:"
+	changeLifetime            = 7 * 24 * time.Hour
+	sceneMembershipPrefix     = "scene-membership:"
+	sceneWaitingChangesPrefix = "scene-waiting-changes:"
+	sceneStatusIssuesPrefix   = "scene-status-issues:"
+	sceneStatusRendersPrefix  = "scene-status-renders:"
+	sceneStatusTakesPrefix    = "scene-status-takes:"
 )
 
 type changeDependency struct {
@@ -38,6 +44,7 @@ type ChangeRun struct {
 	storage         *Project
 	audioReads      map[string]audioAsset
 	audioStages     map[string]string
+	audioRepairs    map[string]audioAsset
 	voiceSamples    []stagedVoiceSample
 	voiceGeneration map[string]stagedGenerationEdit
 	soundChanges    []soundChange
@@ -270,6 +277,24 @@ func (r *ChangeRun) Changes(base bool, add func(ChangeSummary) error) error {
 	return nil
 }
 
+func (r *ChangeRun) sceneWaitingChanges(scene string, base, consultative bool) ([]ChangeDetails, error) {
+	changes, err := r.base.tx.pendingSceneChanges(scene, "", consultative, r.startedAt.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	r.reads[sceneWaitingChangesPrefix+scene] = pendingSceneChangeVersion(changes)
+	if !base {
+		scope := workScope{kind: "scene", scenes: map[string]bool{scene: true}}
+		for _, candidate := range r.candidates {
+			change := candidate.details()
+			if (consultative || len(change.Needs) != 0) && scope.change(change) {
+				changes = append(changes, change)
+			}
+		}
+	}
+	return changes, nil
+}
+
 func (r *ChangeRun) Candidate(label string) (ChangeDetails, error) {
 	edits, err := r.captureWithMixes()
 	if err != nil {
@@ -353,6 +378,13 @@ func (r *ChangeRun) capture(label string, edits savedEdits) (savedCandidate, err
 	}
 	if len(missing) != 0 {
 		needs = append(needs, choiceGuidance(id, r.base.Revision, missing))
+		for _, scene := range missing {
+			for _, span := range plan.uncovered[strings.TrimPrefix(scene, ScenePrefix)] {
+				impact.UncoveredAudio = append(impact.UncoveredAudio, ImpactAudioRange{
+					Scene: scene, PlaybackRange: playbackRange(span.StartFrame, span.EndFrame, mix.WorkingRate),
+				})
+			}
+		}
 	}
 	return savedCandidate{
 		edits: edits,
@@ -399,7 +431,7 @@ func (r *ChangeRun) Prepare() (PreparedChanges, error) {
 			candidates[i].writes = append(candidates[i].writes, changeDependency{Ref: ref, Version: version})
 		}
 	}
-	return PreparedChanges{project: r.storage, candidates: candidates, reads: reads, audioStages: r.audioStages, orders: r.orders}, nil
+	return PreparedChanges{project: r.storage, candidates: candidates, reads: reads, audioStages: r.audioStages, audioRepairs: r.audioRepairs, orders: r.orders}, nil
 }
 
 // The catalog supplies independent versions for content objects and ordered
@@ -476,6 +508,37 @@ func (c *catalogTx) changeVersion(ref, ownRun string, now int64) (string, error)
 	case pronunciationReceipts:
 		return c.receiptVersion("(t.job = 'performance' OR t.job LIKE 'job:%')")
 	default:
+		if scene, ok := strings.CutPrefix(ref, sceneCueNumberPrefix); ok {
+			return c.sceneCueNumber(scene)
+		}
+		if scene, ok := strings.CutPrefix(ref, sceneStatusIssuesPrefix); ok {
+			issues, err := c.issuesForScene("", scene, false)
+			return sceneStatusIssueVersion(issues), err
+		}
+		if scene, ok := strings.CutPrefix(ref, sceneStatusRendersPrefix); ok {
+			programs, renders, err := c.workRenderRefs(scene)
+			if err != nil {
+				return "", err
+			}
+			positions, err := c.outputPositions()
+			return sceneStatusRenderVersion(programs, renders, positions), err
+		}
+		if scene, ok := strings.CutPrefix(ref, sceneStatusTakesPrefix); ok {
+			if c == nil || !c.hasRecordings {
+				return "0", nil
+			}
+			var position string
+			err := c.QueryRow(`SELECT coalesce(max(rowid), 0) FROM recording_takes WHERE scene_id = ?`, scene).Scan(&position)
+			return position, err
+		}
+		if scene, ok := strings.CutPrefix(ref, sceneWaitingChangesPrefix); ok {
+			interview, err := c.interview()
+			if err != nil {
+				return "", err
+			}
+			changes, err := c.pendingSceneChanges(scene, ownRun, interview.Policy().Policy == "consultative", now)
+			return pendingSceneChangeVersion(changes), err
+		}
 		if strings.HasPrefix(ref, orderPrefix) {
 			return c.orderVersion(ref, now)
 		}

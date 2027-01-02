@@ -286,7 +286,7 @@ func (v *DeliverySnapshot) runDelivery(ctx context.Context, program ScriptProgra
 	return report, ProgramRender{}, nil
 }
 
-func (r *ChangeRun) MasterScriptProgram(ctx context.Context, p ScriptProgram, base bool, options mix.ReadOptions) (ScriptAudio, error) {
+func (r *ChangeRun) MasterScriptProgram(p ScriptProgram, base bool, options mix.ReadOptions) (ScriptAudio, error) {
 	if p.Frames == 0 {
 		return ScriptAudio{}, ErrProgramEmpty
 	}
@@ -303,11 +303,11 @@ func (r *ChangeRun) MasterScriptProgram(ctx context.Context, p ScriptProgram, ba
 			return ScriptAudio{}, sceneProblem(ErrUnresolvedProgramOverride, placement.ID, placement.UnresolvedReason)
 		}
 	}
-	value, err := p.programValue(r.mixAudioOpener(base), []ReviewSpan{{0, p.Frames}}, options)
+	value, err := p.programValue(r.mixAudioOpener(options.Context, base), []ReviewSpan{{0, p.Frames}}, options)
 	if err != nil {
 		return ScriptAudio{}, err
 	}
-	reader, _, err := deliveryPCM(ctx, value, p.deliveryProfile(), options)
+	reader, _, err := deliveryPCM(options.Context, value, p.deliveryProfile(), options)
 	if err != nil {
 		return ScriptAudio{}, err
 	}
@@ -323,7 +323,7 @@ func (r *ChangeRun) MasterScriptProgram(ctx context.Context, p ScriptProgram, ba
 	source := mix.Source{Name: "program", Open: func() (mix.SourceReader, int64, error) {
 		return borrowedPlaybackReader{bytes.NewReader(wavBytes)}, int64(len(wavBytes)), nil
 	}}
-	facts, value, err := mix.Open(source, mix.OpenOptions{})
+	facts, value, err := mix.Open(source, mix.OpenOptions{Context: options.Context})
 	if err != nil {
 		return ScriptAudio{}, err
 	}
@@ -334,10 +334,13 @@ func (r *ChangeRun) MasterScriptProgram(ctx context.Context, p ScriptProgram, ba
 
 func deliveryPCM(ctx context.Context, value mix.Value, profile MasterProfile, options mix.ReadOptions) (*programPCMReader, MasterMeasurements, error) {
 	settings := MasterMeasurements{MasterProfile: profile}
+	if options.Context == nil {
+		options.Context = ctx
+	}
 	reader := &programPCMReader{ctx: ctx, value: value, options: options}
 	var err error
 	if profile.LoudnessLUFS != nil {
-		mastered, _, err := mix.Master(value, *profile.LoudnessLUFS, *profile.TruePeakDBTP, mix.WorkOptions{Context: ctx, ReadOptions: options})
+		mastered, _, err := mix.Master(value, *profile.LoudnessLUFS, *profile.TruePeakDBTP, mix.WorkOptions{ReadOptions: options})
 		var unreachable *mix.UnreachableLoudnessError
 		switch {
 		case errors.As(err, &unreachable):

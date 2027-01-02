@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -112,7 +113,7 @@ func byteDigest(data []byte) string {
 	return hex.EncodeToString(hash[:])
 }
 
-func (s PlaybackStore) publish(wav []byte) (string, error) {
+func (s PlaybackStore) publish(ctx context.Context, wav []byte) (string, error) {
 	digest := byteDigest(wav)
 	name := "page-" + digest + ".wav"
 	var address string
@@ -123,7 +124,7 @@ func (s PlaybackStore) publish(wav []byte) (string, error) {
 			return err
 		}
 		defer db.Close()
-		tx, err := db.Begin()
+		tx, err := db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}

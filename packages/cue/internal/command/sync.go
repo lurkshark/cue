@@ -91,7 +91,7 @@ func syncCommand(root string, args []string, getenv func(string) string, now fun
 		}
 	}
 	collections := make(chan []falCollection, 1)
-	go func() { collections <- collectFalParts(p, fal, polls, wait) }()
+	go func() { collections <- collectFalParts(context.Background(), p, fal, polls, wait) }()
 	settled, lookupErrors, err := syncCharges(p, router, now, wait, failedRecovery)
 	if err != nil && issue == nil {
 		issue = catalogDiagnostic(err)

@@ -122,6 +122,12 @@ Splitting a value into windows MUST cover every frame, including the last, with 
 ### MIX-037
 Analyzing a range MUST decode only that range and its margin.
 
+### MIX-038
+Every operation that reads audio MUST stop within a second of being canceled and return the cancellation. This includes generated silence, repeated material and work after decoding.
+
+### MIX-039
+A read that can't stay below 64 MiB, for instance because a value was mixed with itself many times, MUST fail before it produces a sample, with an error the caller can recognize. Finding this out never takes more than a second.
+
 ## Decisions
 
 - read-audio: An MP3 can't be entered at any point without earlier frames. The package keeps an index of frame positions so that a late range doesn't decode the start of the file. The caller can store the index and pass it back.
@@ -209,3 +215,5 @@ Analyzing a range MUST decode only that range and its margin.
 - master-and-analyze: Sound search ranks absolute normalized waveform correlations in the target sample clock, using the stronger sample channel and the best correlation across target channels. It offers scores of at least 0.35, marks scores below 0.80 and constant templates uncertain, and suppresses lower-scoring peaks within half the sample length or 1 ms, whichever is longer.
 
 - master-and-analyze: An empty in-bounds measurement or analysis interval has zero linear levels, no loudness or true peak, and no activity spans.
+
+- stop-audio-reads: @spec(MIX-038) Cancellation is part of the read options, so an operation added later can be stopped in the same way.

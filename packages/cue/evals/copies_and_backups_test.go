@@ -1,6 +1,7 @@
 package evals_test
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -255,6 +256,221 @@ func Test_CUE_660_BackupKeepsMoneyAndRecordingsButNeedsNewOrderAndGrant(t *testi
 	assertOrderBudget(t, readOrderBudget(t, f.root, previewTime), 15000, 320, 1000, 13680, 0)
 	if original := viewOrder(t, f.root, previewTime, f.open.ID); original.Grant == nil || original.Grant.ID != f.pendingGrant.ID {
 		t.Errorf("making a backup changed the original grant: %+v", original)
+	}
+}
+
+func Test_CUE_653_CopyListsVoicesThatNeedRenewedPermission(t *testing.T) {
+	root, generation, _ := scopedGenerationChange(t, "keeper", "caller")
+	const permission = "Permit these two synthetic recordings for this production"
+	original := applyGenerationPermissions(t, root, generation.ID, permission, "keeper", "caller")
+	receiptOf(t, original)
+	first := runCommand(t, "init", filepath.Join(t.TempDir(), "copy"), "--from", root)
+	successJSON[projectIdentity](t, first)
+	for _, voice := range []string{"keeper", "caller"} {
+		if !containsExactValue(first.body, voice) && !containsExactValue(first.body, "voice:"+voice) {
+			t.Errorf("copy result omitted %s from the voices needing new permission: %s", voice, first.body)
+		}
+	}
+
+	const caller = `project.voice("caller")`
+	const withdrawal = "Caller withdraws permission to send the recording"
+	commitIntake(t, root, caller+`.clear_reference("`+withdrawal+`")`, "File the withdrawal")
+	target := filepath.Join(t.TempDir(), "copy after withdrawal")
+	second := runCommand(t, "init", target, "--from", root)
+	successJSON[projectIdentity](t, second)
+	if !containsExactValue(second.body, "keeper") && !containsExactValue(second.body, "voice:keeper") {
+		t.Errorf("copy result omitted Keeper's permission requirement: %s", second.body)
+	}
+	if containsExactValue(second.body, "caller") || containsExactValue(second.body, "voice:caller") {
+		t.Errorf("copy result asked to renew Caller's already withdrawn reference: %s", second.body)
+	}
+	if got := evalAt[*voiceReferenceFact](t, target, previewTime, caller+".generation_ref"); got != nil {
+		t.Errorf("copy reactivated Caller's withdrawn reference: %+v", got)
+	}
+	history := evalAt[[]json.RawMessage](t, target, previewTime, caller+".history()")
+	last := -1
+	for _, reason := range []string{permission, withdrawal} {
+		i := slices.IndexFunc(history, func(event json.RawMessage) bool { return containsExactValue(event, reason) })
+		if i <= last {
+			t.Fatalf("copy must keep the permission followed by its withdrawal: %s", history)
+		}
+		event := history[i]
+		var marker struct{ Inherited bool }
+		requireOK(t, json.Unmarshal(event, &marker))
+		if !marker.Inherited && !containsExactValue(event, original.Project) &&
+			!hasGuidance(event, regexp.MustCompile(`(?i)\b(original|inherited|copied)\b`)) {
+			t.Errorf("history must identify the event as coming from the original: %s", event)
+		}
+		last = i
+	}
+}
+
+func requireCopiedPermissionRefusal(t *testing.T, result commandResult) {
+	t.Helper()
+	failure := scriptFailure(t, result, "GENERATION_PERMISSION_REQUIRED")
+	if strings.TrimPrefix(failure.Subject, "voice:") != "keeper" {
+		t.Errorf("permission error must name Keeper: %s", result.body)
+	}
+}
+
+func tryCopiedReferenceOrder(t *testing.T, root string) commandResult {
+	t.Helper()
+	return runRecordingScript(t, root, "", "report("+orderExpression(performanceRequests, "Record the Keeper")+".summary())")
+}
+
+func Test_CUE_685_CopiedVoiceNeedsLocalPermissionToSend(t *testing.T) {
+	root := recordingProject(t, "integrated-scene@2", "")
+	path, original := recordingWAV(t, t.TempDir(), "keeper.wav", 2, 48*2200, 2300)
+	permission := stageKeeperReference(t, root, path)
+	_, sourceReceipt := receiptOf(t, applyGenerationPermissions(t, root, permission.ID, "Permit use in the source production", "keeper"))
+	replacementPath, _ := recordingWAV(t, t.TempDir(), "alternate.wav", 2, 48*2400, 3400)
+	pending := stageKeeperReference(t, root, replacementPath)
+	copy := filepath.Join(t.TempDir(), "copy")
+	copyProject(t, root, copy)
+	setOrderBudget(t, copy, previewTime, 100000)
+
+	t.Run("plan and next", func(t *testing.T) {
+		job := plannedReuseJob(t, copy, "07", "performance")
+		if job.Action != "blocked" || !strings.Contains(strings.ToLower(job.Reason), "keeper") {
+			t.Errorf("plan must block the performance and name Keeper: %+v", job)
+		}
+		_, next := readNext(t, copy, decisionScene)
+		requireNextTask(t, next, `\bkeeper\b`)
+		requireNextTask(t, next, `permit|permission`)
+		action := next.Script + " " + strings.Join(generationNextArgs(next), " ")
+		if !strings.Contains(action, "set_reference") && !strings.Contains(action, "--permit-generation") &&
+			!slices.Contains(generationNextArgs(next), decisionVoice) {
+			t.Errorf("next must lead to renewing the permission: task %q, args %q, script %q", next.Task, next.NextArgs, next.Script)
+		}
+	})
+	t.Run("order", func(t *testing.T) {
+		requireCopiedPermissionRefusal(t, tryCopiedReferenceOrder(t, copy))
+	})
+	const lineTest = `production.test_line(` + keeperVoice + `, ` + authoringScene + `.line("opening"))`
+	t.Run("line test", func(t *testing.T) {
+		requireCopiedPermissionRefusal(t, callScript(t, copy, "", previewTime, "", "eval", lineTest))
+	})
+	t.Run("old change", func(t *testing.T) {
+		scriptFailure(t, applyGenerationPermissions(t, copy, pending.ID, "Try to apply the source's pending change", "keeper"), "CHANGE_NOT_FOUND")
+		replay := applyGenerationPermissions(t, copy, permission.ID, "Try to replay source permission", "keeper")
+		if replay.status == 0 {
+			_, receipt := receiptOf(t, replay)
+			assertEqualJSON(t, receipt, sourceReceipt)
+		} else {
+			scriptFailure(t, replay, "")
+		}
+		requireCopiedPermissionRefusal(t, tryCopiedReferenceOrder(t, copy))
+	})
+
+	const dry = `production.audition(` + keeperVoice + `, "The ferry will reach us before dawn.")`
+	if request := sampleRequest(t, copy, dry); request.Action == "blocked" || len(request.References) != 0 {
+		t.Errorf("an audition without reference audio must still be available: %+v", request)
+	}
+
+	renewal := stageKeeperReference(t, copy, path)
+	if !slices.ContainsFunc(renewal.Needs, func(need json.RawMessage) bool {
+		return containsExactValue(need, "keeper") || containsExactValue(need, decisionVoice)
+	}) {
+		t.Errorf("the same-recording renewal needs Keeper's permission: %s", renewal.Needs)
+	}
+	requireCopiedPermissionRefusal(t, applyGenerationPermissions(t, copy, renewal.ID, "Try to apply without permission"))
+	receiptOf(t, applyGenerationPermissions(t, copy, renewal.ID, "Permit use in the new production", "keeper"))
+	child := filepath.Join(t.TempDir(), "copy of copy")
+	copyProject(t, copy, child)
+	t.Run("copy of copy", func(t *testing.T) {
+		requireCopiedPermissionRefusal(t, tryCopiedReferenceOrder(t, child))
+	})
+
+	commitIntake(t, root, keeperVoice+`.clear_reference("Withdraw permission in the source production")`, "File the source withdrawal")
+	_, prepared := preparedVoiceAudio(t, path, original)
+	request := sampleRequest(t, copy, lineTest)
+	if request.Action == "blocked" || len(request.References) != 1 || !containsExactValue(request.References[0], bytesDigest(prepared)) {
+		t.Errorf("the permitted line test must use the exact renewed reference: %+v", request)
+	}
+	wantAttachment := "data:audio/wav;base64," + base64.StdEncoding.EncodeToString(prepared)
+	order := createOrder(t, copy, previewTime, performanceRequests, "Record after source permission was withdrawn")
+	authorizeSubmit(t, copy, order, *order.Estimate)
+	audio := fixtureSpeech(t)
+	sends := 0
+	submitted := submitAt(t, copy, order, previewTime, func(req *http.Request) (*http.Response, error) {
+		sends++
+		body, err := speechRequest(req)
+		if err != nil {
+			return nil, err
+		}
+		var wire planningSeedInput
+		if err := json.Unmarshal(body, &wire); err != nil {
+			return nil, err
+		}
+		if len(wire.References) != 1 || wire.References[0].Audio.Data != wantAttachment {
+			t.Errorf("the offline provider received %d references and needs the one permitted recording", len(wire.References))
+		}
+		return speechResponse(http.StatusOK, "audio/mpeg", audio), nil
+	})
+	orderSubmittedParts(t, submitted, true)
+	assertSubmitState(t, submitted, order.Parts[0], "recorded")
+	if sends != 1 {
+		t.Errorf("locally permitted order sent %d requests, want 1", sends)
+	}
+	commitIntake(t, copy, keeperVoice+`.clear_reference("Withdraw permission in the parent copy")`, "File the parent copy's withdrawal")
+	newParentPermission := stageKeeperReference(t, copy, path)
+	receiptOf(t, applyGenerationPermissions(t, copy, newParentPermission.ID, "Permit the recording again in the parent copy", "keeper"))
+	requireCopiedPermissionRefusal(t, tryCopiedReferenceOrder(t, child))
+}
+
+func Test_CUE_686_CopyAndRenewalKeepRecordingsAndApprovalsCurrent(t *testing.T) {
+	root := recordingProject(t, "integrated-scene@2", "")
+	path, _ := recordingWAV(t, t.TempDir(), "keeper.wav", 2, 48*2500, 2800)
+	saved := stageKeeperReference(t, root, path)
+	receiptOf(t, applyGenerationPermissions(t, root, saved.ID, "Permit the original production's recording", "keeper"))
+	setOrderBudget(t, root, previewTime, 100000)
+	part := submitReusableRecording(t, root, performanceRequests, "Record the Keeper's performance")
+	approveDeliveryScenes(t, root, "07")
+	const approvedPerformance = authoringScene + `.take("performance")`
+	wantRef := evalAt[voiceReferenceFact](t, root, previewTime, voiceReferenceFields(keeperReferenceExpr))
+	wantJob := plannedReuseJob(t, root, "07", "performance")
+	checkCurrent := func(t *testing.T, root string) {
+		t.Helper()
+		if got := evalAt[voiceReferenceFact](t, root, previewTime, voiceReferenceFields(keeperReferenceExpr)); got != wantRef {
+			t.Errorf("generation reference changed from %+v to %+v", wantRef, got)
+		}
+		gotJob := plannedReuseJob(t, root, "07", "performance")
+		if wantJob.Digest == "" || gotJob.Digest != wantJob.Digest {
+			t.Errorf("the same audio inputs changed the request digest from %q to %q", wantJob.Digest, gotJob.Digest)
+		}
+		requireRecordingMatch(t, gotJob, part.Take, "recorded", "matched")
+		if take := evalAt[string](t, root, previewTime, approvedPerformance+".ref"); take != part.Take {
+			t.Errorf("selected performance changed from %q to %q", part.Take, take)
+		}
+		for _, target := range []string{decisionVoice, decisionScript, part.Take, decisionScene} {
+			requireApprovalState(t, root, target, "approved")
+		}
+		requireSceneStale(t, root, false)
+	}
+	checkCurrent(t, root)
+
+	const permitted = keeperReferenceExpr + ".permitted"
+	t.Run("backup keeps permission", func(t *testing.T) {
+		backup := filepath.Join(t.TempDir(), "backup")
+		successJSON[projectIdentity](t, runCommand(t, "--project", root, "storage", "--backup", backup))
+		checkCurrent(t, backup)
+		if !evalAt[bool](t, backup, previewTime, permitted) {
+			t.Error("backup lost permission for the retained reference")
+		}
+	})
+	copy := filepath.Join(t.TempDir(), "copy")
+	copyProject(t, root, copy)
+	checkCurrent(t, copy)
+	t.Run("copy starts unpermitted", func(t *testing.T) {
+		if evalAt[bool](t, copy, previewTime, permitted) {
+			t.Error("copy inherited permission for the retained reference")
+		}
+	})
+	renewal := stageKeeperReference(t, copy, path)
+	receiptOf(t, applyGenerationPermissions(t, copy, renewal.ID, "Permit the same recording in the copy", "keeper"))
+	checkCurrent(t, copy)
+	if !evalAt[bool](t, copy, previewTime, permitted) {
+		t.Error("copy did not record the renewed permission")
 	}
 }
 

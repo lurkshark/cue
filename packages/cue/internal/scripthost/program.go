@@ -1,7 +1,6 @@
 package scripthost
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
@@ -78,7 +77,7 @@ func (h *host) bindProgram(members map[string]script.Operation, types map[string
 			return nil, v.run.SetProgramGap("", ms, issueArgument(call))
 		}),
 		"overlap":    programEdit("overlap", []script.Parameter{programSceneParameter("first", false), programSceneParameter("second", false), timeParameter("ms", false)}, "first, second, ms", "Apply an equal-power stereo crossfade between neighboring scenes.", `program.overlap("01", "02", ms=50)`, programJoin(false)),
-		"clear_join": programEdit("clear_join", []script.Parameter{programSceneParameter("first", false), programSceneParameter("second", false)}, "first, second", "Clear the gap or overlap at this boundary.", `program.clear_join("01", "02")`, programJoin(true)),
+		"clear_join": programEdit("clear_join", []script.Parameter{programSceneParameter("first", false), programSceneParameter("second", false)}, "first, second", "Clear the stored overlap or the explicit gap before the second scene, even after moving or retiring a scene.", `program.clear_join("01", "02")`, programJoin(true)),
 		"restore": programEdit("restore", []script.Parameter{programSceneParameter("scene", false), parameter("revision", "string", false)}, "scene, revision", "Restore a scene's saved gap, joins and anchored placements.", `program.restore("01", program.history()[0].revision)`, func(v programView, call *script.Call) (any, error) {
 			id, err := programSceneArgument(call.Arguments["scene"])
 			if err != nil {
@@ -93,7 +92,7 @@ func (h *host) bindProgram(members map[string]script.Operation, types map[string
 		if err != nil {
 			return nil, err
 		}
-		audio, err := v.run.RenderProgram(p, v.base)
+		audio, err := v.run.RenderProgram(call.Context, p, v.base)
 		if err != nil {
 			return nil, err
 		}
@@ -150,7 +149,6 @@ func (h *host) bindProgram(members map[string]script.Operation, types map[string
 		if err != nil {
 			return nil, err
 		}
-		defer h.pauseAudioClock(call)()
 		coverage, err := v.run.ProgramListening(p, v.base, h.audioReadOptions(call, project.ScriptAudio{}))
 		if err != nil {
 			return nil, err
@@ -254,8 +252,7 @@ func (h *host) programMaster(call *script.Call) (any, error) {
 	if _, err := call.ReserveMemory(44 + 4*p.Frames); err != nil {
 		return nil, &MasteringLimit{err}
 	}
-	defer h.pauseAudioClock(call)()
-	audio, err := v.run.MasterScriptProgram(context.Background(), p, v.base, h.audioReadOptions(call, project.ScriptAudio{ProgramMaster: true}))
+	audio, err := v.run.MasterScriptProgram(p, v.base, h.audioReadOptions(call, project.ScriptAudio{ProgramMaster: true}))
 	if err != nil {
 		return nil, &MasteringLimit{err}
 	}
@@ -282,8 +279,10 @@ func programEdit(name string, params []script.Parameter, signature, description,
 	switch name {
 	case "set_gap":
 		setup = "Use a project with scene 01."
-	case "overlap", "clear_join":
+	case "overlap":
 		setup = "Use recorded neighboring scenes 01 and 02."
+	case "clear_join":
+		setup = "Use scenes 01 and 02 with a stored gap or overlap."
 	case "place":
 		setup = programPlacementSetup
 	case "restore":
@@ -589,13 +588,12 @@ func (h *host) programOccurrences() script.Operation {
 		}
 		embedded, _ := call.Arguments["include_embedded"].(bool)
 		var sample *project.ScriptAudio
-		defer h.pauseAudioClock(call)()
 		if embedded {
 			sound, err := h.changeRun.Sound(id, base)
 			if err != nil {
 				return nil, err
 			}
-			wave, err := h.changeRun.SoundAudio(sound, base)
+			wave, err := h.changeRun.SoundAudio(call.Context, sound, base)
 			if err != nil {
 				return nil, err
 			}
@@ -629,8 +627,7 @@ func (h *host) programCandidateListen() script.Operation {
 		if err != nil {
 			return nil, err
 		}
-		defer h.pauseAudioClock(call)()
-		audio, err := view.program.CandidateAudio(h.changeRun, start, end)
+		audio, err := view.program.CandidateAudio(call.Context, h.changeRun, start, end)
 		if err != nil {
 			return nil, err
 		}

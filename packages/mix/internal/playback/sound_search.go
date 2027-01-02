@@ -32,17 +32,29 @@ func SearchSound(value, sample Value, interval *FrameInterval, options ReadOptio
 	}
 	template := frameRange{0, sample.frames}
 	fits := template.length() <= selected.End-selected.Start
-	session := &readSession{sources: make(map[*mediaSource]SourceReader)}
+	session := newReadSession(options)
+	var size int
+	if fits {
+		if err := options.check(); err != nil {
+			return nil, err
+		}
+		// Roots, the template spectrum, the working spectrum, PCM and scores.
+		if template.length() >= readMemoryLimit/52 {
+			return nil, ErrTooComplex
+		}
+		size = max(blockFrames, 1<<bits.Len(uint(2*template.length()-1)))
+		session.extra = 52*int64(size) + 4*template.length()
+	}
 	defer session.close()
-	if err := sample.scan(session, template); err != nil {
+	if err := session.plan(sample, template); err != nil {
 		return nil, err
 	}
 	if fits {
-		if err := value.scan(session, selected.frameRange()); err != nil {
+		if err := session.plan(value, selected.frameRange()); err != nil {
 			return nil, err
 		}
 	}
-	if err := session.reserve(options, 1); err != nil {
+	if err := session.prepare(1); err != nil {
 		return nil, err
 	}
 
@@ -65,14 +77,14 @@ func SearchSound(value, sample Value, interval *FrameInterval, options ReadOptio
 		}
 		return nil, silentTemplate()
 	}
-	search, err := newSoundCorrelator(needle, template.length())
+	search, err := newSoundCorrelator(needle, template.length(), size, session)
 	if err != nil {
 		return nil, err
 	}
 	if err := search.scan(value.openPreview(session, selected.frameRange()), selected); err != nil {
 		return nil, err
 	}
-	return search.matches(), nil
+	return search.matches()
 }
 
 func silentTemplate() error {
@@ -92,15 +104,10 @@ type soundCorrelator struct {
 	peaks                     []soundPeak
 	previous                  soundPeak
 	rising                    bool
+	session                   *readSession
 }
 
-func newSoundCorrelator(input frameReader, length int64) (soundCorrelator, error) {
-	// The FFT must fit twice the template including its overlap. Leave
-	// room for the complex work arrays when computing their size.
-	if length > 1<<(bits.UintSize-7) {
-		return soundCorrelator{}, fmt.Errorf("%w: sound sample is too long", ErrInvalidRange)
-	}
-	size := max(blockFrames, 1<<bits.Len(uint(2*length-1)))
+func newSoundCorrelator(input frameReader, length int64, size int, session *readSession) (soundCorrelator, error) {
 	pcm := make([]Frame, int(length))
 	if err := input.readFrames(pcm); err != nil {
 		return soundCorrelator{}, err
@@ -120,7 +127,7 @@ func newSoundCorrelator(input frameReader, length int64) (soundCorrelator, error
 		channel = 1
 	}
 	search := soundCorrelator{
-		length: int(length), roots: fftRoots(size),
+		length: int(length), roots: fftRoots(size), session: session,
 		template: make([]complex128, size), spectrum: make([]complex128, size),
 	}
 	var sum float64
@@ -144,8 +151,7 @@ func newSoundCorrelator(input frameReader, length int64) (soundCorrelator, error
 	} else {
 		search.energy = energy[channel]
 	}
-	fft(search.template, search.roots)
-	return search, nil
+	return search, fft(search.template, search.roots, session.options)
 }
 
 func (s *soundCorrelator) scan(input frameReader, selected FrameInterval) error {
@@ -162,11 +168,15 @@ func (s *soundCorrelator) scan(input frameReader, selected FrameInterval) error 
 			block := scores[:len(window)-overlap]
 			clear(block)
 			for channel := range 2 {
-				s.scoreBlock(window, channel, block)
+				if err := s.scoreBlock(window, channel, block); err != nil {
+					return err
+				}
 			}
 			first := at - int64(kept)
 			for i, score := range block {
-				s.addScore(soundPeak{first + int64(i), score})
+				if err := s.addScore(soundPeak{first + int64(i), score}); err != nil {
+					return err
+				}
 			}
 		}
 		at += int64(count)
@@ -175,11 +185,10 @@ func (s *soundCorrelator) scan(input frameReader, selected FrameInterval) error 
 		}
 	}
 	// Flush a peak at the last possible start, including a flat maximum.
-	s.addScore(soundPeak{})
-	return nil
+	return s.addScore(soundPeak{})
 }
 
-func (s *soundCorrelator) scoreBlock(pcm []Frame, channel int, scores []float64) {
+func (s *soundCorrelator) scoreBlock(pcm []Frame, channel int, scores []float64) error {
 	var active bool
 	var sum, energy float64
 	for i, frame := range pcm {
@@ -192,15 +201,19 @@ func (s *soundCorrelator) scoreBlock(pcm []Frame, channel int, scores []float64)
 		}
 	}
 	if !active {
-		return
+		return s.session.options.check()
 	}
 	clear(s.spectrum[len(pcm):])
-	fft(s.spectrum, s.roots)
+	if err := fft(s.spectrum, s.roots, s.session.options); err != nil {
+		return err
+	}
 	for i, value := range s.spectrum {
 		product := value * s.template[i]
 		s.spectrum[i] = complex(real(product), -imag(product))
 	}
-	fft(s.spectrum, s.roots)
+	if err := fft(s.spectrum, s.roots, s.session.options); err != nil {
+		return err
+	}
 	// The second forward FFT of the conjugate product gives the inverse's
 	// real part after scaling. In this overlap the dot products are complete.
 	scale := float64(len(s.spectrum))
@@ -220,23 +233,35 @@ func (s *soundCorrelator) scoreBlock(pcm []Frame, channel int, scores []float64)
 			energy += entering*entering - leaving*leaving
 		}
 	}
+	return s.session.options.check()
 }
 
-func (s *soundCorrelator) addScore(next soundPeak) {
+func (s *soundCorrelator) addScore(next soundPeak) error {
 	switch {
 	case next.score > s.previous.score:
 		s.rising = true
 		s.previous = next
 	case next.score < s.previous.score:
 		if s.rising && s.previous.score >= minSoundScore {
+			if len(s.peaks) == cap(s.peaks) {
+				// Charge room for growth, the deduplication map and results.
+				s.session.extra += int64(max(1, cap(s.peaks))) * 256
+				if err := s.session.checkMemory(0); err != nil {
+					return err
+				}
+			}
 			s.peaks = append(s.peaks, s.previous)
 		}
 		s.rising = false
 		s.previous = next
 	}
+	return nil
 }
 
-func (s *soundCorrelator) matches() []SoundMatch {
+func (s *soundCorrelator) matches() ([]SoundMatch, error) {
+	if err := s.session.options.check(); err != nil {
+		return nil, err
+	}
 	slices.SortFunc(s.peaks, func(a, b soundPeak) int {
 		if order := cmp.Compare(b.score, a.score); order != 0 {
 			return order
@@ -248,7 +273,12 @@ func (s *soundCorrelator) matches() []SoundMatch {
 	separation := max(int64(s.length/2), workingRate/1000)
 	accepted := make(map[int64]int64)
 	var matches []SoundMatch
-	for _, peak := range s.peaks {
+	for i, peak := range s.peaks {
+		if i%256 == 0 {
+			if err := s.session.options.check(); err != nil {
+				return nil, err
+			}
+		}
 		bucket := peak.frame / separation
 		left, haveLeft := accepted[bucket-1]
 		right, haveRight := accepted[bucket+1]
@@ -261,5 +291,5 @@ func (s *soundCorrelator) matches() []SoundMatch {
 			Score:         peak.score, Uncertain: !s.centered || peak.score < confidentSoundScore,
 		})
 	}
-	return matches
+	return matches, s.session.options.check()
 }

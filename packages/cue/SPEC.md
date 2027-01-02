@@ -189,7 +189,7 @@ An unknown voice, a duplicate cue ID, an invalid duration or a cue that `before`
 `scene.script.text` MUST return the scene's cues in the script format, including staged edits. Passing it back to `set_script` stages nothing.
 
 ### CUE-432
-`scene.set_script(text)` MUST replace the scene's cues. A cue whose ID stays keeps its identity, recordings and anchors when only its words change. A cue without an ID gets one, which `script.text` then shows.
+`scene.set_script(text)` MUST replace the scene's cues. A cue whose ID stays keeps its identity, recordings and anchors when only its words change. A cue without an ID gets one that the scene has never used, not even for a cue that was removed since. `script.text` then shows it.
 
 ### CUE-433
 An unknown voice, a malformed line, a duplicate ID or an invalid duration in a script text MUST fail with the line number and the offending text, and stage nothing. Every bad line is reported at once.
@@ -390,7 +390,7 @@ A mix that exceeds full scale MUST be reported by `cue check` and refused by `cu
 `review.compare(before, after, around=ID)` MUST find that placement in both renders and play it with the sound around it. If it isn't in both, the call fails and asks for `start_ms` and `end_ms`.
 
 ### CUE-499
-Listening coverage of a scene's mix MUST carry over to a later version exactly where the audio is unchanged, including where it moved. A changed level, sound or gap needs another listen only where it can be heard. A report on a preview doesn't count for the applied scene.
+Listening coverage of a scene's mix MUST carry over to a later version exactly where the audio is unchanged, including where it moved. A changed level, sound or gap needs another listen only where it can be heard. A new join in the dialogue needs one too, even if the audio on both sides is unchanged. A report on a preview doesn't count for the applied scene.
 
 ### CUE-500
 A gap MUST open at a quiet point of the dialogue and move everything later in the scene by its length, once. The dialogue is otherwise unchanged. A gap at a point that isn't quiet is reported with a quieter point nearby.
@@ -447,7 +447,7 @@ Under the consultative policy, these MUST need no choice: work on scenes without
 If an approval, a `revise` or a remedy for something that a change edits or decides was recorded after the run, `cue apply` MUST fail with `STALE_CHANGE` and name it. A note doesn't block it. Neither does a producer's `choose` on that change, or a producer's `revise` that gives the choice it needs.
 
 ### CUE-518
-Under the delegated and autonomous policies, approvals by the agent MUST count for voices, scripts, takes and scenes. Under the consultative policy only the producer's count, and the agent can record just `note` and `revise`. A decision about a delivery is always the producer's.
+Under the delegated and autonomous policies, approvals by the agent MUST count for voices, scripts, takes and scenes, except for the version on which the producer last asked to `revise`. Approving that version fails with `APPROVAL_BLOCKED`. Under the consultative policy only the producer's count, and the agent can record just `note` and `revise`. A decision about a delivery is always the producer's.
 
 ### CUE-519
 `scene.stale` MUST be true exactly when an earlier approval of the scene, its script, its takes or its voices no longer covers the current version.
@@ -477,7 +477,7 @@ A pass MUST close the issue, and a fail opens the choice again. Both keep their 
 A change that alters audio under an open issue MUST name the issue and follow its chosen remedy, or it fails and lists the issues it touches. This covers every way of changing the sound, including moving it. `cue apply` MUST check this again, so an issue filed or reopened after the run also blocks the change. Changes elsewhere in the scene need nothing.
 
 ### CUE-528
-A producer's choice on an issue MUST also cover the edit that carries it out, or for `regenerate`, selecting the new take and going back to the old one. Anything else that the change edits needs its own choice.
+A producer's choice on an issue MUST also cover the edit that carries it out, or for `regenerate`, selecting the new take and going back to the old one. An edit is covered where it changes audio within the issue's range or up to 250 ms on either side. Audio after it may move. Anything else that the change edits needs its own choice, even as part of the same operation.
 
 ### CUE-529
 When audio under a closed issue changes, the issue MUST ask for a new check of the affected range. A change that leaves that audio as it was doesn't reopen it.
@@ -852,7 +852,7 @@ A copy MUST be a project of its own, with its own identity and every file it nee
 A copy MUST keep the script, recordings with their receipts, edits, decisions, heard reports, issues with their audio, recipes and renders. If a file that these need is missing or damaged, the copy fails and names what uses it.
 
 ### CUE-653
-A copy MUST NOT carry over the budget, grants, open orders, holds, charges or unapplied changes. If the original has unsettled parts, the result lists them as staying there. An existing path fails, and no partial copy is left.
+A copy MUST NOT carry over the budget, grants, open orders, holds, charges, unapplied changes or any permission to send a voice's recording. If the original has unsettled parts, the result lists them as staying there, and it lists the voices that need a new permission. An existing path fails, and no partial copy is left.
 
 ### CUE-654
 `cue storage` MUST report the project's total size and its parts, which add up to it, and the size of Cue's playback files next to it. A file with two names counts once, and one that disappears while it is measured doesn't make the command fail.
@@ -886,6 +886,72 @@ The server MUST NOT offer anything that commits, spends or reports. A `run` thro
 
 ### CUE-664
 A failed command MUST return a tool error with the same JSON that the command prints. A tool's `project` argument selects the project, with the server's working directory as the default.
+
+### CUE-665
+`scene.reuse_take` MUST stage a local take with the original audio and verified request when that request matches the destination job. Reuse makes no provider call, order, hold or charge.
+
+### CUE-666
+Applying reuse MUST select the first take for an empty job and leave an existing selection alone. The source scene and the new scene keep independent selections, edits and approvals.
+
+### CUE-667
+Reuse MUST reject a missing or damaged source, an unverified recording or a mismatched request, name the take and job and leave the destination unchanged. A change to the destination request after preview makes the saved change stale. A missing or damaged recording at apply time gives `STALE_AUDIO_SOURCE`.
+
+### CUE-668
+For a missing selection with a verified reusable recording, `cue next` MUST offer a working script to use the matching take before requesting an external file. A pending request alone never counts as a recording.
+
+### CUE-669
+When a script reaches its time limit or its caller cancels it, its audio work MUST stop within a second. The run saves no change and returns no audio.
+
+### CUE-670
+Adding, restoring or moving a scene between two scenes that overlap MUST fail, name both and change nothing. `cue apply` checks this again, so that an overlap applied after the run also stops the change.
+
+### CUE-671
+`program.clear_join` MUST remove the gap or overlap stored for two scenes, whether or not they are neighbors or active now. If nothing is stored for them, it stages nothing.
+
+### CUE-672
+If its stdout or stderr is closed, `cue submit` MUST continue the order and store every recording and answer that arrives.
+
+### CUE-673
+After an interrupt, `cue submit` MUST send no further part and store the answer to every part already sent before it exits. A part that wasn't sent takes no hold. A second interrupt ends the command at once.
+
+### CUE-674
+Rendering again MUST replace a missing or damaged file of an earlier render when the new audio has the same digest. The earlier render then plays and exports again.
+
+### CUE-675
+Adding a file whose bytes belong to a stored recording that is missing or damaged MUST put them back and keep the existing recording with its selection, edits and decisions. The result names what was restored.
+
+### CUE-676
+A layered scene MUST report each effect, ambience or music cue that has a selected recording and isn't played in the scene. Placing its track, or audio made from its recording, resolves it, and so does removing the cue from the script.
+
+### CUE-677
+A scene MUST report each job whose script changed after its selected take was recorded, with the cues that differ. This applies to imported and generated takes. A current approval of that take settles it until the job's script changes again.
+
+### CUE-678
+While an active scene has an unplaced sound or an outdated recording, `cue check` of that scene or the program MUST list it and exit nonzero, and the scene can't be approved. `cue next` offers neither a render nor publishing for a target that contains it. `cue render` still works.
+
+### CUE-679
+For an unplaced sound, `cue next` MUST lead to a script that places it, which is `scene.suggest_mix` if the scene has no mix yet. For an outdated recording it leads to a new recording and says that approving the take keeps the old one.
+
+### CUE-680
+For a missing recording that the strategy can generate, `cue next` MUST lead to an order, then to the producer's grant, then to `cue submit`. It gives one step at a time, with the order, the estimate and the reserve. An order that still matches is continued, and never prepared twice.
+
+### CUE-681
+A step that sets the budget or grants an order MUST name the producer as the one who decides. Reading `cue next` never prepares, grants or sends anything.
+
+### CUE-682
+When the passage that an issue waits for has a heard report, `cue next` MUST lead to recording the result with `issue.verify`. When both takes of a retake were heard at that passage, it leads to selecting one of them with `issue=`. It never asks for the same listening again.
+
+### CUE-683
+When a scene's mix or the program exceeds full scale, `cue next` MUST lead to lowering it, with the position and the reduction that would fit, before any task that listens to, renders or approves that audio.
+
+### CUE-684
+A `revise` by the agent MUST appear in `cue next` as work on that target until the target changes or is approved. It ranks with the approvals, below a producer's `revise`.
+
+### CUE-685
+In a copy, an order or an audition that would send a voice's recording MUST fail with `GENERATION_PERMISSION_REQUIRED` and name the voice, until the producer permits that recording in the copy. A permission that the original gives or withdraws later never reaches the copy.
+
+### CUE-686
+A copy MUST keep each generation reference, and the recordings and approvals that depend on it stay current. Permitting the same recording in the copy changes none of them.
 
 ## Decisions
 
@@ -980,8 +1046,6 @@ A failed command MUST return a tool error with the same JSON that the command pr
 - intake-and-strategy: Updating structured answers keeps any replacement Markdown. The update still records a brief version when the answers change.
 
 - write-scenes: In screenplay output, sound descriptions with no ending punctuation are displayed as sentences. Setting the generated screenplay back on the same cue preserves the original description, including its exact punctuation.
-
-- write-scenes: Cue IDs assigned by the screenplay parser use the next available `cue-N` in that scene. The parser reserves the IDs already in the scene and any explicit IDs in the replacement text.
 
 - glossary: Suggest glossary terms from capitalization, name particles, word length and Unicode spelling in active dialogue, including drafts. Exact lookup is case-sensitive and finds whole phrases by Unicode letters, numbers, marks, connectors and internal apostrophes.
 
@@ -1296,3 +1360,49 @@ A failed command MUST return a tool error with the same JSON that the command pr
 - mcp: Tool schemas require `expr` for `eval`, `script` for `run` and `ref` for `listen`. `eval` and `run` accept optional string maps `args` and `files`, and `listen` accepts `page`, `start`, `end`, `stereo`, `scene` and `stem` with the CLI meanings.
 
 - mcp: An embedding Go host can use `cue.RunWithMCPAudioLimit` to lower the cap in decoded WAV bytes. A nonpositive value uses the default of 10,000,000 bytes. When the ordered attachments reach that cap, the text from the command stays intact and a text notice following the attachments identifies the omitted audio by ID.
+
+- guide-draft-casting: When the cast is empty, preview the new voice and the draft's first spoken line together. Ask separately for the voice's delivery direction and the line's acting direction.
+
+- recover-selected-takes: An unavailable selection appears in `production.missing_recordings` as `unavailable_selected_take` with the scene, job, and selected take reference. Guidance offers the first intact alternative in import order as an example and accepts the director's choice of take ID.
+
+- track-scene-render-revisions: A scene render has a distinct retained reference for each scene document revision, even when those renders share the same WAV digest. Retained receipts that stored the project revision derive their scene document revision from the original project snapshot.
+
+- identify-issue-and-order-summaries: Expose an issue's evidence source as `source_ref` and use its saved issue version as its summary revision. An order part uses its parent order's frozen revision.
+
+- use-matching-takes: The `take` argument accepts either a take object or its retained reference. Guidance supplies the reference and prompts for a new local ID.
+
+- use-matching-takes: The local take reports `reused` as its origin.
+
+- keep-line-times: @spec(CUE-431) A line's start time is written as `at Nms` between its ID and its direction, as it is for sounds and pauses.
+
+- never-reuse-cue-ids: @spec(CUE-432) Cue IDs assigned by the screenplay parser use the next `cue-N` after every one the scene has used. That includes earlier versions of its script, its takes, marks and placements, and the explicit IDs in the replacement text.
+
+- refresh-scene-mixes: @spec(CUE-489,CUE-490,CUE-501) Whatever reads a scene's audio compares the stored mix with the takes, edits, placements and strategy it was made from, and rebuilds it when they differ. Being stored is never taken as proof that a mix is current.
+
+- refresh-scene-mixes: Whole project sounds and envelopes carry across an integrated or layered strategy change. Layered-only gaps and placements stay in the scene and are reported as unresolved under the integrated strategy.
+
+- limit-repair-choice: @spec(CUE-528) A repair can change audio up to 250 ms before and after the issue's range. That leaves room for a fade or a cleaner cut and stays too short to rewrite a neighboring line.
+
+- honor-revision-requests: @spec(CUE-518) A producer's request to revise outranks the agent's own judgment under every policy. Going back to the version the producer saw brings the request back.
+
+- honor-revision-requests: A producer approval resolves the request for the version it covers. A newer producer revision request replaces the earlier request for that target.
+
+- reopen-program-issues: Use an enclosing placement or the reported chapter to locate a passage that moves and changes in the same edit. For a passage spanning contributions with no single anchor, use its prior program range unless the entire passage matches at a new position.
+
+- keep-overlapped-scenes-together: @spec(CUE-670) An overlap is never dropped as a side effect of moving scenes, because its length was chosen by ear.
+
+- finish-sent-parts: @spec(CUE-673) Waiting for a part that was sent is limited by the provider's time limit and never by the interrupt.
+
+- finish-sent-parts: @spec(CUE-673) Once an order has a stored submission, its part summaries show durable holds. The grant still shows its allocations, including for unsent parts.
+
+- replace-damaged-files: @spec(CUE-674,CUE-675) Replace a stored file only after reading it and finding that its bytes don't match its digest, and only with bytes that do. The name never holds a partial file.
+
+- find-unfinished-scenes: @spec(CUE-678) A check fails for a recording of different words even though its audio is intact. A stale approval alone still never fails a check.
+
+- find-unfinished-scenes: @spec(CUE-677) Whether a recording is outdated depends on the script inputs that a take's approval covers. A changed strategy, provider or reference alone never makes a recording outdated.
+
+- guide-recording-orders: @spec(CUE-680) One suggested order covers the missing jobs of one scene, so that the first purchase stays small enough to listen to before the next.
+
+- renew-copied-permission: @spec(CUE-685) Permission to send a voice's recording belongs to one project. A copy is a different production and asks again.
+
+- renew-copied-permission: A copied permission or withdrawal identifies the project that recorded it in `origin_project`. Further copies retain that project ID in history.

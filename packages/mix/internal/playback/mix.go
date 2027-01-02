@@ -2,6 +2,7 @@ package playback
 
 import (
 	"cmp"
+	"container/heap"
 	"errors"
 	"fmt"
 	"math"
@@ -39,6 +40,7 @@ type StemGroup struct {
 }
 
 type StemOptions struct {
+	ReadOptions
 	BaseGroup      string
 	UnscoredGroups []string
 }
@@ -59,17 +61,20 @@ func Mix(base Value, sounds []PlacedSound) (Value, error) {
 	if !base.valid() {
 		return Value{}, invalidValue("base")
 	}
-	scores, suppressed, frames, err := placeSounds(sounds, base.frames)
+	scores, suppressed, frames, err := placeSounds(sounds, base.frames, ReadOptions{})
 	if err != nil {
 		return Value{}, err
 	}
 	return newMix(frames, rawMix, append(baseTracks(base, suppressed), scores...)), nil
 }
 
-func placeSounds(sounds []PlacedSound, frames int64) ([]mixTrack, []FrameInterval, int64, error) {
+func placeSounds(sounds []PlacedSound, frames int64, options ReadOptions) ([]mixTrack, []FrameInterval, int64, error) {
 	tracks := make([]mixTrack, 0, len(sounds))
 	var suppressed []FrameInterval
 	for i, sound := range sounds {
+		if err := options.check(); err != nil {
+			return nil, nil, 0, err
+		}
 		value, err := sound.treated()
 		if err != nil {
 			return nil, nil, 0, fmt.Errorf("sound %d: %w", i+1, err)
@@ -137,6 +142,7 @@ func (t mixTrack) selection(selected frameRange) frameRange {
 type mixShape struct {
 	tracks   []mixTrack // Sorted by onset; order is the original summation order.
 	encoding mixEncoding
+	hasJoins bool
 }
 
 func newMix(frames int64, encoding mixEncoding, tracks []mixTrack) Value {
@@ -144,6 +150,7 @@ func newMix(frames int64, encoding mixEncoding, tracks []mixTrack) Value {
 	recipe.integer(frames)
 	recipe.integer(int64(encoding))
 	kept := tracks[:0]
+	var hasJoins bool
 	for _, track := range tracks {
 		if _, silent := track.value.shape.(silentShape); silent || track.value.frames == 0 {
 			continue
@@ -155,28 +162,66 @@ func newMix(frames int64, encoding mixEncoding, tracks []mixTrack) Value {
 		} else {
 			recipe.integer(0)
 		}
+		hasJoins = hasJoins || track.value.hasJoins()
 		track.order = len(kept)
 		kept = append(kept, track)
 	}
 	slices.SortStableFunc(kept, func(a, b mixTrack) int { return cmp.Compare(a.start, b.start) })
-	return recipe.value(&mixShape{kept, encoding}, frames)
+	return recipe.value(&mixShape{tracks: kept, encoding: encoding, hasJoins: hasJoins}, frames)
 }
 
 func (s *mixShape) strictMixPCM() bool { return true }
 
-func (s *mixShape) scan(session *readSession, selected frameRange) error {
+func (s *mixShape) scan(session *readSession, selected frameRange) (int64, error) {
+	var inline [2]trackMemory
+	active := trackMemoryHeap(inline[:0])
+	var current, peak int64
 	for _, track := range s.tracks {
+		if err := session.options.check(); err != nil {
+			return 0, err
+		}
 		if track.start >= selected.end {
 			break
 		}
 		window := track.selection(selected)
-		if window.start < window.end {
-			if err := track.value.scan(session, window); err != nil {
-				return err
-			}
+		if window.start >= window.end {
+			continue
 		}
+		size, err := track.value.scan(session, window)
+		if err != nil {
+			return 0, err
+		}
+		if session.verifyOnly {
+			continue
+		}
+		for len(active) != 0 && active[0].end <= track.start {
+			current -= heap.Pop(&active).(trackMemory).size
+		}
+		// The active track slice and heap both grow with overlap. Include
+		// spare capacity and the temporary copies made during growth.
+		size += readerOverhead
+		current += size
+		peak = max(peak, current)
+		if err := session.checkMemory(readerOverhead + peak); err != nil {
+			return 0, err
+		}
+		heap.Push(&active, trackMemory{track.end(), size})
 	}
-	return nil
+	return readerOverhead + peak, nil
+}
+
+type trackMemory struct{ end, size int64 }
+type trackMemoryHeap []trackMemory
+
+func (h trackMemoryHeap) Len() int           { return len(h) }
+func (h trackMemoryHeap) Less(i, j int) bool { return h[i].end < h[j].end }
+func (h trackMemoryHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *trackMemoryHeap) Push(item any)     { *h = append(*h, item.(trackMemory)) }
+func (h *trackMemoryHeap) Pop() any {
+	last := len(*h) - 1
+	item := (*h)[last]
+	*h = (*h)[:last]
+	return item
 }
 
 func (s *mixShape) open(session *readSession, selected frameRange) sampleReader {
@@ -204,20 +249,22 @@ func (s *mixShape) origins(out []Origin, at int64) []Origin {
 	return out
 }
 
-func (s *mixShape) joins(out []Join, selected frameRange) []Join {
+func (s *mixShape) joins(scan *joinScan, selected frameRange) error {
+	if !s.hasJoins {
+		return nil
+	}
 	for _, track := range s.tracks {
 		if track.start >= selected.end {
 			break
 		}
-		window := track.selection(selected)
-		first := len(out)
-		out = track.value.appendingJoins(out, window)
-		for i := first; i < len(out); i++ {
-			out[i].Start += track.start
-			out[i].End += track.start
+		scan.offset += track.start
+		err := track.value.scanJoins(scan, track.selection(selected))
+		scan.offset -= track.start
+		if err != nil {
+			return err
 		}
 	}
-	return out
+	return nil
 }
 
 type activeMixTrack struct {
@@ -234,10 +281,15 @@ type mixReader struct {
 	active       []activeMixTrack
 }
 
-func (r *mixReader) update() {
+func (r *mixReader) update() error {
 	r.active = slices.DeleteFunc(r.active, func(active activeMixTrack) bool { return active.track.end() <= r.at })
 	r.boundary = r.selected.end
 	for r.nextTrack < len(r.shape.tracks) {
+		if r.nextTrack%256 == 0 {
+			if err := r.session.options.check(); err != nil {
+				return err
+			}
+		}
 		track := r.shape.tracks[r.nextTrack]
 		if track.start > r.at {
 			r.boundary = min(r.boundary, track.start)
@@ -254,11 +306,14 @@ func (r *mixReader) update() {
 	for _, active := range r.active {
 		r.boundary = min(r.boundary, active.track.end())
 	}
+	return nil
 }
 
 func (r *mixReader) next() (stereoSample, error) {
 	if r.at == r.boundary {
-		r.update()
+		if err := r.update(); err != nil {
+			return stereoSample{}, err
+		}
 	}
 	at := r.at
 	r.at++
@@ -266,7 +321,12 @@ func (r *mixReader) next() (stereoSample, error) {
 		return stereoSample{}, nil
 	}
 	var sum, unscored stereoSample
-	for _, active := range r.active {
+	for i, active := range r.active {
+		if i%256 == 0 {
+			if err := r.session.options.check(); err != nil {
+				return stereoSample{}, err
+			}
+		}
 		frame, err := active.reader.next()
 		if err != nil {
 			return stereoSample{}, err

@@ -58,6 +58,7 @@ type stagedGenerationEdit struct {
 	Grant      GenerationReference
 	Withdrawal GenerationReference
 	Reason     string
+	Renewal    bool `json:",omitempty"`
 }
 
 func voiceSampleAsset(voice, digest, format string) audioAsset {
@@ -91,8 +92,8 @@ func (r *ChangeRun) appendVoiceSamples(voice string, samples []ListeningSample) 
 	return samples
 }
 
-func (r *ChangeRun) VoiceSampleAudio(voice string, sample ListeningSample, base bool) (ScriptAudio, error) {
-	return r.storedAudio(voiceSampleAsset(voice, sample.SourceDigest, sample.format), AudioOrigin{Kind: "sample"}, base)
+func (r *ChangeRun) VoiceSampleAudio(ctx context.Context, voice string, sample ListeningSample, base bool) (ScriptAudio, error) {
+	return r.storedAudio(ctx, voiceSampleAsset(voice, sample.SourceDigest, sample.format), AudioOrigin{Kind: "sample"}, base)
 }
 
 func (r *ChangeRun) AddVoiceSample(ctx context.Context, voice string, audio ScriptAudio, label string, work *AudioWork) error {
@@ -104,6 +105,24 @@ func (r *ChangeRun) AddVoiceSample(ctx context.Context, voice string, audio Scri
 	}
 	asset, err := r.stageVoiceSample(ctx, voice, audio, work)
 	if err != nil {
+		return err
+	}
+	retained, err := r.base.tx.listeningSamples(voice)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(retained, func(sample ListeningSample) bool {
+		return sample.SourceDigest == asset.Digest && sample.format == asset.Format
+	}) {
+		repair, err := r.needsAudioRepair(ctx, asset)
+		if err != nil {
+			return err
+		}
+		if repair {
+			r.keepAudioRepair(asset, "")
+			return nil
+		}
+	} else if err := r.repairSharedAudio(ctx, asset); err != nil {
 		return err
 	}
 	r.voiceSamples = append(r.voiceSamples, stagedVoiceSample{Voice: voice, Label: label, Asset: asset, Path: audio.Origin.Path})
@@ -133,7 +152,8 @@ func (r *ChangeRun) stageVoiceSample(ctx context.Context, voice string, audio Sc
 		}
 		defer input.Close()
 		hash := sha256.New()
-		if _, err := io.Copy(io.MultiWriter(output, hash), io.NewSectionReader(input, 0, size)); err != nil {
+		reader := programCheckedReader{io.NewSectionReader(input, 0, size), ctx.Err}
+		if _, err := io.Copy(io.MultiWriter(output, hash), reader); err != nil {
 			return err
 		}
 		if fmt.Sprintf("%x", hash.Sum(nil)) != asset.Digest {
@@ -187,7 +207,7 @@ func (r *ChangeRun) SetVoiceGenerationReference(ctx context.Context, voice strin
 		return err
 	}
 	source := r.storage.scriptAudioSource(asset, r.audioStages[asset.name()])
-	_, frozen, err := mix.Open(source, mix.OpenOptions{})
+	_, frozen, err := mix.Open(source, mix.OpenOptions{Context: ctx})
 	if err != nil {
 		return sceneProblem(ErrStaleAudio, subject, err.Error())
 	}
@@ -199,11 +219,47 @@ func (r *ChangeRun) SetVoiceGenerationReference(ctx context.Context, voice strin
 		SourcePath: audio.Origin.Path, SourceTake: audio.Origin.Take, SourceFormat: asset.Format,
 		SourceDigest: asset.Digest, Digest: facts.Digest, DurationMS: audio.Facts.DurationMS,
 	}
-	r.keepAudioStage(generationAsset(voice, ref), stage)
+	prepared := generationAsset(voice, ref)
+	r.keepAudioStage(prepared, stage)
+	current, err := r.base.tx.activeGenerationReference(voice)
+	if err != nil {
+		return err
+	}
+	edit, changed := r.voiceGeneration[voice]
+	sameRecording := current != nil && current.SourceDigest == ref.SourceDigest && current.Digest == ref.Digest
+	edit.Renewal = sameRecording && !current.Permitted && edit.Withdrawal.Digest == ""
+	if !changed && sameRecording {
+		var repaired bool
+		assets := []audioAsset{prepared}
+		if current.SourceFormat == asset.Format {
+			assets = append(assets, asset)
+		}
+		for _, stored := range assets {
+			repair, err := r.needsAudioRepair(ctx, stored)
+			if err != nil {
+				return err
+			}
+			if repair {
+				r.keepAudioRepair(stored, "")
+				repaired = true
+			}
+		}
+		if repaired && !edit.Renewal {
+			return nil
+		}
+	}
+	if err := r.repairSharedAudio(ctx, asset); err != nil {
+		return err
+	}
+	if err := r.repairSharedAudio(ctx, prepared); err != nil {
+		return err
+	}
 	if r.voiceGeneration == nil {
 		r.voiceGeneration = make(map[string]stagedGenerationEdit)
 	}
-	edit := r.voiceGeneration[voice]
+	if edit.Renewal && current.SourceFormat == ref.SourceFormat {
+		ref = *current
+	}
 	edit.Grant = ref
 	r.voiceGeneration[voice] = edit
 	return nil
@@ -286,12 +342,26 @@ func (c *catalogTx) voiceMediaVersion(ref string) (string, error) {
 		err = c.QueryRow(query, args...).Scan(&count)
 		return strconv.FormatInt(count, 10), err
 	}
-	voice = strings.TrimPrefix(ref, voiceReferencePrefix)
+	return c.generationReferenceVersion(strings.TrimPrefix(ref, voiceReferencePrefix), false)
+}
+
+func (c *catalogTx) generationReferenceVersion(voice string, recordingOnly bool) (string, error) {
 	if c == nil || !c.hasVoiceSamples {
 		return "", nil
 	}
+	query := `SELECT e.revision FROM voice_generation_events e`
+	if recordingOnly {
+		scoped, err := c.hasTable("voice_generation_scope")
+		if err != nil {
+			return "", err
+		}
+		if scoped {
+			query = `SELECT coalesce(s.reference_revision, e.revision) FROM voice_generation_events e
+				LEFT JOIN voice_generation_scope s ON s.event = e.position`
+		}
+	}
 	var revision string
-	err := c.QueryRow(`SELECT revision FROM voice_generation_events WHERE voice_id = ? ORDER BY position DESC LIMIT 1`, voice).Scan(&revision)
+	err := c.QueryRow(query+" WHERE e.voice_id = ? ORDER BY e.position DESC LIMIT 1", voice).Scan(&revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -348,8 +418,22 @@ func (e savedEdits) writeVoiceAudio(tx *catalogTx, revision, reason string) erro
 			}
 		}
 		if edit.Grant.Digest != "" {
+			var referenceRevision string
+			if edit.Renewal {
+				var err error
+				referenceRevision, err = tx.generationReferenceVersion(voice, true)
+				if err != nil {
+					return err
+				}
+			}
 			if err := tx.insertGenerationEvent(voice, revision, edit.Grant, ""); err != nil {
 				return err
+			}
+			if edit.Renewal {
+				if _, err := tx.Exec(`INSERT INTO voice_generation_scope (event, reference_revision)
+					VALUES (last_insert_rowid(), ?)`, referenceRevision); err != nil {
+					return err
+				}
 			}
 			if _, err := tx.Exec(`INSERT INTO voice_generation_details (event, permission_reason, source_format)
 				VALUES (last_insert_rowid(), ?, ?)`, reason, edit.Grant.SourceFormat); err != nil {

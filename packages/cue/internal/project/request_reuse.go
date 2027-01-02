@@ -27,7 +27,7 @@ type PlannedRecording struct {
 }
 
 func (v *Inspection) PlanRecordings(id string) ([]PlannedRecording, error) {
-	requests, err := v.CompileScene(id, CompileOptions{})
+	requests, err := v.CompileScene(id, CompileOptions{matchExisting: true})
 	if err != nil {
 		return nil, err
 	}

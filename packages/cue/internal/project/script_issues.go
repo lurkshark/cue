@@ -173,12 +173,15 @@ func (r *ChangeRun) CheckIssue(id string, check IssueVerification) (Issue, error
 	return r.work.VerifyIssue(id, issue.IssueVersion, check)
 }
 
-func (r *ChangeRun) IssuePolicy() (string, error) {
+func (r *ChangeRun) IssueGuidance(issue Issue) (IssueGuidance, error) {
 	if err := r.observe(decisionReadPrefix + policyTarget); err != nil {
-		return "", err
+		return IssueGuidance{}, err
 	}
 	policy, err := r.base.EditorialPolicy()
-	return policy.Policy, err
+	if err != nil {
+		return IssueGuidance{}, err
+	}
+	return r.issueGuidance(issue, policy.Policy), nil
 }
 
 func (r *ChangeRun) IssueAudio(issue Issue, base bool, options mix.ReadOptions) (ScriptAudio, error) {
@@ -193,19 +196,19 @@ func (r *ChangeRun) IssueAudio(issue Issue, base bool, options mix.ReadOptions) 
 		if evidence.Program == nil {
 			return ScriptAudio{}, ErrReviewSource
 		}
-		audio, err = r.RenderProgram(*evidence.Program, true)
+		audio, err = r.RenderProgram(options.Context, *evidence.Program, true)
 	case RawReviewStage:
 		var take Take
 		take, err = r.Take(issue.Ref, base)
 		if err == nil {
-			audio, err = r.TakeAudio(take, base)
+			audio, err = r.TakeAudio(options.Context, take, base)
 		}
 	case EditReviewStage:
-		audio, err = r.SceneEditAudio(strings.TrimPrefix(issue.Ref, EditPrefix), evidence.Source.Revision, base)
+		audio, err = r.SceneEditAudio(options.Context, strings.TrimPrefix(issue.Ref, EditPrefix), evidence.Source.Revision, base)
 	case MixReviewStage:
 		record := *evidence.Mix
 		record.Scene = strings.TrimPrefix(issue.Scene, ScenePrefix)
-		audio, err = record.openWithOptions(r.mixAudioOpener(base), options)
+		audio, err = record.openWithOptions(r.mixAudioOpener(options.Context, base), options)
 	}
 	if err != nil {
 		return ScriptAudio{}, err
@@ -298,7 +301,7 @@ func (out IssueGuidance) MarshalJSON() ([]byte, error) {
 	return json.Marshal(summary(out))
 }
 
-func (issue Issue) Guidance(policy string) IssueGuidance {
+func (r *ChangeRun) issueGuidance(issue Issue, policy string) IssueGuidance {
 	out := IssueGuidance{Issue: issue, History: issue.history, State: "open", Choices: []IssueChoiceGuidance{}}
 	switch {
 	case issue.SupersededBy != "":
@@ -321,7 +324,7 @@ func (issue Issue) Guidance(policy string) IssueGuidance {
 			choice := IssueChoiceGuidance{Remedy: remedy.Action, Actor: "agent", Script: fmt.Sprintf("project.issue(%q).choose(%q, reason=\"TEXT\")", issue.ID, remedy.Action)}
 			if remedy.RequiresProducer(policy) {
 				choice.Actor, choice.Script = "producer", ""
-				choice.Args = []string{"attest", "decision", IssuePrefix + issue.ID, remedy.Action, "--reason", "TEXT"}
+				choice.Args = []string{"attest", "decision", IssuePrefix + issue.ID, remedy.Action, "--revision", r.base.Revision, "--reason", "TEXT"}
 			}
 			out.Choices = append(out.Choices, choice)
 		}

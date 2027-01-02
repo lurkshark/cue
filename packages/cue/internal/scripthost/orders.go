@@ -17,14 +17,44 @@ const (
 
 type orderView struct{ project.Order }
 
-func (v orderView) result() (any, error) { return jsonScriptValue(v.Order) }
+func (v orderView) result() (any, error) {
+	value, err := jsonScriptValue(v.Order)
+	if err != nil {
+		return nil, err
+	}
+	summary := value.(map[string]any)
+	setOrderResultIdentity(summary, v.Revision)
+	if parts, ok := summary["parts"].([]any); ok {
+		for _, part := range parts {
+			setOrderResultIdentity(part.(map[string]any), v.Revision)
+		}
+	}
+	omitResultDigests(summary)
+	return summary, nil
+}
 
 type orderPartView struct {
 	project.OrderPart
 	revision string
 }
 
-func (v orderPartView) result() (any, error) { return jsonScriptValue(v.OrderPart) }
+func (v orderPartView) result() (any, error) {
+	value, err := jsonScriptValue(v.OrderPart)
+	if err != nil {
+		return nil, err
+	}
+	summary := value.(map[string]any)
+	setOrderResultIdentity(summary, v.revision)
+	omitResultDigests(summary)
+	return summary, nil
+}
+
+func setOrderResultIdentity(summary map[string]any, revision string) {
+	if id, ok := summary["id"]; ok {
+		summary["ref"] = id
+		summary["revision"] = revision
+	}
+}
 
 func orderObject(order project.Order) *script.Object {
 	return &script.Object{Type: "order", Key: order.ID, Data: orderView{order}}
@@ -48,7 +78,7 @@ func (h *host) bindOrders(projectMembers map[string]script.Operation, types map[
 		},
 		Invoke: h.prepareOrder,
 	}, `production.order(requests, label="", replace_damaged=False)`, "Freeze recording requests when the run succeeds. Apply changes to their inputs first. Set replace_damaged to authorize preparing a replacement for paid audio that cannot be restored.", "order", orderTimeUnits,
-		requiring(orderExample, productionRequired), "INVALID_ORDER", "ORDER_AMOUNT_RANGE", "UNRESERVED_SPEND")
+		requiring(orderExample, productionRequired), "INVALID_ORDER", "GENERATION_PERMISSION_REQUIRED", "ORDER_AMOUNT_RANGE", "UNRESERVED_SPEND")
 
 	orderMembers := map[string]script.Operation{
 		"parts": document(memberProperty(func(call *script.Call) (any, error) {
@@ -74,14 +104,16 @@ func (h *host) bindOrders(projectMembers map[string]script.Operation, types map[
 	}
 	partLookup := orderLookup + ".parts[0]"
 	for _, field := range []struct{ name, kind, units string }{
-		{"id", "string or None", unitless}, {"label", "string", unitless}, {"state", "string", unitless},
+		{"id", "string or None", unitless}, {"ref", "string or None", unitless}, {"revision", "string", unitless},
+		{"label", "string", unitless}, {"state", "string", unitless},
 		{"estimate_micros", "integer", "USD micros"}, {"reserve_micros", "integer", "USD micros"},
 		{"expires_at", "integer", "Unix milliseconds"}, {"grant", "dictionary or None", orderTimeUnits},
 	} {
 		orderMembers[field.name] = orderSummaryProperty("order", field.name, field.kind, field.units, orderLookup)
 	}
 	for _, field := range []struct{ name, kind, units string }{
-		{"id", "string or None", unitless}, {"job", "string", unitless}, {"scene", "string", unitless},
+		{"id", "string or None", unitless}, {"ref", "string or None", unitless}, {"revision", "string or None", unitless},
+		{"job", "string", unitless}, {"scene", "string", unitless},
 		{"state", "string", unitless}, {"take", "string or None", unitless}, {"generation_id", "string or None", unitless},
 		{"request_id", "string or None", unitless},
 		{"estimate_micros", "integer or None", "USD micros"}, {"reserve_micros", "integer or None", "USD micros"},

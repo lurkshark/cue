@@ -147,6 +147,13 @@ func (r *ChangeRun) PrepareOrder(requests []OrderRequest, label string, replaceD
 		if err != nil {
 			return Order{}, err
 		}
+		if state.RequestStatus != requestMatched && state.pending.Ref == "" {
+			for _, blocker := range request.blockers {
+				if errors.Is(blocker.err, ErrGenerationPermission) {
+					return Order{}, blocker.err
+				}
+			}
+		}
 		switch {
 		case state.RequestStatus == requestMatched:
 			part.State, part.Take = "reused", state.RequestTake
@@ -158,6 +165,20 @@ func (r *ChangeRun) PrepareOrder(requests []OrderRequest, label string, replaceD
 				return Order{}, sceneProblem(ErrOrderRequest, job.Job, state.damageReason())
 			}
 			part.replaces = state.paid.Ref
+		}
+		matches, err := committed.matches(part)
+		if err != nil {
+			return Order{}, err
+		}
+		if matches {
+			matches, err = working.matches(part)
+			if err != nil {
+				return Order{}, err
+			}
+		}
+		if !matches {
+			order.State = "preview_only"
+			order.Guidance = "Apply the intended recording inputs before preparing an order."
 		}
 		if !part.needsGrant() {
 			part.permission = make([]string, len(part.References))
@@ -187,20 +208,7 @@ func (r *ChangeRun) PrepareOrder(requests []OrderRequest, label string, replaceD
 				part.Guidance = strings.TrimSpace(part.Guidance + " No historical rate is available.")
 			}
 		}
-		matches, err := committed.matches(part)
-		if err != nil {
-			return Order{}, err
-		}
 		if matches {
-			matches, err = working.matches(part)
-			if err != nil {
-				return Order{}, err
-			}
-		}
-		if !matches {
-			order.State = "preview_only"
-			order.Guidance = "Apply the intended recording inputs before preparing an order."
-		} else {
 			if err := part.freezePermissions(r.base.tx); err != nil {
 				return Order{}, err
 			}
@@ -342,10 +350,17 @@ func (cache *orderRequestCache) workingRequests(id string) ([]CompiledRequest, e
 }
 
 func (r *ChangeRun) Order(id string, base bool) (Order, error) {
+	order, err := r.readOrder(id, base)
+	if err == nil {
+		r.reads[id] = fingerprint(order)
+	}
+	return order, err
+}
+
+func (r *ChangeRun) readOrder(id string, base bool) (Order, error) {
 	if !base {
 		for _, order := range r.orders {
 			if order.ID == id {
-				r.reads[id] = fingerprint(order)
 				return order, nil
 			}
 		}
@@ -357,22 +372,30 @@ func (r *ChangeRun) Order(id string, base bool) (Order, error) {
 	if err := order.inspect(r.base.tx, r.startedAt.UnixMilli()); err != nil {
 		return Order{}, err
 	}
-	r.reads[id] = fingerprint(order)
 	return order, nil
 }
 
 func (r *ChangeRun) Orders(base bool, visit func(Order) error) error {
-	if err := r.observe(orderCollection); err != nil {
-		return err
+	return r.visitOrders(base, true, visit)
+}
+
+func (r *ChangeRun) visitOrders(base, observe bool, visit func(Order) error) error {
+	if observe {
+		if err := r.observe(orderCollection); err != nil {
+			return err
+		}
 	}
 	ids, err := r.base.tx.orderIDs()
 	if err != nil {
 		return err
 	}
 	for _, id := range ids {
-		order, err := r.Order(id, base)
+		order, err := r.readOrder(id, base)
 		if err != nil {
 			return err
+		}
+		if observe {
+			r.reads[order.ID] = fingerprint(order)
 		}
 		if err := visit(order); err != nil {
 			return err
@@ -380,7 +403,9 @@ func (r *ChangeRun) Orders(base bool, visit func(Order) error) error {
 	}
 	if !base {
 		for _, order := range r.orders {
-			r.reads[order.ID] = fingerprint(order)
+			if observe {
+				r.reads[order.ID] = fingerprint(order)
+			}
 			if err := visit(order); err != nil {
 				return err
 			}
@@ -407,8 +432,13 @@ func (order *Order) inspect(tx *catalogTx, now int64) error {
 		}
 		if grant != nil && now < grant.ExpiresAt {
 			order.Grant = grant
-			for _, allocation := range grant.Parts {
-				holds[allocation.ID] = allocation.HoldMicros
+			// Before submission the part summary previews the grant's holds.
+			// Once sending starts, the part summary reports actual holds and
+			// the grant still reports the corresponding allocations.
+			if !slices.ContainsFunc(order.Parts, OrderPart.HasSubmission) {
+				for _, allocation := range grant.Parts {
+					holds[allocation.ID] = allocation.HoldMicros
+				}
 			}
 		}
 	}

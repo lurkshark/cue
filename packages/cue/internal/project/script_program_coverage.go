@@ -11,7 +11,7 @@ import (
 func (p ScriptProgram) signals(plain bool) ([]editSignalSpan, error) {
 	var spans []editSignalSpan
 	for i, s := range p.Scenes {
-		local, err := s.Mix.mapSignals(plain)
+		local, err := s.Mix.mapSignals(plain, allSignalCuts)
 		if err != nil {
 			return nil, err
 		}
@@ -71,21 +71,188 @@ func (p ScriptProgram) placementDialogue(item ProgramPlacementView) []string {
 func programChangeSpans(before, after ScriptProgram) []ReviewSpan {
 	a, aErr := before.signals(true)
 	b, bErr := after.signals(true)
-	end := max(before.Frames, after.Frames)
 	if aErr != nil || bErr != nil {
-		return []ReviewSpan{{0, end}}
+		return []ReviewSpan{{0, max(before.Frames, after.Frames)}}
 	}
-	var spans []ReviewSpan
-	for at, i, j := int64(0), 0, 0; at < end; {
-		left, leftEnd, leftOK := frameSignal(a, &i, at, before.Frames, end)
-		right, rightEnd, rightOK := frameSignal(b, &j, at, after.Frames, end)
-		to := min(leftEnd, rightEnd)
-		if leftOK != rightOK || left.Key != right.Key || left.At != right.At {
-			spans = append(spans, ReviewSpan{at, to})
+	return changedSignalFrames(a, b, before.Frames, after.Frames)
+}
+
+type programIssueComparison struct {
+	before, after          ScriptProgram
+	oldSignals, newSignals []editSignalSpan
+	oldAudio, newAudio     ScriptAudio
+	read                   mix.ReadOptions
+	local                  bool
+}
+
+func (r *ChangeRun) programIssueComparison(before, after ScriptProgram) programIssueComparison {
+	oldSignals, _ := before.signals(true)
+	newSignals, _ := after.signals(true)
+	return programIssueComparison{
+		before: before, after: after, oldSignals: oldSignals, newSignals: newSignals,
+		oldAudio: r.programIssueAudio(before, true), newAudio: r.programIssueAudio(after, false),
+		read:  mix.ReadOptions{Context: r.base.tx.ctx},
+		local: before.deliveryProfile().LoudnessLUFS == nil && after.deliveryProfile().LoudnessLUFS == nil,
+	}
+}
+
+// Compare ordinary delivery gain only over the issue's span. Loudness
+// mastering needs the whole program to determine gain and limiter behavior.
+func (r *ChangeRun) programIssueAudio(p ScriptProgram, base bool) ScriptAudio {
+	clock, _ := mix.Silence(p.Frames)
+	profile := p.deliveryProfile()
+	var master mix.Value
+	var masterErr error
+	masterRead := false
+	return ScriptAudio{Value: clock, deferredValue: func(windows []ReviewSpan, options mix.ReadOptions) (mix.Value, error) {
+		if masterRead {
+			return master, masterErr
 		}
-		at = to
+		if profile.LoudnessLUFS != nil {
+			windows = []ReviewSpan{{0, p.Frames}}
+		}
+		value, err := p.programValue(r.mixAudioOpener(options.Context, base), windows, options)
+		if err != nil {
+			return mix.Value{}, err
+		}
+		if profile.LoudnessLUFS == nil {
+			return value.Gain(profile.GainDB)
+		}
+		masterRead = true
+		reader, _, err := deliveryPCM(options.Context, value, profile, options)
+		masterErr = err
+		if err == nil {
+			master = reader.value
+		}
+		return master, masterErr
+	}}
+}
+
+func (c programIssueComparison) locate(window ReviewSpan, scene string) (ReviewSpan, bool, error) {
+	if c.before.source().Digest == c.after.source().Digest &&
+		(c.local && c.before.deliveryProfile().GainDB == c.after.deliveryProfile().GainDB ||
+			c.before.deliveryFingerprint() == c.after.deliveryFingerprint()) {
+		return window, false, nil
 	}
-	return mergeEditSpans(spans)
+	windows, err := c.before.issueDestinations(c.after, window, scene)
+	if err != nil {
+		return ReviewSpan{}, false, err
+	}
+	if c.local && c.before.deliveryProfile().GainDB == c.after.deliveryProfile().GainDB &&
+		len(c.oldSignals) != 0 && len(c.newSignals) != 0 {
+		for _, dest := range windows {
+			if equalProgramSignals(c.oldSignals, c.newSignals, window, dest, c.before.Frames, c.after.Frames) {
+				return dest, false, nil
+			}
+		}
+	}
+	for _, dest := range windows {
+		if dest.StartFrame < 0 || dest.EndFrame > c.after.Frames || window.EndFrame <= window.StartFrame {
+			continue
+		}
+		old, err := c.oldAudio.ValueForRead(window.StartFrame, window.EndFrame, c.read)
+		if err != nil {
+			if unavailableProgramComparison(err) {
+				break
+			}
+			return ReviewSpan{}, false, err
+		}
+		current, err := c.newAudio.ValueForRead(dest.StartFrame, dest.EndFrame, c.read)
+		if unavailableProgramComparison(err) {
+			continue
+		}
+		if err != nil {
+			return ReviewSpan{}, false, err
+		}
+		matches, err := equalMixFrames(old, current, mixAlignment{dest, window.StartFrame - dest.StartFrame}, c.read)
+		if err != nil {
+			return ReviewSpan{}, false, err
+		}
+		if len(matches) == 1 && matches[0] == dest {
+			return dest, false, nil
+		}
+	}
+	dest := windows[0]
+	dest.StartFrame = max(0, min(dest.StartFrame, c.after.Frames-1))
+	dest.EndFrame = max(dest.StartFrame+min(1, c.after.Frames), min(dest.EndFrame, c.after.Frames))
+	return dest, true, nil
+}
+
+func unavailableProgramComparison(err error) bool {
+	return errors.Is(err, ErrStaleAudio) || errors.Is(err, ErrLoudnessUnreachable) || errors.Is(err, mix.ErrMixOverload)
+}
+
+func equalProgramSignals(before, after []editSignalSpan, from, to ReviewSpan, beforeFrames, afterFrames int64) bool {
+	if to.StartFrame < 0 || to.EndFrame > afterFrames || from.EndFrame > beforeFrames || from.EndFrame <= from.StartFrame {
+		return false
+	}
+	i, j := 0, 0
+	for a, b := from.StartFrame, to.StartFrame; a < from.EndFrame; {
+		left, aEnd, _ := frameSignal(before, &i, a, beforeFrames, from.EndFrame)
+		right, bEnd, _ := frameSignal(after, &j, b, afterFrames, to.EndFrame)
+		if left.Key != right.Key || left.At != right.At {
+			return false
+		}
+		advance := min(aEnd-a, bEnd-b)
+		a, b = a+advance, b+advance
+	}
+	return true
+}
+
+func (before ScriptProgram) issueDestinations(after ScriptProgram, window ReviewSpan, scene string) ([]ReviewSpan, error) {
+	var destinations []ReviewSpan
+	add := func(shift int64) {
+		dest := ReviewSpan{window.StartFrame + shift, window.EndFrame + shift}
+		if !slices.Contains(destinations, dest) {
+			destinations = append(destinations, dest)
+		}
+	}
+	for _, prior := range before.Placements {
+		if !prior.HasTiming || prior.StartFrame > window.StartFrame || prior.EndFrame < window.EndFrame {
+			continue
+		}
+		if next, err := after.Placement(prior.ID); err == nil && next.HasTiming {
+			add(next.StartFrame - prior.StartFrame)
+		}
+	}
+	// Keep the program clock as the default at a join. Within a chapter,
+	// also follow the underlying source through local edits and moves.
+	if prior, err := before.Scene(scene); err == nil && prior.StartFrame <= window.StartFrame && prior.EndFrame >= window.EndFrame {
+		if next, err := after.Scene(scene); err == nil && next.Mix.Frames != 0 {
+			alignments, err := alignProgramChapters(prior, next)
+			if err != nil {
+				return nil, err
+			}
+			for i, a := range alignments {
+				if i != 0 && a.StartFrame <= window.StartFrame-a.offset && a.EndFrame >= window.EndFrame-a.offset {
+					add(-a.offset)
+				}
+			}
+			add(next.StartFrame - prior.StartFrame)
+		}
+	}
+	// A passage can straddle a join or contain only part of a sound. Test
+	// those movements too, but require the whole passage to match before
+	// following one of those contributors away from the program clock.
+	if len(destinations) == 0 {
+		add(0)
+	}
+	for _, prior := range before.Scenes {
+		if prior.StartFrame < window.EndFrame && window.StartFrame < prior.EndFrame {
+			if next, err := after.Scene(prior.ID); err == nil && next.Mix.Frames != 0 {
+				add(next.StartFrame - prior.StartFrame)
+			}
+		}
+	}
+	for _, prior := range before.Placements {
+		if prior.HasTiming && prior.StartFrame < window.EndFrame && window.StartFrame < prior.EndFrame {
+			if next, err := after.Placement(prior.ID); err == nil && next.HasTiming {
+				add(next.StartFrame - prior.StartFrame)
+			}
+		}
+	}
+	add(0)
+	return destinations, nil
 }
 
 type heardProgramSignals map[string][]ReviewSpan
@@ -118,6 +285,7 @@ func (h heardProgramSignals) cover(signals []editSignalSpan) []ReviewSpan {
 type heardProgram struct {
 	program ScriptProgram
 	spans   []ReviewSpan
+	joins   []editSignalSpan
 }
 
 func (r *ChangeRun) heardPrograms(reports []HeardReport, current *ScriptProgram) (heardProgramSignals, []heardProgram, error) {
@@ -159,7 +327,7 @@ func (r *ChangeRun) heardPrograms(reports []HeardReport, current *ScriptProgram)
 		if !exists {
 			index = len(versions)
 			byDigest[source.Digest] = index
-			versions = append(versions, heardProgram{program: p})
+			versions = append(versions, heardProgram{program: p, joins: signalJoins(shape)})
 		}
 		versions[index].spans = append(versions[index].spans, ReviewSpan{span.StartFrame, span.EndFrame})
 		return nil
@@ -227,11 +395,12 @@ func (r *ChangeRun) ProgramListening(p ScriptProgram, base bool, options mix.Rea
 		if err != nil {
 			return ListeningCoverage{}, err
 		}
+		scene.joins = signalJoins(local)
 		for _, span := range scene.spans {
 			heard.add(local, span)
 		}
 	}
-	covered, err := r.matchProgramListening(p, base, programs, scenes, heard.cover(signals), options)
+	covered, err := r.matchProgramListening(p, base, signalJoins(signals), programs, scenes, heard.cover(signals), options)
 	if err != nil {
 		return ListeningCoverage{}, err
 	}
@@ -295,7 +464,7 @@ func (r *ChangeRun) programSceneListening(record scriptMixRecord, base bool, cov
 		return nil, err
 	}
 	if record.Ref != "" || !record.Settings.empty() {
-		covered, err = r.reuseDryListening(record, reports, covered)
+		covered, err = r.reuseSceneSourceListening(record, reports, covered)
 		if err != nil {
 			return nil, err
 		}
@@ -323,6 +492,7 @@ func (r *ChangeRun) programSceneListening(record scriptMixRecord, base bool, cov
 		return nil, err
 	}
 	covered = append(covered, heard.cover(local)...)
+	joins := signalJoins(local)
 	after := r.sceneCoverageAudio(record, base)
 	for _, old := range programs {
 		missing := unheardMixSpans(record.Frames, covered)
@@ -337,11 +507,11 @@ func (r *ChangeRun) programSceneListening(record scriptMixRecord, base bool, cov
 		if err != nil {
 			return nil, err
 		}
-		windows := mixComparisonWindows(alignments, missing, old.spans)
+		windows := mixComparisonWindows(alignments, missing, old.spans, old.joins, joins)
 		if len(windows) == 0 {
 			continue
 		}
-		before, err := r.programAudio(old.program, true, nil)
+		before, err := r.programAudio(options.Context, old.program, true, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -353,12 +523,19 @@ func (r *ChangeRun) programSceneListening(record scriptMixRecord, base bool, cov
 	return covered, nil
 }
 
-// A report on the selected take can also cover portions of a scene mix
-// whose signal and source offsets are identical to that recording.
-func (r *ChangeRun) reuseDryListening(record scriptMixRecord, reports []HeardReport, covered []ReviewSpan) ([]ReviewSpan, error) {
+// A report on dry audio covers portions of the mix with the same signal and
+// source offsets. A report on a rebuilt mix covers its exact recipe.
+func (r *ChangeRun) reuseSceneSourceListening(record scriptMixRecord, reports []HeardReport, covered []ReviewSpan) ([]ReviewSpan, error) {
 	heard := make(heardProgramSignals)
 	sources := make(map[PlaybackSource][]editSignalSpan)
+	snapshot := record.snapshotSource("")
 	err := visitHeardWindows(reports, func(source PlaybackSource, span PlaybackRange) error {
+		if source.Stage == snapshot.Stage && source.Ref == snapshot.Ref && source.Digest == snapshot.Digest {
+			if first, last := max(0, span.StartFrame), min(record.Frames, span.EndFrame); first < last {
+				covered = append(covered, ReviewSpan{first, last})
+			}
+			return nil
+		}
 		if source.Scene != ScenePrefix+record.Scene || source.SampleRate <= 0 ||
 			source.Stage != RawReviewStage && source.Stage != EditReviewStage {
 			return nil
@@ -399,9 +576,8 @@ func (r *ChangeRun) reuseDryListening(record scriptMixRecord, reports []HeardRep
 
 func (r *ChangeRun) sceneCoverageAudio(record scriptMixRecord, base bool) ScriptAudio {
 	value, _ := mix.Silence(record.Frames)
-	open := r.mixAudioOpener(base)
 	return ScriptAudio{Value: value, deferredValue: func(windows []ReviewSpan, options mix.ReadOptions) (mix.Value, error) {
-		return record.valueForProgram(open, windows, options)
+		return record.valueForProgram(r.mixAudioOpener(options.Context, base), windows, options)
 	}}
 }
 
@@ -422,11 +598,11 @@ func alignProgramChapters(before, after ScriptProgramScene) ([]mixAlignment, err
 	return alignments, err
 }
 
-func (r *ChangeRun) matchProgramListening(p ScriptProgram, base bool, programs []heardProgram, scenes []heardMix, covered []ReviewSpan, options mix.ReadOptions) ([]ReviewSpan, error) {
+func (r *ChangeRun) matchProgramListening(p ScriptProgram, base bool, joins []editSignalSpan, programs []heardProgram, scenes []heardMix, covered []ReviewSpan, options mix.ReadOptions) ([]ReviewSpan, error) {
 	if len(programs)+len(scenes) == 0 || len(unheardMixSpans(p.Frames, covered)) == 0 {
 		return covered, nil
 	}
-	after, err := r.programAudio(p, base, nil)
+	after, err := r.programAudio(options.Context, p, base, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -447,11 +623,11 @@ func (r *ChangeRun) matchProgramListening(p ScriptProgram, base bool, programs [
 			}
 			alignments = append(alignments, local...)
 		}
-		windows := mixComparisonWindows(alignments, missing, old.spans)
+		windows := mixComparisonWindows(alignments, missing, old.spans, old.joins, joins)
 		if len(windows) == 0 {
 			continue
 		}
-		before, err := r.programAudio(old.program, true, nil)
+		before, err := r.programAudio(options.Context, old.program, true, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -473,7 +649,7 @@ func (r *ChangeRun) matchProgramListening(p ScriptProgram, base bool, programs [
 		if err != nil {
 			return nil, err
 		}
-		windows := mixComparisonWindows(alignments, missing, old.spans)
+		windows := mixComparisonWindows(alignments, missing, old.spans, old.joins, joins)
 		covered, err = compareProgramCoverage(r.sceneCoverageAudio(old.record, true), after, windows, covered, options)
 		if err != nil {
 			return nil, err

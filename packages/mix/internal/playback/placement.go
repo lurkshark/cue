@@ -97,5 +97,5 @@ func (v Value) loop(start int64, loop Loop) (Value, error) {
 	recipe.integer(frames)
 	recipe.integer(loop.Overlap)
 	repeat := &repetition{value: v, count: count, stride: stride, limit: frames, fade: crossfade{frames: loop.Overlap}}
-	return recipe.value(&sequenceShape{repeat: repeat}, frames), nil
+	return recipe.value(&sequenceShape{repeat: repeat, strict: v.strictMixPCM()}, frames), nil
 }

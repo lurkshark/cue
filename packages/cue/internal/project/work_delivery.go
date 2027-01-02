@@ -60,29 +60,53 @@ type workOutput struct {
 	published                    bool
 }
 
-func (r *ChangeRun) readWorkDelivery(out *WorkStatus, base bool) error {
-	if r.base.tx == nil || out.scope.kind == "order" || out.scope.kind != "" && len(out.scenes) == 0 {
-		return nil
+func (tx *catalogTx) workRenderRefs(scene string) (programs, renders []string, err error) {
+	programs, err = tx.programRenderRefs(scene)
+	if err != nil {
+		return nil, nil, err
 	}
-	if err := r.observe(renderCollection); err != nil {
-		return err
+	renders, err = tx.sceneRenderRefs(scene)
+	return programs, renders, err
+}
+
+func sceneStatusRenderVersion(programs, renders []string, positions map[string]int64) string {
+	order := make([]int64, 0, len(programs)+len(renders))
+	for _, refs := range [][]string{programs, renders} {
+		for _, ref := range refs {
+			order = append(order, positions[ref])
+		}
+	}
+	return fingerprint(programs, renders, order)
+}
+
+func (r *ChangeRun) readWorkDelivery(out *WorkStatus, base bool) error {
+	if r.base.tx == nil || out.scope.kind == "order" || out.scope.kind != "" && out.scope.kind != "scene" && len(out.scenes) == 0 {
+		return nil
 	}
 	tx := r.base.tx
 	pos, err := tx.outputPositions()
 	if err != nil {
 		return err
 	}
-	deliveries, err := r.Deliveries(base)
+	var scene string
+	var deliveries []Delivery
+	if out.scope.kind == "scene" {
+		scene = out.scope.ref
+	} else {
+		if err := r.observe(renderCollection); err != nil {
+			return err
+		}
+		deliveries, err = r.Deliveries(base)
+		if err != nil {
+			return err
+		}
+	}
+	programs, sceneRenders, err := tx.workRenderRefs(scene)
 	if err != nil {
 		return err
 	}
-	programs, err := tx.programRenderRefs()
-	if err != nil {
-		return err
-	}
-	sceneRenders, err := tx.sceneRenderRefs()
-	if err != nil {
-		return err
+	if scene != "" {
+		r.reads[sceneStatusRendersPrefix+scene] = sceneStatusRenderVersion(programs, sceneRenders, pos)
 	}
 	var outputs []workOutput
 	programRecords := make(map[string]savedProgramRender, len(programs))
@@ -245,12 +269,12 @@ func (s WorkStatus) outputChanges(item workOutput, scopeScene, revision string) 
 		}
 		old, found := byID[scene.Ref]
 		delete(byID, scene.Ref)
-		if !found || item.program != nil && old.Revision != "" && old.Revision != scene.Revision ||
+		if !found || old.Revision != "" && old.Revision != scene.Revision || item.scene != "" && scene.documentStaged ||
 			len(old.Mix.Dry) != 0 && !old.Mix.sameSettings(scene.mix) {
 			changed = append(changed, scene.Ref)
 		}
 	}
-	if scopeScene == "" {
+	if scopeScene == "" || item.scene != "" {
 		changed = append(changed, slices.Sorted(maps.Keys(byID))...)
 	}
 	current := len(changed) == 0 && (item.program == nil || scopeScene != "" || item.revision == revision)

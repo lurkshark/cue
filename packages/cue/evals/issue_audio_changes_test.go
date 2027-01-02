@@ -159,6 +159,165 @@ func Test_CUE_528_ProducerRemedyCoversItsRepairAndOnlyItsRepair(t *testing.T) {
 	assertMixFrame(t, scriptEditWAV(t, root, placementMix), 270, 4300, 4300)
 }
 
+const repairChoiceDuration = 1000
+
+func repairChoiceProject(t *testing.T) string {
+	t.Helper()
+	listeningCache(t)
+	root := recordingProject(t, "integrated-scene@2", "")
+	path := writeListeningSignal(t, t.TempDir(), "performance.wav", 48000, 2, 48*repairChoiceDuration, func(frame, channel int) int16 {
+		return int16(800 + frame/16 + frame%37 + 200*channel)
+	})
+	commitRecording(t, root, "07", "performance", "keeper", path)
+	return root
+}
+
+func attestRepairChoice(t *testing.T, root, audio string, start, end int) {
+	t.Helper()
+	setEditorialPolicy(t, root, "consultative")
+	fileIssue(t, root, "strike", audio, start, end, "")
+	successJSON[json.RawMessage](t, attestDecision(t, root, previewTime, "issue:strike", "edit", "The producer chose to soften the reported strike"))
+}
+
+func Test_CUE_528_ProducerRemedyDoesNotCoverTrimmingTheSceneToFortyMilliseconds(t *testing.T) {
+	const trim = editScene + `scene.set_edit(scene.edit.audio.clip(0, 40), issue="strike")`
+	t.Run("consultative", func(t *testing.T) {
+		root := repairChoiceProject(t)
+		attestRepairChoice(t, root, issueEvidenceAudio, 30, 50)
+		before := scriptEditWAV(t, root, placementMix)
+		change := saveRecordingScript(t, root, "", trim)
+		requireProducerChoice(t, change)
+		if !containsIssueRange(change.Impact, 300, repairChoiceDuration) {
+			t.Errorf("impact must identify the cut beyond the repair's 300 ms limit: %s", change.Impact)
+		}
+		scriptFailure(t, applyAt(t, root, previewTime, change.ID, "Try the trim with only the issue remedy"), "RUN_AUTHORITY_REQUIRED")
+		assertSamples(t, scriptEditWAV(t, root, placementMix).PCM, before.PCM)
+	})
+	t.Run("delegated", func(t *testing.T) {
+		root := repairChoiceProject(t)
+		fileIssue(t, root, "strike", issueEvidenceAudio, 30, 50, "")
+		chooseIssue(t, root, "strike", "edit", "Keep the intact opening")
+		change := saveRecordingScript(t, root, "", trim)
+		if len(change.Needs) != 0 {
+			t.Fatalf("delegated edit unexpectedly needs a producer choice: %s", change.Needs)
+		}
+		receiptOf(t, applyAt(t, root, previewTime, change.ID, "Apply the delegated trim"))
+		assertWAVShape(t, scriptEditWAV(t, root, placementMix), 48000, 2, 48*40)
+	})
+}
+
+func Test_CUE_528_ProducerRemedyCoversLocalCutThatShiftsTheTail(t *testing.T) {
+	root := repairChoiceProject(t)
+	attestRepairChoice(t, root, issueEvidenceAudio, 400, 420)
+	before := scriptEditWAV(t, root, placementMix)
+	change := saveRecordingScript(t, root, "", editScene+`
+a = scene.edit.audio
+scene.set_edit(audio.concat([a.clip(0, 400), a.clip(420, a.duration_ms)]), issue="strike")`)
+	if len(change.Needs) != 0 {
+		t.Fatalf("cutting the reported passage should be covered even when later audio moves: %s", change.Needs)
+	}
+	receiptOf(t, applyAt(t, root, previewTime, change.ID, "Remove the reported strike"))
+	const samplesPerMS = 48 * 2
+	want := slices.Concat(before.PCM[:400*samplesPerMS], before.PCM[420*samplesPerMS:])
+	assertSamples(t, scriptEditWAV(t, root, placementMix).PCM, want)
+}
+
+func Test_CUE_528_ProducerRemedyCoversFadesThroughTheBoundary(t *testing.T) {
+	for _, end := range []int{669, 670, 671} {
+		t.Run(fmt.Sprintf("fade ends at %d ms", end), func(t *testing.T) {
+			root := repairChoiceProject(t)
+			attestRepairChoice(t, root, issueEvidenceAudio, 400, 420)
+			code := fmt.Sprintf(editScene+`
+a = scene.edit.audio
+fade = a.clip(400, %[1]d).fade(in_ms=%[2]d)
+scene.set_edit(audio.concat([a.clip(0, 400), fade, a.clip(%[1]d, a.duration_ms)]), issue="strike")`, end, end-400)
+			change := saveRecordingScript(t, root, "", code)
+			if end > 670 {
+				requireProducerChoice(t, change)
+				if !containsIssueRange(change.Impact, 670, float64(end)) {
+					t.Errorf("impact must identify the fade after 670 ms: %s", change.Impact)
+				}
+				scriptFailure(t, applyAt(t, root, previewTime, change.ID, "Try the fade past the repair boundary"), "RUN_AUTHORITY_REQUIRED")
+				return
+			}
+			if len(change.Needs) != 0 {
+				t.Fatalf("fade ending at %d ms should be covered: %s", end, change.Needs)
+			}
+			receiptOf(t, applyAt(t, root, previewTime, change.ID, "Apply the covered fade"))
+			assertMixFrame(t, scriptEditWAV(t, root, placementMix), 400, 0, 0)
+		})
+	}
+}
+
+func Test_CUE_528_ProducerRemedyCoversFadesBeginningBeforeTheIssue(t *testing.T) {
+	for _, start := range []int{151, 150, 149} {
+		t.Run(fmt.Sprintf("fade starts at %d ms", start), func(t *testing.T) {
+			root := repairChoiceProject(t)
+			attestRepairChoice(t, root, issueEvidenceAudio, 400, 420)
+			before := scriptEditWAV(t, root, placementMix)
+			code := fmt.Sprintf(editScene+`
+a = scene.edit.audio
+fade = a.clip(%[1]d, 420).fade(in_ms=%[2]d)
+scene.set_edit(audio.concat([a.clip(0, %[1]d), fade, a.clip(420, a.duration_ms)]), issue="strike")`, start, 420-start)
+			change := saveRecordingScript(t, root, "", code)
+			if start < 150 {
+				requireProducerChoice(t, change)
+				if !containsIssueRange(change.Impact, float64(start), 150) {
+					t.Errorf("impact must identify the fade before 150 ms: %s", change.Impact)
+				}
+				scriptFailure(t, applyAt(t, root, previewTime, change.ID, "Try the fade past the repair boundary"), "RUN_AUTHORITY_REQUIRED")
+				assertSamples(t, scriptEditWAV(t, root, placementMix).PCM, before.PCM)
+				return
+			}
+			if len(change.Needs) != 0 {
+				t.Fatalf("fade beginning at %d ms should be covered: %s", start, change.Needs)
+			}
+			receiptOf(t, applyAt(t, root, previewTime, change.ID, "Apply the covered fade before the strike"))
+			after := scriptEditWAV(t, root, placementMix)
+			assertMixFrame(t, after, start, 0, 0)
+			const samplesPerMS = 48 * 2
+			assertSamples(t, after.PCM[:start*samplesPerMS], before.PCM[:start*samplesPerMS])
+			assertSamples(t, after.PCM[420*samplesPerMS:], before.PCM[420*samplesPerMS:])
+		})
+	}
+}
+
+func Test_CUE_528_ProducerRemedyNamesUncoveredRangesOfALevelChange(t *testing.T) {
+	root := repairChoiceProject(t)
+	sound, _ := recordingWAV(t, t.TempDir(), "sustain.wav", 2, 48*800, 1800)
+	change := saveRecordingScript(t, root, "", editScene+`
+project.add_sound("sustain", files["sound"].audio)
+scene.place(project.sound("sustain").audio, id="sustain", at_ms=100)`, "sound="+sound)
+	receiptOf(t, applyAt(t, root, previewTime, change.ID, "Place the sustained sound from 100 to 900 ms"))
+	attestRepairChoice(t, root, "scene.mix.render()", 400, 420)
+	before := scriptEditWAV(t, root, placementMix)
+	change = saveRecordingScript(t, root, "", editScene+`scene.placement("sustain").set_gain(-6, issue="strike")`)
+	requireProducerChoice(t, change)
+	for _, span := range [][2]float64{{100, 150}, {670, 900}} {
+		if !containsIssueRange(change.Impact, span[0], span[1]) {
+			t.Errorf("impact must identify the gain change from %g to %g ms: %s", span[0], span[1], change.Impact)
+		}
+	}
+	scriptFailure(t, applyAt(t, root, previewTime, change.ID, "Try to lower the whole sound based on the local choice"), "RUN_AUTHORITY_REQUIRED")
+	assertSamples(t, scriptEditWAV(t, root, placementMix).PCM, before.PCM)
+}
+
+func Test_CUE_528_ProducerRemedyCoversAnIssueSpanningTheWholeScene(t *testing.T) {
+	root := repairChoiceProject(t)
+	attestRepairChoice(t, root, "scene.mix.render()", 0, repairChoiceDuration)
+	before := scriptEditWAV(t, root, placementMix)
+	change := saveRecordingScript(t, root, "", editScene+`scene.set_edit(scene.edit.audio.gain(-6), issue="strike")`)
+	if len(change.Needs) != 0 {
+		t.Fatalf("the issue covering the whole scene should cover its level change: %s", change.Needs)
+	}
+	receiptOf(t, applyAt(t, root, previewTime, change.ID, "Lower the entire reported scene"))
+	after := scriptEditWAV(t, root, placementMix)
+	assertWAVShape(t, after, 48000, 2, 48*repairChoiceDuration)
+	if slices.Equal(after.PCM, before.PCM) {
+		t.Fatal("the applied repair must change the scene's audio")
+	}
+}
+
 func Test_CUE_528_RegenerateChoiceCoversReplacementAndReturnToEarlierTake(t *testing.T) {
 	root, _ := performanceEditProject(t)
 	prior := takeStereo(t, root, "keeper")

@@ -60,8 +60,10 @@ type ApprovalStatus struct {
 
 	inputs, sceneRevision string
 	verdictActor          string
+	revisionRequest       int64
 	retired               bool
 	staleApproval         bool
+	takeScript            *recordedScript
 }
 
 type DecisionEvent struct {
@@ -128,6 +130,9 @@ func (c *catalogTx) appendDecision(identity Identity, status ApprovalStatus, act
 		return DecisionEvent{}, err
 	}
 	event.Position, err = result.LastInsertId()
+	if err == nil && action == "approve" && status.takeScript != nil {
+		err = c.saveTakeScriptAcceptance(event.Position, status.takeScript)
+	}
 	return event, err
 }
 
@@ -282,16 +287,25 @@ func (c *catalogTx) decisionTargetHistory(target string) (*[]ReviewObservation, 
 }
 
 func (c *catalogTx) applyDecisions(projectID string, status *ApprovalStatus, producerOnly bool) error {
-	var position int64
+	var position, verdictPosition, producerRequest int64
 	var action, coveredInputs, approvalInputs string
 	if c != nil && c.hasDecisions {
 		err := c.QueryRow(`SELECT latest.position, COALESCE(verdict.action, ''), COALESCE(verdict.inputs, ''), COALESCE(verdict.actor, ''),
+			COALESCE(verdict.position, 0), COALESCE(producer.position, 0),
 			COALESCE((SELECT inputs FROM review_decisions WHERE target = latest.target AND action = 'approve' ORDER BY position DESC LIMIT 1), '')
-			FROM review_decisions AS latest LEFT JOIN review_decisions AS verdict ON verdict.position = (
-				SELECT position FROM review_decisions WHERE target = ? AND action IN ('approve', 'revise')
+			FROM review_decisions AS latest
+			LEFT JOIN review_decisions AS verdict ON verdict.position = (
+				SELECT position FROM review_decisions WHERE target = latest.target AND action IN ('approve', 'revise')
 				AND (? = 0 OR action <> 'approve' OR actor = 'producer') ORDER BY position DESC LIMIT 1
-			) WHERE latest.target = ? ORDER BY latest.position DESC LIMIT 1`, status.Target, producerOnly, status.Target).
-			Scan(&position, &action, &coveredInputs, &status.verdictActor, &approvalInputs)
+			) LEFT JOIN review_decisions AS producer ON producer.position = (
+				SELECT position FROM review_decisions WHERE target = latest.target AND actor = 'producer' AND action = 'revise'
+				ORDER BY position DESC LIMIT 1
+			) AND producer.inputs = ? AND NOT EXISTS (
+				SELECT 1 FROM review_decisions WHERE target = producer.target AND actor = 'producer' AND action = 'approve'
+				AND inputs = producer.inputs AND position > producer.position
+			)
+			WHERE latest.target = ? ORDER BY latest.position DESC LIMIT 1`, producerOnly, status.inputs, status.Target).
+			Scan(&position, &action, &coveredInputs, &status.verdictActor, &verdictPosition, &producerRequest, &approvalInputs)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
@@ -300,12 +314,17 @@ func (c *catalogTx) applyDecisions(projectID string, status *ApprovalStatus, pro
 	status.staleApproval = approvalInputs != "" && approvalInputs != status.inputs
 	status.Token = fingerprint(projectID, status.Target, status.inputs, strconv.FormatInt(position, 10))
 	switch {
+	case producerRequest != 0:
+		status.State = ApprovalRevisionRequested
+		status.verdictActor = "producer"
+		status.revisionRequest = producerRequest
 	case action == "":
 		status.State = ApprovalPending
 	case coveredInputs != status.inputs:
 		status.State = ApprovalStale
 	case action == "revise":
 		status.State = ApprovalRevisionRequested
+		status.revisionRequest = verdictPosition
 	default:
 		status.State = ApprovalApproved
 	}
@@ -316,8 +335,12 @@ func (v *approvalView) firstRevisionRequest() (string, error) {
 	if v.tx == nil || !v.tx.hasDecisions {
 		return "", nil
 	}
-	rows, err := v.tx.Query(`SELECT d.target FROM review_decisions AS d WHERE d.action = 'revise' AND d.position = (
-		SELECT position FROM review_decisions WHERE target = d.target AND action <> 'note' ORDER BY position DESC LIMIT 1
+	rows, err := v.tx.Query(`SELECT d.target, d.position FROM review_decisions AS d WHERE d.action = 'revise' AND (
+		d.position = (SELECT position FROM review_decisions WHERE target = d.target AND action <> 'note' ORDER BY position DESC LIMIT 1)
+		OR (d.actor = 'producer' AND d.position = (
+			SELECT position FROM review_decisions WHERE target = d.target AND actor = 'producer' AND action = 'revise'
+			ORDER BY position DESC LIMIT 1
+		))
 	) ORDER BY d.position`)
 	if err != nil {
 		return "", err
@@ -325,13 +348,15 @@ func (v *approvalView) firstRevisionRequest() (string, error) {
 	defer rows.Close()
 	for rows.Next() {
 		var target string
-		if err := rows.Scan(&target); err != nil {
+		var position int64
+		if err := rows.Scan(&target, &position); err != nil {
 			return "", err
 		}
-		if strings.HasPrefix(target, DeliveryPrefix) {
+		kind, id, err := decisionTarget(target)
+		if err != nil || kind == "delivery" {
 			continue
 		}
-		if id, isTake := strings.CutPrefix(target, TakePrefix); isTake {
+		if kind == "take" {
 			take, err := v.tx.take(id)
 			if err != nil {
 				return "", err
@@ -345,7 +370,7 @@ func (v *approvalView) firstRevisionRequest() (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if status.State == ApprovalRevisionRequested && !status.retired {
+		if status.revisionRequest == position && !status.retired {
 			return target, nil
 		}
 	}

@@ -92,7 +92,7 @@ func (t *toneAnalyzer) dominant(samples []float64) (frequency, concentration flo
 	if energy < quietThreshold*quietThreshold*float64(len(samples)) {
 		return 0, 0
 	}
-	fft(t.spectrum, t.roots)
+	_ = fft(t.spectrum, t.roots, ReadOptions{})
 
 	size := len(t.spectrum)
 	// Require two cycles in the observed block. Keep low-frequency energy in
@@ -141,9 +141,14 @@ func spectralPower(value complex128) float64 {
 }
 
 // In-place radix-2 FFT with reusable twiddle factors.
-func fft(values, roots []complex128) {
+func fft(values, roots []complex128, options ReadOptions) error {
 	shift := bits.UintSize - bits.Len(uint(len(values)-1))
 	for i := range values {
+		if i%8192 == 0 {
+			if err := options.check(); err != nil {
+				return err
+			}
+		}
 		j := int(bits.Reverse(uint(i)) >> shift)
 		if i < j {
 			values[i], values[j] = values[j], values[i]
@@ -153,10 +158,16 @@ func fft(values, roots []complex128) {
 		half, step := width/2, len(values)/width
 		for start := 0; start < len(values); start += width {
 			for k := range half {
+				if (start+k)%8192 == 0 {
+					if err := options.check(); err != nil {
+						return err
+					}
+				}
 				left := values[start+k]
 				right := values[start+k+half] * roots[k*step]
 				values[start+k], values[start+k+half] = left+right, left-right
 			}
 		}
 	}
+	return options.check()
 }

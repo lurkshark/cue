@@ -28,10 +28,11 @@ type OriginalWork struct {
 
 type DuplicateReport struct {
 	Identity
-	Path             string            `json:"path"`
-	LeftWithOriginal *OriginalWork     `json:"left_with_original,omitempty"`
-	Originals        *StorageOriginals `json:"originals,omitempty"`
-	NextArgs         []string          `json:"next_args,omitempty"`
+	Path                    string            `json:"path"`
+	LeftWithOriginal        *OriginalWork     `json:"left_with_original,omitempty"`
+	VoicesNeedingPermission []string          `json:"voices_needing_permission,omitempty"`
+	Originals               *StorageOriginals `json:"originals,omitempty"`
+	NextArgs                []string          `json:"next_args,omitempty"`
 }
 
 func (p *Project) Duplicate(path string, backup bool) (DuplicateReport, error) {
@@ -77,8 +78,7 @@ func (p *Project) Duplicate(path string, backup bool) (DuplicateReport, error) {
 	if !backup {
 		dest.initial.Project = "project_" + rand.Text()
 	}
-	report.Identity, report.LeftWithOriginal, err = dest.prepareDuplicate(p.initial.Project, backup)
-	if err != nil {
+	if err := dest.prepareDuplicate(p.initial.Project, backup, &report); err != nil {
 		return report, err
 	}
 	var originals map[string]*StorageOriginalProblem
@@ -154,31 +154,52 @@ func (p *Project) copyCatalog(dest *Project) error {
 	})
 }
 
-func (p *Project) prepareDuplicate(originalID string, backup bool) (Identity, *OriginalWork, error) {
+func (p *Project) prepareDuplicate(originalID string, backup bool, report *DuplicateReport) error {
 	tx, err := p.beginCatalog(catalogWrite)
 	if err != nil {
-		return Identity{}, nil, err
+		return err
 	}
 	defer tx.close()
-	id, err := tx.identity(p.initial)
+	report.Identity, err = tx.identity(p.initial)
 	if err != nil {
-		return id, nil, err
+		return err
 	}
 	if backup {
 		if err := tx.disableInheritedSpending(); err != nil {
-			return id, nil, err
+			return err
 		}
-		return id, nil, tx.Commit()
+		return tx.Commit()
 	}
 	left := &OriginalWork{Orders: []string{}, Parts: []string{}, Changes: []string{}}
-	err = tx.leftWithOriginal(left, originalID)
-	if err == nil {
-		err = tx.removeInheritedWork(originalID)
+	if err := tx.leftWithOriginal(left, originalID); err != nil {
+		return err
 	}
-	if err != nil {
-		return id, nil, err
+	report.LeftWithOriginal = left
+	if err := tx.removeInheritedWork(originalID); err != nil {
+		return err
 	}
-	return id, left, tx.Commit()
+	if err := tx.markCopiedGenerationHistory(originalID, &report.VoicesNeedingPermission); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (tx *catalogTx) markCopiedGenerationHistory(original string, voices *[]string) error {
+	if !tx.hasVoiceSamples {
+		return nil
+	}
+	if _, err := tx.Exec(generationScopeSchema); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO voice_generation_scope (event, origin_project)
+		SELECT position, ? FROM voice_generation_events WHERE true
+		ON CONFLICT (event) DO UPDATE SET origin_project = excluded.origin_project
+		WHERE voice_generation_scope.origin_project = ''`, original); err != nil {
+		return err
+	}
+	return tx.collectDuplicateRefs("voice_generation_events", `SELECT voice_id FROM voice_generation_events
+		WHERE position IN (SELECT max(position) FROM voice_generation_events GROUP BY voice_id)
+		AND withdrawal_reason = '' ORDER BY voice_id`, voices)
 }
 
 func (tx *catalogTx) leftWithOriginal(left *OriginalWork, original string) error {

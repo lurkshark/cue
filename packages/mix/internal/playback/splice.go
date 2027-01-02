@@ -30,6 +30,7 @@ func (p sequencePart) selection(selected frameRange) frameRange {
 type sequenceShape struct {
 	parts  []sequencePart
 	repeat *repetition
+	strict bool
 }
 
 type repetition struct {
@@ -39,12 +40,7 @@ type repetition struct {
 	fade          crossfade
 }
 
-func (s *sequenceShape) strictMixPCM() bool {
-	if s.repeat != nil {
-		return s.repeat.value.strictMixPCM()
-	}
-	return slices.ContainsFunc(s.parts, func(part sequencePart) bool { return part.value.strictMixPCM() })
-}
+func (s *sequenceShape) strictMixPCM() bool { return s.strict }
 
 func Concat(parts []JoinPart) (Value, error) {
 	if err := checkInteger("part count", int64(len(parts)), 1, math.MaxInt64); err != nil {
@@ -80,6 +76,7 @@ func Concat(parts []JoinPart) (Value, error) {
 		}
 		if part.Value.frames != 0 {
 			sequence.parts = append(sequence.parts, sequencePart{value: part.Value, start: start, fadeIn: fade})
+			sequence.strict = sequence.strict || part.Value.strictMixPCM()
 		}
 		frames, available = start+part.Value.frames, part.Value.frames-part.Overlap
 		recipe.input(part.Value)
@@ -119,7 +116,7 @@ func (v Value) Repeat(count, overlap int64) (Value, error) {
 		return recipe.value(silentShape{}, 0), nil
 	}
 	repeat := &repetition{value: v, count: count, stride: stride, fade: crossfade{frames: overlap}}
-	return recipe.value(&sequenceShape{repeat: repeat}, v.frames+(count-1)*stride), nil
+	return recipe.value(&sequenceShape{repeat: repeat, strict: v.strictMixPCM()}, v.frames+(count-1)*stride), nil
 }
 
 // Insert places material at a frame boundary, overlapping each existing neighbor.
@@ -254,17 +251,47 @@ func (s *sequenceShape) part(i int64) sequencePart {
 	return part
 }
 
-func (s *sequenceShape) scan(session *readSession, selected frameRange) error {
+func (s *sequenceShape) scan(session *readSession, selected frameRange) (int64, error) {
+	var peak, previousSize, previousEnd int64
 	for i := s.first(selected.start); i < s.count(); i++ {
 		part := s.part(i)
 		if part.start >= selected.end {
 			break
 		}
-		if err := part.value.scan(session, part.selection(selected)); err != nil {
-			return err
+		window := part.selection(selected)
+		before := session.cost - session.peakCost
+		size, err := part.value.scan(session, window)
+		if err != nil {
+			return 0, err
+		}
+		peak = max(peak, size)
+		if part.start < previousEnd {
+			peak = max(peak, previousSize+size)
+		}
+		previousSize, previousEnd = size, part.end()
+		// Full middle copies use the same readers and native frame cost.
+		// Account for them together so preflight stays bounded for a loop.
+		if r := s.repeat; r != nil && r.stride > 0 && window.start == 0 && window.end == r.value.frames {
+			last := min(r.count-1, (selected.end-r.value.frames)/r.stride)
+			if r.limit != 0 {
+				last = min(last, r.count-2)
+			}
+			if last > i {
+				if r.fade.frames != 0 {
+					peak = max(peak, 2*size)
+				}
+				cost := session.cost - session.peakCost - before
+				if cost > (math.MaxInt64-session.cost)/(last-i) {
+					return 0, fmt.Errorf("%w: decode frame count exceeds %d", ErrInvalidRange, int64(math.MaxInt64))
+				}
+				session.cost += cost * (last - i)
+				previousEnd = s.part(last).end()
+				i = last
+			}
 		}
 	}
-	return nil
+	memory := readerOverhead + peak
+	return memory, session.checkMemory(memory)
 }
 
 func (s *sequenceShape) open(session *readSession, selected frameRange) sampleReader {
@@ -360,60 +387,111 @@ func (fade crossfade) weight(frame int64, in bool) float64 {
 
 // Joins returns the transitions in the value's frame coordinates.
 func (v Value) Joins() []Join {
-	joins := v.appendingJoins(nil, frameRange{0, v.frames})
-	slices.SortFunc(joins, func(a, b Join) int {
+	joins, _ := v.collectJoins(joinScan{})
+	return joins
+}
+
+func (v Value) hasJoins() bool {
+	switch shape := v.shape.(type) {
+	case nil, silentShape:
+		return false
+	case *mixShape:
+		return shape.hasJoins
+	case interface{ hasJoins() bool }:
+		return shape.hasJoins()
+	default:
+		return true
+	}
+}
+
+type joinScan struct {
+	options ReadOptions
+	limited bool
+	offset  int64
+	depth   int
+	visits  int
+	joins   []Join
+}
+
+func (v Value) collectJoins(scan joinScan) ([]Join, error) {
+	if err := v.scanJoins(&scan, frameRange{0, v.frames}); err != nil {
+		return nil, err
+	}
+	slices.SortFunc(scan.joins, func(a, b Join) int {
 		if order := cmp.Compare(a.Start, b.Start); order != 0 {
 			return order
 		}
 		return cmp.Compare(a.End, b.End)
 	})
-	return slices.Compact(joins)
+	return slices.Compact(scan.joins), scan.options.check()
 }
 
-func (v Value) appendingJoins(out []Join, selected frameRange) []Join {
+func (v Value) scanJoins(scan *joinScan, selected frameRange) error {
+	if err := scan.options.check(); err != nil {
+		return err
+	}
 	selected.end = min(selected.end, v.frames)
-	if v.shape == nil || selected.start >= selected.end {
-		return out
+	if selected.start >= selected.end || !v.hasJoins() || scan.limited && selected.length() <= 1 {
+		return nil
 	}
-	first := len(out)
-	out = v.shape.joins(out, frameRange{v.start + selected.start, v.start + selected.end})
-	for i := first; i < len(out); i++ {
-		out[i].Start -= v.start
-		out[i].End -= v.start
-	}
-	return out
-}
-
-func addJoin(out []Join, join Join, selected frameRange) []Join {
-	if join.Start == join.End {
-		if join.Start > selected.start && join.Start < selected.end {
-			return append(out, join)
+	if scan.limited {
+		scan.visits++
+		if scan.depth == maxReadDepth || scan.visits > readMemoryLimit/64 {
+			return ErrTooComplex
 		}
-		return out
 	}
-	start, end := max(join.Start, selected.start), min(join.End, selected.end)
-	if start < end {
-		out = append(out, Join{start, end})
-	}
-	return out
+	scan.depth++
+	scan.offset -= v.start
+	err := v.shape.joins(scan, frameRange{v.start + selected.start, v.start + selected.end})
+	scan.offset += v.start
+	scan.depth--
+	return err
 }
 
-func (s *sequenceShape) joins(out []Join, selected frameRange) []Join {
+func (s *joinScan) add(join Join, selected frameRange) error {
+	if join.Start == join.End {
+		if join.Start <= selected.start || join.Start >= selected.end {
+			return nil
+		}
+	} else {
+		if s.limited {
+			return nil // Cut warnings are only for hard cuts.
+		}
+		join.Start, join.End = max(join.Start, selected.start), min(join.End, selected.end)
+		if join.Start >= join.End {
+			return nil
+		}
+	}
+	if s.limited && len(s.joins) >= readMemoryLimit/64 {
+		return ErrTooComplex
+	}
+	s.joins = append(s.joins, Join{join.Start + s.offset, join.End + s.offset})
+	return nil
+}
+
+func (s *sequenceShape) joins(scan *joinScan, selected frameRange) error {
+	if scan.limited && s.repeat != nil && s.repeat.fade.frames > 0 && !s.repeat.value.hasJoins() {
+		return nil
+	}
 	for i := s.first(selected.start); i < s.count(); i++ {
 		part := s.part(i)
 		if part.start >= selected.end {
 			break
 		}
-		out = addJoin(out, Join{part.start, part.start + part.fadeIn.frames}, selected)
-		if i+1 == s.count() || s.part(i+1).start > part.end() {
-			out = addJoin(out, Join{part.end(), part.end()}, selected)
+		if err := scan.add(Join{part.start, part.start + part.fadeIn.frames}, selected); err != nil {
+			return err
 		}
-		first := len(out)
-		out = part.value.appendingJoins(out, part.selection(selected))
-		for j := first; j < len(out); j++ {
-			out[j].Start += part.start
-			out[j].End += part.start
+		if i+1 == s.count() || s.part(i+1).start > part.end() {
+			if err := scan.add(Join{part.end(), part.end()}, selected); err != nil {
+				return err
+			}
+		}
+		scan.offset += part.start
+		err := part.value.scanJoins(scan, part.selection(selected))
+		scan.offset -= part.start
+		if err != nil {
+			return err
 		}
 	}
-	return out
+	return nil
 }

@@ -127,7 +127,7 @@ func (p *Project) CheckRecordings(id string) (Identity, RecordingCheck, error) {
 		return Identity{}, RecordingCheck{}, err
 	}
 	view := Inspection{Identity: identity, tx: tx, project: p}
-	requests, err := view.CompileScene(id, CompileOptions{})
+	requests, err := view.CompileScene(id, CompileOptions{matchExisting: true})
 	if err != nil && !isCompileBlocker(err) {
 		return Identity{}, RecordingCheck{}, err
 	}
@@ -227,11 +227,12 @@ func (c *catalogTx) recordingState() (Strategy, map[string]map[string]string, er
 
 type RecordingVerification struct {
 	Identity
-	Scene  string             `json:"scene"`
-	Jobs   []RecordingJob     `json:"jobs"`
-	Edit   *PerformanceCheck  `json:"edit,omitempty"`
-	HasMix bool               `json:"-"`
-	Cache  *ProgramCacheStats `json:"cache,omitempty"`
+	Unfinished []UnfinishedSceneWork `json:"unfinished,omitempty"`
+	Scene      string                `json:"scene"`
+	Jobs       []RecordingJob        `json:"jobs"`
+	Edit       *PerformanceCheck     `json:"edit,omitempty"`
+	HasMix     bool                  `json:"-"`
+	Cache      *ProgramCacheStats    `json:"cache,omitempty"`
 }
 
 func (p *Project) verifySelectedRecordings(tx *catalogTx, id string, work *ProgramCacheStats) (RecordingVerification, error) {
@@ -255,7 +256,8 @@ func (p *Project) verifySelectedRecordings(tx *catalogTx, id string, work *Progr
 		return RecordingVerification{}, err
 	}
 	report := RecordingVerification{Identity: identity, Scene: ScenePrefix + id, Jobs: make([]RecordingJob, 0, len(jobs))}
-	mixRecord, err := tx.scriptMixRecord("scene_id", id)
+	view := Inspection{Identity: identity, project: p, tx: tx}
+	mixRecord, err := programRun(&view).currentMixRecord(id, true)
 	if err != nil {
 		return report, err
 	}
@@ -264,7 +266,7 @@ func (p *Project) verifySelectedRecordings(tx *catalogTx, id string, work *Progr
 			return report, err
 		}
 	}
-	report.HasMix = mixRecord.Ref != ""
+	report.HasMix = mixRecord.Ref != "" || !mixRecord.Settings.empty()
 
 	var pause *FinalPause
 	var lastSound Cue
@@ -307,7 +309,7 @@ func (p *Project) verifySelectedRecordings(tx *catalogTx, id string, work *Progr
 		report.Jobs = append(report.Jobs, entry)
 	}
 	for _, job := range report.Jobs {
-		if (job.Job == performanceJob || mixRecord.Layered) && job.Status != RecordingUsable {
+		if (job.Job == performanceJob || report.HasMix && mixRecord.Layered) && job.Status != RecordingUsable {
 			return report, nil
 		}
 	}
@@ -320,12 +322,21 @@ func (p *Project) verifySelectedRecordings(tx *catalogTx, id string, work *Progr
 				return report, err
 			}
 		}
+		options.Context = tx.ctx
 		audio, err := mixRecord.openWithOptions(p.openEditSource, options)
 		if err != nil {
 			return report, err
 		}
-		if err := meterScriptMixWithOptions(tx.ctx.Err, id, audio.Value, options); err != nil {
+		cache := p.deliveryCache(false)
+		defer cache.close()
+		levels, err := cache.mixLevels(options, sceneLevelKey(mixRecord), func() (mix.Value, error) {
+			return audio.Value, nil
+		})
+		if err != nil {
 			return report, err
+		}
+		if levels.FirstOverload != nil {
+			return report, mixOverload(id, *levels.FirstOverload, levels.Peak)
 		}
 	}
 	report.Edit, err = p.checkPerformance(tx, id, options)

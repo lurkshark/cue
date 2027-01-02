@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -219,6 +220,46 @@ func (v *Inspection) programSceneRoster() ([]InspectionScene, error) {
 	return scenes, nil
 }
 
+func (v *Inspection) checkInsertionAgainstOverlaps(after string) error {
+	plan, err := v.scriptProgramPlan()
+	if err != nil || len(plan.Joins) == 0 {
+		return err
+	}
+	scenes, err := v.Scenes()
+	if err != nil {
+		return err
+	}
+	for i := 1; i < len(scenes); i++ {
+		if scenes[i-1].Ref == ScenePrefix+after {
+			next := programSceneID(scenes[i].Ref)
+			if _, ok := plan.Joins[joinKey(after, next)]; ok {
+				return splitProgramOverlap(after, next)
+			}
+			break
+		}
+	}
+	return nil
+}
+
+func (v *Inspection) validateRosterJoins(restoring string) error {
+	plan, err := v.scriptProgramPlan()
+	if err != nil || len(plan.Joins) == 0 {
+		return err
+	}
+	scenes, err := v.programSceneRoster()
+	if err != nil {
+		return err
+	}
+	order := make([]string, 0, len(scenes))
+	for _, scene := range scenes {
+		id := programSceneID(scene.Ref)
+		if !scene.Retired || id == restoring {
+			order = append(order, id)
+		}
+	}
+	return validateProgramJoins(plan, order)
+}
+
 func (c *catalogTx) writeScriptSceneOrder(ids []string) error {
 	if ids == nil || len(ids) == 0 {
 		return nil
@@ -236,6 +277,18 @@ func (c *catalogTx) writeScriptSceneOrder(ids []string) error {
 
 func (e savedEdits) mayChangeProgram() bool {
 	return e.ProgramPlan != nil || e.SceneOrder != nil || len(e.NewScenes)+len(e.Membership)+len(e.SceneSound)+len(e.Mixes)+len(e.TakeSelections)+len(e.PerformanceEdits) != 0 || e.Strategy != ""
+}
+
+func (e savedEdits) maySplitProgramJoins() bool {
+	if len(e.SceneAfter) != 0 || e.SceneOrder != nil {
+		return true
+	}
+	for _, event := range e.Membership {
+		if event.Action == "restore" {
+			return true
+		}
+	}
+	return false
 }
 
 func programIDs(p ScriptProgram) []string {
@@ -315,7 +368,7 @@ func (e savedEdits) writeScriptProgram(p *Project, tx *catalogTx, before ScriptP
 	if err != nil {
 		return err
 	}
-	if err := tx.checkProgramIssues(e, before, after, rev); err != nil {
+	if err := run.checkProgramIssues(e, before, after, rev); err != nil {
 		return err
 	}
 	changed := programChangedScenes(before, after)
@@ -363,11 +416,33 @@ func (r *ChangeRun) validateProgramIssues(edits savedEdits) error {
 	if err != nil {
 		return err
 	}
-	return r.base.tx.checkProgramIssues(edits, before, after, "")
+	return quiet.checkProgramIssues(edits, before, after, "")
 }
 
-func (c *catalogTx) checkProgramIssues(edits savedEdits, before, after ScriptProgram, revision string) error {
-	items, err := c.issues("", true)
+func (issue Issue) programRecheck() bool {
+	return issue.Result != nil && issue.Result.Program != nil && issue.Result.Recheck
+}
+
+func (issue Issue) programCheckWindow(frames int64) ReviewSpan {
+	if issue.Verification != nil && !issue.programCheckMoved {
+		window := ReviewSpan{issue.Verification.StartMS * mixFramesPerMS, issue.Verification.EndMS * mixFramesPerMS}
+		if issue.Result == nil {
+			offset := issue.ScriptEvidence.Window.StartFrame - issue.StartMS*mixFramesPerMS
+			window.StartFrame += offset
+			window.EndFrame += offset
+		}
+		window.EndFrame = min(window.EndFrame, frames)
+		return window
+	}
+	if issue.Result != nil && issue.Result.Program != nil {
+		return issue.Result.Window
+	}
+	return issue.ScriptEvidence.Window
+}
+
+func (r *ChangeRun) checkProgramIssues(edits savedEdits, before, after ScriptProgram, revision string) error {
+	c := r.base.tx
+	items, err := c.issues("", false)
 	if err != nil {
 		return err
 	}
@@ -376,50 +451,80 @@ func (c *catalogTx) checkProgramIssues(edits savedEdits, before, after ScriptPro
 			items = append(items, *event.Report)
 		}
 	}
-	spans := programChangeSpans(before, after)
+	var spans []ReviewSpan
+	var comparison *programIssueComparison
 	for _, item := range items {
-		if item.Stage != ProgramReviewStage || item.SupersededBy != "" || item.Verification != nil {
+		if item.Stage != ProgramReviewStage || item.SupersededBy != "" || item.ScriptEvidence == nil {
 			continue
 		}
-		evidence := item.ScriptEvidence
-		if evidence == nil || len(intersectIssueSpans(spans, []ReviewSpan{evidence.Window})) == 0 {
+		if item.retired && item.Verification == nil && !item.programRecheck() {
 			continue
 		}
-		allowed := false
-		for _, op := range edits.ProgramOperations {
-			if op.Issue == item.ID && item.Resolution != nil && item.Resolution.Action == "edit" &&
-				len(intersectIssueSpans(op.Spans, []ReviewSpan{evidence.Window})) != 0 {
-				allowed = true
+		window := item.programCheckWindow(before.Frames)
+		dest := window
+		changed := false
+		tracked := item.Verification != nil || item.programRecheck()
+		if tracked {
+			if revision == "" && item.Verification != nil {
+				continue
+			}
+			if comparison == nil {
+				pair := r.programIssueComparison(before, after)
+				comparison = &pair
+			}
+			dest, changed, err = comparison.locate(window, item.Scene)
+			if err != nil {
+				return err
+			}
+		} else {
+			if spans == nil {
+				spans = programChangeSpans(before, after)
+			}
+			changed = overlapsProgramIssue(spans, window)
+			dest.StartFrame = min(window.StartFrame, max(0, after.Frames-1))
+			dest.EndFrame = min(window.EndFrame, after.Frames)
+		}
+		if !changed && dest == window {
+			continue
+		}
+		if item.Verification == nil {
+			allowed := item.Resolution != nil && item.Resolution.Action == "edit" && slices.ContainsFunc(edits.ProgramOperations, func(op scriptProgramOperation) bool {
+				return op.Issue == item.ID && (overlapsProgramIssue(op.Spans, window) || overlapsProgramIssue(op.Spans, dest))
+			})
+			if !allowed {
+				return sceneProblem(ErrIssueOverlap, IssuePrefix+item.ID, "name the affected issue and follow its chosen remedy")
+			}
+			if slices.ContainsFunc(edits.IssueChanges, func(change issueChange) bool { return change.ID == item.ID && change.Check != nil }) {
+				return sceneProblem(ErrVerificationResult, IssuePrefix+item.ID, "apply the audio change before checking its result")
 			}
 		}
-		if !allowed {
-			return sceneProblem(ErrIssueOverlap, IssuePrefix+item.ID, "name the affected issue and follow its chosen remedy")
+		if revision == "" || !tracked && dest.EndFrame <= dest.StartFrame {
+			continue
 		}
-		if revision != "" {
-			window := evidence.Window
-			window.StartFrame = min(window.StartFrame, max(0, after.Frames-1))
-			window.EndFrame = min(window.EndFrame, after.Frames)
-			if window.EndFrame > window.StartFrame {
-				result := scriptIssueResult{Program: &after, Window: window, Ref: programDependency}
-				if err := c.saveScriptIssueResult(item, result); err != nil {
-					return err
-				}
-				if err := c.recordIssueDecisionRevision(IssuePrefix+item.ID, revision); err != nil {
-					return err
-				}
-			}
+		result := scriptIssueResult{Program: &after, Window: dest, Ref: programDependency, Recheck: tracked, Moved: !changed && item.Verification != nil, Revision: revision}
+		if err := c.saveScriptIssueResult(item, result); err != nil {
+			return err
+		}
+		if err := c.recordIssueDecisionRevision(IssuePrefix+item.ID, revision); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func (p ScriptProgram) CandidateAudio(r *ChangeRun, start, end int64) (ScriptAudio, error) {
+func overlapsProgramIssue(spans []ReviewSpan, window ReviewSpan) bool {
+	return slices.ContainsFunc(spans, func(span ReviewSpan) bool {
+		return span.StartFrame < window.EndFrame && window.StartFrame < span.EndFrame
+	})
+}
+
+func (p ScriptProgram) CandidateAudio(ctx context.Context, r *ChangeRun, start, end int64) (ScriptAudio, error) {
 	from, to, ok := workingIssueRange(start, end, p.Frames)
 	if !ok {
 		return ScriptAudio{}, fmt.Errorf("%w: choose a range within the candidate's program", ErrPlaybackRange)
 	}
 	p.committed = false
-	audio, err := r.RenderProgram(p, false)
+	audio, err := r.RenderProgram(ctx, p, false)
 	if err != nil {
 		return ScriptAudio{}, err
 	}

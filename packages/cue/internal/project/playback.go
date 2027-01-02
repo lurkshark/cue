@@ -100,9 +100,10 @@ type playbackHandle struct {
 	Cues          []playbackCue
 	PlaybackEntry
 	Created       time.Time
-	Storage       string // Project media name for a retained take or sound.
-	Snapshot      string // Exact script-rendered working WAV, retained with the handle.
-	PageSnapshot  bool   `json:",omitempty"` // Only this page and its conversion context are stored.
+	Storage       string           // Project media name for a retained take or sound.
+	SceneMix      *scriptMixRecord `json:",omitempty"` // Refreshed recipe without a retained mix ID.
+	Snapshot      string           // Exact script-rendered working WAV, retained with the handle.
+	PageSnapshot  bool             `json:",omitempty"` // Only this page and its conversion context are stored.
 	PhysicalStart int64
 	PhysicalEnd   int64
 	Conversion    media.ListenInterval
@@ -212,16 +213,19 @@ func (p *Project) listenSource(ref string, options PlaybackOptions) (Identity, p
 				}
 				cues = scene.Cues
 				if strings.HasPrefix(ref, ScenePrefix) {
-					record, err := v.tx.scriptMixRecord("scene_id", sceneID)
+					record, err := programRun(v).currentMixRecord(sceneID, true)
 					if err != nil {
 						return err
 					}
-					if record.Ref != "" {
-						audio, err := record.open(p.openEditSource)
-						if err != nil {
-							return err
+					if record.Ref != "" || !record.Settings.empty() {
+						if len(record.Dry) == 0 {
+							return sceneProblem(ErrTakeMissing, scene.Ref, "select a performance take for the scene")
 						}
-						h.Source = audio.Playback
+						h.Source = record.source()
+						if record.Ref == "" {
+							h.SceneMix = &record
+							h.Source = record.snapshotSource(v.Revision)
+						}
 						cues = nil
 						return nil
 					}
@@ -389,7 +393,7 @@ type borrowedPlaybackReader struct{ io.ReaderAt }
 
 func (borrowedPlaybackReader) Close() error { return nil }
 
-func (p *Project) playbackWAV(h playbackHandle, snapshot []byte) ([]byte, string, error) {
+func (p *Project) playbackWAV(ctx context.Context, h playbackHandle, snapshot []byte) ([]byte, string, error) {
 	var input playbackReader
 	expected := h.Source.Digest
 	switch {
@@ -401,7 +405,7 @@ func (p *Project) playbackWAV(h playbackHandle, snapshot []byte) ([]byte, string
 		input = bytes.NewReader(snapshot)
 	case h.Stage == EditReviewStage && h.Source.Revision != "":
 		return p.playbackEdit(h)
-	case h.Stage == MixReviewStage:
+	case h.Stage == MixReviewStage || h.SceneMix != nil:
 		return p.playbackScriptMix(h)
 	case h.Storage != "":
 		file, err := p.openStoredMedia(h.Storage)
@@ -429,7 +433,7 @@ func (p *Project) playbackWAV(h playbackHandle, snapshot []byte) ([]byte, string
 	if string(signature[:]) != "RIFF" {
 		return indexedMP3Playback(input, h, expected, rate, channels)
 	}
-	window, mixMethod, err := media.ReadListenWindow(input, h.Source.Path, rate, func(int64) (media.ListenInterval, int64, int64) {
+	window, mixMethod, err := media.ReadListenWindow(programCheckedReader{input, ctx.Err}, h.Source.Path, rate, func(int64) (media.ListenInterval, int64, int64) {
 		return h.Conversion, h.PhysicalStart, h.PhysicalEnd
 	})
 	if err != nil {
@@ -503,11 +507,11 @@ func (p *Project) Listen(ctx context.Context, store PlaybackStore, ref string, o
 	if save {
 		h.ID, h.Created = newAudioID(), store.now
 	}
-	wav, method, err := p.playbackWAV(h, snapshot)
+	wav, method, err := p.playbackWAV(ctx, h, snapshot)
 	if err != nil {
 		return PlaybackPage{}, err
 	}
-	h.URL, err = store.publish(wav)
+	h.URL, err = store.publish(ctx, wav)
 	if err != nil {
 		return PlaybackPage{}, err
 	}

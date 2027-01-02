@@ -100,7 +100,7 @@ func (p *Project) prepareIssueVerification(tx *catalogTx, issue Issue, version s
 	if err := issue.checkVersion(version); err != nil {
 		return IssueVerification{}, err
 	}
-	if issue.retired {
+	if issue.retired && !issue.programRecheck() {
 		return IssueVerification{}, sceneProblem(ErrSceneRetired, issue.Scene, "restore the scene before verifying a remedy")
 	}
 	if issue.Verification != nil {
@@ -266,13 +266,17 @@ func (c *catalogTx) readIssueOutcomes(issue *Issue, version string) (bool, error
 	var last *IssueVerification
 	var successor string
 	var latest *scriptIssueResult
+	var moved bool
 	for {
 		nextResult, result, err := c.scriptIssueResultAfter(version)
 		if err != nil {
 			return false, err
 		}
 		if result != nil {
-			version, latest, last = nextResult, result, nil
+			version, latest, moved = nextResult, result, result.Moved
+			if !moved {
+				last = nil
+			}
 			continue
 		}
 		if !c.hasIssueOutcomeEvents {
@@ -297,6 +301,7 @@ func (c *catalogTx) readIssueOutcomes(issue *Issue, version string) (bool, error
 			return false, err
 		}
 		last = &check
+		moved = false
 		issue.history = append(issue.history, IssueEvent{Action: "verify", Verification: last})
 	}
 	if version != issue.IssueVersion || last != nil && last.Outcome == "fail" {
@@ -316,5 +321,6 @@ func (c *catalogTx) readIssueOutcomes(issue *Issue, version string) (bool, error
 		}
 	}
 	issue.SupersededBy, issue.Result = successor, latest
+	issue.programCheckMoved = moved
 	return true, nil
 }

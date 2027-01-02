@@ -587,6 +587,7 @@ scene.effect("bell", description="One distant strike", id="signal", duration_ms=
 	effect, _ := recordingWAV(t, dir, "effect.wav", 2, 48*400, 2000)
 	commitRecording(t, root, "07", "performance", "keeper", dialogue)
 	commitRecording(t, root, "07", "signal", "bell", effect)
+	commitIntake(t, root, editScene+`scene.place(scene.track("signal"), id="placed-bell", at_ms=55)`, "Place the recorded bell before approving the scene")
 	approveDecisionTargets(t, root, decisionVoice, decisionScript, decisionTake, "take:bell")
 	approveDecisionTargets(t, root, decisionScene)
 	before := planningRequestDigests(t, root)

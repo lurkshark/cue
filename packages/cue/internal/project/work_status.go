@@ -1,6 +1,7 @@
 package project
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -12,11 +13,12 @@ import (
 var ErrStatusRef = errors.New("expected a scene, issue, voice, order or change reference")
 
 type WorkStatus struct {
-	Production      WorkProduction  `json:"production"`
-	Listening       WorkListening   `json:"listening"`
-	Editorial       WorkEditorial   `json:"editorial"`
-	Approvals       WorkApprovals   `json:"approvals"`
-	Policy          EditorialPolicy `json:"-"`
+	Unfinished      []UnfinishedSceneWork `json:"unfinished,omitempty"`
+	Production      WorkProduction        `json:"production"`
+	Listening       WorkListening         `json:"listening"`
+	Editorial       WorkEditorial         `json:"editorial"`
+	Approvals       WorkApprovals         `json:"approvals"`
+	Policy          EditorialPolicy       `json:"-"`
 	question        Question
 	source, voice   string
 	strategy        Strategy
@@ -24,10 +26,12 @@ type WorkStatus struct {
 	scope           workScope
 	issueDetails    []Issue
 	changes         []ChangeDetails
+	readyChange     bool
 	verdicts        []ApprovalStatus
 	playable        *WorkDelivery
 	currentRender   string
 	program         *ScriptProgram
+	overloads       map[string]deliveryPartLevels
 	currentDelivery string
 }
 
@@ -59,6 +63,7 @@ type WorkItem struct {
 	ID     string     `json:"id,omitempty"`
 	State  string     `json:"state,omitempty"`
 	Job    string     `json:"job,omitempty"`
+	Take   string     `json:"take,omitempty"`
 	Needs  []string   `json:"needs,omitempty"`
 	Issues []string   `json:"issues,omitempty"`
 	Range  *WorkRange `json:"range,omitempty"`
@@ -75,13 +80,16 @@ type WorkApprovals struct {
 
 type workScene struct {
 	InspectionScene
-	blockers   []string
-	jobs       []string
-	missing    []string
-	selected   []Take
-	mix        scriptMixRecord
-	flags      []WorkItem
-	recovering bool
+	documentStaged bool
+	blockers       []string
+	jobs           []string
+	missing        []WorkItem
+	selected       []Take
+	mix            scriptMixRecord
+	hasMix         bool
+	unfinished     []UnfinishedSceneWork
+	flags          []WorkItem
+	recovering     bool
 }
 
 type workScope struct {
@@ -114,7 +122,7 @@ func (s workScope) change(change ChangeDetails) bool {
 	case "change":
 		return s.ref == change.ID
 	case "voice":
-		if slices.Contains(change.Impact.AffectedVoices, s.ref) {
+		if slices.Contains(change.Needs, s.ref) || slices.Contains(change.Impact.AffectedVoices, s.ref) {
 			return true
 		}
 	}
@@ -209,11 +217,17 @@ func (r *ChangeRun) WorkStatus(ref string, base bool, options mix.ReadOptions) (
 		Editorial:  WorkEditorial{Items: []WorkItem{}},
 		Approvals:  WorkApprovals{Blocking: []string{}},
 	}
-	scenes, err := r.Scenes(base, true)
+	sceneScoped := strings.HasPrefix(ref, ScenePrefix) || catalogID.MatchString(ref)
+	scenes, err := r.Scenes(base, !sceneScoped)
 	if err != nil {
 		return out, err
 	}
-	issues, err := r.Issues(base)
+	var issues []Issue
+	if sceneScoped {
+		issues, err = r.workSceneIssues(programSceneID(ref), base)
+	} else {
+		issues, err = r.Issues(base)
+	}
 	if err != nil {
 		return out, err
 	}
@@ -244,31 +258,32 @@ func (r *ChangeRun) WorkStatus(ref string, base bool, options mix.ReadOptions) (
 		active[scene.Ref] = true
 	}
 	if out.scope.kind != "order" {
+		view, err := r.decisionView(base)
+		if err != nil {
+			return out, err
+		}
 		for _, scene := range scenes {
 			if !out.scope.scene(scene.Ref) {
 				continue
 			}
-			item, err := r.describeWorkScene(scene, out.strategy, base)
+			item, err := r.describeWorkScene(scene, out.strategy, base, view)
 			if err != nil {
 				return out, err
 			}
-			if len(item.blockers) != 0 || len(item.missing) != 0 || len(item.jobs) == 0 && len(item.selected) == 0 {
-				state := "missing_recording"
-				if len(item.blockers) != 0 {
-					state = "draft"
-				}
-				if len(item.missing) == 0 {
-					out.Production.Missing = append(out.Production.Missing, WorkItem{Kind: state, Ref: scene.Ref, State: state})
-				}
-				for _, job := range item.missing {
-					out.Production.Missing = append(out.Production.Missing, WorkItem{Kind: state, Ref: scene.Ref, State: state, Job: job})
-				}
+			switch {
+			case len(item.blockers) != 0:
+				out.Production.Missing = append(out.Production.Missing, WorkItem{Kind: "draft", Ref: scene.Ref, State: "draft"})
+			case len(item.jobs) == 0:
+				out.Production.Missing = append(out.Production.Missing, WorkItem{Kind: "missing_recording", Ref: scene.Ref, State: "missing_recording"})
+			default:
+				out.Production.Missing = append(out.Production.Missing, item.missing...)
 			}
+			out.Unfinished = append(out.Unfinished, item.unfinished...)
 			out.scenes = append(out.scenes, item)
 		}
 	}
 	for _, issue := range issues {
-		if active[ScenePrefix+programSceneID(issue.Scene)] && openDeliveryIssue(issue) && out.scope.issue(issue) {
+		if (active[ScenePrefix+programSceneID(issue.Scene)] || issue.programRecheck()) && openDeliveryIssue(issue) && out.scope.issue(issue) {
 			out.issueDetails = append(out.issueDetails, issue)
 		}
 	}
@@ -287,8 +302,33 @@ func (r *ChangeRun) WorkStatus(ref string, base bool, options mix.ReadOptions) (
 	if err := r.readWorkEditorial(&out, base, options); err != nil {
 		return out, err
 	}
+	if err := r.readWorkOverloads(&out, base, options); err != nil {
+		return out, err
+	}
 	out.compactFinishedWork()
 	return out, nil
+}
+
+func (r *ChangeRun) workSceneIssues(scene string, base bool) ([]Issue, error) {
+	issues, err := r.base.tx.issuesForScene("", scene, false)
+	if err != nil {
+		return nil, err
+	}
+	r.reads[sceneStatusIssuesPrefix+scene] = sceneStatusIssueVersion(issues)
+	if !base {
+		issues = overlayIssues(issues, r.work.edits.issueChanges, r.work.edits.issues)
+	}
+	return issues, nil
+}
+
+func sceneStatusIssueVersion(issues []Issue) string {
+	versions := make([]string, 0, len(issues))
+	for _, issue := range issues {
+		if openDeliveryIssue(issue) {
+			versions = append(versions, issue.IssueVersion)
+		}
+	}
+	return fingerprint(versions)
 }
 
 func (r *ChangeRun) readWorkIntake(out *WorkStatus, base bool) error {
@@ -330,9 +370,10 @@ func (r *ChangeRun) readWorkIntake(out *WorkStatus, base bool) error {
 	return nil
 }
 
-func (r *ChangeRun) describeWorkScene(scene InspectionScene, strategy Strategy, base bool) (workScene, error) {
-	item := workScene{InspectionScene: scene}
+func (r *ChangeRun) describeWorkScene(scene InspectionScene, strategy Strategy, base bool, view *approvalView) (workScene, error) {
 	id := programSceneID(scene.Ref)
+	_, staged := r.work.edits.scenes[id]
+	item := workScene{InspectionScene: scene, documentStaged: !base && staged}
 	var err error
 	item.blockers, err = r.SceneBlockers(scene.Scene, base)
 	if err != nil {
@@ -349,7 +390,7 @@ func (r *ChangeRun) describeWorkScene(scene InspectionScene, strategy Strategy, 
 				return item, err
 			}
 			if ref == "" {
-				item.missing = append(item.missing, job)
+				item.missing = append(item.missing, WorkItem{Kind: "missing_recording", Ref: scene.Ref, State: "missing_recording", Job: job})
 				continue
 			}
 			take, err := r.Take(ref, base)
@@ -357,13 +398,19 @@ func (r *ChangeRun) describeWorkScene(scene InspectionScene, strategy Strategy, 
 				return item, err
 			}
 			if (base || !r.isStagedWorkTake(take.Ref)) && r.storage.verifyOriginal(take) != nil {
-				item.missing = append(item.missing, job)
+				item.missing = append(item.missing, WorkItem{Kind: "unavailable_selected_take", Ref: scene.Ref, State: "unavailable_selected_take", Job: job, Take: take.Ref})
 				continue
 			}
 			item.selected = append(item.selected, take)
 		}
 	}
-	item.mix, err = r.soundRecord(id, base)
+	item.mix, err = r.currentMixRecord(id, base)
+	if err != nil {
+		return item, err
+	}
+	item.hasMix = item.mix.Ref != "" || !item.mix.Settings.empty()
+	item.mix.Ref, item.mix.Revision = "", ""
+	item.unfinished, err = r.sceneUnfinished(view, id, item.mix, base)
 	if err != nil {
 		return item, err
 	}
@@ -390,7 +437,9 @@ func (r *ChangeRun) isStagedWorkTake(ref string) bool {
 }
 
 func (r *ChangeRun) readWorkOrders(out *WorkStatus, base bool) error {
-	return r.Orders(base, func(order Order) error {
+	// A scene lists only submitted parts here. Their unsettled state comes
+	// from the spending ledger, which does not invalidate a preview.
+	return r.visitOrders(base, out.scope.kind != "scene", func(order Order) error {
 		if out.scope.kind == "order" && order.ID != out.scope.ref || out.scope.kind == "issue" || out.scope.kind == "change" {
 			return nil
 		}
@@ -413,7 +462,7 @@ func (r *ChangeRun) readWorkOrders(out *WorkStatus, base bool) error {
 			}
 			out.Production.Unsettled = append(out.Production.Unsettled, WorkItem{Kind: "order_part", Ref: order.ID, ID: part.ID, Scene: part.Scene, Job: part.Job, State: part.State})
 			for i := range out.scenes {
-				if out.scenes[i].Ref == part.Scene && slices.Contains(out.scenes[i].missing, part.Job) {
+				if out.scenes[i].Ref == part.Scene && slices.ContainsFunc(out.scenes[i].missing, func(item WorkItem) bool { return item.Job == part.Job }) {
 					out.scenes[i].recovering = true
 				}
 			}
@@ -440,6 +489,15 @@ func (r *ChangeRun) readWorkApprovals(out *WorkStatus, base bool) error {
 			related = []string{out.scope.ref}
 		}
 		targets = append(targets, related...)
+	}
+	if out.scope.kind == "" {
+		voices, err := r.Voices(base, true)
+		if err != nil {
+			return err
+		}
+		for _, voice := range voices {
+			targets = append(targets, VoicePrefix+voice)
+		}
 	}
 	if out.scope.kind == "voice" {
 		targets = append(targets, out.scope.ref)
@@ -488,48 +546,20 @@ func (r *ChangeRun) readWorkEditorial(out *WorkStatus, base bool, options mix.Re
 	if err := r.readWorkChecks(out, base, options); err != nil {
 		return err
 	}
-	var candidates []string
-	if err := r.Changes(base, func(change ChangeSummary) error {
-		if change.State == "pending" && len(change.Needs) != 0 && (out.scope.kind != "change" || out.scope.ref == change.ID) {
-			candidates = append(candidates, change.ID)
-		}
-		return nil
-	}); err != nil {
+	if err := r.readWorkChanges(out, base); err != nil {
 		return err
-	}
-	if out.scope.kind != "order" && out.scope.kind != "issue" {
-		for _, id := range candidates {
-			change, err := r.Change(id, base)
-			if err != nil {
-				return err
-			}
-			if !out.scope.change(change) {
-				continue
-			}
-			out.changes = append(out.changes, change)
-			needs := change.Needs
-			if out.scope.kind != "" && out.scope.kind != "change" {
-				needs = nil
-				for _, need := range change.Needs {
-					if strings.HasPrefix(need, "Producer choice") {
-						needs = append(needs, "producer choice")
-					} else if out.scope.kind == "voice" && out.scope.ref == need {
-						needs = append(needs, need)
-					}
-				}
-			}
-			out.Editorial.Items = append(out.Editorial.Items, WorkItem{Kind: "waiting_change", Ref: id, Needs: needs})
-		}
 	}
 	for _, state := range []string{"verify", "open", "chosen"} {
 		for _, issue := range out.issueDetails {
-			guidance := issue.Guidance(out.Policy.Policy)
+			guidance := r.issueGuidance(issue, out.Policy.Policy)
 			if guidance.State != state {
 				continue
 			}
-			item := WorkItem{Kind: "issue", Ref: IssuePrefix + issue.ID, Scene: ScenePrefix + programSceneID(issue.Scene), State: state}
-			if guidance.CheckRange != nil {
-				item.Range = &WorkRange{Ref: item.Ref, Scene: item.Scene, PlaybackRange: *guidance.CheckRange}
+			item := issueWorkItem(guidance)
+			if issue.programRecheck() && slices.ContainsFunc(out.Editorial.Items, func(other WorkItem) bool {
+				return other.Kind == item.Kind && other.Ref == item.Ref
+			}) {
+				continue
 			}
 			out.Editorial.Items = append(out.Editorial.Items, item)
 		}
@@ -550,8 +580,202 @@ func (r *ChangeRun) readWorkEditorial(out *WorkStatus, base bool, options mix.Re
 	}
 	if out.scope.kind == "" || out.scope.kind == "scene" || out.scope.kind == "voice" {
 		for _, scene := range out.scenes {
-			out.Editorial.Items = append(out.Editorial.Items, scene.flags...)
+			out.Editorial.Items = append(out.Editorial.Items, scene.editorialEdits()...)
+		}
+	}
+	for _, verdict := range out.verdicts {
+		if verdict.State == ApprovalRevisionRequested && verdict.verdictActor == "agent" && !verdict.retired {
+			out.Editorial.Items = append(out.Editorial.Items, WorkItem{Kind: "agent_revise", Ref: verdict.Target})
 		}
 	}
 	return nil
+}
+
+func (scene workScene) editorialEdits() []WorkItem {
+	if !slices.ContainsFunc(scene.selected, func(take Take) bool { return take.Job == performanceJob }) {
+		return scene.flags
+	}
+	var work []WorkItem
+	for _, item := range scene.unfinished {
+		if item.Kind != unplacedSound {
+			continue
+		}
+		work = append(work, WorkItem{Kind: item.Kind, Ref: item.Scene, Scene: item.Scene, Job: item.Job, Take: item.Take})
+		if !scene.hasMix {
+			break // One first mix can place all of this scene's sounds.
+		}
+	}
+	for _, flag := range scene.flags {
+		if flag.Kind == "placement" && slices.ContainsFunc(scene.unfinished, func(item UnfinishedSceneWork) bool {
+			return item.placement == flag.ID
+		}) {
+			continue // Placement guidance includes this unresolved edit.
+		}
+		work = append(work, flag)
+	}
+	return work
+}
+
+func issueWorkItem(guidance IssueGuidance) WorkItem {
+	item := WorkItem{Kind: "issue", Ref: IssuePrefix + guidance.ID, Scene: guidance.Scene, State: guidance.State}
+	if guidance.CheckRange != nil {
+		item.Range = &WorkRange{Ref: item.Ref, Scene: item.Scene, PlaybackRange: *guidance.CheckRange}
+		if guidance.Result != nil {
+			item.Range.Stage = MixReviewStage
+			if guidance.Result.Program != nil {
+				item.Range.Stage = ProgramReviewStage
+			}
+		}
+	}
+	return item
+}
+
+func (r *ChangeRun) readWorkChanges(out *WorkStatus, base bool) error {
+	scope := out.scope
+	if scope.kind == "order" || scope.kind == "issue" {
+		return nil
+	}
+	consultative := out.Policy.Policy == "consultative"
+	ownScope := scope.kind == "change"
+	var candidates []ChangeDetails
+	if scope.kind == "scene" {
+		var err error
+		candidates, err = r.sceneWaitingChanges(scope.ref, base, consultative)
+		if err != nil {
+			return err
+		}
+	} else {
+		var ids []string
+		if err := r.Changes(base, func(change ChangeSummary) error {
+			if change.State == "pending" && (!ownScope || scope.ref == change.ID) && (ownScope || consultative || len(change.Needs) != 0) {
+				ids = append(ids, change.ID)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		for _, id := range ids {
+			change, err := r.Change(id, base)
+			if err != nil {
+				return err
+			}
+			if scope.change(change) {
+				candidates = append(candidates, change)
+			}
+		}
+	}
+	for _, change := range candidates {
+		needs, ready, err := r.workChangeNeeds(change, out.Policy.Policy, base, ownScope)
+		if err != nil {
+			return err
+		}
+		if len(needs) == 0 {
+			out.readyChange = ready
+			continue
+		}
+		change.Needs = needs
+		out.changes = append(out.changes, change)
+		if scope.kind != "" && !ownScope {
+			needs = nil
+			for _, need := range change.Needs {
+				if strings.HasPrefix(need, "Producer choice") {
+					needs = append(needs, "producer choice")
+				} else if scope.kind == "voice" && scope.ref == need {
+					needs = append(needs, need)
+				}
+			}
+		}
+		out.Editorial.Items = append(out.Editorial.Items, WorkItem{Kind: "waiting_change", Ref: change.ID, Needs: needs})
+	}
+	return nil
+}
+
+func (r *ChangeRun) workChangeNeeds(change ChangeDetails, policy string, base, ownScope bool) ([]string, bool, error) {
+	var needs []string
+	for _, need := range change.Needs {
+		if !strings.HasPrefix(need, "Producer choice") {
+			needs = append(needs, need)
+		}
+	}
+	checkReady := ownScope && len(needs) == 0
+	if policy != "consultative" && !checkReady {
+		return needs, false, nil
+	}
+	edits, staged, err := r.workChangeEdits(change.ID, base)
+	if err != nil {
+		return nil, false, err
+	}
+	tx := r.base.tx
+	scope, err := r.base.project.editorialScope(tx, edits, change.Impact.SpokenChanges)
+	if err != nil {
+		return nil, false, err
+	}
+	if policy == "consultative" && len(scope.choices) != 0 || checkReady {
+		plan, err := tx.checkSoundIssues(edits)
+		if errors.Is(err, ErrIssueOverlap) || errors.Is(err, ErrVerificationResult) {
+			checkReady = false
+		} else if err != nil {
+			return nil, false, err
+		}
+		scope.applyIssueCoverage(edits, plan.covered)
+	}
+	if policy == "consultative" && len(scope.choices) != 0 {
+		if err := r.observe(decisionReadPrefix + change.ID); err != nil {
+			return nil, false, err
+		}
+		for scene, targets := range scope.choices {
+			if err := r.observe(decisionReadPrefix + scene); err != nil {
+				return nil, false, err
+			}
+			for _, target := range targets {
+				if err := r.observe(decisionReadPrefix + target); err != nil {
+					return nil, false, err
+				}
+			}
+		}
+	}
+	used, missing, err := tx.editorialChoices(scope, policy, change.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(missing) != 0 {
+		return append(needs, choiceGuidance(change.ID, change.BaseRevision, missing)), false, nil
+	}
+	if !checkReady || staged {
+		return needs, false, nil
+	}
+	var run string
+	var reads, writes []byte
+	if err := tx.QueryRow(`SELECT c.run_id, r.reads, c.writes
+		FROM saved_changes c JOIN saved_change_runs r ON r.project_id = c.project_id AND r.id = c.run_id
+		WHERE c.project_id = ? AND c.id = ?`, tx.projectID, change.ID).Scan(&run, &reads, &writes); err != nil {
+		return nil, false, err
+	}
+	err = tx.compareSavedChangeDependencies(reads, writes, run, r.startedAt.UnixMilli())
+	if err == nil {
+		err = tx.checkLaterDecisions(scope, edits, used)
+	}
+	var stale *StaleChange
+	if errors.As(err, &stale) {
+		return needs, false, nil
+	}
+	return needs, err == nil, err
+}
+
+func (r *ChangeRun) workChangeEdits(id string, base bool) (savedEdits, bool, error) {
+	if !base {
+		for _, candidate := range r.candidates {
+			if candidate.preview.ID == id {
+				return candidate.edits, true, nil
+			}
+		}
+	}
+	var data []byte
+	tx := r.base.tx
+	if err := tx.QueryRow(`SELECT edits FROM saved_changes WHERE project_id = ? AND id = ?`, tx.projectID, id).Scan(&data); err != nil {
+		return savedEdits{}, false, err
+	}
+	var edits savedEdits
+	err := json.Unmarshal(data, &edits)
+	return edits, false, err
 }

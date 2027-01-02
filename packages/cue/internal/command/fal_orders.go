@@ -35,7 +35,9 @@ func (result falCollection) state() string {
 	}
 }
 
-func collectFalParts(p *project.Project, client *providers.Client, polls []falPoll, wait time.Duration) []falCollection {
+func collectFalParts(stop context.Context, p *project.Project, client *providers.Client, polls []falPoll, wait time.Duration) []falCollection {
+	// Stopping the polling loop leaves the current exchange free to collect and
+	// store a result within its existing time limit.
 	ctx := context.Background()
 	if wait > 0 {
 		var cancel context.CancelFunc
@@ -49,7 +51,7 @@ func collectFalParts(p *project.Project, client *providers.Client, polls []falPo
 	for {
 		retry := false
 		for i, result := range results {
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || stop.Err() != nil {
 				return results
 			}
 			if result.retryable {
@@ -62,6 +64,9 @@ func collectFalParts(p *project.Project, client *providers.Client, polls []falPo
 		}
 		pause := time.NewTimer(syncRetryInterval)
 		select {
+		case <-stop.Done():
+			pause.Stop()
+			return results
 		case <-ctx.Done():
 			pause.Stop()
 			return results

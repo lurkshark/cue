@@ -166,7 +166,6 @@ func (h *host) reviewGap(call *script.Call) (any, error) {
 		return nil, err
 	}
 	if take.Ref != "" && !gap.Edited && gap.Effect.StartMS == nil && gap.Effect.PlannedStartMS != nil {
-		defer h.pauseAudioClock(call)()
 		if err := h.estimateAttack(call, take, base, &gap.Effect); err != nil {
 			return nil, err
 		}
@@ -181,9 +180,9 @@ func (h *host) estimateAttack(call *script.Call, take project.Take, base bool, e
 	if planned < 0 || planned >= take.DurationMS && planned-take.DurationMS >= radius {
 		return nil
 	}
-	audio, err := h.changeRun.TakeAudio(take, base)
+	audio, err := h.changeRun.TakeAudio(call.Context, take, base)
 	if err != nil {
-		return err
+		return audioReadError(call, audio, err)
 	}
 	last := audio.Value.Frames()
 	start := min(last, max(0, planned-radius-baseline)*framesPerMS)
@@ -196,7 +195,7 @@ func (h *host) estimateAttack(call *script.Call, take project.Take, base bool, e
 	}
 	signal, err := mix.Analyze(audio.Value, &mix.FrameInterval{Start: start, End: end}, h.audioReadOptions(call, audio))
 	if err != nil {
-		return err
+		return audioReadError(call, audio, err)
 	}
 	bestDistance := int64(radius + 1)
 	for _, attack := range signal.Attacks {
@@ -302,7 +301,6 @@ func (h *host) reviewVoice(call *script.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer h.pauseAudioClock(call)()
 	samples, err := h.changeRun.VoiceSamples(id, base)
 	if err != nil {
 		return nil, err
@@ -315,7 +313,7 @@ func (h *host) reviewVoice(call *script.Call) (any, error) {
 		if err := call.Check(); err != nil {
 			return nil, err
 		}
-		audio, err := h.changeRun.VoiceSampleAudio(id, sample, base)
+		audio, err := h.changeRun.VoiceSampleAudio(call.Context, id, sample, base)
 		if errors.Is(err, project.ErrStaleAudio) {
 			skipped = append(skipped, project.ComparisonSkip{Reason: "Listening sample unavailable: " + sample.Label})
 			continue
@@ -338,7 +336,6 @@ func (h *host) reviewVoice(call *script.Call) (any, error) {
 }
 
 func (h *host) playablePassages(call *script.Call, passages []project.ScriptPassage, base bool) ([]any, error) {
-	defer h.pauseAudioClock(call)()
 	items := make([]any, 0, len(passages))
 	type passageSource struct {
 		audio project.ScriptAudio
@@ -363,9 +360,9 @@ func (h *host) playablePassages(call *script.Call, passages []project.ScriptPass
 		source, ok := sources[key]
 		if !ok {
 			if passage.Edited {
-				source.audio, source.err = h.changeRun.SceneEditAudio(strings.TrimPrefix(passage.Scene, project.ScenePrefix), "", base)
+				source.audio, source.err = h.changeRun.SceneEditAudio(call.Context, strings.TrimPrefix(passage.Scene, project.ScenePrefix), "", base)
 			} else {
-				source.audio, source.err = h.changeRun.TakeAudio(passage.Take, base)
+				source.audio, source.err = h.changeRun.TakeAudio(call.Context, passage.Take, base)
 			}
 			sources[key] = source
 		}

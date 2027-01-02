@@ -8,10 +8,10 @@ import (
 // An audioShape works on its own frame clock. A Value can select any window
 // on that clock without restarting effects or rebasing their parameters.
 type audioShape interface {
-	scan(*readSession, frameRange) error
+	scan(*readSession, frameRange) (int64, error)
 	open(*readSession, frameRange) sampleReader
 	origins([]Origin, int64) []Origin
-	joins([]Join, frameRange) []Join
+	joins(*joinScan, frameRange) error
 }
 
 type stereoSample [2]float64
@@ -20,30 +20,44 @@ type sampleReader interface {
 	next() (stereoSample, error)
 }
 
-// First walk the requested ranges to check every source and reserve the entire
-// decode cost. The same recipe is then streamed using those verified readers.
+// Plan memory and native decoding for the selected ranges first. Only then
+// verify the sources, reserve decoding and stream the recipe.
+const (
+	readMemoryLimit = 64 << 20
+	readOverhead    = 4 << 20 // Stack, I/O and fixed operation scratch space.
+	readerOverhead  = 512     // Reader object, allocator rounding and links.
+	sourceOverhead  = 256     // Source registry, input and file bookkeeping.
+	maxReadDepth    = 512     // Bound stack used while planning and rendering.
+)
+
 type readSession struct {
-	sources    map[*mediaSource]SourceReader
-	peaks      map[*normalizeShape]float64
-	cost       int64
-	peakCost   int64
-	check      func() error
-	verifyOnly bool
+	sources     map[*mediaSource]SourceReader
+	sourceOrder []*mediaSource
+	peaks       map[*normalizeShape]normalizationPeak
+	cost        int64
+	peakCost    int64
+	options     ReadOptions
+	memory      int64
+	extra       int64
+	depth       int
+	verifyOnly  bool
 }
 
 func (s *readSession) close() {
 	for _, source := range s.sources {
-		source.Close()
+		if source != nil {
+			source.Close()
+		}
 	}
 }
 
 func (s *readSession) add(source *mediaSource, cost int64) error {
-	if s.sources[source] == nil {
-		input, err := source.reopen(s.check)
-		if err != nil {
+	if _, exists := s.sources[source]; !exists {
+		s.sources[source] = nil
+		s.sourceOrder = append(s.sourceOrder, source)
+		if err := s.checkMemory(0); err != nil {
 			return err
 		}
-		s.sources[source] = input
 	}
 	if s.verifyOnly {
 		return nil
@@ -56,10 +70,10 @@ func (s *readSession) add(source *mediaSource, cost int64) error {
 }
 
 func (v Value) prepareRead(selected frameRange, options ReadOptions, passes int64) (*readSession, error) {
-	s := &readSession{sources: make(map[*mediaSource]SourceReader)}
-	err := v.scan(s, selected)
+	s := newReadSession(options)
+	err := s.plan(v, selected)
 	if err == nil {
-		err = s.reserve(options, passes)
+		err = s.prepare(passes)
 	}
 	if err != nil {
 		s.close()
@@ -68,22 +82,69 @@ func (v Value) prepareRead(selected frameRange, options ReadOptions, passes int6
 	return s, nil
 }
 
-func (s *readSession) reserve(options ReadOptions, passes int64) error {
+func newReadSession(options ReadOptions) *readSession {
+	return &readSession{options: options, sources: make(map[*mediaSource]SourceReader)}
+}
+
+func (s *readSession) checkMemory(memory int64) error {
+	registry := int64(len(s.sources)+len(s.peaks)) * sourceOverhead
+	if readOverhead+registry+max(memory, s.memory)+s.extra >= readMemoryLimit {
+		return ErrTooComplex
+	}
+	return nil
+}
+
+func (s *readSession) plan(v Value, selected frameRange) error {
+	memory, err := v.scan(s, selected)
+	if err != nil {
+		return err
+	}
+	s.memory = max(s.memory, memory)
+	return s.checkMemory(0)
+}
+
+func (s *readSession) prepare(passes int64) error {
+	for _, source := range s.sourceOrder {
+		input, err := source.reopen(s.options)
+		if err != nil {
+			return err
+		}
+		s.sources[source] = input
+	}
 	streamCost := s.cost - s.peakCost
 	if streamCost > (math.MaxInt64-s.peakCost)/passes {
 		return fmt.Errorf("%w: decode frame count exceeds %d", ErrInvalidRange, int64(math.MaxInt64))
 	}
-	return reserve(options.BeforeDecode, s.peakCost+streamCost*passes)
+	return s.options.reserve(s.peakCost + streamCost*passes)
 }
 
-func (v Value) scan(s *readSession, selected frameRange) error {
-	if selected.length() == 0 {
-		return nil
+func (v Value) scan(s *readSession, selected frameRange) (int64, error) {
+	if err := s.options.check(); err != nil {
+		return 0, err
 	}
+	if selected.length() == 0 {
+		return 0, nil
+	}
+	if s.depth == maxReadDepth {
+		return 0, ErrTooComplex
+	}
+	s.depth++
+	defer func() { s.depth-- }()
 	selected.start += v.start
 	selected.end += v.start
 	if v.media != nil {
-		return s.add(v.media, v.plan(selected).cost())
+		plan := v.plan(selected)
+		var memory int64
+		if !s.verifyOnly {
+			memory = readerOverhead + 8*min(blockFrames, max(selected.length(), plan.target.length()))
+			if v.media.clock.rate != workingRate {
+				memory += 8 * v.media.clock.converterWindow(workingRate, selected.length())
+			}
+			if v.media.mp3 != nil {
+				memory += 256 << 10
+			}
+		}
+		return memory, s.add(v.media, plan.cost())
 	}
 	return v.shape.scan(s, selected)
 }
@@ -94,11 +155,11 @@ func (v Value) openSamples(s *readSession, selected frameRange) sampleReader {
 	if v.media == nil {
 		return v.shape.open(s, selected)
 	}
-	return &sourceSamples{value: v, source: s.sources[v.media], remaining: selected}
+	return &sourceSamples{value: v, source: s.sources[v.media], remaining: selected, options: s.options}
 }
 
 func (v Value) openPreview(session *readSession, selected frameRange) *previewReader {
-	return &previewReader{input: v.openSamples(session, selected), at: selected.start, strict: v.strictMixPCM()}
+	return &previewReader{input: v.openSamples(session, selected), at: selected.start, options: session.options, strict: v.strictMixPCM()}
 }
 
 type sourceSamples struct {
@@ -108,6 +169,7 @@ type sourceSamples struct {
 	pcm       frameReader
 	buffer    []Frame
 	pending   []Frame
+	options   ReadOptions
 }
 
 func (r *sourceSamples) next() (stereoSample, error) {
@@ -124,7 +186,7 @@ func (r *sourceSamples) next() (stereoSample, error) {
 func (r *sourceSamples) fill() error {
 	if r.pcm == nil {
 		var err error
-		r.pcm, err = r.value.render(r.source, r.remaining, r.value.plan(r.remaining))
+		r.pcm, err = r.value.render(r.source, r.remaining, r.value.plan(r.remaining), r.options)
 		if err != nil {
 			return err
 		}
@@ -142,6 +204,7 @@ type previewReader struct {
 	onClip  func(ClippedSample)
 	measure func(ClippedSample)
 	strict  bool
+	options ReadOptions
 }
 
 func (v Value) strictMixPCM() bool {
@@ -159,6 +222,11 @@ func mixOverload(name string, frame int64, channel int, sample float64) error {
 
 func (p *previewReader) readFrames(dst []Frame) error {
 	for i := range dst {
+		if i%256 == 0 {
+			if err := p.options.check(); err != nil {
+				return err
+			}
+		}
 		samples, err := p.input.next()
 		if err != nil {
 			return err
@@ -172,14 +240,20 @@ func (p *previewReader) readFrames(dst []Frame) error {
 				}
 				if p.onClip != nil && !nonNumeric {
 					p.onClip(position)
+					if err := p.options.check(); err != nil {
+						return err
+					}
 				}
 			}
 			if p.measure != nil {
 				p.measure(position)
+				if err := p.options.check(); err != nil {
+					return err
+				}
 			}
 		}
 		dst[i] = Frame{quantizePCM16(samples[0]), quantizePCM16(samples[1])}
 		p.at++
 	}
-	return nil
+	return p.options.check()
 }

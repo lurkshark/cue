@@ -13,8 +13,8 @@ type editorialScope struct {
 	choices map[string][]string
 }
 
-// Follow the committed cast and selected jobs. New work and restoration do
-// not ask for a choice, and a job's first selection is exempt.
+// Follow the committed cast and selected jobs. Restoration itself is exempt,
+// and other edits to a restored scene follow the rules for active scenes.
 func (p *Project) editorialScope(tx *catalogTx, edits savedEdits, spoken []GlossaryChange) (editorialScope, error) {
 	scope := editorialScope{targets: make(map[string]struct{}), choices: make(map[string][]string)}
 	add := func(target string) { scope.targets[target] = struct{}{} }
@@ -23,6 +23,9 @@ func (p *Project) editorialScope(tx *catalogTx, edits savedEdits, spoken []Gloss
 	}
 	changedVoiceMedia := make(map[string]bool)
 	for voice, edit := range edits.VoiceGeneration {
+		if edit.Renewal {
+			continue
+		}
 		add(VoicePrefix + voice)
 		changedVoiceMedia[voice] = edit.Grant.Digest != ""
 	}
@@ -110,6 +113,8 @@ func (p *Project) editorialScope(tx *catalogTx, edits savedEdits, spoken []Gloss
 		if err != nil {
 			return scope, err
 		}
+		membership := edits.Membership[id].Action
+		recordedAndActive := len(view.selections[id]) != 0 && (!before.Retired || membership == "restore")
 		_, scriptEdit := edits.Scenes[id]
 		readingEdit := readingScenes[id]
 		strategyEdit := edits.Strategy != ""
@@ -124,15 +129,15 @@ func (p *Project) editorialScope(tx *catalogTx, edits savedEdits, spoken []Gloss
 			mediaNeedsChoice, mediaChanged := changedVoiceMedia[voice]
 			if cardChanged || mediaChanged {
 				add(scene.Ref)
-				if (cardChanged || mediaNeedsChoice) && !before.Retired && len(view.selections[id]) != 0 {
+				if (cardChanged || mediaNeedsChoice) && recordedAndActive {
 					needs(id, VoicePrefix+voice)
 				}
 			}
 		}
-		if scriptEdit || readingEdit || strategyEdit || edits.Membership[id].Action != "" {
+		if scriptEdit || readingEdit || strategyEdit || membership != "" {
 			if err := view.visitSceneTakes(id, func(take, job string) {
 				// A layered take follows its own sound cue.
-				if strategyEdit || edits.Membership[id].Action != "" || readingEdit && job == performanceJob ||
+				if strategyEdit || membership != "" || readingEdit && job == performanceJob ||
 					scriptEdit && !sameJobScript(view, before, edits.Scenes[id], job) {
 					add(TakePrefix + take)
 				}
@@ -141,11 +146,11 @@ func (p *Project) editorialScope(tx *catalogTx, edits savedEdits, spoken []Gloss
 			}
 		}
 
-		if before.Retired || len(view.selections[id]) == 0 {
+		if !recordedAndActive {
 			continue
 		}
 		switch {
-		case strategyEdit || edits.Membership[id].Action == "retire":
+		case strategyEdit || membership == "retire":
 			needs(id, scene.Ref)
 		case scriptEdit || readingEdit:
 			needs(id, scriptPrefix+id)

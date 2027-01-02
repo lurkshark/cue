@@ -39,14 +39,13 @@ func (h *host) listenAudio(call *script.Call, audio project.ScriptAudio, label, 
 		}
 		return err
 	}
-	defer h.pauseAudioClock(call)()
 	var capture func(string, []byte)
 	if candidate == "" {
 		capture = h.captureAudio
 	}
 	entry, prepared, err := project.PrepareScriptPlayback(h.playbackStore, audio, label, h.audioReadOptions(call, audio), capture)
 	if err != nil {
-		return err
+		return audioReadError(call, audio, err)
 	}
 	h.returnedAudio += frames
 	if candidate == "" {
@@ -159,17 +158,16 @@ func (h *host) reviewCompare(call *script.Call) (any, error) {
 		clips = append(clips, audio.ClipForPlayback(value, start, end))
 	}
 	if match {
-		defer h.pauseAudioClock(call)()
 		gains = make([]*float64, 0, len(clips))
 		for _, clip := range clips {
 			options := h.audioReadOptions(call, clip)
 			value, err := clip.ValueForRead(0, clip.Value.Frames(), options)
 			if err != nil {
-				return nil, err
+				return nil, audioReadError(call, clip, err)
 			}
-			stats, err := mix.Measure(value, nil, mix.WorkOptions{Context: call.Context, ReadOptions: options})
+			stats, err := mix.Measure(value, nil, mix.WorkOptions{ReadOptions: options})
 			if err != nil {
-				return nil, err
+				return nil, audioReadError(call, clip, err)
 			}
 			var gain float64
 			if stats[0].SamplePeak > 0 {
@@ -196,7 +194,6 @@ func (h *host) bindListeningProject(members map[string]script.Operation) {
 		"Milliseconds and source frames", "report(project.reports)")
 	members["status"] = document(authoringMethod([]script.Parameter{parameter("ref", "string", true)}, false, func(call *script.Call) (any, error) {
 		view := call.Receiver.Data.(projectView)
-		defer h.pauseAudioClock(call)()
 		ref, _ := call.Arguments["ref"].(string)
 		status, err := h.changeRun.WorkStatus(ref, view.base, h.audioReadOptions(call, project.ScriptAudio{}))
 		if err != nil {
@@ -210,11 +207,10 @@ func (h *host) sceneListening() script.Operation {
 	return authoringProperty("scene.listening", "Read listening coverage for the scene's recordings.",
 		"list of recording coverage", "Source frames", "report(scene.listening)", func(call *script.Call) (any, error) {
 			view := call.Receiver.Data.(sceneView)
-			defer h.pauseAudioClock(call)()
 			audio := project.ScriptAudio{Playback: project.PlaybackSource{Stage: project.MixReviewStage, Scene: project.ScenePrefix + view.id}}
 			coverage, err := view.run.ListeningCoverage(view.id, view.base, h.audioReadOptions(call, audio))
 			if err != nil {
-				return nil, err
+				return nil, audioReadError(call, audio, err)
 			}
 			return jsonScriptValue(coverage)
 		})

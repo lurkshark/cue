@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -11,9 +12,10 @@ import (
 // Text can expand a shared value many times without allocating any of its
 // inputs again. Count the expanded representation before Starlark renders it.
 type textSize struct {
-	budget *memoryBudget
-	bytes  uint64
-	path   map[starlark.Value]bool
+	budget    *memoryBudget
+	operation string
+	bytes     uint64
+	path      map[starlark.Value]bool
 }
 
 func (m *memoryBudget) checkTextBuiltin(name string, args starlark.Tuple, kwargs []starlark.Tuple) error {
@@ -36,14 +38,14 @@ func (m *memoryBudget) checkTextBuiltin(name string, args starlark.Tuple, kwargs
 			return nil
 		}
 	}
-	size := textSize{budget: m}
+	size := textSize{budget: m, operation: name}
 	for i, value := range args {
 		if i > 0 {
 			if err := size.add(len(sep)); err != nil {
 				return err
 			}
 		}
-		if err := size.value(value, name == "repr"); err != nil {
+		if err := size.value(value, name == "repr", 0); err != nil {
 			return err
 		}
 	}
@@ -78,7 +80,8 @@ func (s *textSize) add(n int) error {
 	return nil
 }
 
-func (s *textSize) value(value starlark.Value, quoted bool) error {
+// depth counts enclosing collections. Scalars and cycle markers end the path.
+func (s *textSize) value(value starlark.Value, quoted bool, depth int) error {
 	switch v := value.(type) {
 	case starlark.String:
 		if !quoted {
@@ -88,30 +91,35 @@ func (s *textSize) value(value starlark.Value, quoted bool) error {
 	case starlark.Bytes:
 		return s.quote(string(v), 3)
 	case *starlark.List:
-		return s.elements(v, 2, true)
+		if s.path[v] {
+			return s.add(5) // [...]
+		}
+		defer s.enter(v)()
+		return s.elements(v, 2, depth)
 	case starlark.Tuple:
 		// A singleton tuple has a trailing comma.
 		if len(v) == 1 {
-			if err := s.add(1); err != nil {
-				return err
-			}
+			return s.elements(v, 3, depth)
 		}
-		return s.elements(v, 2, false)
+		return s.elements(v, 2, depth)
 	case *starlark.Set:
-		return s.elements(v, 7, false)
+		return s.elements(v, 7, depth)
 	case *starlark.Dict:
 		if s.path[v] {
 			return s.add(5) // {...}
+		}
+		if err := s.checkDepth(depth); err != nil {
+			return err
 		}
 		defer s.enter(v)()
 		if err := s.add(2 + 2*v.Len() + 2*max(0, v.Len()-1)); err != nil {
 			return err
 		}
 		for key, item := range v.Entries() {
-			if err := s.value(key, true); err != nil {
+			if err := s.value(key, true, depth+1); err != nil {
 				return err
 			}
-			if err := s.value(item, true); err != nil {
+			if err := s.value(item, true, depth+1); err != nil {
 				return err
 			}
 		}
@@ -136,18 +144,22 @@ func (s *textSize) enter(value starlark.Value) func() {
 	return func() { delete(s.path, value) }
 }
 
-func (s *textSize) elements(values starlark.Iterable, delimiters int, cyclic bool) error {
-	if cyclic {
-		if s.path[values] {
-			return s.add(delimiters + 3)
-		}
-		defer s.enter(values)()
+func (s *textSize) checkDepth(depth int) error {
+	if depth >= maxValueDepth {
+		return &Error{Operation: s.operation, Message: fmt.Sprintf("value exceeds %d levels of nesting", maxValueDepth)}
+	}
+	return nil
+}
+
+func (s *textSize) elements(values starlark.Iterable, delimiters, depth int) error {
+	if err := s.checkDepth(depth); err != nil {
+		return err
 	}
 	if err := s.add(delimiters + 2*max(0, starlark.Len(values)-1)); err != nil {
 		return err
 	}
 	for value := range starlark.Elements(values) {
-		if err := s.value(value, true); err != nil {
+		if err := s.value(value, true, depth+1); err != nil {
 			return err
 		}
 	}
@@ -186,7 +198,7 @@ func (s *textSize) quote(text string, delimiters int) error {
 }
 
 func (m *memoryBudget) checkInterpolation(format string, argument starlark.Value) error {
-	size := textSize{budget: m}
+	size := textSize{budget: m, operation: "%"}
 	args, ok := argument.(starlark.Tuple)
 	if !ok {
 		args = starlark.Tuple{argument}
@@ -227,7 +239,7 @@ func (m *memoryBudget) checkInterpolation(format string, argument starlark.Value
 		}
 		switch rest[0] {
 		case 's', 'r':
-			if err := size.value(arg, rest[0] == 'r'); err != nil {
+			if err := size.value(arg, rest[0] == 'r', 0); err != nil {
 				return err
 			}
 		case 'd', 'i', 'o', 'x', 'X':
@@ -249,7 +261,7 @@ func (m *memoryBudget) checkInterpolation(format string, argument starlark.Value
 }
 
 func (m *memoryBudget) checkFormat(format string, args starlark.Tuple, kwargs []starlark.Tuple) error {
-	size := textSize{budget: m}
+	size := textSize{budget: m, operation: "format"}
 	index := 0
 	for {
 		i := strings.IndexAny(format, "{}")
@@ -273,11 +285,19 @@ func (m *memoryBudget) checkFormat(format string, args starlark.Tuple, kwargs []
 			return nil
 		}
 		field, rest, closed := strings.Cut(format[i+1:], "}")
-		if !closed || strings.Contains(field, ":") {
+		if !closed {
 			return nil
 		}
 		name, conversion, explicit := strings.Cut(field, "!")
-		if explicit && conversion != "r" && conversion != "s" {
+		// Starlark permits a colon followed by an empty format specifier.
+		var spec string
+		if explicit {
+			conversion, spec, _ = strings.Cut(conversion, ":")
+		} else {
+			name, spec, _ = strings.Cut(name, ":")
+			conversion = "s"
+		}
+		if spec != "" || (conversion != "r" && conversion != "s") {
 			return nil
 		}
 		pos, positional := index, name == ""
@@ -303,7 +323,7 @@ func (m *memoryBudget) checkFormat(format string, args starlark.Tuple, kwargs []
 		if arg == nil {
 			return nil
 		}
-		if err := size.value(arg, conversion == "r"); err != nil {
+		if err := size.value(arg, conversion == "r", 0); err != nil {
 			return err
 		}
 		format = rest

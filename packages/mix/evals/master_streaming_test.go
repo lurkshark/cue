@@ -145,7 +145,6 @@ func Test_MIX_032_MeasureAndMasterCancelDuringWork(t *testing.T) {
 			defer cancel()
 			var canceled time.Time
 			options := mix.WorkOptions{
-				Context: ctx,
 				Progress: func(completed, total int64) {
 					if canceled.IsZero() && completed > 0 && completed < total {
 						canceled = time.Now()
@@ -153,6 +152,7 @@ func Test_MIX_032_MeasureAndMasterCancelDuringWork(t *testing.T) {
 					}
 				},
 			}
+			options.Context = ctx
 			var err error
 			switch operation {
 			case "measure":

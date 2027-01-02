@@ -52,14 +52,22 @@ func (h *host) sceneMembers() map[string]script.Operation {
 	members["set_source"] = document(authoringMethod([]script.Parameter{parameter("source", "source", false)}, true, h.setSceneSource),
 		"scene.set_source(source)", "Cite the given source revision without changing cues.", "None", unitless,
 		authoringSceneExample+"\nscene.set_source(story)", "SCENE_RETIRED")
-	members["status"] = authoringProperty("scene.status", "Read whether a scene is draft, ready or retired.", "string", unitless,
+	members["status"] = authoringProperty("scene.status", "Read readiness and any unfinished recording or placement work.", "string or dictionary", unitless,
 		"report(scene.status)", func(call *script.Call) (any, error) {
 			view := call.Receiver.Data.(sceneView)
 			scene, err := view.read(true)
 			if err != nil {
 				return nil, err
 			}
-			return view.status(scene)
+			status, err := view.status(scene)
+			if err != nil || status == "retired" {
+				return status, err
+			}
+			findings, err := view.run.SceneUnfinished(view.id, view.base)
+			if err != nil || len(findings) == 0 {
+				return status, err
+			}
+			return jsonScriptValue(map[string]any{"status": status, "unfinished": findings})
 		})
 	members["blockers"] = authoringProperty("scene.blockers", "Read what is missing for a ready scene.", "list of strings", unitless,
 		"report(scene.blockers)", func(call *script.Call) (any, error) {
@@ -113,9 +121,9 @@ scene.set_location("The pier", exterior=True)`, "INVALID_SCENE", "SCENE_RETIRED"
 			view := call.Receiver.Data.(sceneView)
 			return &script.Object{Type: "script", Key: call.Receiver.Key, Data: sceneScriptView{view}}, nil
 		})
-	members["set_script"] = document(stringMethod("text", true, h.setScreenplay(false)), "scene.set_script(text)", "Replace the scene's cues from screenplay text.", "None", unitless,
-		authoringSceneExample+` 
-scene.set_script("@keeper #opening\nThe tide is high.")`, "INVALID_SCRIPT", "SCENE_RETIRED")
+	members["set_script"] = document(stringMethod("text", true, h.setScreenplay(false)), "scene.set_script(text)", "Replace the scene's cues from screenplay text. A dialogue heading can include at Nms after the ID and before the direction. Omit it to clear the start.", "None", unitless,
+		authoringSceneExample+`
+scene.set_script("@keeper #opening at 500ms (Quietly)\nThe tide is high.")`, "INVALID_SCRIPT", "SCENE_RETIRED")
 	for _, lookup := range []string{"cue", "line"} {
 		members[lookup] = document(stringMethod("id", false, h.cueLookup(lookup == "line")), "scene."+lookup+"(id)", "Look up a "+lookup+" by ID.", "cue", unitless,
 			authoringSceneExample+"\nreport(scene."+lookup+"(\"opening\"))", "CUE_NOT_FOUND")
@@ -227,7 +235,7 @@ func (h *host) setScreenplay(projectScope bool) func(*script.Call) (any, error) 
 		if _, err := call.ReserveMemory(int64(len(text))*2 + int64(countLines(text))*384); err != nil {
 			return nil, err
 		}
-		return nil, h.changeRun.SetScreenplay(id, text, projectScope, call.Check)
+		return nil, h.changeRun.SetScreenplay(id, text, projectScope, call.Check, call.ReserveMemory)
 	}
 }
 

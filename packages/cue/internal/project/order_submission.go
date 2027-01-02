@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
@@ -48,9 +49,9 @@ func (p *Project) SubmissionOrder(id string) (Identity, Order, error) {
 	return identity, order, err
 }
 
-func (p *Project) PrepareOrderPart(order Order, part OrderPart, now func() time.Time, checkTransport func(string) error) (OrderPartSubmission, error) {
+func (p *Project) PrepareOrderPart(ctx context.Context, order Order, part OrderPart, now func() time.Time, checkTransport func(string) error) (OrderPartSubmission, error) {
 	result := OrderPartSubmission{Part: part}
-	tx, err := p.beginCatalog(catalogWrite)
+	tx, err := p.beginCatalogContext(ctx, catalogWrite)
 	if err != nil {
 		return result, err
 	}

@@ -331,16 +331,16 @@ func (e savedEdits) equal(other savedEdits) bool {
 		return a.Target == b.Target && a.Version == b.Version && a.Verdict == b.Verdict && a.Reason == b.Reason
 	}) && maps.EqualFunc(e.Mixes, other.Mixes, func(a, b scriptMixRecord) bool {
 		return a.sameSettings(b)
-	}) && maps.EqualFunc(e.PerformanceEdits, other.PerformanceEdits, func(a, b savedPerformanceEdit) bool {
-		return a.Take == b.Take && a.Digest == b.Digest && a.Frames == b.Frames
-	}) && pointerEqual(e.Title, other.Title) && pointerEqual(e.BriefText, other.BriefText) &&
+	}) && maps.EqualFunc(e.PerformanceEdits, other.PerformanceEdits, savedPerformanceEdit.equal) &&
+		pointerEqual(e.Title, other.Title) && pointerEqual(e.BriefText, other.BriefText) &&
 		maps.Equal(e.BriefAnswers, other.BriefAnswers) && e.Strategy == other.Strategy &&
 		slices.EqualFunc(e.Strategies, other.Strategies, func(a, b Strategy) bool { return a.equal(b) }) &&
 		slices.Equal(e.Sources, other.Sources) && slices.Equal(e.SourceHistory, other.SourceHistory) &&
 		maps.Equal(e.Programs, other.Programs) && e.equalAuthoring(other) &&
 		maps.EqualFunc(e.Readings, other.Readings, pointerEqual) && slices.Equal(e.GlossaryNotes, other.GlossaryNotes) &&
 		slices.Equal(e.TakeMarks, other.TakeMarks) && slices.Equal(e.TakeTranscripts, other.TakeTranscripts) &&
-		slices.Equal(e.Takes, other.Takes) && slices.Equal(e.Sounds, other.Sounds) && slices.Equal(e.TakeSelections, other.TakeSelections) &&
+		slices.Equal(e.Takes, other.Takes) && reflect.DeepEqual(e.ReusedRequests, other.ReusedRequests) &&
+		slices.Equal(e.Sounds, other.Sounds) && slices.Equal(e.TakeSelections, other.TakeSelections) &&
 		slices.Equal(e.VoiceSamples, other.VoiceSamples) && maps.Equal(e.VoiceGeneration, other.VoiceGeneration)
 }
 

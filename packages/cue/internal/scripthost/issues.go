@@ -20,15 +20,28 @@ type issueView struct {
 }
 
 func (v issueView) result() (any, error) {
+	guidance, err := v.guidance()
+	if err != nil {
+		return nil, err
+	}
+	value, err := jsonScriptValue(guidance)
+	if err != nil {
+		return nil, err
+	}
+	summary := value.(map[string]any)
+	summary["ref"] = project.IssuePrefix + guidance.ID
+	summary["revision"] = guidance.IssueVersion
+	summary["source_ref"] = guidance.Ref
+	omitResultDigests(summary)
+	return summary, nil
+}
+
+func (v issueView) guidance() (project.IssueGuidance, error) {
 	issue, err := v.run.Issue(v.id, v.base)
 	if err != nil {
-		return nil, err
+		return project.IssueGuidance{}, err
 	}
-	policy, err := v.run.IssuePolicy()
-	if err != nil {
-		return nil, err
-	}
-	return jsonScriptValue(issue.Guidance(policy))
+	return v.run.IssueGuidance(issue)
 }
 
 func issueObject(run *project.ChangeRun, issue project.Issue, base bool) *script.Object {
@@ -143,7 +156,6 @@ func (h *host) issueType() script.ObjectType {
 			if err != nil {
 				return nil, err
 			}
-			defer h.pauseAudioClock(call)()
 			audio, err := view.run.IssueAudio(issue, view.base, h.audioReadOptions(call, project.ScriptAudio{}))
 			if err != nil {
 				return nil, err
@@ -182,7 +194,7 @@ func (h *host) issueType() script.ObjectType {
 		}), "issue.verify(outcome, start_ms, end_ms, evidence, audio=None)", "Stage a passing or failing check on the committed result's clock.", "None", audioUnits,
 			requiring(issueLookup+`.verify("pass", start_ms=10, end_ms=40, evidence="The entrance sounds natural.")`, savedIssueSetup+" Choose accept and apply that choice first."), "ISSUE_VERIFICATION", "ISSUE_CLOSED"),
 	}
-	for _, name := range []string{"id", "state", "remedies", "recommendation", "resolution", "verification", "check_range", "history"} {
+	for _, name := range []string{"id", "ref", "revision", "source_ref", "state", "remedies", "recommendation", "check_range"} {
 		members[name] = document(memberProperty(func(call *script.Call) (any, error) {
 			value, err := call.Receiver.Data.(issueView).result()
 			if err != nil {
@@ -190,6 +202,22 @@ func (h *host) issueType() script.ObjectType {
 			}
 			return value.(map[string]any)[name], nil
 		}), "issue."+name, "Read the issue's "+name+".", "value", unitless, requiring("report("+issueLookup+"."+name+")", savedIssueSetup))
+	}
+	for _, field := range []struct {
+		name string
+		read func(project.IssueGuidance) any
+	}{
+		{"resolution", func(g project.IssueGuidance) any { return g.Resolution }},
+		{"verification", func(g project.IssueGuidance) any { return g.Verification }},
+		{"history", func(g project.IssueGuidance) any { return g.History }},
+	} {
+		members[field.name] = document(memberProperty(func(call *script.Call) (any, error) {
+			guidance, err := call.Receiver.Data.(issueView).guidance()
+			if err != nil {
+				return nil, err
+			}
+			return jsonScriptValue(field.read(guidance))
+		}), "issue."+field.name, "Read the issue's "+field.name+".", "value", unitless, requiring("report("+issueLookup+"."+field.name+")", savedIssueSetup))
 	}
 	return withSummary(members, "issue", requiring("report("+issueLookup+".summary())", savedIssueSetup))
 }
@@ -228,7 +256,6 @@ func (h *host) candidateType() script.ObjectType {
 			if err != nil {
 				return nil, err
 			}
-			defer h.pauseAudioClock(call)()
 			audio, err := candidate.Audio(start, end, h.audioReadOptions(call, project.ScriptAudio{}))
 			if err != nil {
 				return nil, err

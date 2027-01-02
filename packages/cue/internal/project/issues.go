@@ -75,6 +75,7 @@ type Issue struct {
 	RepairWindow        ReviewSpan         `json:"-"`
 	RepairDurationMS    int64              `json:"-"`
 	retired             bool
+	programCheckMoved   bool
 	resolutionVersion   string
 	Result              *scriptIssueResult `json:"-"`
 	history             []IssueEvent
@@ -331,13 +332,18 @@ func (p *Project) Issues(id string, now time.Time) (Identity, []Issue, Editorial
 }
 
 func (c *catalogTx) issues(id string, activeOnly bool) ([]Issue, error) {
+	return c.issuesForScene(id, "", activeOnly)
+}
+
+func (c *catalogTx) issuesForScene(id, scene string, activeOnly bool) ([]Issue, error) {
 	issues := []Issue{}
 	if c == nil || !c.hasIssues {
 		return issues, nil
 	}
 	rows, err := c.Query(`SELECT s.id, s.retired, i.version, i.body FROM review_issues AS i
 		JOIN current_scenes AS s ON s.id = i.scene_id
-		WHERE (? = '' OR i.id = ?) AND (NOT ? OR NOT s.retired) ORDER BY i.position`, id, id, activeOnly)
+		WHERE (? = '' OR i.id = ?) AND (? = '' OR i.scene_id = ?) AND (NOT ? OR NOT s.retired)
+		ORDER BY i.position`, id, id, scene, scene, activeOnly)
 	if err != nil {
 		return nil, err
 	}

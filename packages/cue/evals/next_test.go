@@ -49,6 +49,15 @@ func runFilledNextStep(t *testing.T, root string, next nextGuidance, answer func
 
 func runNextStepWithInputs(t *testing.T, root string, next nextGuidance, answer func(string) string, file string, fillOnly bool) commandResult {
 	t.Helper()
+	argv, input := nextStepInputs(t, next, answer, file, fillOnly)
+	if slices.Contains(argv, "--project") {
+		root = ""
+	}
+	return callScript(t, root, input, previewTime, "", argv...)
+}
+
+func nextStepInputs(t *testing.T, next nextGuidance, answer func(string) string, file string, fillOnly bool) ([]string, string) {
+	t.Helper()
 	if len(next.NextArgs) == 0 {
 		t.Fatal("next must provide runnable next_args")
 	}
@@ -136,10 +145,7 @@ func runNextStepWithInputs(t *testing.T, root string, next nextGuidance, answer 
 			}
 		}
 	}
-	if slices.Contains(argv, "--project") {
-		return callScript(t, "", input, previewTime, "", argv...)
-	}
-	return callScript(t, root, input, previewTime, "", argv...)
+	return argv, input
 }
 
 func applyNextScript(t *testing.T, root string, next nextGuidance, answer func(string) string, file string) {
@@ -367,6 +373,76 @@ project.set_strategy("integrated-scene@2")`, "Save a draft without a beat")
 			t.Errorf("the suggested recording step saved neither a recording nor an order: %s", result.body)
 		}
 	})
+}
+
+func Test_CUE_635_NextCastsWhenADraftNeedsItsFirstLine(t *testing.T) {
+	const line = "I can see the ferry now."
+	for _, scope := range []struct {
+		name string
+		refs []string
+	}{
+		{name: "project"},
+		{name: "scene", refs: []string{"scene:07"}},
+	} {
+		t.Run(scope.name, func(t *testing.T) {
+			for _, cast := range []struct{ name, setup, voiceID string }{
+				{name: "empty cast", voiceID: "iris"},
+				{name: "existing cast", setup: `project.add_voice("lookout", name="Lookout", direction="Quiet and deliberate")`, voiceID: "lookout"},
+			} {
+				t.Run(cast.name, func(t *testing.T) {
+					root := authoringProject(t)
+					commitIntake(t, root, nextBrief+`
+story = project.add_source("story", "A lookout signals the ferry with a lantern.")
+project.set_strategy("integrated-scene@2")
+scene = project.add_scene("07", title="The pier", source=story)
+scene.set_beat("The lookout sees the ferry.")
+`+cast.setup, "Save a draft with no dialogue")
+					assertAuthoringReadiness(t, root, "draft", "spoken line")
+
+					answer := func(name string) string {
+						switch name {
+						case "voice_id", "speaker_id", "id":
+							return cast.voiceID
+						case "name", "voice_name", "speaker_name":
+							return "Lookout"
+						case "cue_id", "line_id":
+							return "arrival"
+						case "line", "text", "dialogue":
+							return line
+						default:
+							return "Clear and steady"
+						}
+					}
+					var lastTask string
+					var voiceIDs []string
+					for step := 0; step < 2; step++ {
+						_, next := readNext(t, root, scope.refs...)
+						lastTask = next.Task
+						saveNextScript(t, root, next, runFilledNextStep(t, root, next, answer, ""))
+						voiceIDs = evalAt[[]string](t, root, previewTime, "[voice.id for voice in project.voices]")
+						if len(voiceIDs) != 1 || (cast.setup != "" && voiceIDs[0] != cast.voiceID) {
+							t.Fatalf("applying %q saved cast %v, want one voice and reuse of the existing voice when present", lastTask, voiceIDs)
+						}
+						if evalAt[string](t, root, previewTime, authoringScene+".status") == "ready" {
+							break
+						}
+					}
+
+					assertAuthoringReadiness(t, root, "ready")
+					script := evalAt[struct{ Roles []string }](t, root, previewTime, authoringScene+".script")
+					if !slices.Equal(script.Roles, voiceIDs) {
+						t.Errorf("the scene uses roles %v, want the saved voice %v", script.Roles, voiceIDs)
+					}
+					assertScriptIncludes(t, evalAt[string](t, root, previewTime, authoringScene+".script.text"), line)
+					_, next := readNext(t, root, scope.refs...)
+					if next.Task == lastTask {
+						t.Errorf("next still asks for %q after the scene has dialogue", lastTask)
+					}
+					requireNextTask(t, next, "record|order|take|provider")
+				})
+			}
+		})
+	}
 }
 
 type nextStatus struct {

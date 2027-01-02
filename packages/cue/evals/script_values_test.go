@@ -262,6 +262,122 @@ func Test_CUE_401_DefaultTakeResultsOmitDigestAndSamples(t *testing.T) {
 		[]string{"digest", "source_digest", "recipe_digest", "samples"}, digest)
 }
 
+func Test_CUE_401_SavedIssueIdentifiesItselfAndKeepsItsEvidence(t *testing.T) {
+	root, _ := performanceEditProject(t)
+	const id, ref = "signal", "issue:signal"
+	const source = "take:keeper"
+	fileIssue(t, root, id, issueEvidenceAudio, 17, 46, `, remedies=["edit", "accept"], recommend="edit"`)
+	lookup := issueExpr(id)
+	detail := evalAt[json.RawMessage](t, root, previewTime, lookup)
+	var issue struct{ ID, Ref, Revision, State, Recommendation string }
+	requireOK(t, json.Unmarshal(detail, &issue))
+	if issue.ID != id || issue.Ref != ref || issue.Revision == "" || issue.State != "open" || issue.Recommendation != "edit" {
+		t.Errorf("issue must have its own identity and keep its state and recommendation: %s", detail)
+	}
+	requireIssueText(t, detail, source, "edit", "accept")
+	if !containsIssueRange(detail, 17, 46) {
+		t.Errorf("issue must retain its evidence range: %s", detail)
+	}
+	sourceDigest := evalAt[string](t, root, previewTime, `project.take("keeper").digest`)
+	assertDefaultResultsOmit(t, root, []string{lookup, "project.issues", lookup + ".summary()"},
+		[]string{"audio_sha256"}, sourceDigest)
+	original := takeStereo(t, root, "keeper")
+	assertSamples(t, scriptEditWAV(t, root, lookup+".audio").PCM, original.PCM[17*96:46*96])
+
+	const choice = "Keep the earlier reading"
+	const evidence = "The strike fits the timing"
+	chooseIssue(t, root, id, "accept", choice)
+	commitIntake(t, root, verifyIssueCode(id, "pass", 17, 46, evidence), "Close the verified issue")
+	closed := evalAt[json.RawMessage](t, root, previewTime, lookup)
+	requireIssueText(t, closed, "closed", choice, evidence)
+	assertResultOmits(t, closed, []string{"audio_sha256"}, sourceDigest)
+}
+
+func Test_CUE_401_SavedOrderSummariesKeepPricesAndHideFrozenDigests(t *testing.T) {
+	root := recordingProject(t, "integrated-scene@2", "")
+	_, attachmentDigest := permittedPlanningReference(t, root)
+	request := compiledKeeperRequest(t, root)
+	if len(request.References) != 1 || !containsExactValue(request.References[0], attachmentDigest) {
+		t.Fatalf("fixture must compile a request with its permitted attachment: %+v", request)
+	}
+	_, prepared := preview(t, root, previewTime, "report("+orderExpression(keeperRequests, "Record the lantern scene")+")")
+	order := reportOrder(t, prepared)
+	if order.ID == "" || len(order.Parts) != 1 || len(prepared.Changes) != 0 {
+		t.Fatalf("expected a saved order with one part: %s", prepared.Reports[0])
+	}
+	lookup := orderLookup(order.ID)
+	part := lookup + ".parts[0]"
+	var orderIdentity, partIdentity struct{ ID, Ref, Revision, State string }
+	detail := evalAt[json.RawMessage](t, root, previewTime, lookup)
+	assertEqualJSON(t, detail, prepared.Reports[0])
+	requireOK(t, json.Unmarshal(detail, &orderIdentity))
+	if orderIdentity.ID != order.ID || orderIdentity.Ref != orderIdentity.ID || orderIdentity.Revision == "" || orderIdentity.State != "prepared" {
+		t.Errorf("saved order must identify itself and keep its state: %s", detail)
+	}
+	partDetail := evalAt[json.RawMessage](t, root, previewTime, part)
+	requireOK(t, json.Unmarshal(partDetail, &partIdentity))
+	if partIdentity.ID != order.Parts[0].ID || partIdentity.Ref != partIdentity.ID || partIdentity.Revision == "" || partIdentity.State != "ready" {
+		t.Errorf("saved part must identify itself and keep its state: %s", partDetail)
+	}
+	plan := evalAt[recordingPlan](t, root, previewTime, planAll)
+	if plan.PurchaseEstimate == nil || plan.PurchaseReserve == nil {
+		t.Fatalf("fixture must have one priced purchase: %+v", plan)
+	}
+	var saved orderEstimate
+	requireOK(t, json.Unmarshal(detail, &saved))
+	var nested struct{ Parts []json.RawMessage }
+	requireOK(t, json.Unmarshal(detail, &nested))
+	if len(nested.Parts) != 1 {
+		t.Fatalf("saved order has wrong number of parts: %s", detail)
+	}
+	assertEqualJSON(t, nested.Parts[0], partDetail)
+	requirePlanAmount(t, "saved order estimate", saved.Estimate, *plan.PurchaseEstimate)
+	requirePlanAmount(t, "saved order reserve", saved.Reserve, *plan.PurchaseReserve)
+	requirePlanAmount(t, "saved part estimate", saved.Parts[0].Estimate, *plan.PurchaseEstimate)
+	requirePlanAmount(t, "saved part reserve", saved.Parts[0].Reserve, *plan.PurchaseReserve)
+	ref := evalAt[voiceReferenceFact](t, root, previewTime, voiceReferenceFields(keeperReferenceExpr))
+	if ref.Digest != attachmentDigest || ref.SourceDigest == "" {
+		t.Fatalf("explicit generation reference must expose both digests: %+v", ref)
+	}
+	assertDefaultResultsOmit(t, root, []string{
+		"project.orders", lookup, lookup + ".summary()", lookup + ".parts", part, part + ".request",
+		keeperReferenceExpr, keeperReferenceExpr + ".summary()",
+	}, []string{"request_digest", "digest", "source_digest"}, request.Digest, attachmentDigest, ref.SourceDigest)
+
+	commitIntake(t, root, `project.scene("07").line("opening").set_text("The lantern went out.")`, "Change the live recording request")
+	if current := compiledKeeperRequest(t, root); current.Digest == request.Digest {
+		t.Fatal("fixture must change the live request without rewriting the saved order")
+	}
+	frozen := callInNewProcess(t, root, previewTime, "eval",
+		fmt.Sprintf(`{"digest": %[1]s.request.digest, "references": %[1]s.request.references}`, part))
+	got := evalValue[voiceCompiledRequest](t, frozen)
+	if got.Digest != request.Digest || len(got.References) != 1 {
+		t.Fatalf("expected the frozen digest and attachment after restart: %s", frozen.body)
+	}
+	assertEqualJSON(t, got.References[0], request.References[0])
+}
+
+func Test_CUE_401_UnsavedOrderEstimateHasNoAddressableRefs(t *testing.T) {
+	root := pricedOrderProject(t)
+	const edit = `project.scene("07").line("opening").set_text("The lantern went out.")`
+	_, output := preview(t, root, previewTime, edit+"\nreport("+orderExpression(performanceRequests, "Estimate for changed dialogue")+")")
+	estimate := reportOrder(t, output)
+	if len(estimate.Parts) != 1 || estimate.Estimate == nil || *estimate.Estimate <= 0 {
+		t.Fatalf("expected a priced estimate with one part: %s", output.Reports[0])
+	}
+	var identity struct {
+		ID, Ref string
+		Parts   []struct{ ID, Ref string }
+	}
+	requireOK(t, json.Unmarshal(output.Reports[0], &identity))
+	if identity.ID != "" || identity.Ref != "" || identity.Parts[0].ID != "" || identity.Parts[0].Ref != "" {
+		t.Errorf("estimate and its part must remain unaddressable: %s", output.Reports[0])
+	}
+	if orders := evalAt[[]json.RawMessage](t, root, previewTime, "project.orders"); len(orders) != 0 {
+		t.Errorf("estimate must not create an order: %s", orders)
+	}
+}
+
 func createDirectedSceneForResults(t *testing.T, root string) {
 	t.Helper()
 	const setup = `source = project.add_source("story", "A synthetic story about a moth.")
@@ -364,6 +480,98 @@ func Test_CUE_405_SceneAndSceneCollectionSummariesMatchReports(t *testing.T) {
 	t.Run("scene collection", func(t *testing.T) {
 		assertSummaryMatchesReport(t, root, "project.scenes", "title", `"First scene"`, `"Second scene"`)
 	})
+}
+
+func Test_CUE_405_IssueSummaryRefsRoundTripThroughNextAfterRestart(t *testing.T) {
+	root, _ := performanceEditProject(t)
+	fileIssue(t, root, "signal", issueEvidenceAudio, 17, 46, "")
+	fileIssue(t, root, "strike", issueEvidenceAudio, 20, 24, "")
+	const signal = "issue:signal"
+	const strike = "issue:strike"
+	projected := assertSavedIdentitySummary(t, root, "project.issues", []string{signal, strike})
+	single := assertSavedIdentitySummary(t, root, issueExpr("signal"), []string{signal})
+	assertEqualJSON(t, single[0], projected[0])
+
+	var row []string
+	requireOK(t, json.Unmarshal(projected[0], &row))
+	if row[0] == signal {
+		result := callInNewProcess(t, root, previewTime, "next", row[0])
+		next := successJSON[nextGuidance](t, result)
+		requireNextTask(t, next, "signal")
+		if containsExactValue(result.body, strike) {
+			t.Errorf("guidance for %s exposed the other issue: %s", signal, result.body)
+		}
+	}
+}
+
+func Test_CUE_405_OrderAndPartSummaryRefsRoundTripThroughLookupAndCharge(t *testing.T) {
+	root := pricedOrderProject(t)
+	setOrderBudget(t, root, previewTime, 10000)
+	order, _ := submitChargeFixture(t, root, bellRequests, "", "recorded", 1000)
+	partID := order.Parts[0].ID
+	orderRows := assertSavedIdentitySummary(t, root, "project.orders", []string{order.ID})
+	lookup := orderLookup(order.ID)
+	assertEqualJSON(t, assertSavedIdentitySummary(t, root, lookup, []string{order.ID})[0], orderRows[0])
+	parts := lookup + ".parts"
+	partRows := assertSavedIdentitySummary(t, root, parts, []string{partID})
+	assertEqualJSON(t, assertSavedIdentitySummary(t, root, parts+"[0]", []string{partID})[0], partRows[0])
+
+	var orderRow, partRow []string
+	requireOK(t, json.Unmarshal(orderRows[0], &orderRow))
+	requireOK(t, json.Unmarshal(partRows[0], &partRow))
+	if orderRow[0] == order.ID && partRow[0] == partID {
+		const charged = 821
+		result := attestCharge(t, root, partRow[0], charged, "Report the final synthetic recording charge")
+		successJSON[json.RawMessage](t, result)
+		reopened := evalValue[orderEstimate](t, callInNewProcess(t, root, previewTime, "eval", orderLookup(orderRow[0])))
+		if len(reopened.Parts) != 1 || reopened.Parts[0].ID != partID {
+			t.Fatalf("lookup using the projected order ref must return the charged part: %+v", reopened)
+		}
+		requirePlanAmount(t, "reconciled part charge", reopened.Parts[0].Charge, charged)
+	}
+}
+
+func assertSavedIdentitySummary(t *testing.T, root, value string, refs []string) []json.RawMessage {
+	t.Helper()
+	const fields = `["ref", "revision"]`
+	code := fmt.Sprintf("value = %s\nreport(value)\nreport(value, fields=%s)", value, fields)
+	_, reports := preview(t, root, previewTime, code)
+	if len(reports.Reports) != 2 {
+		t.Fatalf("expected two reports for %s, got %s", value, reports.Reports)
+	}
+	summary := evalValue[json.RawMessage](t, callInNewProcess(t, root, previewTime, "eval", value+".summary(fields=None)"))
+	assertEqualJSON(t, summary, reports.Reports[0])
+	direct := evalAt[json.RawMessage](t, root, previewTime, value)
+	assertEqualJSON(t, direct, summary)
+	projected := evalValue[json.RawMessage](t, callInNewProcess(t, root, previewTime, "eval", value+".summary(fields="+fields+")"))
+	assertEqualJSON(t, projected, reports.Reports[1])
+	type identity struct{ Ref, Revision string }
+	var summaries []identity
+	if len(summary) > 0 && summary[0] == '[' {
+		requireOK(t, json.Unmarshal(summary, &summaries))
+	} else {
+		summaries = make([]identity, 1)
+		requireOK(t, json.Unmarshal(summary, &summaries[0]))
+	}
+	var table resultPage
+	requireOK(t, json.Unmarshal(projected, &table))
+	if !slices.Equal(table.Fields, []string{"ref", "revision"}) || len(table.Rows) != len(refs) || len(summaries) != len(refs) {
+		t.Fatalf("%s projection should select identity for %d saved values: %s", value, len(refs), projected)
+	}
+	for i, raw := range table.Rows {
+		var cells []string
+		requireOK(t, json.Unmarshal(raw, &cells))
+		if len(cells) != 2 {
+			t.Fatalf("%s row must contain two identity fields: %s", value, raw)
+		}
+		if cells[0] != refs[i] || cells[1] == "" {
+			t.Errorf("%s row must identify %q and its revision: %s", value, refs[i], raw)
+		}
+		if cells[0] != summaries[i].Ref || cells[1] != summaries[i].Revision {
+			t.Errorf("%s row %s disagrees with unprojected identity %+v", value, raw, summaries[i])
+		}
+	}
+	return table.Rows
 }
 
 func assertSummaryMatchesReport(t *testing.T, root, value, field string, expected ...string) {

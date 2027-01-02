@@ -8,12 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"slices"
 	"strings"
 
 	"github.com/lurkshark/cue/packages/cue/internal/media"
 	"github.com/lurkshark/cue/packages/mix"
+	"github.com/lurkshark/cue/packages/store"
 )
 
 var (
@@ -92,10 +94,19 @@ func (a audioAsset) name() string {
 }
 
 func (a audioAsset) verify(p *Project) error {
+	return a.verifyChecked(p, nil)
+}
+
+func (a audioAsset) verifyChecked(p *Project, check func() error) error {
 	if !validMediaDigest(a.Digest) || (a.Format != "wav" && a.Format != "mp3") {
 		return sceneProblem(ErrStaleAudio, a.Ref, "invalid audio identity")
 	}
-	err := p.verifyMedia(a.name(), a.Digest)
+	err := p.verifyMediaChecked(a.name(), a.Digest, check)
+	if check != nil {
+		if stopped := check(); stopped != nil {
+			return stopped
+		}
+	}
 	if a.Invalid {
 		if err == nil {
 			return sceneProblem(ErrStaleAudio, a.Ref, "the unavailable recording has since been restored")
@@ -115,7 +126,7 @@ func verifyAudioAssets(ctx context.Context, p *Project, assets []audioAsset, ver
 		}
 		name := asset.readKey()
 		if !verified[name] {
-			if err := asset.verify(p); err != nil {
+			if err := asset.verifyChecked(p, ctx.Err); err != nil {
 				return err
 			}
 			verified[name] = true
@@ -149,14 +160,17 @@ func (p *Project) openScriptAudioFile(name string) (mix.SourceReader, int64, err
 	return file, info.Size(), nil
 }
 
-func (r *ChangeRun) storedAudio(asset audioAsset, origin AudioOrigin, base bool) (ScriptAudio, error) {
+func (r *ChangeRun) storedAudio(ctx context.Context, asset audioAsset, origin AudioOrigin, base bool) (ScriptAudio, error) {
 	stage := ""
-	if !base {
+	if !base || r.audioRepairs[asset.name()].Digest != "" {
 		stage = r.audioStages[asset.name()]
 	}
 	source := r.storage.scriptAudioSource(asset, stage)
-	facts, value, err := mix.Open(source, mix.OpenOptions{})
+	facts, value, err := mix.Open(source, mix.OpenOptions{Context: ctx})
 	if err != nil {
+		if ctx != nil && ctx.Err() != nil {
+			return ScriptAudio{}, context.Cause(ctx)
+		}
 		return ScriptAudio{}, sceneProblem(ErrStaleAudio, asset.Ref, err.Error())
 	}
 	if facts.Digest != asset.Digest {
@@ -190,18 +204,18 @@ func assetForSound(sound Sound) audioAsset {
 	return audioAsset{Ref: sound.Ref, Digest: sound.Digest, Format: "wav"}
 }
 
-func (r *ChangeRun) TakeAudio(take Take, base bool) (ScriptAudio, error) {
+func (r *ChangeRun) TakeAudio(ctx context.Context, take Take, base bool) (ScriptAudio, error) {
 	asset := assetForTake(take)
-	audio, err := r.storedAudio(asset, AudioOrigin{Kind: "take", Take: take.Ref}, base)
+	audio, err := r.storedAudio(ctx, asset, AudioOrigin{Kind: "take", Take: take.Ref}, base)
 	audio.Playback = sourceForTake(take)
-	if !base && r.audioStages[asset.name()] != "" {
+	if !base && (take.Revision() == "" || r.audioStages[asset.name()] != "" && r.audioRepairs[asset.name()].Digest == "") {
 		audio.Playback.Stage = previewPlaybackStage
 	}
 	return audio, err
 }
 
-func (r *ChangeRun) SoundAudio(sound Sound, base bool) (ScriptAudio, error) {
-	audio, err := r.storedAudio(assetForSound(sound), AudioOrigin{Kind: "edit"}, base)
+func (r *ChangeRun) SoundAudio(ctx context.Context, sound Sound, base bool) (ScriptAudio, error) {
+	audio, err := r.storedAudio(ctx, assetForSound(sound), AudioOrigin{Kind: "edit"}, base)
 	audio.Playback = sourceForSound(sound)
 	return audio, err
 }
@@ -222,6 +236,77 @@ func (r *ChangeRun) keepAudioStage(asset audioAsset, stage string) {
 		return
 	}
 	r.audioStages[name] = stage
+}
+
+func (r *ChangeRun) needsAudioRepair(ctx context.Context, asset audioAsset) (bool, error) {
+	if _, planned := r.audioRepairs[asset.name()]; planned {
+		return true, nil
+	}
+	err := r.storage.verifyMediaChecked(asset.name(), asset.Digest, ctx.Err)
+	switch {
+	case err == nil:
+		return false, nil
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, store.ErrDigestMismatch), errors.Is(err, store.ErrFileChanged):
+		return true, nil
+	case ctx.Err() != nil:
+		return false, ctx.Err()
+	default:
+		return false, sceneProblem(ErrStaleAudio, restoredMediaPath(asset.name()), err.Error())
+	}
+}
+
+func (r *ChangeRun) keepAudioRepair(asset audioAsset, stage string) {
+	if r.audioRepairs == nil {
+		r.audioRepairs = make(map[string]audioAsset)
+	}
+	r.audioRepairs[asset.name()] = asset
+	r.observeAudio(asset)
+	if stage != "" {
+		r.keepAudioStage(asset, stage)
+	}
+}
+
+// More than one catalog entry can own the same content-addressed file.
+func (r *ChangeRun) repairSharedAudio(ctx context.Context, asset audioAsset) error {
+	if _, planned := r.audioRepairs[asset.name()]; planned {
+		return nil
+	}
+	known, err := r.base.tx.hasStoredAudio(asset)
+	if err != nil || !known {
+		return err
+	}
+	repair, err := r.needsAudioRepair(ctx, asset)
+	if repair {
+		r.keepAudioRepair(asset, "")
+	}
+	return err
+}
+
+func (tx *catalogTx) hasStoredAudio(asset audioAsset) (bool, error) {
+	switch {
+	case asset.VoiceMedia == ListeningPurpose:
+		for _, table := range []string{"voice_listening_samples", "voice_script_samples", "voice_generation_details"} {
+			query := "SELECT EXISTS(SELECT 1 FROM " + table + " WHERE source_digest = ? AND format = ?)"
+			if table == "voice_generation_details" {
+				query = `SELECT EXISTS(SELECT 1 FROM voice_generation_details d JOIN voice_generation_events e
+					ON d.event = e.position WHERE e.source_digest = ? AND d.source_format = ?)`
+			}
+			known, err := tx.hasAudioDigest(table, query, asset.Digest, asset.Format)
+			if err != nil || known {
+				return known, err
+			}
+		}
+		return false, nil
+	case asset.VoiceMedia == GenerationPurpose:
+		return tx.hasAudioDigest("voice_generation_events",
+			`SELECT EXISTS(SELECT 1 FROM voice_generation_events WHERE digest = ?)`, asset.Digest)
+	case strings.HasPrefix(asset.Ref, SoundPrefix):
+		return tx.hasAudioDigest("sound_assets",
+			`SELECT EXISTS(SELECT 1 FROM sound_assets WHERE digest = ?)`, asset.Digest)
+	default:
+		return tx.hasAudioDigest("recording_takes",
+			`SELECT EXISTS(SELECT 1 FROM recording_takes WHERE digest = ? AND format = ?)`, asset.Digest, asset.Format)
+	}
 }
 
 func (r *ChangeRun) materializeAudio(ctx context.Context, ref string, audio ScriptAudio, original, requireSignal bool, work *AudioWork) (mix.Facts, string, error) {
@@ -245,11 +330,12 @@ func (r *ChangeRun) materializeAudio(ctx context.Context, ref string, audio Scri
 				return err
 			}
 			defer input.Close()
-			if _, err := io.Copy(file, io.NewSectionReader(input, 0, size)); err != nil {
+			reader := programCheckedReader{io.NewSectionReader(input, 0, size), ctx.Err}
+			if _, err := io.Copy(file, reader); err != nil {
 				return err
 			}
 			source := r.storage.scriptAudioSource(audioAsset{Ref: ref}, stage)
-			facts, _, err = mix.Open(source, mix.OpenOptions{Peaks: true, BeforeDecode: beforeDecode})
+			facts, _, err = mix.Open(source, mix.OpenOptions{Context: ctx, Peaks: true, BeforeDecode: beforeDecode})
 			if err != nil {
 				return err
 			}
@@ -259,7 +345,7 @@ func (r *ChangeRun) materializeAudio(ctx context.Context, ref string, audio Scri
 		} else {
 			hash := sha256.New()
 			output := &measuredWAV{writer: io.MultiWriter(file, hash), ctx: ctx}
-			options := mix.ReadOptions{BeforeDecode: beforeDecode}
+			options := mix.ReadOptions{Context: ctx, BeforeDecode: beforeDecode}
 			value, err := audio.ValueForRead(0, audio.Value.Frames(), options)
 			if err != nil {
 				return err
@@ -319,6 +405,15 @@ func takeFacts(f mix.Facts) media.ProbeResult {
 }
 
 func (a ScriptAudio) VerificationSource() (string, string) {
+	if a.issueID != "" {
+		return a.Playback.Ref, a.Playback.Digest
+	}
+	if a.scriptProgram != nil && a.scriptProgram.committed {
+		if a.ProgramMaster {
+			return programDependency, a.scriptProgram.deliveryFingerprint()
+		}
+		return programDependency, a.scriptProgram.source().Digest
+	}
 	if a.sceneMix != nil {
 		digest := a.sceneMix.source().Digest
 		return "mix-result:" + digest, digest

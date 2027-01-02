@@ -1,6 +1,8 @@
 package scripthost
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"math/bits"
 
@@ -10,17 +12,31 @@ import (
 )
 
 func audioFrameLimit(audio project.ScriptAudio) error {
+	return audioLimit(audio, Limit("audio_frames"))
+}
+
+func audioLimit(audio project.ScriptAudio, err error) error {
 	if audio.ProgramMaster {
-		return &MasteringLimit{Limit("audio_frames")}
+		return &MasteringLimit{err}
 	}
 	if audio.Playback.Scene != "" {
-		return &AudioLimit{Scene: audio.Playback.Scene}
+		return &AudioLimit{Scene: audio.Playback.Scene, Err: err}
 	}
-	return Limit("audio_frames")
+	return err
+}
+
+func audioReadError(call *script.Call, audio project.ScriptAudio, err error) error {
+	if cause := context.Cause(call.Context); cause != nil {
+		if errors.Is(cause, script.TimeLimit) {
+			return audioLimit(audio, cause)
+		}
+		return cause
+	}
+	return err
 }
 
 func (h *host) audioReadOptions(call *script.Call, audio project.ScriptAudio) mix.ReadOptions {
-	return mix.ReadOptions{BeforeDecode: func(frames int64) error {
+	return mix.ReadOptions{Context: call.Context, BeforeDecode: func(frames int64) error {
 		if err := call.Check(); err != nil {
 			return err
 		}
@@ -63,15 +79,14 @@ func (h *host) reviewAnalyze(call *script.Call) (any, error) {
 			*bound.dest = frame
 		}
 	}
-	defer h.pauseAudioClock(call)()
 	options := h.audioReadOptions(call, audio)
 	value, err := audio.ValueForRead(interval.Start, interval.End, options)
 	if err != nil {
-		return nil, err
+		return nil, audioReadError(call, audio, err)
 	}
 	analysis, err := mix.Analyze(value, &interval, options)
 	if err != nil {
-		return nil, err
+		return nil, audioReadError(call, audio, err)
 	}
 	result := passageRange(analysis.Start, analysis.End)
 	result["duration_ms"] = durationMS(analysis.End - analysis.Start)
@@ -103,15 +118,14 @@ func (h *host) reviewWindows(call *script.Call) (any, error) {
 	if !ok {
 		return nil, fmt.Errorf("focus must be endings, attacks, tones or quiet")
 	}
-	defer h.pauseAudioClock(call)()
 	options := h.audioReadOptions(call, audio)
 	value, err := audio.ValueForRead(0, audio.Value.Frames(), options)
 	if err != nil {
-		return nil, err
+		return nil, audioReadError(call, audio, err)
 	}
 	analysis, err := mix.Analyze(value, nil, options)
 	if err != nil {
-		return nil, err
+		return nil, audioReadError(call, audio, err)
 	}
 	var spans []mix.FrameInterval
 	switch focus {
@@ -154,15 +168,14 @@ func passageClip(audio project.ScriptAudio, start, end int64) (*script.Object, e
 func (h *host) reviewFind(call *script.Call) (any, error) {
 	input := passageAudio(call.Arguments["sample"])
 	target := passageAudio(call.Arguments["audio"])
-	defer h.pauseAudioClock(call)()
 	options := h.audioReadOptions(call, target)
 	sample, err := input.ValueForRead(0, input.Value.Frames(), options)
 	if err != nil {
-		return nil, err
+		return nil, audioReadError(call, input, err)
 	}
 	value, err := target.ValueForRead(0, target.Value.Frames(), options)
 	if err != nil {
-		return nil, err
+		return nil, audioReadError(call, target, err)
 	}
 	debit := options.BeforeDecode
 	releaseMemory := func() {}
@@ -187,7 +200,7 @@ func (h *host) reviewFind(call *script.Call) (any, error) {
 	}
 	matches, err := mix.SearchSound(value, sample, nil, options)
 	if err != nil {
-		return nil, err
+		return nil, audioReadError(call, target, err)
 	}
 	result := make([]any, 0, len(matches))
 	for _, match := range matches {

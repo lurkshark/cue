@@ -62,6 +62,10 @@ func agentDecisionAllowed(policy string, status ApprovalStatus, verdict string) 
 	if policy == "consultative" && verdict == "approve" {
 		return sceneProblem(ErrRunAuthority, status.Target, "the producer reports approvals under consultative policy")
 	}
+	if verdict == "approve" && status.revisionRequest != 0 && status.verdictActor == "producer" {
+		detail := fmt.Sprintf("The producer's revision request (decision %d) still applies to this version.", status.revisionRequest)
+		return sceneProblem(ErrApprovalBlocked, status.Target, detail)
+	}
 	return validateApproval(status, verdict)
 }
 

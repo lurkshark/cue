@@ -365,6 +365,12 @@ func (r *ChangeRun) ChangeMixPlacement(id, name, action string, audio *ScriptAud
 		settings.Placements[index] = p
 	}
 	r.keepMixSettings(id, settings, committed)
+	if p.Source != nil {
+		r.work.rememberCueID(id, p.Source.Name)
+	}
+	if p.Layer.UntilLine != nil {
+		r.work.rememberCueID(id, p.Layer.UntilLine.Name)
+	}
 	return nil
 }
 
@@ -538,7 +544,7 @@ func mixOverload(scene string, frame int64, peak float64) error {
 }
 
 func (r *ChangeRun) SceneMixRevision(id string, base bool) (string, error) {
-	_, record, err := r.mixSettings(id, base)
+	record, err := r.currentMixRecord(id, base)
 	if record.Revision == "" {
 		return r.base.Revision, err
 	}

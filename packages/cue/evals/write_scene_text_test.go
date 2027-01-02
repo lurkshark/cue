@@ -43,6 +43,77 @@ report(scene.script.text)`
 	}
 }
 
+func Test_CUE_431_TimedDialogueRoundTripPreservesTheRecordingRequest(t *testing.T) {
+	root := recordingProject(t, "integrated-scene@2", "")
+	permittedPlanningReference(t, root)
+	_, added := preview(t, root, previewTime, `scene = project.scene("07")
+scene.say("keeper", "Wait here.", id="zero", at_ms=0)
+scene.say("keeper", "I see it now.", id="answer", at_ms=275, direction="Look over at 500ms")
+scene.say("keeper", "There it goes.", id="untimed", direction="Look over at 500ms")
+report(scene.script.text)`)
+	requireAuthoringReports(t, added, 1)
+	var stagedText string
+	requireOK(t, json.Unmarshal(added.Reports[0], &stagedText))
+	assertScriptIncludes(t, stagedText, "@keeper #zero at 0ms\nWait here.",
+		"@keeper #answer at 275ms (Look over at 500ms)\nI see it now.",
+		"@keeper #untimed (Look over at 500ms)\nThere it goes.")
+	receiptOf(t, applyAt(t, root, previewTime, onlyChange(t, added).ID, "Save the planned starts"))
+
+	digest := evalAt[string](t, root, previewTime, keeperRequests+"[0].digest")
+	if digest == "" {
+		t.Fatal("the original performance request has no digest")
+	}
+	_, roundTrip := preview(t, root, previewTime, `scene = project.scene("07")
+scene.set_script(scene.script.text)
+report([scene.line("zero").at_ms, scene.line("answer").at_ms, scene.line("untimed").at_ms, scene.line("answer").direction])
+report(production.compile(scene)[0].digest)`)
+	requireAuthoringReports(t, roundTrip, 2)
+	assertEqualJSON(t, roundTrip.Reports[0], []byte(`[0, 275, null, "Look over at 500ms"]`))
+	assertEqualJSON(t, roundTrip.Reports[1], []byte(strconv.Quote(digest)))
+	if len(roundTrip.Changes) != 0 {
+		t.Errorf("round-tripping dialogue saved %d changes, want none", len(roundTrip.Changes))
+	}
+}
+
+func Test_CUE_431_TimedDialogueCanOmitAnIDAndRemoveItsStart(t *testing.T) {
+	root := authoringProject(t)
+	commitIntake(t, root, authoringSetup, "Save the voice and initial scene")
+	const setScript = authoringScene + ".set_script"
+	const text = "@keeper at 325ms\nWait by the door."
+	commitIntake(t, root, setScript+"("+strconv.Quote(text)+")", "Add a timed line without an ID")
+	stored := evalAt[string](t, root, previewTime, authoringScene+".script.text")
+	header := regexp.MustCompile(`(?m)^@keeper #([a-zA-Z0-9_-]+) at 325ms$`).FindStringSubmatch(stored)
+	if len(header) != 2 {
+		t.Fatalf("expected a generated ID before the planned start in %q", stored)
+	}
+	start := authoringScene + ".line(" + strconv.Quote(header[1]) + ").at_ms"
+	assertEqualJSON(t, evalAt[json.RawMessage](t, root, previewTime, start), []byte(`325`))
+	withoutStart := strings.Replace(stored, " at 325ms\n", "\n", 1)
+	commitIntake(t, root, setScript+"("+strconv.Quote(withoutStart)+")", "Remove the planned start from the same line")
+	assertEqualJSON(t, evalAt[json.RawMessage](t, root, previewTime, start), []byte(`null`))
+}
+
+func Test_CUE_431_InvalidDialogueStartsReportTheOffendingHeader(t *testing.T) {
+	root := authoringProject(t)
+	commitIntake(t, root, authoringSetup, "Save a scene to protect from invalid replacement")
+	const bad = `@keeper #negative at -1ms (Quiet)
+First line.
+
+@keeper #malformed at later
+Second line.
+
+@keeper #fraction at 2.5ms
+Third line.`
+	result := assertAuthoringFailure(t, root, authoringScene+".set_script("+strconv.Quote(bad)+")", "")
+	failure := scriptFailure(t, result, "INVALID_SCRIPT")
+	lines := strings.Split(bad, "\n")
+	for _, line := range []int{1, 4, 7} {
+		if !hasAuthoringScriptDiagnostic(failure.Message, line, lines[line-1]) {
+			t.Errorf("missing diagnostic for script line %d %q: %s", line, lines[line-1], result.body)
+		}
+	}
+}
+
 func Test_CUE_432_ReplaceScriptKeepsExistingCueIdentityAndAssignsMissingID(t *testing.T) {
 	root := authoringProject(t)
 	commitIntake(t, root, authoringSetup+`scene.line("opening").set_direction("Dry")

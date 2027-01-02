@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -43,11 +44,11 @@ type Delivery struct {
 	Selections map[string][]takeSelection `json:"selections,omitempty"`
 }
 
-func (r *ChangeRun) Publish(render ScriptRender) (Delivery, error) {
+func (r *ChangeRun) Publish(ctx context.Context, render ScriptRender) (Delivery, error) {
 	if !render.program {
 		return Delivery{}, sceneProblem(ErrRenderNotPublishable, render.Ref, "use a saved program master from project.renders")
 	}
-	saved, err := r.base.publishableRender(render.Ref)
+	saved, err := r.base.publishableRender(ctx, render.Ref)
 	if err != nil {
 		return Delivery{}, err
 	}
@@ -69,7 +70,7 @@ func (r *ChangeRun) Publish(render ScriptRender) (Delivery, error) {
 	return delivery, nil
 }
 
-func (v *Inspection) publishableRender(ref string) (savedProgramRender, error) {
+func (v *Inspection) publishableRender(ctx context.Context, ref string) (savedProgramRender, error) {
 	saved, err := v.tx.programRenderForPublication(ref)
 	if err != nil {
 		return saved, err
@@ -77,7 +78,7 @@ func (v *Inspection) publishableRender(ref string) (savedProgramRender, error) {
 	if saved.Manifest.InputRevision != v.Revision {
 		return saved, sceneProblem(ErrStaleProgramRender, ref, "render the current project revision")
 	}
-	if err := v.project.verifyProgramMaster(saved); err != nil {
+	if err := v.project.verifyMasterWAVChecked(saved.Ref, saved.Digest, ctx.Err); err != nil {
 		return saved, err
 	}
 	if err := v.checkPublication(ref); err != nil {
@@ -95,7 +96,7 @@ func (e savedEdits) writeDeliveries(view *Inspection) error {
 		if delivery.Ref != "" {
 			continue
 		}
-		saved, err := view.publishableRender(staged.Render)
+		saved, err := view.publishableRender(view.tx.ctx, staged.Render)
 		if err != nil {
 			return err
 		}
@@ -159,12 +160,25 @@ func (p *Project) verifyProgramMaster(saved savedProgramRender) error {
 }
 
 func (p *Project) verifyMasterWAV(ref, digest string) error {
+	return p.verifyMasterWAVChecked(ref, digest, nil)
+}
+
+func (p *Project) verifyMasterWAVChecked(ref, digest string, check func() error) error {
 	file, err := p.openRenderWAV(ref, digest)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
-	if err := copyRenderWAV(io.Discard, file, ref, digest); err != nil {
+	var reader io.Reader = file
+	if check != nil {
+		reader = programCheckedReader{file, check}
+	}
+	if err := copyRenderWAV(io.Discard, reader, ref, digest); err != nil {
+		if check != nil {
+			if stopped := check(); stopped != nil {
+				return stopped
+			}
+		}
 		if errors.Is(err, ErrMixArtifactStore) {
 			return err
 		}
@@ -188,7 +202,7 @@ func (v *Inspection) checkPublication(ref string) error {
 	}
 	var blockers []string
 	for _, issue := range issues {
-		if active[ScenePrefix+programSceneID(issue.Scene)] && openDeliveryIssue(issue) {
+		if (active[ScenePrefix+programSceneID(issue.Scene)] || issue.programRecheck()) && openDeliveryIssue(issue) {
 			blockers = append(blockers, "resolve "+IssuePrefix+issue.ID)
 		}
 	}
@@ -335,12 +349,14 @@ func (r *ChangeRun) Deliveries(base bool) ([]Delivery, error) {
 	return deliveries, nil
 }
 
-func (tx *catalogTx) programRenderRefs() ([]string, error) {
+func (tx *catalogTx) programRenderRefs(scene string) ([]string, error) {
 	exists, err := tx.hasDeliveryTable("program_renders")
 	if err != nil || !exists {
 		return nil, err
 	}
-	rows, err := tx.Query(`SELECT ref FROM program_renders ORDER BY rowid DESC`)
+	rows, err := tx.Query(`SELECT ref FROM program_renders
+		WHERE ? = '' OR EXISTS (SELECT 1 FROM json_each(receipt, '$.manifest.chapters')
+			WHERE json_extract(value, '$.scene') = ?) ORDER BY rowid DESC`, scene, scene)
 	if err != nil {
 		return nil, err
 	}

@@ -101,6 +101,7 @@ project.set_strategy("integrated-scene@2")`, "cast_change", "reference=voice.wav
 		Summary: "Write to the project's recording strategy, compile the request locally, and bring in a performance to review.",
 		Steps: []string{
 			"This project uses integrated-scene@2, which records each scene as one performance. Give effects a label and an audible description. Use positive pause lengths and nonnegative starts in milliseconds. Explicit foreground starts must follow script order. A layered strategy instead compiles dialogue and sound jobs separately for placement in the scene mix.",
+			"To set a dialogue start, write at Nms after the line ID and before the direction, as in @keeper #opening at 270ms (Low). Omit the start to clear it.",
 			"Give the actor short, playable direction in the line heading or delivery. The strategy does not allow markup in the canonical spoken words. Bracketed acting tags belong in delivery and must preserve the words and punctuation.",
 			"Inspect the compiled action and plan before recording. The second preview gives the correct cue order and shows the timing excerpt it replaced. Its before text illustrates a rejected script fragment.",
 			"Put two 400 ms PCM16 WAVs named scene-01.wav and scene-02.wav in the project. For practice they can be two different quiet tones. In production record the written scenes and keep the exported WAVs as original takes. Import both performances and set an 80 ms join gap to work on later.",
@@ -109,7 +110,7 @@ project.set_strategy("integrated-scene@2")`, "cast_change", "reference=voice.wav
 			workflowPreview("Write a correctly timed opening and inspect its compiled request", "", `scene = project.scene("01")
 scene.set_script("""[effect hinge #gate 120ms at 0ms] `+gateSound+`
 [pause 150ms #wait at 120ms]
-@keeper #opening (Low, with a breath before the name)
+@keeper #opening at 270ms (Low, with a breath before the name)
 That's the bell from Élan.""")
 report(production.compile(scene)[0].summary())`, "opening_change"),
 			workflowApply("Keep the timed opening scene", "", "opening_change"),

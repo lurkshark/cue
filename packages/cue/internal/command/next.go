@@ -32,7 +32,7 @@ type nextOmission struct {
 	Expression string `json:"expression"`
 }
 
-func next(root, ref string, now func() time.Time) (any, *diagnostic) {
+func next(root, ref string, now func() time.Time, rateAvailable func(string, string) bool) (any, *diagnostic) {
 	p, issue := resolveProject(root)
 	if issue != nil {
 		return nil, issue
@@ -57,7 +57,7 @@ func next(root, ref string, now func() time.Time) (any, *diagnostic) {
 			return nil, catalogDiagnostic(err)
 		}
 	}
-	step, open, choices, err := run.WorkGuidance(status)
+	step, open, choices, err := run.WorkGuidance(status, rateAvailable)
 	if err != nil {
 		return nil, catalogDiagnostic(err)
 	}
@@ -104,10 +104,21 @@ func boundNext(response nextResponse, status, root string) nextResponse {
 	for _, list := range lists {
 		list.retain(0, response.Omissions)
 	}
+	args := response.NextArgs
+	if root != "" {
+		args = args[2:]
+	}
+	permissionApply := len(args) != 0 && args[0] == "apply" && slices.Contains(args, "--permit-generation")
+	editorial := &lists[0]
+	if permissionApply {
+		// Generation permissions are disclosed by the first editorial item.
+		editorial.retain(1, response.Omissions)
+	}
 	if !fitsNext(response) && response.Range != nil {
 		response.Range = nil // The same range remains in the editorial row.
 	}
 	if !fitsNext(response) {
+		editorial.retain(0, response.Omissions)
 		response.WorkStep = project.WorkStep{
 			Task: "Open the production status for the next item.", Reason: "The full details exceed the size of the next response.",
 			Actor: response.Actor, Learn: []string{"cue help project.status"},
@@ -119,6 +130,8 @@ func boundNext(response nextResponse, status, root string) nextResponse {
 				response.Fill = append(response.Fill, "project")
 			}
 		}
+	} else if permissionApply {
+		editorial.kept = 1
 	}
 	if !fitsNext(response) && response.Delivery != nil {
 		// Keep the playable reference. The command options can be recovered

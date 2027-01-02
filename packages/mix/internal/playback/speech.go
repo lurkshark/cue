@@ -55,6 +55,9 @@ func SpeechIntervals(dialogue Value, options ReadOptions) ([]FrameInterval, erro
 	threshold := 32768 * math.Pow(10, -50.0/20)
 	var spans []FrameInterval
 	for start := int64(0); start < dialogue.frames; {
+		if err := options.check(); err != nil {
+			return nil, err
+		}
 		end := start + min(speechWindow, dialogue.frames-start)
 		var energy stereoSample
 		for range end - start {
@@ -68,10 +71,14 @@ func SpeechIntervals(dialogue Value, options ReadOptions) ([]FrameInterval, erro
 		}
 		if max(energy[0], energy[1]) >= threshold*threshold*float64(end-start) {
 			spans = appendInterval(spans, FrameInterval{start, end}, speechBreak-1)
+			session.extra = 32 * int64(cap(spans))
+			if err := session.checkMemory(0); err != nil {
+				return nil, err
+			}
 		}
 		start = end
 	}
-	return spans, nil
+	return spans, options.check()
 }
 
 func (v Value) duck(start int64, duck Ducking) (Value, error) {

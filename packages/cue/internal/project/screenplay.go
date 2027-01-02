@@ -3,6 +3,7 @@ package project
 import (
 	"errors"
 	"fmt"
+	"math/big"
 	"regexp"
 	"slices"
 	"strconv"
@@ -11,7 +12,7 @@ import (
 )
 
 var (
-	dialogueHeader = regexp.MustCompile(`^@([a-zA-Z0-9_-]+)(?:[ \t]+#([a-zA-Z0-9_-]+))?(?:[ \t]+\((.*)\))?$`)
+	dialogueHeader = regexp.MustCompile(`^@([a-zA-Z0-9_-]+)(?:[ \t]+#([a-zA-Z0-9_-]+))?(?:[ \t]+at[ \t]+(-?[0-9]+)ms)?(?:[ \t]+\((.*)\))?$`)
 	soundHeader    = regexp.MustCompile(`^\[(effect|ambience|music)[ \t]+("(?:[^"\\]|\\.)*"|[^\s\]#]+)(?:[ \t]+#([a-zA-Z0-9_-]+))?(?:[ \t]+(-?[0-9]+)ms)?(?:[ \t]+at[ \t]+(-?[0-9]+)ms)?\](?:[ \t](.*))?$`)
 	pauseHeader    = regexp.MustCompile(`^\[pause[ \t]+(-?[0-9]+)ms(?:[ \t]+#([a-zA-Z0-9_-]+))?(?:[ \t]+at[ \t]+(-?[0-9]+)ms)?\]$`)
 	sceneHeader    = regexp.MustCompile(`^\[scene[ \t]+([a-zA-Z0-9_-]+)\](?:[ \t](.*))?$`)
@@ -105,10 +106,6 @@ func (s Scene) ScriptText() string {
 		switch cue.Kind {
 		case "dialogue":
 			fmt.Fprintf(&text, "@%s #%s", cue.Voice, cue.ID)
-			if direction := delivery[cue.ID]; direction != "" {
-				fmt.Fprintf(&text, " (%s)", formatScreenplayValue(direction, true))
-			}
-			fmt.Fprintf(&text, "\n%s", formatScreenplayValue(cue.Text, false))
 		case "pause":
 			fmt.Fprintf(&text, "[pause %dms #%s", cue.DurationMS, cue.ID)
 		case "sfx", "ambience", "music":
@@ -122,11 +119,15 @@ func (s Scene) ScriptText() string {
 			}
 			fmt.Fprintf(&text, "[%s %s #%s %dms", kind, name, cue.ID, cue.DurationMS)
 		}
-		if cue.Kind == "dialogue" {
-			continue
-		}
 		if cue.StartMS != nil {
 			fmt.Fprintf(&text, " at %dms", *cue.StartMS)
+		}
+		if cue.Kind == "dialogue" {
+			if direction := delivery[cue.ID]; direction != "" {
+				fmt.Fprintf(&text, " (%s)", formatScreenplayValue(direction, true))
+			}
+			fmt.Fprintf(&text, "\n%s", formatScreenplayValue(cue.Text, false))
+			continue
 		}
 		text.WriteByte(']')
 		if cue.Kind != "pause" {
@@ -181,7 +182,10 @@ func parseScreenplay(text string, projectScope bool, check func() error) ([]scre
 			cue.Kind, cue.Voice, cue.ID = "dialogue", header[1], header[2]
 			cue.Text, err = screenplayValue(strings.ReplaceAll(body, "\r\n", "\n"))
 			if err == nil {
-				cue.direction, err = screenplayValue(header[3])
+				cue.StartMS, err = parseScreenplayStart(header[3])
+			}
+			if err == nil {
+				cue.direction, err = screenplayValue(header[4])
 			}
 			i = next - 1
 		} else {
@@ -229,17 +233,22 @@ func parseSoundLine(line string) (screenplayCue, error) {
 		return cue, errors.New("duration must be a positive integer in milliseconds")
 	}
 	cue.DurationMS = length
-	if at != "" {
-		start, err := strconv.ParseInt(at, 10, 64)
-		if err != nil || start < 0 {
-			return cue, errors.New("start must be a nonnegative integer in milliseconds")
-		}
-		cue.StartMS = &start
-	}
-	return cue, nil
+	cue.StartMS, err = parseScreenplayStart(at)
+	return cue, err
 }
 
-func (r *ChangeRun) SetScreenplay(id, text string, projectScope bool, check func() error) error {
+func parseScreenplayStart(at string) (*int64, error) {
+	if at == "" {
+		return nil, nil
+	}
+	start, err := strconv.ParseInt(at, 10, 64)
+	if err != nil || start < 0 {
+		return nil, errors.New("start must be a nonnegative integer in milliseconds")
+	}
+	return &start, nil
+}
+
+func (r *ChangeRun) SetScreenplay(id, text string, projectScope bool, check func() error, reserve func(int64) (func(), error)) error {
 	if !projectScope && strings.HasPrefix(text, textExportPrefix) {
 		base, err := r.Scene(id, true, true)
 		if err != nil {
@@ -300,33 +309,32 @@ func (r *ChangeRun) SetScreenplay(id, text string, projectScope bool, check func
 		if projectScope {
 			scene.Title = part.title
 		}
-		known := make(map[string]bool, len(part.cues)+len(scene.Cues))
 		previous := make(map[string]Cue, len(scene.Cues))
 		for _, cue := range scene.Cues {
-			known[cue.ID] = true
 			previous[cue.ID] = cue
-		}
-		for _, cue := range part.cues {
-			if cue.ID != "" {
-				known[cue.ID] = true
-			}
 		}
 		scene.Cues, scene.Turns = nil, nil
 		seen := make(map[string]bool, len(part.cues))
 		directions := make(map[string]string)
-		next := 1
+		var last *big.Int
+		one := big.NewInt(1)
 		for _, cue := range part.cues {
 			if err := check(); err != nil {
 				return err
 			}
 			if cue.ID == "" {
-				for {
-					cue.ID = "cue-" + strconv.Itoa(next)
-					next++
-					if !known[cue.ID] {
-						break
+				if last == nil {
+					last, err = r.screenplayCueNumber(work, id, part.cues)
+					if err != nil {
+						return err
 					}
 				}
+				last.Add(last, one)
+				digits := last.String()
+				if _, err := reserve(int64(2*len(digits) + len(numberedCuePrefix))); err != nil {
+					return err
+				}
+				cue.ID = numberedCuePrefix + digits
 			}
 			if seen[cue.ID] {
 				problems.add(cue.line, sceneProblem(ErrInvalidScene, cue.ID, "duplicate cue ID"))

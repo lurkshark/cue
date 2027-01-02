@@ -241,6 +241,34 @@ func Test_CUE_636_NextRanksCompetingProductionWork(t *testing.T) {
 		requireOtherWork(t, next)
 	})
 
+	t.Run("issue check between waiting change and producer revise", func(t *testing.T) {
+		root := nextPriorityProject(t, 3)
+		const id = "check-needed"
+		fileIssue(t, root, id, `project.take("chapter-07").audio`, 10, 35, `, remedies=["accept"], recommend="accept"`)
+		change := nextWaitingChange(t, root, "08")
+		successJSON[json.RawMessage](t, attestDecision(t, root, previewTime, "issue:"+id, "accept", "Keep the original strike and check it"))
+		successJSON[json.RawMessage](t, attestDecision(t, root, previewTime, "scene:09", "revise", "The producer wants a clearer closing signal"))
+
+		assertNextIssueFixture(t, root, id, "07", "verify")
+		requireApprovalState(t, root, "scene:09", "revision_requested")
+		_, next := nextInNewProcess(t, root)
+		requireNextTask(t, next, regexp.QuoteMeta(change.ID))
+		const reason = "The producer chose the saved level change"
+		choice := runGuidanceInNewProcess(t, root, next, func(string) string { return reason })
+		decision := successJSON[struct{ Decision editorialEvent }](t, choice)
+		requireEvent(t, decision.Decision, previewTime, change.ID, "choose", "producer", reason)
+
+		requireApprovalState(t, root, "scene:09", "revision_requested")
+		_, next = nextInNewProcess(t, root)
+		requireNextTask(t, next, id)
+		audio := guidanceAudioInNewProcess(t, root, next)
+		if len(audio) != 1 {
+			t.Fatalf("the issue check should play its one pending passage, got %+v", audio)
+		}
+		want := listenAt(t, root, previewTime, "take:chapter-07", "--start", "10", "--end", "35", "--stereo")
+		assertSamples(t, listenInStereo(t, root, audio[0]).PCM, playbackWAV(t, want.Audio).PCM)
+	})
+
 	t.Run("producer revise before flagged edit", func(t *testing.T) {
 		root := nextPriorityProject(t, 2)
 		attestNextScene(t, root, "scene:07")
@@ -354,6 +382,125 @@ func Test_CUE_637_NextKeepsTheLatestPlayableDeliveryAndHandlesDamage(t *testing.
 	if !containsExactValue(next.Delivery, older) && !slices.Contains(next.NextArgs, "render") &&
 		!hasGuidance(next.Delivery, regexp.MustCompile(`(?i)(new|rebuild|re-) *render|render.*again`)) {
 		t.Errorf("next should offer the intact earlier render or a replacement: %s", result.body)
+	}
+}
+
+const (
+	reviseRenderedDialogue = `project.scene("07").line("opening").set_text("The lantern has gone out.")`
+	reviseOtherDialogue    = `project.scene("08").line("opening").set_text("The signal has failed.")`
+	retireRenderedScene    = `project.scene("07").retire("Hold the first chapter")`
+)
+
+type renderDelivery struct {
+	Ref           string
+	Current       *bool
+	ChangedScenes []string `json:"changed_scenes"`
+	PlayArgs      []string `json:"play_args"`
+}
+
+func requireRenderDelivery(t *testing.T, raw json.RawMessage, ref string, current bool, changed ...string) []string {
+	t.Helper()
+	var delivery renderDelivery
+	requireOK(t, json.Unmarshal(raw, &delivery))
+	if delivery.Ref != ref || delivery.Current == nil || *delivery.Current != current || !slices.Equal(delivery.ChangedScenes, changed) {
+		t.Errorf("delivery = %s, want ref %s, current %t, changed_scenes %v", raw, ref, current, changed)
+	}
+	if len(delivery.PlayArgs) == 0 {
+		t.Fatalf("delivery did not provide playback arguments: %s", raw)
+	}
+	return delivery.PlayArgs
+}
+
+func renderFirstChapter(t *testing.T, root string) retainedSceneRender {
+	t.Helper()
+	result := callScript(t, root, "", previewTime, "", "render", "scene:07")
+	render := successJSON[retainedSceneRender](t, result)
+	if !strings.HasPrefix(render.Ref, "render:") || render.Digest == "" {
+		t.Fatalf("fixture requires a retained scene render with a digest: %s", result.body)
+	}
+	return render
+}
+
+func Test_CUE_637_NextTracksSceneRenderRevisions(t *testing.T) {
+	root := nextPriorityProject(t, 2)
+	program := programRenderRef(t, renderProgram(t, root))
+	_, next := readNext(t, root)
+	requireRenderDelivery(t, next.Delivery, program, true)
+
+	render := renderFirstChapter(t, root)
+	original := playbackWAV(t, listenAt(t, root, previewTime, render.Ref).Audio)
+	selected := evalAt[string](t, root, previewTime, selectedPerformance+".digest")
+	_, next = readNext(t, root)
+	requireRenderDelivery(t, next.Delivery, render.Ref, true)
+	commitIntake(t, root, reviseOtherDialogue, "Revise the other chapter")
+	for _, scope := range [][]string{nil, {"scene:07"}} {
+		_, next = readNext(t, root, scope...)
+		requireRenderDelivery(t, next.Delivery, render.Ref, true)
+	}
+
+	commitIntake(t, root, reviseRenderedDialogue, "Revise the recorded dialogue")
+	if got := evalAt[string](t, root, previewTime, selectedPerformance+".digest"); got != selected || got == "" {
+		t.Fatalf("the script edit changed the selected recording digest from %q to %q", selected, got)
+	}
+	for _, scope := range [][]string{nil, {"scene:07"}} {
+		_, next = readNext(t, root, scope...)
+		play := requireRenderDelivery(t, next.Delivery, render.Ref, false, "scene:07")
+		page := decodeListeningPage(t, callInNewProcess(t, "", previewTime, play...))
+		assertSamples(t, playbackWAV(t, page.Audio).PCM, original.PCM)
+	}
+
+	fresh := renderFirstChapter(t, root)
+	if fresh.Digest != render.Digest {
+		t.Fatalf("re-rendering the script-only edit changed the audio digest from %q to %q", render.Digest, fresh.Digest)
+	}
+	_, next = readNext(t, root)
+	requireRenderDelivery(t, next.Delivery, fresh.Ref, true)
+	if !containsExactValue(next.Review, "scene:07") {
+		t.Fatalf("fixture needs outstanding listening work for scene:07, got %s", next.Review)
+	}
+
+	commitIntake(t, root, retireRenderedScene, "Retire the first chapter")
+	result, next := readNext(t, root)
+	play := requireRenderDelivery(t, next.Delivery, fresh.Ref, false, "scene:07")
+	page := decodeListeningPage(t, callInNewProcess(t, "", previewTime, play...))
+	assertSamples(t, playbackWAV(t, page.Audio).PCM, original.PCM)
+	if containsExactValue(next.Review, "scene:07") || containsExactValue(next.Editorial, "scene:07") ||
+		containsExactValue(next.Approvals, "scene:07") || slices.Contains(next.NextArgs, "scene:07") {
+		t.Errorf("retired scene still has work in next: %s", result.body)
+	}
+}
+
+func statusRenderDelivery(t *testing.T, raw json.RawMessage) json.RawMessage {
+	t.Helper()
+	var production struct{ Delivery json.RawMessage }
+	requireOK(t, json.Unmarshal(decodeNextStatus(t, raw).Production, &production))
+	return production.Delivery
+}
+
+func Test_CUE_640_StatusTracksSceneRenderRevisionsInTheRequestedView(t *testing.T) {
+	for _, test := range []struct {
+		name, edit, args string
+		changed          []string
+	}{
+		{"dialogue in project status", reviseRenderedDialogue, "", []string{"scene:07"}},
+		{"dialogue in scene status", reviseRenderedDialogue, `ref="scene:07"`, []string{"scene:07"}},
+		{"unrelated dialogue in scene status", reviseOtherDialogue, `ref="scene:07"`, nil},
+		{"retirement in project status", retireRenderedScene, "", []string{"scene:07"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := nextPriorityProject(t, 2)
+			programRenderRef(t, renderProgram(t, root))
+			render := renderFirstChapter(t, root)
+			status := "project.status(" + test.args + ")"
+			code := test.edit + "\nreport(" + status + ")\nreport(project.base.status(" + test.args + "))"
+			_, staged := preview(t, root, previewTime, code)
+			onlyChange(t, staged)
+			requireAuthoringReports(t, staged, 2)
+			requireRenderDelivery(t, statusRenderDelivery(t, staged.Reports[0]), render.Ref, len(test.changed) == 0, test.changed...)
+			requireRenderDelivery(t, statusRenderDelivery(t, staged.Reports[1]), render.Ref, true)
+			committed := evalAt[json.RawMessage](t, root, previewTime, status)
+			requireRenderDelivery(t, statusRenderDelivery(t, committed), render.Ref, true)
+		})
 	}
 }
 
@@ -674,8 +821,13 @@ func Test_CUE_641_StatusListsEveryKindOfOpenWork(t *testing.T) {
 func nextAudio(t *testing.T, root string, next nextGuidance) (commandResult, []listeningAudio) {
 	t.Helper()
 	result := runNextStep(t, root, next, nil, "")
+	return result, decodeNextAudio(t, next, result)
+}
+
+func decodeNextAudio(t *testing.T, next nextGuidance, result commandResult) []listeningAudio {
+	t.Helper()
 	if slices.Contains(next.NextArgs, "listen") {
-		return result, []listeningAudio{decodeListeningPage(t, result).Audio}
+		return []listeningAudio{decodeListeningPage(t, result).Audio}
 	}
 	output := decodePreview(t, result)
 	var entries []listeningAudio
@@ -687,7 +839,7 @@ func nextAudio(t *testing.T, root string, next nextGuidance) (commandResult, []l
 	if len(entries) == 0 {
 		t.Fatalf("guidance should play the relevant audio: %s", result.body)
 	}
-	return result, entries
+	return entries
 }
 
 func Test_CUE_642_NextComparesAnIssueRetakeAndKeepsBothSelectable(t *testing.T) {
@@ -701,12 +853,12 @@ func Test_CUE_642_NextComparesAnIssueRetakeAndKeepsBothSelectable(t *testing.T) 
 	receiptOf(t, applyAt(t, root, previewTime, replacement.ID, "Retain the new reading"))
 	before := evalAt[json.RawMessage](t, root, previewTime, "project.takes")
 	requireIssueText(t, before, "take:keeper", "take:"+takeID)
-	_, next := readNext(t, root)
+	_, next := nextInNewProcess(t, root)
 	requireNextTask(t, next, "retake-signal")
 	if next.Script == "" {
 		t.Fatalf("next must include a comparison script for the original and replacement takes: %+v", next)
 	}
-	_, audio := nextAudio(t, root, next)
+	audio := guidanceAudioInNewProcess(t, root, next)
 	original, changed := false, false
 	for _, entry := range audio {
 		wav := listenInStereo(t, root, entry)
@@ -738,16 +890,48 @@ func Test_CUE_642_NextComparesAnIssueRetakeAndKeepsBothSelectable(t *testing.T) 
 		t.Errorf("comparison implicitly selected %s", selected.Ref)
 	}
 
-	for _, take := range []string{takeID, "keeper"} {
-		code := editScene + fmt.Sprintf(`scene.select_take("performance", project.take(%q), issue="retake-signal")`, take)
-		commitIntake(t, root, code, "Choose a reading after the comparison")
-		selected = evalAt[struct{ Ref string }](t, root, previewTime, selectedPerformance)
-		if selected.Ref != "take:"+take {
-			t.Errorf("selection did not switch to %s: %+v", take, selected)
+	// Once the original is heard, only the replacement still needs listening.
+	const issueRef = "issue:retake-signal"
+	prior := decodeListeningPage(t, callInNewProcess(t, root, previewTime, "listen", "take:keeper", "--start", "31", "--end", "67"))
+	hearInNewProcess(t, root, prior.Audio)
+	_, next = nextInNewProcess(t, root, issueRef)
+	remaining := guidanceAudioInNewProcess(t, root, next)
+	var heardReplacement bool
+	for _, entry := range remaining {
+		wav := listenInStereo(t, root, entry)
+		if slices.ContainsFunc(wav.PCM, func(sample int16) bool { return sample > 100 }) {
+			t.Error("after hearing the original, the suggested audio must exclude its positive signal")
 		}
-		retained := evalAt[json.RawMessage](t, root, previewTime, "project.takes")
-		requireIssueText(t, retained, "take:keeper", "take:"+takeID)
+		heardReplacement = heardReplacement || slices.ContainsFunc(wav.PCM, func(sample int16) bool { return sample < -100 })
+		hearInNewProcess(t, root, entry)
 	}
+	if !heardReplacement {
+		t.Fatal("after hearing the original, the suggested audio must include the replacement")
+	}
+	result, next := nextInNewProcess(t, root, issueRef)
+	if !strings.Contains(next.Script, ".select_take(") || !regexp.MustCompile(`\bissue\s*=`).MatchString(next.Script) {
+		t.Fatalf("after hearing both takes, next must lead to selection for the issue: %s", result.body)
+	}
+	requireNextTask(t, next, "keeper")
+	requireNextTask(t, next, takeID)
+	applyGuidanceInNewProcess(t, root, next, func(name string) string {
+		if name == "reason" {
+			return "Choose the replacement after hearing both readings"
+		}
+		return takeID
+	})
+	if selected = evalAt[struct{ Ref string }](t, root, previewTime, selectedPerformance); selected.Ref != "take:"+takeID {
+		t.Errorf("selection did not switch to %s: %+v", takeID, selected)
+	}
+	retained := evalAt[json.RawMessage](t, root, previewTime, "project.takes")
+	requireIssueText(t, retained, "take:keeper", "take:"+takeID)
+
+	commitIntake(t, root, editScene+`scene.select_take("performance", project.take("keeper"), issue="retake-signal")`, "Select the original reading again after the comparison")
+	if selected = evalAt[struct{ Ref string }](t, root, previewTime, selectedPerformance); selected.Ref != "take:keeper" {
+		t.Errorf("selection did not switch back to the original: %+v", selected)
+	}
+	retained = evalAt[json.RawMessage](t, root, previewTime, "project.takes")
+	requireIssueText(t, retained, "take:keeper", "take:"+takeID)
 }
 
 func nextCheckHasRange(result commandResult) bool {

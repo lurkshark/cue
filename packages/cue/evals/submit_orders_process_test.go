@@ -67,6 +67,11 @@ func startSubmitProcess(t *testing.T, root string, order orderEstimate, at time.
 	child := newScriptProcess(t, root, at, "submit", order.ID)
 	child.command.Env = append(os.Environ(), submitProcessDir+"="+dir, submitProcessGate+"="+gate)
 	child.command.Stdin = start
+	return startSubmitChild(t, child)
+}
+
+func startSubmitChild(t *testing.T, child *scriptProcess) *submitProcess {
+	t.Helper()
 	requireOK(t, child.command.Start())
 	t.Cleanup(func() { _ = child.command.Process.Kill() })
 	p := &submitProcess{child, make(chan error, 1)}
@@ -87,12 +92,17 @@ func (p *submitProcess) output(t *testing.T, err error) commandResult {
 
 func (p *submitProcess) await(t *testing.T) commandResult {
 	t.Helper()
+	return p.output(t, p.awaitExit(t, 10*time.Second))
+}
+
+func (p *submitProcess) awaitExit(t *testing.T, timeout time.Duration) error {
+	t.Helper()
 	select {
 	case err := <-p.done:
-		return p.output(t, err)
-	case <-time.After(10 * time.Second):
-		t.Fatal("submit child did not exit")
-		return commandResult{}
+		return err
+	case <-time.After(timeout):
+		t.Fatalf("submit child did not exit within %s", timeout)
+		return nil
 	}
 }
 

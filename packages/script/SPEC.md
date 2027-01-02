@@ -37,6 +37,9 @@ When the caller evaluates an expression, an operation that is declared to have a
 ### SCR-009
 An unknown attribute, operation or argument name MUST fail with the closest declared names of the same kind. A missing, repeated or wrongly typed argument names the operation and the argument.
 
+### SCR-010
+Converting a value with more than 256 levels of nesting to text MUST fail with an error that names the operation and the limit. A value that contains itself still converts.
+
 ## Decisions
 
 - script-sandbox: Collections visit the members they had when a loop started. A list that a script changes during its own loop fails, as Starlark requires.

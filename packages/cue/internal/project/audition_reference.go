@@ -178,7 +178,7 @@ func (w *WorkingCopy) SetReference(voice string, take Take, purpose string, opti
 		if err != nil {
 			return err
 		}
-		unchanged = current != nil && current.SourceTake == take.Ref && current.SourceDigest == take.Digest
+		unchanged = current != nil && current.Permitted && current.SourceTake == take.Ref && current.SourceDigest == take.Digest
 	} else {
 		unchanged, err = w.tx.hasListeningSample(voice, take.Digest)
 		if err != nil {

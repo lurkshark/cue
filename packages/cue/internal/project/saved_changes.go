@@ -126,6 +126,7 @@ type savedEdits struct {
 	MixSettingsEdits []string                        `json:"mix_settings_edits,omitempty"`
 	PerformanceEdits map[string]savedPerformanceEdit `json:"performance_edits,omitempty"`
 	Takes            []Take                          `json:"takes,omitempty"`
+	TakeScripts      map[string]*recordedScript      `json:"take_scripts,omitempty"`
 	Sounds           []Sound                         `json:"sounds,omitempty"`
 	TakeSelections   []takeSelection                 `json:"take_selections,omitempty"`
 	AudioSources     []audioAsset                    `json:"audio_sources,omitempty"`
@@ -137,6 +138,7 @@ type savedEdits struct {
 	Sources          []stagedSource                  `json:"sources,omitempty"`
 	SourceHistory    []stagedSource                  `json:"source_history,omitempty"`
 	Scenes           map[string]InspectionScene      `json:"scenes,omitempty"`
+	SceneCueNumbers  map[string]string               `json:"scene_cue_numbers,omitempty"`
 	NewScenes        []string                        `json:"new_scenes,omitempty"`
 	SceneAfter       map[string]string               `json:"scene_after,omitempty"`
 	Membership       map[string]SceneEvent           `json:"membership,omitempty"`
@@ -146,6 +148,8 @@ type savedEdits struct {
 	GlossaryNotes    []PronunciationNote             `json:"glossary_notes,omitempty"`
 	Programs         map[string]scriptProgram        `json:"programs,omitempty"`
 
+	ReusedRequests map[string]compiledRequestInputs `json:"reused_requests,omitempty"`
+
 	VoiceSamples    []stagedVoiceSample             `json:"voice_samples,omitempty"`
 	VoiceGeneration map[string]stagedGenerationEdit `json:"voice_generation,omitempty"`
 
@@ -154,10 +158,28 @@ type savedEdits struct {
 }
 
 func (w *WorkingCopy) savedEdits() savedEdits {
+	var cueNumbers map[string]string
+	for id := range w.edits.scenes {
+		if number := w.edits.sceneCueNumbers[id]; number != "" {
+			if cueNumbers == nil {
+				cueNumbers = make(map[string]string)
+			}
+			cueNumbers[id] = number
+		}
+	}
 	var marks []TakeMark
 	for _, take := range slices.Sorted(maps.Keys(w.edits.takeMarks)) {
 		for _, name := range slices.Sorted(maps.Keys(w.edits.takeMarks[take])) {
 			marks = append(marks, w.edits.takeMarks[take][name])
+		}
+	}
+	var takeScripts map[string]*recordedScript
+	for _, take := range w.edits.scriptTakes {
+		if take.recordedScript != nil {
+			if takeScripts == nil {
+				takeScripts = make(map[string]*recordedScript)
+			}
+			takeScripts[take.Ref] = take.recordedScript
 		}
 	}
 	return savedEdits{
@@ -165,15 +187,23 @@ func (w *WorkingCopy) savedEdits() savedEdits {
 		SceneOrder:       slices.Clone(w.edits.scriptSceneOrder),
 		PerformanceEdits: w.savedPerformanceEdits(),
 		TakeMarks:        marks, TakeTranscripts: slices.Clone(w.edits.takeTranscripts),
-		Takes: slices.Clone(w.edits.scriptTakes), Sounds: slices.Clone(w.edits.scriptSounds),
+		Takes: slices.Clone(w.edits.scriptTakes), TakeScripts: takeScripts, ReusedRequests: maps.Clone(w.edits.reusedRequests),
+		Sounds:         slices.Clone(w.edits.scriptSounds),
 		TakeSelections: w.edits.orderedTakeSelections(),
 		BriefAnswers:   maps.Clone(w.edits.briefAnswers), BriefText: w.edits.bible,
 		Strategy: w.edits.strategy, Strategies: slices.Clone(w.edits.strategies),
 		Scenes: maps.Clone(w.edits.scenes), NewScenes: slices.Clone(w.edits.newScenes),
-		SceneAfter: maps.Clone(w.edits.sceneAfter), Membership: maps.Clone(w.edits.membership),
+		SceneCueNumbers: cueNumbers,
+		SceneAfter:      maps.Clone(w.edits.sceneAfter), Membership: maps.Clone(w.edits.membership),
 		Voices: maps.Clone(w.edits.voices), NewVoices: slices.Clone(w.edits.newVoices),
 		Readings: maps.Clone(w.edits.readings), GlossaryNotes: slices.Clone(w.edits.glossaryNotes),
 	}
+}
+
+func (e savedEdits) installSceneRoster(work *WorkingCopy) {
+	work.edits.scriptProgram, work.edits.scriptSceneOrder = e.ProgramPlan, e.SceneOrder
+	work.edits.scenes, work.edits.newScenes = e.Scenes, e.NewScenes
+	work.edits.sceneAfter, work.edits.membership = e.SceneAfter, e.Membership
 }
 
 func (e savedEdits) install(work *WorkingCopy) error {
@@ -194,9 +224,8 @@ func (e savedEdits) install(work *WorkingCopy) error {
 			return err
 		}
 	}
-	work.edits.scriptProgram, work.edits.scriptSceneOrder = e.ProgramPlan, e.SceneOrder
-	work.edits.scenes, work.edits.newScenes = e.Scenes, e.NewScenes
-	work.edits.sceneAfter, work.edits.membership = e.SceneAfter, e.Membership
+	e.installSceneRoster(work)
+	work.edits.sceneCueNumbers = e.SceneCueNumbers
 	work.edits.voices, work.edits.newVoices = e.Voices, e.NewVoices
 	work.edits.readings, work.edits.glossaryNotes = e.Readings, e.GlossaryNotes
 	if e.Strategy != "" {
@@ -341,15 +370,66 @@ func (c *catalogTx) changeSummaries(now int64, add func(ChangeSummary) error) (i
 	return position, rows.Err()
 }
 
+// A scene's waiting work can change when a preview is saved, applied, retired,
+// or expires. Pending previews are immutable, so their ordered IDs suffice.
+func (c *catalogTx) pendingSceneChanges(scene, excludeRun string, consultative bool, now int64) ([]ChangeDetails, error) {
+	exists, err := c.hasSavedChanges()
+	if err != nil || !exists {
+		return nil, err
+	}
+	bareID := programSceneID(scene)
+	rows, err := c.Query(`SELECT preview FROM saved_changes
+		WHERE project_id = ? AND run_id != ? AND NOT retired AND receipt IS NULL AND expires_at > ?
+		AND (? OR json_array_length(CAST(preview AS TEXT), '$.needs') > 0)
+		AND (EXISTS (SELECT 1 FROM json_each(CAST(preview AS TEXT), '$.impact.affected_scenes') WHERE value IN (?, ?))
+			OR EXISTS (SELECT 1 FROM json_each(CAST(preview AS TEXT), '$.impact.added_scenes') WHERE value IN (?, ?)))
+		ORDER BY position`, c.projectID, excludeRun, now, consultative, scene, bareID, scene, bareID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var changes []ChangeDetails
+	for rows.Next() {
+		var preview []byte
+		if err := rows.Scan(&preview); err != nil {
+			return nil, err
+		}
+		change := ChangeDetails{State: "pending"}
+		if err := json.Unmarshal(preview, &change.ChangePreview); err != nil {
+			return nil, err
+		}
+		changes = append(changes, change)
+	}
+	return changes, rows.Err()
+}
+
+func pendingSceneChangeVersion(changes []ChangeDetails) string {
+	ids := make([]string, 0, len(changes))
+	for _, change := range changes {
+		ids = append(ids, change.ID)
+	}
+	return fingerprint(ids)
+}
+
 func changeNotFound(id string) error { return fmt.Errorf("%w: %q", ErrChangeNotFound, id) }
 
 type PreparedChanges struct {
-	project     *Project
-	candidates  []savedCandidate
-	reads       []changeDependency
-	audioStages map[string]string
-	playback    []PreparedPlayback
-	orders      []Order
+	project      *Project
+	candidates   []savedCandidate
+	reads        []changeDependency
+	audioStages  map[string]string
+	audioRepairs map[string]audioAsset
+	Restored     []string
+	playback     []PreparedPlayback
+	orders       []Order
+}
+
+func (p PreparedChanges) RestorationPaths() []string {
+	var paths []string
+	for _, name := range slices.Sorted(maps.Keys(p.audioRepairs)) {
+		paths = append(paths, restoredMediaPath(name))
+	}
+	return paths
 }
 
 func (p *PreparedChanges) AddPlayback(playback []PreparedPlayback) {
@@ -372,16 +452,19 @@ func (p PreparedChanges) Previews() []ChangePreview {
 }
 
 // Save publishes the complete set only after the run and result checks pass.
-func (p PreparedChanges) Save(ctx context.Context, pages ResultPages, inputs SavedRunInputs, playback PlaybackStore) error {
+func (p *PreparedChanges) Save(ctx context.Context, pages ResultPages, inputs SavedRunInputs, playback PlaybackStore) error {
 	if p.project == nil {
 		for _, audio := range p.playback {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if err := playback.saveLoose(audio.handle, audio.snapshot); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	if len(p.candidates) == 0 && len(pages.Pages) == 0 && len(p.playback) == 0 && len(p.orders) == 0 {
+	if len(p.candidates) == 0 && len(pages.Pages) == 0 && len(p.playback) == 0 && len(p.orders) == 0 && len(p.audioRepairs) == 0 {
 		return nil
 	}
 	tx, err := p.project.beginCatalogContext(ctx, catalogWrite)
@@ -399,6 +482,17 @@ func (p PreparedChanges) Save(ctx context.Context, pages ResultPages, inputs Sav
 		}
 	}()
 	verified := make(map[string]bool)
+	for _, name := range slices.Sorted(maps.Keys(p.audioRepairs)) {
+		asset := p.audioRepairs[name]
+		repaired, err := p.project.restoreMedia(p.audioStages[name], name, asset.Digest, ctx.Err)
+		if err != nil {
+			return sceneProblem(ErrStaleAudio, restoredMediaPath(name), err.Error())
+		}
+		if repaired {
+			p.Restored = append(p.Restored, restoredMediaPath(name))
+		}
+		verified[name] = true
+	}
 	for _, candidate := range p.candidates {
 		if err := verifyAudioAssets(ctx, p.project, candidate.edits.AudioSources, verified); err != nil {
 			return err
@@ -571,19 +665,12 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, permi
 		return ApplyResult{}, ErrChangeExpired
 	}
 
-	var observed, modified []changeDependency
-	if err := json.Unmarshal(reads, &observed); err != nil {
-		return ApplyResult{}, err
-	}
-	if err := json.Unmarshal(writes, &modified); err != nil {
-		return ApplyResult{}, err
-	}
-	if err := tx.compareChangeDependencies(append(observed, modified...), run, instant); err != nil {
-		return ApplyResult{}, err
-	}
 	var edits savedEdits
 	if err := json.Unmarshal(data, &edits); err != nil {
 		return ApplyResult{}, err
+	}
+	if err := tx.compareSavedChangeDependencies(reads, writes, run, instant); err != nil {
+		return ApplyResult{}, p.savedProgramJoinConflict(tx, edits, err)
 	}
 	if err := edits.checkGenerationPermissions(permissions); err != nil {
 		return ApplyResult{}, err
@@ -601,6 +688,14 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, permi
 	}
 	work := view.WorkingCopy()
 	if err := edits.install(work); err != nil {
+		return ApplyResult{}, err
+	}
+	if edits.maySplitProgramJoins() {
+		if err := work.validateRosterJoins(""); err != nil {
+			return ApplyResult{}, err
+		}
+	}
+	if err := edits.checkReusedRequests(work, ctx); err != nil {
 		return ApplyResult{}, err
 	}
 	var saved ChangePreview
@@ -727,6 +822,26 @@ func (p *Project) ApplySavedChange(ctx context.Context, id, reason string, permi
 	return result, tx.Commit()
 }
 
+func (p *Project) savedProgramJoinConflict(tx *catalogTx, edits savedEdits, dependencyErr error) error {
+	var stale *StaleChange
+	if edits.ProgramPlan != nil || !edits.maySplitProgramJoins() || !errors.As(dependencyErr, &stale) ||
+		!slices.Equal(stale.Changed, []string{programDependency}) {
+		return dependencyErr
+	}
+	// An order edit observes the program. If a newly applied overlap would
+	// be split, give the author the same correction as at preview time.
+	view, err := p.inspectCatalog(tx)
+	if err != nil {
+		return dependencyErr
+	}
+	work := view.WorkingCopy()
+	edits.installSceneRoster(work)
+	if err := work.validateRosterJoins(""); errors.Is(err, ErrInvalidProgramPlan) {
+		return err
+	}
+	return dependencyErr
+}
+
 func (c *catalogTx) publishAppliedChange(ctx context.Context, run, id string, receipt ChangeReceipt, contentChanged bool) error {
 	position, err := c.decisionPosition("", true)
 	if err != nil {
@@ -751,6 +866,17 @@ func (c *catalogTx) publishAppliedChange(ctx context.Context, run, id string, re
 	return err
 }
 
+func (c *catalogTx) compareSavedChangeDependencies(reads, writes []byte, run string, now int64) error {
+	var observed, modified []changeDependency
+	if err := json.Unmarshal(reads, &observed); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(writes, &modified); err != nil {
+		return err
+	}
+	return c.compareChangeDependencies(append(observed, modified...), run, now)
+}
+
 func (c *catalogTx) compareChangeDependencies(dependencies []changeDependency, run string, now int64) error {
 	var changed []string
 	for _, expected := range dependencies {
@@ -762,10 +888,20 @@ func (c *catalogTx) compareChangeDependencies(dependencies []changeDependency, r
 			ref := expected.Ref
 			if id, ok := strings.CutPrefix(ref, sceneMembershipPrefix); ok {
 				ref = ScenePrefix + id
+			} else if id, ok := strings.CutPrefix(ref, sceneCueNumberPrefix); ok {
+				ref = ScenePrefix + id
 			} else if id, ok := strings.CutPrefix(ref, voiceSamplePrefix); ok {
 				ref = VoicePrefix + id
 			} else if id, ok := strings.CutPrefix(ref, voiceReferencePrefix); ok {
 				ref = VoicePrefix + id
+			} else if strings.HasPrefix(ref, sceneWaitingChangesPrefix) {
+				ref = "changes"
+			} else if strings.HasPrefix(ref, sceneStatusIssuesPrefix) {
+				ref = "issues"
+			} else if strings.HasPrefix(ref, sceneStatusRendersPrefix) {
+				ref = renderCollection
+			} else if strings.HasPrefix(ref, sceneStatusTakesPrefix) {
+				ref = "takes"
 			}
 			ref = strings.TrimPrefix(ref, decisionReadPrefix)
 			if ref == "" {

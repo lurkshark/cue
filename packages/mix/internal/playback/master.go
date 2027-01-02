@@ -25,6 +25,8 @@ type Measurements struct {
 }
 
 type WorkOptions struct {
+	// Deprecated: set ReadOptions.Context. This fallback supports existing
+	// keyed literals in callers migrating to the shared read options.
 	Context context.Context
 	ReadOptions
 	Progress func(completedFrames, totalFrames int64)
@@ -41,6 +43,7 @@ func (e *UnreachableLoudnessError) Error() string {
 }
 
 func Master(value Value, targetLUFS, ceilingDBTP float64, options WorkOptions) (Value, Measurements, error) {
+	options = options.withReadContext()
 	if !value.valid() {
 		return Value{}, Measurements{}, invalidValue("value")
 	}
@@ -75,6 +78,10 @@ func Master(value Value, targetLUFS, ceilingDBTP float64, options WorkOptions) (
 }
 
 func Measure(value Value, intervals []FrameInterval, options WorkOptions) ([]Measurements, error) {
+	options = options.withReadContext()
+	if err := options.check(); err != nil {
+		return nil, err
+	}
 	if !value.valid() {
 		return nil, invalidValue("value")
 	}
@@ -82,6 +89,9 @@ func Measure(value Value, intervals []FrameInterval, options WorkOptions) ([]Mea
 		intervals = []FrameInterval{{0, value.frames}}
 	} else {
 		for _, interval := range intervals {
+			if err := options.check(); err != nil {
+				return nil, err
+			}
 			if _, err := selectInterval(value, &interval); err != nil {
 				return nil, err
 			}
@@ -102,29 +112,36 @@ func Measure(value Value, intervals []FrameInterval, options WorkOptions) ([]Mea
 	return reports, nil
 }
 
-func (o WorkOptions) check() error {
-	if o.Context != nil {
-		return o.Context.Err()
+func (o WorkOptions) withReadContext() WorkOptions {
+	if o.ReadOptions.Context == nil {
+		o.ReadOptions.Context = o.Context
 	}
-	return nil
+	return o
 }
 
 func prepareMeasurement(value Value, intervals []FrameInterval, options WorkOptions) (*readSession, error) {
-	session := &readSession{sources: make(map[*mediaSource]SourceReader)}
-	if options.Context != nil {
-		session.check = options.check
-	}
+	session := newReadSession(options.ReadOptions)
+	var longest int64
 	for _, interval := range intervals {
+		longest = max(longest, interval.End-interval.Start)
 		if err := options.check(); err != nil {
 			session.close()
 			return nil, err
 		}
-		if err := value.scan(session, interval.frameRange()); err != nil {
+		if err := session.plan(value, interval.frameRange()); err != nil {
 			session.close()
 			return nil, err
 		}
 	}
-	if err := session.reserve(options.ReadOptions, 1); err != nil {
+	// The audio meter keeps power windows sampled every 100 ms. Allow
+	// for both histories, their growth and the sort copy in its report.
+	const loudnessHop = workingRate / 10
+	session.extra = int64(len(intervals))*128 + (longest/loudnessHop)*64
+	if err := session.checkMemory(0); err != nil {
+		session.close()
+		return nil, err
+	}
+	if err := session.prepare(1); err != nil {
 		session.close()
 		return nil, err
 	}
@@ -159,7 +176,8 @@ func measurePCM(input frameReader, selected FrameInterval, options WorkOptions) 
 	if err != nil {
 		return Measurements{}, err
 	}
-	return meter.report(selected), nil
+	report := meter.report(selected)
+	return report, options.check()
 }
 
 func readWorkBlocks(input frameReader, length int64, options WorkOptions, consume func([]Frame, [][2]float64) error) error {
@@ -213,7 +231,7 @@ func (w *masterWork) finish(target, ceiling float64, source Measurements) (Value
 	loudest := math.Inf(-1)
 	for range masterPasses {
 		// The first pass has already reserved normalization scans, if any.
-		if err := reserve(w.options.BeforeDecode, w.session.cost-w.session.peakCost); err != nil {
+		if err := w.options.reserve(w.session.cost - w.session.peakCost); err != nil {
 			return Value{}, Measurements{}, err
 		}
 		limiting := gain+sourcePeak > ceiling-masterPeakMargin
