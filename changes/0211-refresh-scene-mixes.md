@@ -1,9 +1,11 @@
 ---
-module: cue
 fixes:
-  - CUE-489
-  - CUE-490
-  - CUE-501
+    - CUE-489
+    - CUE-490
+    - CUE-501
+module: cue
+phase: audit
+run: 20270102T013059-4d4e828c41cb4bced081e76a
 ---
 
 ## Motivation
@@ -35,3 +37,11 @@ Three ways to get a mix that is out of date at `395386e`:
 3. Change the strategy of a project with recorded scenes. `mixUpdateIDs` doesn't consider it.
 
 Compare the audio digest with a mix made from scratch, in the process that made the change and in a new one. Use the offline provider fixture for the second case. As a control, edit a different scene and check that this scene's mix and coverage stay as they are, without decoding anything.
+
+The focused offline eval run used `CGO_ENABLED=0` with both provider keys unset. CUE-489 and CUE-490 returned the old scene digest from `listen` and `render` in both processes, and `render` reported `stale: false`. After the strategy switch, the CUE-490 scene still rendered layered stems under the integrated strategy. In CUE-501 the offline order recorded and selected the bell take, but `check` and `render` still returned `MIX_TIMING` and `listen` played the mix without the bell. The unrelated-scene control passed with zero decoded source frames and the same mix and listening coverage.
+
+Implementation can use the existing internal mix record and read paths in `script_mix_store.go`, selection persistence in `provider_delivery.go`, and the delivery and playback consumers under `packages/cue/internal/project`.
+## Provenance
+
+- evals 2027-01-02T01:37:13.161563184Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1245 failing=10 passing=1235
+
