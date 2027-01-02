@@ -202,7 +202,7 @@ func (v *Inspection) checkPublication(ref string) error {
 	}
 	var blockers []string
 	for _, issue := range issues {
-		if active[ScenePrefix+programSceneID(issue.Scene)] && openDeliveryIssue(issue) {
+		if (active[ScenePrefix+programSceneID(issue.Scene)] || issue.programRecheck()) && openDeliveryIssue(issue) {
 			blockers = append(blockers, "resolve "+IssuePrefix+issue.ID)
 		}
 	}

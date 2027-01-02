@@ -463,17 +463,28 @@ func (r *ChangeRun) issueWorkStep(issue Issue, policy string) (WorkStep, error) 
 				"issue.choose", code, "reason"), nil
 		}
 	case "verify":
+		task := "Check the committed audio for issue " + issue.ID + "."
+		reason := "Listen over the indicated range before recording whether the remedy worked."
 		audio := expr + ".audio"
 		if issue.Result != nil {
 			audio = workMixExpression(issue.Scene)
+			var gain float64
 			if issue.Result.Program != nil {
 				audio = "project.program.render()"
+				if issue.Result.usesProgramMaster() {
+					profile := issue.Result.Program.deliveryProfile()
+					if profile.LoudnessLUFS != nil {
+						return r.loudnessIssueWorkStep(issue, *guidance.CheckRange, task, reason)
+					}
+					gain = profile.GainDB
+				}
 			}
 			audio += fmt.Sprintf(".clip(%d, %d)", guidance.CheckRange.StartMS, guidance.CheckRange.EndMS)
+			if gain != 0 {
+				audio += fmt.Sprintf(".gain(%g)", gain)
+			}
 		}
-		return scriptStep("Check the committed audio for issue "+issue.ID+".",
-			"Listen over the indicated range before recording whether the remedy worked.", "agent", "issue.verify",
-			"listen("+audio+")"), nil
+		return scriptStep(task, reason, "agent", "issue.verify", "listen("+audio+")"), nil
 	case "chosen":
 		if issue.Resolution.Action == "regenerate" {
 			job, prior, replacement, err := r.issueWorkRetake(issue)
@@ -494,6 +505,30 @@ func (r *ChangeRun) issueWorkStep(issue Issue, policy string) (WorkStep, error) 
 	}
 	return inspectWork("Carry out the chosen remedy for issue "+issue.ID+".",
 		"Read the committed choice and its listening evidence before editing.", "project.issue", expr), nil
+}
+
+func (r *ChangeRun) loudnessIssueWorkStep(issue Issue, window PlaybackRange, task, reason string) (WorkStep, error) {
+	program, err := r.Program(true)
+	if err != nil {
+		return WorkStep{}, err
+	}
+	tx := r.base.tx
+	refs, err := tx.programRenderRefs("")
+	if err != nil {
+		return WorkStep{}, err
+	}
+	for _, ref := range refs {
+		saved, err := tx.programRender(ref)
+		if err != nil {
+			return WorkStep{}, err
+		}
+		if saved.Manifest.InputRevision == r.base.Revision && saved.Arrangement != nil &&
+			saved.Arrangement.deliveryFingerprint() == program.deliveryFingerprint() {
+			return workStep(task, reason, "agent", "issue.verify", workListenArgs(WorkRange{Ref: ref, PlaybackRange: window})...), nil
+		}
+	}
+	return workStep("Render the program to check issue "+issue.ID+".",
+		"The check uses the program master with the saved loudness settings.", "agent", "issue.verify", "render", "program"), nil
 }
 
 func (r *ChangeRun) issueWorkRetake(issue Issue) (job, prior, replacement string, err error) {

@@ -332,6 +332,12 @@ func takeFacts(f mix.Facts) media.ProbeResult {
 }
 
 func (a ScriptAudio) VerificationSource() (string, string) {
+	if a.scriptProgram != nil && a.scriptProgram.committed {
+		if a.ProgramMaster {
+			return programDependency, a.scriptProgram.deliveryFingerprint()
+		}
+		return programDependency, a.scriptProgram.source().Digest
+	}
 	if a.sceneMix != nil {
 		digest := a.sceneMix.source().Digest
 		return "mix-result:" + digest, digest

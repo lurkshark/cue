@@ -93,7 +93,7 @@ func (s *WorkStatus) compactFinishedWork() {
 }
 
 type workSoundChange struct {
-	id                                    string
+	id, revision                          string
 	scenes                                map[string]sceneSoundChange
 	programRevision, priorProgramRevision string
 }
@@ -103,7 +103,7 @@ func (r *ChangeRun) appliedSoundChanges() ([]workSoundChange, error) {
 	if exists, err := tx.hasSavedChanges(); err != nil || !exists {
 		return nil, err
 	}
-	rows, err := tx.Query(`SELECT c.id, json_extract(c.edits, '$.scene_sound'),
+	rows, err := tx.Query(`SELECT c.id, v.revision, json_extract(c.edits, '$.scene_sound'),
 		CASE WHEN json_type(c.edits, '$.program_plan') = 'object' OR json_type(c.edits, '$.scene_order') = 'array'
 		THEN v.revision ELSE '' END
 		FROM saved_changes c JOIN content_revisions v
@@ -120,7 +120,7 @@ func (r *ChangeRun) appliedSoundChanges() ([]workSoundChange, error) {
 	for rows.Next() {
 		var change workSoundChange
 		var raw []byte
-		if err := rows.Scan(&change.id, &raw, &change.programRevision); err != nil {
+		if err := rows.Scan(&change.id, &change.revision, &raw, &change.programRevision); err != nil {
 			return nil, err
 		}
 		if len(raw) != 0 {
@@ -172,6 +172,12 @@ func (r *ChangeRun) readWorkChecks(out *WorkStatus, base bool, options mix.ReadO
 	for i, change := range changes {
 		if out.scope.kind == "change" && out.scope.ref != change.id {
 			continue
+		}
+		for _, issue := range out.issueDetails {
+			if issue.programRecheck() && issue.Result.Revision == change.revision {
+				guidance := r.issueGuidance(issue, out.Policy.Policy)
+				out.Editorial.Items = append(out.Editorial.Items, issueWorkItem(guidance))
+			}
 		}
 		if change.priorProgramRevision != "" {
 			item, err := r.checkProgramChange(out, change, base, options)

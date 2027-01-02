@@ -274,7 +274,7 @@ func (r *ChangeRun) WorkStatus(ref string, base bool, options mix.ReadOptions) (
 		}
 	}
 	for _, issue := range issues {
-		if active[ScenePrefix+programSceneID(issue.Scene)] && openDeliveryIssue(issue) && out.scope.issue(issue) {
+		if (active[ScenePrefix+programSceneID(issue.Scene)] || issue.programRecheck()) && openDeliveryIssue(issue) && out.scope.issue(issue) {
 			out.issueDetails = append(out.issueDetails, issue)
 		}
 	}
@@ -528,9 +528,11 @@ func (r *ChangeRun) readWorkEditorial(out *WorkStatus, base bool, options mix.Re
 			if guidance.State != state {
 				continue
 			}
-			item := WorkItem{Kind: "issue", Ref: IssuePrefix + issue.ID, Scene: ScenePrefix + programSceneID(issue.Scene), State: state}
-			if guidance.CheckRange != nil {
-				item.Range = &WorkRange{Ref: item.Ref, Scene: item.Scene, PlaybackRange: *guidance.CheckRange}
+			item := issueWorkItem(guidance)
+			if issue.programRecheck() && slices.ContainsFunc(out.Editorial.Items, func(other WorkItem) bool {
+				return other.Kind == item.Kind && other.Ref == item.Ref
+			}) {
+				continue
 			}
 			out.Editorial.Items = append(out.Editorial.Items, item)
 		}
@@ -555,6 +557,17 @@ func (r *ChangeRun) readWorkEditorial(out *WorkStatus, base bool, options mix.Re
 		}
 	}
 	return nil
+}
+
+func issueWorkItem(guidance IssueGuidance) WorkItem {
+	item := WorkItem{Kind: "issue", Ref: IssuePrefix + guidance.ID, Scene: guidance.Scene, State: guidance.State}
+	if guidance.CheckRange != nil {
+		item.Range = &WorkRange{Ref: item.Ref, Scene: item.Scene, PlaybackRange: *guidance.CheckRange}
+		if guidance.Result != nil && guidance.Result.Program != nil {
+			item.Range.Stage = ProgramReviewStage
+		}
+	}
+	return item
 }
 
 func (r *ChangeRun) readWorkChanges(out *WorkStatus, base bool) error {

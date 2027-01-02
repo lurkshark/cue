@@ -75,6 +75,7 @@ type Issue struct {
 	RepairWindow        ReviewSpan         `json:"-"`
 	RepairDurationMS    int64              `json:"-"`
 	retired             bool
+	programCheckMoved   bool
 	resolutionVersion   string
 	Result              *scriptIssueResult `json:"-"`
 	history             []IssueEvent

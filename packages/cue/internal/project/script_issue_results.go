@@ -31,10 +31,28 @@ CREATE TABLE IF NOT EXISTS script_issue_revisions (
 ) STRICT;`
 
 type scriptIssueResult struct {
-	Window  ReviewSpan
-	Mix     scriptMixRecord
-	Program *ScriptProgram `json:",omitempty"`
-	Ref     string
+	Window   ReviewSpan
+	Mix      scriptMixRecord
+	Program  *ScriptProgram `json:",omitempty"`
+	Ref      string
+	Recheck  bool   `json:",omitempty"`
+	Moved    bool   `json:",omitempty"`
+	Revision string `json:",omitempty"`
+}
+
+func (result *scriptIssueResult) usesProgramMaster() bool {
+	if result == nil || result.Program == nil || !result.Recheck {
+		return false
+	}
+	profile := result.Program.deliveryProfile()
+	return profile.GainDB != 0 || profile.LoudnessLUFS != nil
+}
+
+func (result *scriptIssueResult) programDigest() string {
+	if result.usesProgramMaster() {
+		return result.Program.deliveryFingerprint()
+	}
+	return result.Program.source().Digest
 }
 
 func (c *catalogTx) hasTable(name string) (bool, error) {
@@ -135,7 +153,7 @@ func (p *Project) verifyScriptIssueResult(tx *catalogTx, issue Issue, check *Iss
 		if needed := issue.Result.Window; !ok || from > needed.StartFrame || to < needed.EndFrame {
 			return sceneProblem(ErrVerificationResult, target, "cover the entire check range on the committed program clock")
 		}
-		digest := program.source().Digest
+		digest := issue.Result.programDigest()
 		if check.Ref != "" && (check.Ref != programDependency || check.AudioSHA256 != digest) {
 			return sceneProblem(ErrVerificationResult, target, "use the committed program for this issue")
 		}

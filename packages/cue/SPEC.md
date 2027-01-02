@@ -1335,3 +1335,5 @@ When a script reaches its time limit or its caller cancels it, its audio work MU
 - honor-revision-requests: @spec(CUE-518) A producer's request to revise outranks the agent's own judgment under every policy. Going back to the version the producer saw brings the request back.
 
 - honor-revision-requests: A producer approval resolves the request for the version it covers. A newer producer revision request replaces the earlier request for that target.
+
+- reopen-program-issues: Use an enclosing placement or the reported chapter to locate a passage that moves and changes in the same edit. For a passage spanning contributions with no single anchor, use its prior program range unless the entire passage matches at a new position.
