@@ -3,7 +3,7 @@ audit_rounds: 1
 bases:
     CUE-528: "82160963"
 module: cue
-phase: evals
+phase: audit
 run: 20270102T020610-637928aea61d3ae95ab8b68e
 ---
 
@@ -40,10 +40,12 @@ Cover a cut inside the range that moves later audio, a fade that ends just insid
 
 - Focused fail-first command was `env -u OPENROUTER_API_KEY -u FAL_KEY CGO_ENABLED=0 GOPROXY=off go test ./packages/cue/evals -run '^Test_CUE_528_' -count=1 -v`. The oversized trim, fade ending 251 ms beyond the issue, and long placement gain all omitted the producer choice and uncovered ranges, then applied without authority. The local ripple cut, fades ending 249 and 250 ms beyond the issue, whole-scene issue, delegated trim, and existing `regenerate` and separate-operation cases passed.
 - The implementation can change repair coverage in `packages/cue/internal/project/script_issue_changes.go` and `editorial_scope.go`, preview impact in `impact.go` and `change_run.go`, and apply checks in `saved_changes.go`. The retained `cue.RunWith` facade provides fail-first evidence without a stub.
+- The audit correction adds fades beginning 249, 250 and 251 ms before the issue and ending at its end. The focused fail-first command above confirmed the 249 and 250 ms fades applied without another producer choice and preserved samples outside the fade. The 251 ms fade omitted the choice and the uncovered 149–150 ms range, then applied without authority. The existing fail-first cases still failed as expected.
 ## Provenance
 
 - evals 2027-01-02T02:11:18.119226155Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1256 failing=5 passing=1251
 - audit 2027-01-02T02:12:19.135351023Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- evals 2027-01-02T02:15:45.330840447Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1260 failing=7 passing=1253
 
 ## Audit
 

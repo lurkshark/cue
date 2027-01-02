@@ -249,6 +249,39 @@ scene.set_edit(audio.concat([a.clip(0, 400), fade, a.clip(%[1]d, a.duration_ms)]
 	}
 }
 
+func Test_CUE_528_ProducerRemedyCoversFadesBeginningBeforeTheIssue(t *testing.T) {
+	for _, start := range []int{151, 150, 149} {
+		t.Run(fmt.Sprintf("fade starts at %d ms", start), func(t *testing.T) {
+			root := repairChoiceProject(t)
+			attestRepairChoice(t, root, issueEvidenceAudio, 400, 420)
+			before := scriptEditWAV(t, root, placementMix)
+			code := fmt.Sprintf(editScene+`
+a = scene.edit.audio
+fade = a.clip(%[1]d, 420).fade(in_ms=%[2]d)
+scene.set_edit(audio.concat([a.clip(0, %[1]d), fade, a.clip(420, a.duration_ms)]), issue="strike")`, start, 420-start)
+			change := saveRecordingScript(t, root, "", code)
+			if start < 150 {
+				requireProducerChoice(t, change)
+				if !containsIssueRange(change.Impact, float64(start), 150) {
+					t.Errorf("impact must identify the fade before 150 ms: %s", change.Impact)
+				}
+				scriptFailure(t, applyAt(t, root, previewTime, change.ID, "Try the fade past the repair boundary"), "RUN_AUTHORITY_REQUIRED")
+				assertSamples(t, scriptEditWAV(t, root, placementMix).PCM, before.PCM)
+				return
+			}
+			if len(change.Needs) != 0 {
+				t.Fatalf("fade beginning at %d ms should be covered: %s", start, change.Needs)
+			}
+			receiptOf(t, applyAt(t, root, previewTime, change.ID, "Apply the covered fade before the strike"))
+			after := scriptEditWAV(t, root, placementMix)
+			assertMixFrame(t, after, start, 0, 0)
+			const samplesPerMS = 48 * 2
+			assertSamples(t, after.PCM[:start*samplesPerMS], before.PCM[:start*samplesPerMS])
+			assertSamples(t, after.PCM[420*samplesPerMS:], before.PCM[420*samplesPerMS:])
+		})
+	}
+}
+
 func Test_CUE_528_ProducerRemedyNamesUncoveredRangesOfALevelChange(t *testing.T) {
 	root := repairChoiceProject(t)
 	sound, _ := recordingWAV(t, t.TempDir(), "sustain.wav", 2, 48*800, 1800)
