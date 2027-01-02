@@ -1,7 +1,9 @@
 ---
-module: cue
 fixes:
-  - CUE-637
+    - CUE-637
+module: cue
+phase: audit
+run: 20270102T035145-4418d84923ebd34d11846607
 ---
 
 ## Motivation
@@ -18,10 +20,10 @@ A file with other bytes never replaces anything. It is added as new audio, as be
 
 ## Added
 
-### new:replace-damaged-renders
+### CUE-674
 Rendering again MUST replace a missing or damaged file of an earlier render when the new audio has the same digest. The earlier render then plays and exports again.
 
-### new:restore-original-files
+### CUE-675
 Adding a file whose bytes belong to a stored recording that is missing or damaged MUST put them back and keep the existing recording with its selection, edits and decisions. The result names what was restored.
 
 ## Modified
@@ -30,7 +32,7 @@ Adding a file whose bytes belong to a stored recording that is missing or damage
 
 ## Decisions
 
-- @spec(new:replace-damaged-renders,new:restore-original-files) Replace a stored file only after reading it and finding that its bytes don't match its digest, and only with bytes that do. The name never holds a partial file.
+- @spec(CUE-674,CUE-675) Replace a stored file only after reading it and finding that its bytes don't match its digest, and only with bytes that do. The name never holds a partial file.
 
 ## Notes
 
@@ -39,3 +41,11 @@ Reproduced at `395386e`. Render the program, overwrite the master in `.cue` with
 `linkMedia` in `packages/cue/internal/project/media_store.go` uses `store.Publish`, which refuses a name that holds other bytes (STO-003). `store.Replace` switches the file in one step but refuses a file with a second hard link (STO-007). Don't weaken either rule. If a damaged file has a second link, report it with its path, as `cue storage --verify` does.
 
 A take, an uncut render and a stem can share one digest, so check everything that uses the repaired file. Cover missing and damaged files, two processes that repair at the same time, and a damaged paid recording, which keeps its receipt and is usable again without a purchase.
+
+Fail-first on `31a93b9` with `CGO_ENABLED=0` and provider keys unset. CUE-637's suggested rerender fails with `STALE_AUDIO_SOURCE`. For CUE-674, a missing scene render is recreated without being listed in `restored`, a damaged scene render fails with `INVALID_CATALOG`, and concurrent program rerenders fail against a damaged master. For CUE-675, exact-file retries fail with `STALE_AUDIO_SOURCE` for takes and `SOUND_EXISTS` for sounds. Re-adding a listening sample or generation reference stages changes without repairing the original.
+
+Implementation can use the existing publication paths in `internal/project/scene_render.go`, `internal/project/program_artifact.go` and `internal/project/media_store.go`, and the script paths in `internal/project/script_recordings.go` and `internal/project/script_voice.go`. The internal command and script-host results can expose `restored` through the existing public command boundary.
+## Provenance
+
+- evals 2027-01-02T04:01:27.85514697Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1332 failing=12 passing=1320
+
