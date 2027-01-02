@@ -42,7 +42,7 @@ An unresolved or flagged placement or envelope MUST fail `cue check` and `cue re
 For a final pause owned by the performance, `cue check` MUST compare requested silence with audio after the last event on that recording. Add consecutive owned pauses, ignoring independent sounds and score. Omit `final_pause` for assembly pauses and damaged takes.
 
 ### CUE-506
-`scene.suggest_mix` MUST propose placements for independent recorded cues, including linked music, and gaps for assembly pauses or independent sounds. Use existing marks, transcripts and quiet points. Report uncertain positions as unresolved. Never create marks, replace an existing mix or insert a pause already owned by the performance.
+`scene.suggest_mix` MUST stage placements for independent recorded cues, including linked music, and gaps for assembly pauses or independent sounds. Use existing marks, transcripts and quiet points. Return uncertain positions and leave them unresolved. Never create marks, replace an existing mix or insert a pause already owned by the performance.
 
 ### CUE-676
 Every active scene MUST report each independently recorded effect, ambience or music cue with a selected recording that the scene never plays. A placement of its track, use of fixed audio from its own recording or cue removal resolves it. Shared pieces require an identifiable use per cue. Another entrance of the same audio cannot satisfy it. Exclude embedded cues.

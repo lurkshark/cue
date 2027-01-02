@@ -16,7 +16,7 @@ Expose a music request builder and model-aware fal polling in the providers faca
 ## Added
 
 ### new:fal-track-body
-The fal builder MUST target `POST https://queue.fal.run/google/lyria-4` with JSON `prompt` of 1–5,000 characters after all direction is added, `output_format` of `mp3` by default or explicit `wav`, and safety checking enabled. Reject blank, overlong or unsupported fields before transport. Supply no voice, reference, separate duration field or caller endpoint.
+The fal builder MUST target `POST https://queue.fal.run/google/lyria-4` with JSON `prompt` of 1–5,000 characters after all direction is added, `output_format` of `mp3` by default or explicit `wav`, and safety checking enabled. Reject blank, overlong or unsupported fields, including a seed, before transport. Supply no voice, reference, separate duration field or caller endpoint.
 
 ### new:fal-track-result
 A successful Lyria result MUST resolve `audio.url` or a string `audio` under identical fal media protections. Ignore optional lyrics. Reject duplicate or conflicting fields, absent audio and unsafe URLs. Never forward credentials to media or expose signed URLs in public results or errors. Keep completion evidence distinct from a failed download.
@@ -38,4 +38,4 @@ Polls MUST use the submitted model path, either `bytedance/seed-audio-1.5` or `g
 
 ## Notes
 
-See the [fal API](https://fal.ai/models/google/lyria-4/api) and [queue schema](https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=google/lyria-4) checked January 2, 2027. The example and schema differ on the audio wrapper. Exercise both via injected transport, including wrong-model routes, terminal errors, redirects and the PRV-012 byte cap. Never issue a real order.
+See the [fal API](https://fal.ai/models/google/lyria-4/api) and [queue schema](https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=google/lyria-4) checked January 2, 2027. The example and schema differ on the audio wrapper. No seed field has been confirmed for this endpoint. Accepting one needs provider documentation and a later change. Exercise both via injected transport, including wrong-model routes, terminal errors, redirects and the PRV-012 byte cap. Never issue a real order.

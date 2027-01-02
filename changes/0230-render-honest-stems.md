@@ -1,6 +1,7 @@
 ---
 bases:
     CUE-505: 5638eb5b
+    CUE-683: b4680a93
 module: cue
 ---
 
@@ -22,6 +23,9 @@ Ordinary and stem renders MUST produce identical master samples with or without 
 
 ## Modified
 
+### CUE-683
+When a scene's mix, one of its stems or the program exceeds full scale, `cue next` MUST lead to lowering it, with the position and the reduction that would fit, before any task that listens to, renders or approves that audio. For a stem, name the stem.
+
 ### CUE-505
 Every scene MUST support `cue render scene:ID --stems`. At each frame the base, separate effects and separate ambience add exactly to `unscored`. Adding `music` gives `master`. Include all groups at the same length through the last tail, even with no placements.
 
@@ -31,4 +35,4 @@ Every scene MUST support `cue render scene:ID --stems`. At each frame the base, 
 
 ## Notes
 
-Exercise cold and cached manifests, ordinary first and stems first. Compare fresh and saved WAV samples, group overloads, zero placements and delivery export. Use MIX-020 through MIX-027, including grouped PCM16 addition, without requiring isolated stems from a composite recording.
+Exercise cold and cached manifests, ordinary first and stems first. Compare fresh and saved WAV samples, group overloads, zero placements and delivery export. Use MIX-020 through MIX-027, including grouped PCM16 addition, without requiring isolated stems from a composite recording. Include a stem overload that another group cancels in the master and check that `cue next` leads to lowering it before suggesting a render.

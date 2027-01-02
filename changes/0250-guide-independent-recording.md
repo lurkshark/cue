@@ -15,6 +15,9 @@ Extend `cue next`, `cue help record` and `cue help assemble` with hybrid and sco
 ### new:guide-piece-order
 For a missing generated piece guidance MUST lead from a committed brief to compilation, a single matching order, budget or grant when needed, submission, collection and audition. Reuse existing pending work. Offer selection or reuse of suitable audio before purchase. For a piece needed by multiple scenes suggest one piece order. Selection is explicit. Name the responsible producer for spending steps.
 
+### new:guide-rendition
+For another rendition of the same brief, guidance MUST show a new seed where the route supports it and otherwise explain that the brief must change.
+
 ### new:guide-short-use
 Guidance for a short entrance MUST explain per-track pricing and the difference between generating and trimming. Offer an existing piece or import before proposing a longer track. Do not silently extend the target. Help must show how to place one selected piece twice with different timing and inspect the result.
 

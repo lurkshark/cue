@@ -13,7 +13,7 @@ The producer needs a quote for one new theme even when several scenes and a tran
 
 ## Interface
 
-Allow `project.configure_recording(score={"source": "generated", "model": "google/lyria-4", "via": "fal"})` and the equivalent OpenRouter choice. Support optional `output_format` on generated score only, default MP3, with WAV available on fal. Expose `production.compile(piece)` and include shared work under `production.plan()`. Compiling a scene remains local to its own recording jobs. No external work occurs.
+Allow `project.configure_recording(score={"source": "generated", "model": "google/lyria-4", "via": "fal"})` and the equivalent OpenRouter choice. Support optional `output_format` on generated score only, default MP3, with WAV available on fal. Expose `production.compile(piece, seed=None)` and include shared work under `production.plan()`. A seed asks for another rendition of the same brief. It belongs to that request and is never stored on the piece. Compiling a scene remains local to its own recording jobs. No external work occurs.
 
 ## Added
 
@@ -28,6 +28,9 @@ Project planning MUST include each piece used by active scenes or direct program
 
 ### new:score-candidates
 Planning and missing-recording inspection MUST distinguish a retained selection, available candidates awaiting choice, verified reuse elsewhere, pending generation and a missing recording. Never suggest a purchase solely because selection is outstanding. Report an older brief for review separately from the cost of an explicitly requested new rendition. A route change alone preserves the old audio and approval.
+
+### new:seed-renditions
+A recording that differs from the current piece only by seed MUST count as a rendition of it. It is an available candidate, needs no brief review and never leaves the piece missing. Only an explicit request with a new seed asks for another purchase.
 
 ## Modified
 
@@ -49,4 +52,4 @@ Jobs stopped for one reason MUST share one entry in `blockers` identifying affec
 
 ## Notes
 
-Create two scenes sharing one 60-second theme, two short placements, a program-only piece and an unused third piece. Compare a full and restricted plan. Check 100,000 micros once for a new theme, changed duration, an explicitly unpriced rate and zero purchasing when imported. Do not advertise submission until available.
+Create two scenes sharing one 60-second theme, two short placements, a program-only piece and an unused third piece. Compare a full and restricted plan. Check 100,000 micros once for a new theme, changed duration, an explicitly unpriced rate and zero purchasing when imported. Compile the same brief with a new seed beside a selected take and check that the plan still adds no purchase. Do not advertise submission until available.

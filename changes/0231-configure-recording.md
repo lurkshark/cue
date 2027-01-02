@@ -36,11 +36,15 @@ Under the consultative policy, editing a scene with a selected take MUST list th
 
 ## Removed decisions
 
+- start-over: @spec(CUE-224) New projects write marker format 2 and SQLite catalog format 7. Init creates the catalog before publishing the marker.
+
 - intake-and-strategy: A strategy change must revalidate every active scene script. If one is incompatible, refuse the change and keep the earlier strategy and scripts.
 
 - takes-and-sounds: A strategy change that removes a recording job keeps the take that was selected for it.
 
 ## Decisions
+
+- @spec(CUE-224) Init creates the catalog before publishing the marker.
 
 ## Notes
 

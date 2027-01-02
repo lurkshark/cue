@@ -16,7 +16,7 @@ Use `piece.reuse_take(take)` to retain a matching verified generation on a secon
 ## Added
 
 ### new:reuse-piece
-Plans and submission MUST find intact verified identical requests across scenes' uses, pieces and orders, including restored earlier briefs. Allow reuse on a matching piece without cost, new selection or another provider call. Reject imports as matching receipts. New variations require different generation inputs.
+Plans and submission MUST find intact verified identical requests across scenes' uses, pieces and orders, including restored earlier briefs. Allow reuse on a matching piece without cost, new selection or another provider call. Reject imports as matching receipts. New variations require different generation inputs, such as a new seed on a route that supports it. A different seed is never an identical request.
 
 ### new:piece-repurchase
 A paid recording with missing or damaged bytes MUST stay blocked with restoration guidance. Require the explicit replacement option, fresh exact grant and existing one-replacement safeguards. After a failed or uncertain attempt settles, a new approved order may buy the request again under the ordinary recovery exceptions. Preserve every old receipt.

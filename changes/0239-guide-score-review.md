@@ -1,5 +1,6 @@
 ---
 bases:
+    CUE-515: c779e329
     CUE-518: 19a0e795
     CUE-519: de46c6db
     CUE-561: 2e5f1520
@@ -30,6 +31,9 @@ For a required piece `cue next` MUST distinguish import, audition and explicit s
 A piece approval MUST cover its selected take, brief and requested length. Recheck it on scene approval for linked cues and on publication for active program uses, including program-only music. Identify missing approvals. A shared edit or placement change reopens affected mix review without changing the recording approval. Unlinked fixed audio and unused library pieces create no piece approval requirement.
 
 ## Modified
+
+### CUE-515
+The producer's choice MUST be either `choose` on that change or `revise` on the scene, script, voice or piece in question. A `revise` covers later edits to its target until one of them is applied. An agent's decision never counts.
 
 ### CUE-518
 Under delegated and autonomous policies, agent approvals MUST count for voices, scripts, takes, pieces and scenes, except on the version the producer last asked to `revise`. Approving that version fails with `APPROVAL_BLOCKED`. Under consultative policy only producer approvals count and the agent can record just `note` and `revise`. Delivery decisions always belong to the producer.
