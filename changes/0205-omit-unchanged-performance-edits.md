@@ -4,7 +4,7 @@ fixes:
     - CUE-392
     - CUE-512
 module: cue
-phase: audit
+phase: impl
 run: 20270102T000226-b69ebd2d43a673f02a372708
 ---
 
@@ -48,4 +48,8 @@ The same-sample edit at different source times, the same recipe on a different s
 ## Provenance
 
 - evals 2027-01-02T00:08:15.583699387Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1213 failing=5 passing=1208
+- audit 2027-01-02T00:09:05.014734255Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-391, CUE-392, CUE-512
