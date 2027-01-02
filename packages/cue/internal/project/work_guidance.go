@@ -1,8 +1,6 @@
 package project
 
 import (
-	"database/sql"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -54,6 +52,19 @@ func inspectWork(task, reason, help, expression string) WorkStep {
 
 func (r *ChangeRun) WorkGuidance(s WorkStatus, rateAvailable func(string, string) bool) (WorkStep, int, []WorkStrategyChoice, error) {
 	var steps []WorkStep
+	addedOverloads := make(map[string]bool)
+	addOverload := func(ref string) {
+		if len(s.overloads) == 0 {
+			return
+		}
+		for _, item := range s.Editorial.Items {
+			if item.Kind != mixOverloadWork || (ref != programDependency && ref != item.Ref) || addedOverloads[item.Ref] {
+				continue
+			}
+			steps = append(steps, s.overloadWorkStep(item.Ref, s.overloads[item.Ref]))
+			addedOverloads[item.Ref] = true
+		}
+	}
 	for _, part := range s.Production.Unsettled {
 		steps = append(steps, workStep("Recover the recording or settle the charge for "+part.Ref+" ("+part.ID+").",
 			"The provider's result or final charge is still in doubt.", "agent", "sync", "sync"))
@@ -63,6 +74,7 @@ func (r *ChangeRun) WorkGuidance(s WorkStatus, rateAvailable func(string, string
 	for _, item := range s.Editorial.Items {
 		switch item.Kind {
 		case "applied_check":
+			addOverload(item.Range.Ref)
 			task := "Check the sound of " + item.Ref + " in " + item.Scene
 			if len(item.Issues) != 0 {
 				task += " for " + strings.Join(item.Issues, ", ")
@@ -74,6 +86,14 @@ func (r *ChangeRun) WorkGuidance(s WorkStatus, rateAvailable func(string, string
 			details := s.changes[slices.IndexFunc(s.changes, func(c ChangeDetails) bool { return c.ID == item.Ref })]
 			steps = append(steps, changeWorkStep(details, item.Needs, s.scope))
 		case "issue":
+			if item.State == "verify" && item.Range != nil {
+				switch item.Range.Stage {
+				case ProgramReviewStage:
+					addOverload(programDependency)
+				case MixReviewStage:
+					addOverload(item.Scene)
+				}
+			}
 			if len(steps) > 0 {
 				steps = append(steps, WorkStep{})
 				continue
@@ -84,8 +104,10 @@ func (r *ChangeRun) WorkGuidance(s WorkStatus, rateAvailable func(string, string
 				return WorkStep{}, 0, nil, err
 			}
 			steps = append(steps, step)
+		case "agent_revise", mixOverloadWork:
+			continue // These steps are inserted where they can be acted on.
 		case "revise":
-			expr := "[d for d in project.decisions if d.target == " + scriptQuote(item.Ref) + "]"
+			expr := "[d for d in project.decisions if d[\"target\"] == " + scriptQuote(item.Ref) + "]"
 			steps = append(steps, inspectWork("Revise "+item.Ref+" as requested by the producer.",
 				"Read the producer's decision before preparing a revision.", "project.decisions", expr))
 		case unplacedSound:
@@ -153,6 +175,7 @@ func (r *ChangeRun) WorkGuidance(s WorkStatus, rateAvailable func(string, string
 			}
 		}
 	}
+	addOverload(programDependency)
 	if s.scope.kind != "issue" && s.scope.kind != "change" && s.scope.kind != "order" {
 		for _, window := range s.unheardTasks() {
 			steps = append(steps, workStep("Listen to the unheard passage in "+window.Ref+".",
@@ -392,6 +415,15 @@ func flaggedWorkStep(item WorkItem) WorkStep {
 func (r *ChangeRun) approvalSteps(s WorkStatus) []WorkStep {
 	var steps []WorkStep
 	seen := make(map[string]bool)
+	for _, verdict := range s.verdicts {
+		if verdict.State != ApprovalRevisionRequested || verdict.verdictActor != "agent" || verdict.retired {
+			continue
+		}
+		if step := r.agentRevisionWorkStep(verdict.Target); step.Task != "" {
+			steps = append(steps, step)
+			seen[verdict.Target] = true
+		}
+	}
 	for _, ref := range s.Approvals.Blocking {
 		var picked ApprovalStatus
 		for _, verdict := range s.verdicts {
@@ -436,6 +468,29 @@ func (r *ChangeRun) approvalSteps(s WorkStatus) []WorkStep {
 	return steps
 }
 
+func (r *ChangeRun) agentRevisionWorkStep(ref string) WorkStep {
+	prefix, id, _ := strings.Cut(ref, ":")
+	task := "Revise " + ref + " as requested by the agent."
+	reason := "Review the saved decision and supply the requested revision."
+	decision := fmt.Sprintf("report([d for d in project.decisions if d[\"target\"] == %q and d[\"actor\"] == \"agent\" and d[\"action\"] == \"revise\"][-1])\n", ref)
+	switch prefix {
+	case "voice":
+		code := fmt.Sprintf(`project.voice(%q).set_direction(args["direction"])`, id)
+		return scriptStep(task, reason, "agent", "voice.set_direction", decision+code, "direction")
+	case "scene", "script":
+		code := fmt.Sprintf(`%s.set_script(args["screenplay"])`, sceneWorkExpr(id))
+		return scriptStep(task, reason, "agent", "scene.set_script", decision+code, "screenplay")
+	case "take":
+		take, err := r.Take(ref, true)
+		if err == nil && take.Scene != "" {
+			step := replaceOutdatedWorkTake(UnfinishedSceneWork{Scene: take.Scene, Job: take.Job, Take: take.Ref})
+			step.Task, step.Reason, step.Script = task, reason, decision+step.Script
+			return step
+		}
+	}
+	return WorkStep{}
+}
+
 func (s WorkStatus) finishedWorkStep() WorkStep {
 	ref := s.scope.ref
 	if s.Production.Order != nil {
@@ -456,124 +511,4 @@ func (s WorkStatus) finishedWorkStep() WorkStep {
 		task = "Review " + ref + "."
 	}
 	return inspectWork(task, "There is no outstanding action for this scope.", "project.status", expr)
-}
-
-func (r *ChangeRun) issueWorkStep(issue Issue, policy string) (WorkStep, error) {
-	expr := "project.issue(" + scriptQuote(issue.ID) + ")"
-	guidance := r.issueGuidance(issue, policy)
-	if r.base.project.verifyIssueEvidence(r.base.tx, issue.Scene, issue.issueInput) != nil {
-		return inspectWork("Restore the exact audio for issue "+issue.ID+" or file a new report.",
-			"The pinned listening evidence is unavailable.", "project.issue", expr), nil
-	}
-	switch guidance.State {
-	case "open":
-		for _, choice := range guidance.Choices {
-			if choice.Remedy != issue.Recommendation {
-				continue
-			}
-			task := "Review issue " + issue.ID + " and choose a remedy."
-			if choice.Actor == "producer" {
-				args := slices.Clone(choice.Args)
-				args[len(args)-1] = "<reason>"
-				return withFill(workStep(task, "The suggested remedy needs a reported producer decision.", choice.Actor,
-					"attest decision", args...), "reason"), nil
-			}
-			code := fmt.Sprintf("%s.choose(%q, reason=args[\"reason\"])", expr, choice.Remedy)
-			return scriptStep(task, "The issue's range and remedies are available through project.issue.", choice.Actor,
-				"issue.choose", code, "reason"), nil
-		}
-	case "verify":
-		task := "Check the committed audio for issue " + issue.ID + "."
-		reason := "Listen over the indicated range before recording whether the remedy worked."
-		audio := expr + ".audio"
-		if issue.Result != nil {
-			audio = workMixExpression(issue.Scene)
-			var gain float64
-			if issue.Result.Program != nil {
-				audio = "project.program.render()"
-				if issue.Result.usesProgramMaster() {
-					profile := issue.Result.Program.deliveryProfile()
-					if profile.LoudnessLUFS != nil {
-						return r.loudnessIssueWorkStep(issue, *guidance.CheckRange, task, reason)
-					}
-					gain = profile.GainDB
-				}
-			}
-			audio += fmt.Sprintf(".clip(%d, %d)", guidance.CheckRange.StartMS, guidance.CheckRange.EndMS)
-			if gain != 0 {
-				audio += fmt.Sprintf(".gain(%g)", gain)
-			}
-		}
-		return scriptStep(task, reason, "agent", "issue.verify", "listen("+audio+")"), nil
-	case "chosen":
-		if issue.Resolution.Action == "regenerate" {
-			job, prior, replacement, err := r.issueWorkRetake(issue)
-			if err != nil {
-				return WorkStep{}, err
-			}
-			if prior != "" && replacement != "" {
-				first, second := fmt.Sprintf("project.take(%q).audio", prior), fmt.Sprintf("project.take(%q).audio", replacement)
-				code := fmt.Sprintf("before = %s\nafter = %s\nend = min(%d, before.duration_ms, after.duration_ms)\nstart = min(%d, max(0, end - 1))\nlisten(review.compare(before, after, start_ms=start, end_ms=end), label=%q)",
-					first, second, issue.EndMS, issue.StartMS, "Compare takes for "+issue.ID)
-				return scriptStep("Compare the two takes for issue "+issue.ID+".",
-					"Listen to both performances before selecting a take for this issue. Both takes stay available.", "agent", "scene.select_take", code), nil
-			}
-			if job != "" {
-				return importWorkTake(issue.Scene, job, issue.ID), nil
-			}
-		}
-	}
-	return inspectWork("Carry out the chosen remedy for issue "+issue.ID+".",
-		"Read the committed choice and its listening evidence before editing.", "project.issue", expr), nil
-}
-
-func (r *ChangeRun) loudnessIssueWorkStep(issue Issue, window PlaybackRange, task, reason string) (WorkStep, error) {
-	program, err := r.Program(true)
-	if err != nil {
-		return WorkStep{}, err
-	}
-	tx := r.base.tx
-	refs, err := tx.programRenderRefs("")
-	if err != nil {
-		return WorkStep{}, err
-	}
-	for _, ref := range refs {
-		saved, err := tx.programRender(ref)
-		if err != nil {
-			return WorkStep{}, err
-		}
-		if saved.Manifest.InputRevision == r.base.Revision && saved.Arrangement != nil &&
-			saved.Arrangement.deliveryFingerprint() == program.deliveryFingerprint() {
-			return workStep(task, reason, "agent", "issue.verify", workListenArgs(WorkRange{Ref: ref, PlaybackRange: window})...), nil
-		}
-	}
-	return workStep("Render the program to check issue "+issue.ID+".",
-		"The check uses the program master with the saved loudness settings.", "agent", "issue.verify", "render", "program"), nil
-}
-
-func (r *ChangeRun) issueWorkRetake(issue Issue) (job, prior, replacement string, err error) {
-	tx := r.base.tx
-	job, prior, err = tx.issueRecording(issue)
-	if err != nil {
-		return
-	}
-	task, err := tx.regenerationForVersion(issue.resolutionVersion)
-	if err != nil {
-		return
-	}
-	if task != nil {
-		replacement = task.ReplacementTake
-	}
-	if exists, lookup := tx.hasTable("script_issue_replacements"); lookup != nil {
-		err = lookup
-	} else if exists {
-		var local string
-		lookup := tx.QueryRow("SELECT take FROM script_issue_replacements WHERE version = ? ORDER BY rowid DESC LIMIT 1", issue.resolutionVersion).Scan(&local)
-		if lookup == nil {
-			replacement = local
-		} else if !errors.Is(lookup, sql.ErrNoRows) {
-			err = lookup
-		}
-	}
-	return
 }

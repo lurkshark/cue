@@ -3,7 +3,7 @@ fixes:
     - CUE-636
     - CUE-642
 module: cue
-phase: impl
+phase: applied
 run: 20270102T055747-96744d323b0c5d3c2dc3e3c8
 ---
 
@@ -64,10 +64,14 @@ Focused offline evals at `be05817` reached these fail-first assertions:
 - CUE-684 offered general review for the voice while the agent's revision was open, with no script that reads the revision decision.
 
 The existing CUE-497 overload measurement and CUE-636 priority and task-counting cases passed in the same run. Issue progression and ranking are handled in `packages/cue/internal/project/work_guidance.go`, and the unheard-range selection is handled in `packages/cue/internal/project/work_listening.go`.
+
+Offline implementation verification passed with `fireweed verify --quick`. A separate check warmed the scene level cache, damaged a retained placement source, and confirmed that `cue check` still reported `STALE_AUDIO_SOURCE`.
+
 ## Provenance
 
 - evals 2027-01-02T06:01:04.082727828Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1374 failing=10 passing=1364
 - audit 2027-01-02T06:02:03.131219552Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-02T06:08:32.521852443Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1374 failing=0 passing=1374
 
 ## Audit
 

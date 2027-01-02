@@ -211,17 +211,19 @@ func (r *ChangeRun) readWorkChecks(out *WorkStatus, base bool, options mix.ReadO
 					}
 				}
 			}
+			var heardWindows []PlaybackRange
 			for _, entry := range out.Listening.Coverage {
 				if entry.Scene != scene.Ref || entry.Stage != MixReviewStage && (entry.Stage != EditReviewStage || !scene.mix.Settings.empty()) {
 					continue
 				}
-				for _, heard := range entry.heard {
-					remaining = subtractWorkSpan(remaining, heard.ReviewSpan)
-				}
+				heardWindows = append(heardWindows, entry.heard...)
+			}
+			for _, heard := range heardWindows {
+				remaining = subtractWorkSpan(remaining, heard.ReviewSpan)
 			}
 			if len(remaining) != 0 {
 				window := WorkRange{Ref: scene.Ref, Scene: scene.Ref, Stage: MixReviewStage}
-				item := out.appliedWorkCheck(change.id, window, remaining[0], scene.mix.Frames)
+				item := out.appliedWorkCheck(change.id, window, remaining[0], scene.mix.Frames, heardWindows)
 				out.Editorial.Items = append(out.Editorial.Items, item)
 			}
 		}
@@ -293,10 +295,10 @@ func (r *ChangeRun) checkProgramChange(out *WorkStatus, change workSoundChange, 
 		ref = programDependency
 	}
 	window := WorkRange{Ref: programDependency, Scene: ref, Stage: ProgramReviewStage}
-	return out.appliedWorkCheck(change.id, window, changed[0], current.Frames), nil
+	return out.appliedWorkCheck(change.id, window, changed[0], current.Frames, coverage.heard), nil
 }
 
-func (s WorkStatus) appliedWorkCheck(change string, window WorkRange, changed ReviewSpan, frames int64) WorkItem {
+func (s WorkStatus) appliedWorkCheck(change string, window WorkRange, changed ReviewSpan, frames int64, heard []PlaybackRange) WorkItem {
 	item := WorkItem{Kind: "applied_check", Ref: change, Scene: window.Scene}
 	rangeToHear := changed
 	for _, issue := range s.issueDetails {
@@ -312,7 +314,12 @@ func (s WorkStatus) appliedWorkCheck(change string, window WorkRange, changed Re
 			rangeToHear = frameHull(rangeToHear, result.Window)
 		}
 	}
-	window.PlaybackRange = playbackRange(rangeToHear.StartFrame, min(rangeToHear.EndFrame, frames), mix.WorkingRate)
+	remaining := []ReviewSpan{rangeToHear}
+	for _, span := range heard {
+		remaining = subtractWorkSpan(remaining, span.ReviewSpan)
+	}
+	first := remaining[0] // The change supplied an unheard span within the range.
+	window.PlaybackRange = playbackRange(first.StartFrame, min(first.EndFrame, frames), mix.WorkingRate)
 	item.Range = &window
 	return item
 }
@@ -397,4 +404,26 @@ func workListenArgs(window WorkRange) []string {
 
 func workMixExpression(scene string) string {
 	return "project.scene(" + scriptQuote(strings.TrimPrefix(scene, ScenePrefix)) + ").mix.render()"
+}
+
+// Issue guidance uses reports on the cited signal and its own clock.
+func (r *ChangeRun) unheardSourceRange(source PlaybackSource, startMS, endMS int64) ([]PlaybackRange, error) {
+	tx := r.base.tx
+	hasReports, err := tx.hasListeningReports()
+	if err != nil {
+		return nil, err
+	}
+	coverage, err := tx.listeningCoverage(source, hasReports)
+	if err != nil {
+		return nil, err
+	}
+	from := startMS * source.SampleRate / 1000
+	to := min(endMS*source.SampleRate/1000, source.Frames)
+	var remaining []PlaybackRange
+	for _, span := range coverage.remaining {
+		if start, end := max(from, span.StartFrame), min(to, span.EndFrame); start < end {
+			remaining = append(remaining, playbackRange(start, end, source.SampleRate))
+		}
+	}
+	return remaining, nil
 }

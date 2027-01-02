@@ -322,12 +322,21 @@ func (p *Project) verifySelectedRecordings(tx *catalogTx, id string, work *Progr
 				return report, err
 			}
 		}
+		options.Context = tx.ctx
 		audio, err := mixRecord.openWithOptions(p.openEditSource, options)
 		if err != nil {
 			return report, err
 		}
-		if err := meterScriptMixWithOptions(tx.ctx.Err, id, audio.Value, options); err != nil {
+		cache := p.deliveryCache(false)
+		defer cache.close()
+		levels, err := cache.mixLevels(options, sceneLevelKey(mixRecord), func() (mix.Value, error) {
+			return audio.Value, nil
+		})
+		if err != nil {
 			return report, err
+		}
+		if levels.FirstOverload != nil {
+			return report, mixOverload(id, *levels.FirstOverload, levels.Peak)
 		}
 	}
 	report.Edit, err = p.checkPerformance(tx, id, options)

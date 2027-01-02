@@ -336,6 +336,7 @@ func assembleDelivery(ctx context.Context, program ScriptProgram, open func(audi
 		spool.deliveryChapterKeys[ReviewSpan{scene.StartFrame, scene.EndFrame}] = fingerprint(chapterKeys)
 	}
 	spool.manifest.MasterMeasurements = &MasterMeasurements{MasterProfile: profile}
+	cache.save(ctx, programLevelKey(program), nil, 0, deliveryPartLevels{combined.peak, combined.pcmPeak, combined.firstOverload})
 	if profile.LoudnessLUFS == nil || combined.firstOverload != nil {
 
 		combined.gainDB, combined.ceilingDB = profile.GainDB, profile.PeakLimitDBFS

@@ -31,6 +31,7 @@ type WorkStatus struct {
 	playable        *WorkDelivery
 	currentRender   string
 	program         *ScriptProgram
+	overloads       map[string]deliveryPartLevels
 	currentDelivery string
 }
 
@@ -301,6 +302,9 @@ func (r *ChangeRun) WorkStatus(ref string, base bool, options mix.ReadOptions) (
 	if err := r.readWorkEditorial(&out, base, options); err != nil {
 		return out, err
 	}
+	if err := r.readWorkOverloads(&out, base, options); err != nil {
+		return out, err
+	}
 	out.compactFinishedWork()
 	return out, nil
 }
@@ -486,6 +490,15 @@ func (r *ChangeRun) readWorkApprovals(out *WorkStatus, base bool) error {
 		}
 		targets = append(targets, related...)
 	}
+	if out.scope.kind == "" {
+		voices, err := r.Voices(base, true)
+		if err != nil {
+			return err
+		}
+		for _, voice := range voices {
+			targets = append(targets, VoicePrefix+voice)
+		}
+	}
 	if out.scope.kind == "voice" {
 		targets = append(targets, out.scope.ref)
 	}
@@ -570,6 +583,11 @@ func (r *ChangeRun) readWorkEditorial(out *WorkStatus, base bool, options mix.Re
 			out.Editorial.Items = append(out.Editorial.Items, scene.editorialEdits()...)
 		}
 	}
+	for _, verdict := range out.verdicts {
+		if verdict.State == ApprovalRevisionRequested && verdict.verdictActor == "agent" && !verdict.retired {
+			out.Editorial.Items = append(out.Editorial.Items, WorkItem{Kind: "agent_revise", Ref: verdict.Target})
+		}
+	}
 	return nil
 }
 
@@ -602,8 +620,11 @@ func issueWorkItem(guidance IssueGuidance) WorkItem {
 	item := WorkItem{Kind: "issue", Ref: IssuePrefix + guidance.ID, Scene: guidance.Scene, State: guidance.State}
 	if guidance.CheckRange != nil {
 		item.Range = &WorkRange{Ref: item.Ref, Scene: item.Scene, PlaybackRange: *guidance.CheckRange}
-		if guidance.Result != nil && guidance.Result.Program != nil {
-			item.Range.Stage = ProgramReviewStage
+		if guidance.Result != nil {
+			item.Range.Stage = MixReviewStage
+			if guidance.Result.Program != nil {
+				item.Range.Stage = ProgramReviewStage
+			}
 		}
 	}
 	return item

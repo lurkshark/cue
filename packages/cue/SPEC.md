@@ -938,6 +938,15 @@ For a missing recording that the strategy can generate, `cue next` MUST lead to 
 ### CUE-681
 A step that sets the budget or grants an order MUST name the producer as the one who decides. Reading `cue next` never prepares, grants or sends anything.
 
+### CUE-682
+When the passage that an issue waits for has a heard report, `cue next` MUST lead to recording the result with `issue.verify`. When both takes of a retake were heard at that passage, it leads to selecting one of them with `issue=`. It never asks for the same listening again.
+
+### CUE-683
+When a scene's mix or the program exceeds full scale, `cue next` MUST lead to lowering it, with the position and the reduction that would fit, before any task that listens to, renders or approves that audio.
+
+### CUE-684
+A `revise` by the agent MUST appear in `cue next` as work on that target until the target changes or is approved. It ranks with the approvals, below a producer's `revise`.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
