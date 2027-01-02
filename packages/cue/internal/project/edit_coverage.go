@@ -228,10 +228,18 @@ func markSignalCuts(spans []editSignalSpan, cuts []int64) []editSignalSpan {
 }
 
 func recipeSignals(recipe *AudioRecipe) ([]editSignalSpan, error) {
-	return recipeSignalSpans(recipe, false)
+	return recipeSignalSpans(recipe, allSignalCuts)
 }
 
-func recipeSignalSpans(recipe *AudioRecipe, skipRootCuts bool) ([]editSignalSpan, error) {
+type signalCuts int
+
+const (
+	allSignalCuts signalCuts = iota
+	dialogueSignalCuts
+	noSignalCuts
+)
+
+func recipeSignalSpans(recipe *AudioRecipe, joins signalCuts) ([]editSignalSpan, error) {
 	remaining := editMapWorkLimit
 	var scan func(*AudioRecipe, int64, int64) ([]editSignalSpan, error)
 	scan = func(r *AudioRecipe, start, end int64) ([]editSignalSpan, error) {
@@ -293,7 +301,7 @@ func recipeSignalSpans(recipe *AudioRecipe, skipRootCuts bool) ([]editSignalSpan
 		if len(result) == 0 {
 			return result, nil
 		}
-		if !skipRootCuts || r != recipe {
+		if joins == allSignalCuts || joins == dialogueSignalCuts && r != recipe {
 			result = markSignalCuts(result, cuts)
 		}
 		return signalTreatmentOf(r, result), nil

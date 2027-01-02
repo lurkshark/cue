@@ -111,26 +111,30 @@ func changedIssueFrames(before, after scriptMixRecord) ([]ReviewSpan, error) {
 	if before.sameSettings(after) {
 		return nil, nil
 	}
-	old, err := before.mapSignals(true)
+	old, err := before.mapSignals(true, allSignalCuts)
 	if err != nil {
 		return nil, err
 	}
-	next, err := after.mapSignals(true)
+	next, err := after.mapSignals(true, allSignalCuts)
 	if err != nil {
 		return nil, err
 	}
+	return changedSignalFrames(old, next, before.Frames, after.Frames), nil
+}
+
+func changedSignalFrames(old, next []editSignalSpan, oldFrames, newFrames int64) []ReviewSpan {
 	var result []ReviewSpan
-	frames := max(before.Frames, after.Frames)
+	frames := max(oldFrames, newFrames)
 	for at, i, j := int64(0), 0, 0; at < frames; {
-		a, aEnd, aOK := frameSignal(old, &i, at, before.Frames, frames)
-		b, bEnd, bOK := frameSignal(next, &j, at, after.Frames, frames)
+		a, aEnd, aOK := frameSignal(old, &i, at, oldFrames, frames)
+		b, bEnd, bOK := frameSignal(next, &j, at, newFrames, frames)
 		to := min(aEnd, bEnd)
 		if aOK != bOK || a.Key != b.Key || a.At != b.At {
 			result = append(result, ReviewSpan{at, to})
 		}
 		at = to
 	}
-	return mergeEditSpans(result), nil
+	return mergeEditSpans(result)
 }
 
 func frameSignal(spans []editSignalSpan, index *int, at, end, horizon int64) (editSignalSpan, int64, bool) {
@@ -156,6 +160,7 @@ func frameSignal(spans []editSignalSpan, index *int, at, end, horizon int64) (ed
 
 type issueCheckPlan struct {
 	covered      map[string]bool
+	uncovered    map[string][]ReviewSpan
 	results      map[string]checkedSoundIssue
 	replacements []issueReplacement
 }
@@ -168,7 +173,7 @@ type checkedSoundIssue struct {
 type issueReplacement struct{ version, take string }
 
 func (c *catalogTx) checkSoundIssues(edits savedEdits) (issueCheckPlan, error) {
-	plan := issueCheckPlan{covered: make(map[string]bool), results: make(map[string]checkedSoundIssue)}
+	plan := issueCheckPlan{covered: make(map[string]bool), uncovered: make(map[string][]ReviewSpan), results: make(map[string]checkedSoundIssue)}
 	if len(edits.SceneSound)+len(edits.SoundChanges) == 0 {
 		return plan, nil
 	}
@@ -195,7 +200,8 @@ func (c *catalogTx) checkSoundIssues(edits savedEdits) (issueCheckPlan, error) {
 			blocked = append(blocked, ref)
 		}
 	}
-	for _, operation := range edits.SoundChanges {
+	producerChoices := make([]bool, len(edits.SoundChanges))
+	for i, operation := range edits.SoundChanges {
 		if operation.Issue == "" {
 			continue
 		}
@@ -214,21 +220,34 @@ func (c *catalogTx) checkSoundIssues(edits savedEdits) (issueCheckPlan, error) {
 			addBlocked(operation.Issue)
 			continue
 		}
+		producerChoices[i] = issue.Resolution.Actor == "producer"
 		if operation.Kind == "add_take" {
 			plan.replacements = append(plan.replacements, issueReplacement{issue.resolutionVersion, operation.Take})
 		}
 	}
 	for scene, change := range edits.SceneSound {
 		covered := true
-		var attributed []ReviewSpan
-		for _, op := range edits.SoundChanges {
+		var attributed, uncovered []ReviewSpan
+		var producerRepair bool
+		for i, op := range edits.SoundChanges {
 			if op.Scene != scene || op.Before.sameSettings(op.After) {
 				continue
 			}
 			issue := current[op.Issue]
-			chosen := issue.Resolution != nil && issue.Verification == nil && issue.Resolution.Actor == "producer"
+			chosen := producerChoices[i]
 			covered = covered && chosen
 			spans := intersectIssueSpans(change.Spans, op.Spans)
+			switch {
+			case !chosen:
+				uncovered = append(uncovered, spans...)
+			case issue.Resolution.Action == "edit":
+				producerRepair = true
+				outside, err := c.outsideRepairWindow(issue, op)
+				if err != nil {
+					return plan, err
+				}
+				uncovered = append(uncovered, intersectIssueSpans(change.Spans, outside)...)
+			}
 			if len(spans) == 0 {
 				continue
 			}
@@ -257,6 +276,7 @@ func (c *catalogTx) checkSoundIssues(edits savedEdits) (issueCheckPlan, error) {
 		unattributed := subtractIssueSpans(change.Spans, mergeEditSpans(attributed))
 		if len(unattributed) != 0 {
 			covered = false
+			uncovered = append(uncovered, unattributed...)
 			for _, item := range items {
 				if item.Stage == ProgramReviewStage || item.Scene != ScenePrefix+scene || item.SupersededBy != "" {
 					continue
@@ -275,7 +295,10 @@ func (c *catalogTx) checkSoundIssues(edits savedEdits) (issueCheckPlan, error) {
 				}
 			}
 		}
-		plan.covered[scene] = covered
+		plan.covered[scene] = covered && len(uncovered) == 0
+		if producerRepair && len(uncovered) != 0 {
+			plan.uncovered[scene] = mergeEditSpans(uncovered)
+		}
 	}
 	for _, event := range edits.IssueChanges {
 		if event.Check != nil {
@@ -377,12 +400,8 @@ func (c *catalogTx) affectedIssueWindow(issue Issue, before, after scriptMixReco
 		windows = []ReviewSpan{{issue.Verification.StartMS * mixFramesPerMS, issue.Verification.EndMS * mixFramesPerMS}}
 	} else if issue.Result != nil {
 		windows = []ReviewSpan{issue.Result.Window}
-	} else if issue.Stage == MixReviewStage || issue.ScriptEvidence == nil {
-		if issue.ScriptEvidence != nil {
-			windows = []ReviewSpan{issue.ScriptEvidence.Window}
-		} else {
-			windows = []ReviewSpan{{issue.StartMS * mixFramesPerMS, issue.EndMS * mixFramesPerMS}}
-		}
+	} else if reported, ok := reportedIssueMixWindow(issue); ok {
+		windows = []ReviewSpan{reported}
 	} else {
 		targets, err := c.issueSourceIntervals(issue)
 		if err != nil {

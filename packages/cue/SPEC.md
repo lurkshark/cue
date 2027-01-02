@@ -477,7 +477,7 @@ A pass MUST close the issue, and a fail opens the choice again. Both keep their 
 A change that alters audio under an open issue MUST name the issue and follow its chosen remedy, or it fails and lists the issues it touches. This covers every way of changing the sound, including moving it. `cue apply` MUST check this again, so an issue filed or reopened after the run also blocks the change. Changes elsewhere in the scene need nothing.
 
 ### CUE-528
-A producer's choice on an issue MUST also cover the edit that carries it out, or for `regenerate`, selecting the new take and going back to the old one. Anything else that the change edits needs its own choice.
+A producer's choice on an issue MUST also cover the edit that carries it out, or for `regenerate`, selecting the new take and going back to the old one. An edit is covered where it changes audio within the issue's range or up to 250 ms on either side. Audio after it may move. Anything else that the change edits needs its own choice, even as part of the same operation.
 
 ### CUE-529
 When audio under a closed issue changes, the issue MUST ask for a new check of the affected range. A change that leaves that audio as it was doesn't reopen it.
@@ -1329,3 +1329,5 @@ When a script reaches its time limit or its caller cancels it, its audio work MU
 - refresh-scene-mixes: @spec(CUE-489,CUE-490,CUE-501) Whatever reads a scene's audio compares the stored mix with the takes, edits, placements and strategy it was made from, and rebuilds it when they differ. Being stored is never taken as proof that a mix is current.
 
 - refresh-scene-mixes: Whole project sounds and envelopes carry across an integrated or layered strategy change. Layered-only gaps and placements stay in the scene and are reported as unresolved under the integrated strategy.
+
+- limit-repair-choice: @spec(CUE-528) A repair can change audio up to 250 ms before and after the issue's range. That leaves room for a fade or a cleaner cut and stays too short to rewrite a neighboring line.

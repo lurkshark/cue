@@ -11,7 +11,7 @@ import (
 func (p ScriptProgram) signals(plain bool) ([]editSignalSpan, error) {
 	var spans []editSignalSpan
 	for i, s := range p.Scenes {
-		local, err := s.Mix.mapSignals(plain)
+		local, err := s.Mix.mapSignals(plain, allSignalCuts)
 		if err != nil {
 			return nil, err
 		}

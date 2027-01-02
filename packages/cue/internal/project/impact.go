@@ -41,6 +41,12 @@ type ImpactSummary struct {
 	UnresolvedPlacements       []UnresolvedPlacement         `json:"unresolved_placements,omitempty"`
 	UnresolvedEnvelopes        []UnresolvedEnvelope          `json:"unresolved_envelopes,omitempty"`
 	UnresolvedGaps             []UnresolvedGap               `json:"unresolved_gaps,omitempty"`
+	UncoveredAudio             []ImpactAudioRange            `json:"uncovered_audio,omitempty"`
+}
+
+type ImpactAudioRange struct {
+	Scene string `json:"scene"`
+	PlaybackRange
 }
 
 type StrategyBinding struct {

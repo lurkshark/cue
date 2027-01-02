@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/lurkshark/cue/packages/mix"
 )
 
 const (
@@ -375,6 +377,13 @@ func (r *ChangeRun) capture(label string, edits savedEdits) (savedCandidate, err
 	}
 	if len(missing) != 0 {
 		needs = append(needs, choiceGuidance(id, r.base.Revision, missing))
+		for _, scene := range missing {
+			for _, span := range plan.uncovered[strings.TrimPrefix(scene, ScenePrefix)] {
+				impact.UncoveredAudio = append(impact.UncoveredAudio, ImpactAudioRange{
+					Scene: scene, PlaybackRange: playbackRange(span.StartFrame, span.EndFrame, mix.WorkingRate),
+				})
+			}
+		}
 	}
 	return savedCandidate{
 		edits: edits,

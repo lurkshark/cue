@@ -194,10 +194,10 @@ func (r *ChangeRun) reuseMixListening(current scriptMixRecord, base bool, option
 }
 
 func (record scriptMixRecord) signals() ([]editSignalSpan, error) {
-	return record.mapSignals(false)
+	return record.mapSignals(false, allSignalCuts)
 }
 
-func (record scriptMixRecord) mapSignals(plainSilence bool) ([]editSignalSpan, error) {
+func (record scriptMixRecord) mapSignals(plainSilence bool, joins signalCuts) ([]editSignalSpan, error) {
 	if len(record.Dry) == 0 {
 		return nil, nil
 	}
@@ -207,7 +207,10 @@ func (record scriptMixRecord) mapSignals(plainSilence bool) ([]editSignalSpan, e
 	}
 	// The concat added by dryShape lays out scene gaps. The dialogue's
 	// own edits supply the joins used for listening coverage.
-	base, err := recipeSignalSpans(dry, len(record.Settings.Gaps) != 0)
+	if joins == allSignalCuts && len(record.Settings.Gaps) != 0 {
+		joins = dialogueSignalCuts
+	}
+	base, err := recipeSignalSpans(dry, joins)
 	if err != nil {
 		return nil, err
 	}
