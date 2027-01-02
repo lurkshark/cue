@@ -32,7 +32,7 @@ type nextOmission struct {
 	Expression string `json:"expression"`
 }
 
-func next(root, ref string, now func() time.Time) (any, *diagnostic) {
+func next(root, ref string, now func() time.Time, rateAvailable func(string, string) bool) (any, *diagnostic) {
 	p, issue := resolveProject(root)
 	if issue != nil {
 		return nil, issue
@@ -57,7 +57,7 @@ func next(root, ref string, now func() time.Time) (any, *diagnostic) {
 			return nil, catalogDiagnostic(err)
 		}
 	}
-	step, open, choices, err := run.WorkGuidance(status)
+	step, open, choices, err := run.WorkGuidance(status, rateAvailable)
 	if err != nil {
 		return nil, catalogDiagnostic(err)
 	}

@@ -2,7 +2,7 @@
 fixes:
     - CUE-635
 module: cue
-phase: impl
+phase: applied
 run: 20270102T051016-e7d0f7ef3224a620aac12a66
 ---
 
@@ -51,10 +51,12 @@ The change `use-matching-takes` offers a matching recording from another scene b
 
 - The focused CGO-disabled eval run without provider keys reproduced the missing guidance for CUE-635, CUE-680, and CUE-681. After casting or when a job or order was ready, `next` still requested a file. The earlier ordering and recovery evals and the new pending, uncertain, matching-take, and music-import cases passed on this baseline.
 - The implementation can add decision logic in `packages/cue/internal/project/work_guidance.go` and use the existing planning and order storage functions in `packages/cue/internal/project`.
+- The recording guidance uses the current plan and frozen order parts to continue a matching local order. A missing generation reference still allows a local take to be added and the guidance names the reference and permission needed to generate the performance.
 ## Provenance
 
 - evals 2027-01-02T05:18:14.129634933Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1364 failing=7 passing=1357
 - audit 2027-01-02T05:19:31.267695054Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-02T05:27:54.568941039Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1364 failing=0 passing=1364
 
 ## Audit
 

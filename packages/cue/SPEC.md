@@ -932,6 +932,12 @@ While an active scene has an unplaced sound or an outdated recording, `cue check
 ### CUE-679
 For an unplaced sound, `cue next` MUST lead to a script that places it, which is `scene.suggest_mix` if the scene has no mix yet. For an outdated recording it leads to a new recording and says that approving the take keeps the old one.
 
+### CUE-680
+For a missing recording that the strategy can generate, `cue next` MUST lead to an order, then to the producer's grant, then to `cue submit`. It gives one step at a time, with the order, the estimate and the reserve. An order that still matches is continued, and never prepared twice.
+
+### CUE-681
+A step that sets the budget or grants an order MUST name the producer as the one who decides. Reading `cue next` never prepares, grants or sends anything.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -1379,3 +1385,5 @@ For an unplaced sound, `cue next` MUST lead to a script that places it, which is
 - find-unfinished-scenes: @spec(CUE-678) A check fails for a recording of different words even though its audio is intact. A stale approval alone still never fails a check.
 
 - find-unfinished-scenes: @spec(CUE-677) Whether a recording is outdated depends on the script inputs that a take's approval covers. A changed strategy, provider or reference alone never makes a recording outdated.
+
+- guide-recording-orders: @spec(CUE-680) One suggested order covers the missing jobs of one scene, so that the first purchase stays small enough to listen to before the next.

@@ -143,7 +143,7 @@ func dispatch(ctx context.Context, root string, args []string, in io.Reader, err
 		if len(args) == 2 {
 			ref = args[1]
 		}
-		return next(root, ref, now)
+		return next(root, ref, now, rateAvailable)
 	case "eval", "run":
 		return executeScript(context.Background(), root, args, in, getenv, now, rateAvailable, nil)
 	case "budget":

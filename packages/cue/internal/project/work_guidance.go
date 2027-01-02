@@ -52,7 +52,7 @@ func inspectWork(task, reason, help, expression string) WorkStep {
 	return workStep(task, reason, "agent", help, "eval", expression)
 }
 
-func (r *ChangeRun) WorkGuidance(s WorkStatus) (WorkStep, int, []WorkStrategyChoice, error) {
+func (r *ChangeRun) WorkGuidance(s WorkStatus, rateAvailable func(string, string) bool) (WorkStep, int, []WorkStrategyChoice, error) {
 	var steps []WorkStep
 	for _, part := range s.Production.Unsettled {
 		steps = append(steps, workStep("Recover the recording or settle the charge for "+part.Ref+" ("+part.ID+").",
@@ -145,7 +145,7 @@ func (r *ChangeRun) WorkGuidance(s WorkStatus) (WorkStep, int, []WorkStrategyCho
 					steps = append(steps, WorkStep{})
 					continue
 				}
-				step, err := r.recordingWorkStep(scene, s)
+				step, err := r.recordingWorkStep(scene, rateAvailable)
 				if err != nil {
 					return WorkStep{}, 0, nil, err
 				}
@@ -276,7 +276,7 @@ func replaceOutdatedWorkTake(item UnfinishedSceneWork) WorkStep {
 	return step
 }
 
-func (r *ChangeRun) recordingWorkStep(scene workScene, s WorkStatus) (WorkStep, error) {
+func (r *ChangeRun) recordingWorkStep(scene workScene, rateAvailable func(string, string) bool) (WorkStep, error) {
 	expr := sceneWorkExpr(scene.Ref)
 	if len(scene.missing) == 0 {
 		return inspectWork("Review recording jobs for "+scene.Ref+".", "The scene needs a usable recording job.",
@@ -296,24 +296,7 @@ func (r *ChangeRun) recordingWorkStep(scene workScene, s WorkStatus) (WorkStep, 
 	if need.Take != "" {
 		return r.recoverWorkTake(need)
 	}
-	job := need.Job
-	if s.strategy.Performance.Adapter == drama && job == performanceJob {
-		for _, cue := range scene.Cues {
-			if cue.Kind != "dialogue" || cue.Voice == "" {
-				continue
-			}
-			voice, err := r.Voice(cue.Voice, true, true)
-			if err != nil {
-				return WorkStep{}, err
-			}
-			if voice.FishID == "" {
-				code := fmt.Sprintf("project.voice(%q).set_provider_voice(args[\"provider_voice\"])", cue.Voice)
-				return scriptStep("Cast "+voice.Ref+" for "+scene.Ref+".",
-					"The recording strategy needs a provider voice ID for this role.", "producer", "voice.set_provider_voice", code, "provider_voice"), nil
-			}
-		}
-	}
-	return importWorkTake(scene.Ref, job, ""), nil
+	return r.planRecordingWork(scene, rateAvailable)
 }
 
 func (r *ChangeRun) recoverWorkTake(need WorkItem) (WorkStep, error) {
