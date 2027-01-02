@@ -4,7 +4,7 @@ fixes:
     - CUE-490
     - CUE-501
 module: cue
-phase: audit
+phase: impl
 run: 20270102T013059-4d4e828c41cb4bced081e76a
 ---
 
@@ -44,4 +44,8 @@ Implementation can use the existing internal mix record and read paths in `scrip
 ## Provenance
 
 - evals 2027-01-02T01:37:13.161563184Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1245 failing=10 passing=1235
+- audit 2027-01-02T01:38:00.261234253Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-489, CUE-490, CUE-501
