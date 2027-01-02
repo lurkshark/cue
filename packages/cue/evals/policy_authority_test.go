@@ -51,6 +51,78 @@ func Test_CUE_514_ConsultativeChoiceCoversEachRouteToRecordedSceneContent(t *tes
 	}
 }
 
+func Test_CUE_514_ConsultativeChoiceCoversEditsInTheRestoringChange(t *testing.T) {
+	const restore = `scene.restore("Return to the pier scene")` + "\n"
+	for _, edit := range []struct{ name, code string }{
+		{"script", `scene.line("opening").set_text("The lantern stopped moving.")`},
+		{"edit", `scene.set_edit(scene.edit.audio.clip(5, 210))`},
+		{"mix", `scene.add_envelope(id="level", start_ms=90, end_ms=130, gain_db=-6)`},
+		{"placement", `scene.place(project.sound("bell").audio, id="pickup", at_ms=80)`},
+		{"selection", `scene.select_take("performance", project.take("alternate"))`},
+		{"reading", `project.glossary.set("lantern", "lan-tern")`},
+		{"voice", `project.voice("keeper").set_direction("Speak with greater urgency")`},
+		{"strategy", `project.set_strategy("layered-scene@2")`},
+	} {
+		t.Run(edit.name, func(t *testing.T) {
+			root := placementFixture(t, "integrated-scene@2", 4000, 1000)
+			if edit.name == "selection" {
+				alternate, _ := recordingWAV(t, t.TempDir(), "alternate.wav", 2, 48*410, 2150)
+				commitRecording(t, root, "07", "performance", "alternate", alternate)
+			}
+			commitIntake(t, root, editScene+`scene.retire("Hold the recorded scene")`, "Retire the pier scene while delegated")
+			setEditorialPolicy(t, root, "consultative")
+
+			base, output := preview(t, root, previewTime, editScene+restore+edit.code)
+			change := onlyChange(t, output)
+			requireProducerChoice(t, change)
+			requireProducerChoice(t, evalAt[savedChange](t, root, previewTime, changeExpr(change.ID)))
+
+			applyTime := previewTime.Add(time.Second)
+			result := applyAt(t, root, applyTime, change.ID, "Try the restoration and edit before consulting")
+			diagnostic := scriptFailure(t, result, "RUN_AUTHORITY_REQUIRED")
+			if diagnostic.Subject != decisionScene {
+				t.Errorf("authority diagnostic names %q, want %q", diagnostic.Subject, decisionScene)
+			}
+			current := callScript(t, root, "", applyTime, "", "eval", "project.scenes")
+			assertAuthoringSceneOrder(t, evalValue[json.RawMessage](t, current))
+			if current.projectIdentity != base.projectIdentity {
+				t.Errorf("rejected apply changed the project revision from %s to %s", base.Revision, current.Revision)
+			}
+
+			successJSON[json.RawMessage](t, attestDecision(t, root, applyTime, change.ID, "choose", "The producer chose the restoration with this edit"))
+			receiptOf(t, applyAt(t, root, applyTime, change.ID, "Apply the chosen restoration and edit"))
+			assertAuthoringSceneOrder(t, evalAt[json.RawMessage](t, root, applyTime, "project.scenes"), decisionScene)
+		})
+	}
+}
+
+func Test_CUE_514_ConsultativeRestorationExemptions(t *testing.T) {
+	for _, test := range []struct {
+		name, edit, wantText string
+		fixture              func(*testing.T) string
+	}{
+		{"restore a recorded scene alone", "", "The lantern is moving.", policyRecordingProject},
+		{"restore and edit an unrecorded scene", "\n" + decisionLineEdit, "The lantern stopped moving.", func(t *testing.T) string {
+			return recordingProject(t, "integrated-scene@2", "")
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := test.fixture(t)
+			commitIntake(t, root, authoringScene+`.retire("Hold the pier scene")`, "Retire the pier scene while delegated")
+			setEditorialPolicy(t, root, "consultative")
+			change := saveRecordingScript(t, root, "", authoringScene+`.restore("Return to the pier scene")`+test.edit)
+			if len(change.Needs) != 0 {
+				t.Errorf("restoration should need no producer choice, got %s", change.Needs)
+			}
+			receiptOf(t, applyAt(t, root, previewTime, change.ID, "Apply the exempt restoration"))
+			assertAuthoringSceneOrder(t, evalAt[json.RawMessage](t, root, previewTime, "project.scenes"), decisionScene)
+			if got := evalAt[string](t, root, previewTime, authoringScene+`.line("opening").text`); got != test.wantText {
+				t.Errorf("restored opening reads %q, want %q", got, test.wantText)
+			}
+		})
+	}
+}
+
 func Test_CUE_514_ApplyChecksPolicyNowInBothDirections(t *testing.T) {
 	root := policyRecordingProject(t)
 	delegated := saveRecordingScript(t, root, "", decisionLineEdit)
