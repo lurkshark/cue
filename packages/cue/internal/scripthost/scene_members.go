@@ -52,14 +52,22 @@ func (h *host) sceneMembers() map[string]script.Operation {
 	members["set_source"] = document(authoringMethod([]script.Parameter{parameter("source", "source", false)}, true, h.setSceneSource),
 		"scene.set_source(source)", "Cite the given source revision without changing cues.", "None", unitless,
 		authoringSceneExample+"\nscene.set_source(story)", "SCENE_RETIRED")
-	members["status"] = authoringProperty("scene.status", "Read whether a scene is draft, ready or retired.", "string", unitless,
+	members["status"] = authoringProperty("scene.status", "Read readiness and any unfinished recording or placement work.", "string or dictionary", unitless,
 		"report(scene.status)", func(call *script.Call) (any, error) {
 			view := call.Receiver.Data.(sceneView)
 			scene, err := view.read(true)
 			if err != nil {
 				return nil, err
 			}
-			return view.status(scene)
+			status, err := view.status(scene)
+			if err != nil || status == "retired" {
+				return status, err
+			}
+			findings, err := view.run.SceneUnfinished(view.id, view.base)
+			if err != nil || len(findings) == 0 {
+				return status, err
+			}
+			return jsonScriptValue(map[string]any{"status": status, "unfinished": findings})
 		})
 	members["blockers"] = authoringProperty("scene.blockers", "Read what is missing for a ready scene.", "list of strings", unitless,
 		"report(scene.blockers)", func(call *script.Call) (any, error) {

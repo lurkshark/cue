@@ -30,6 +30,7 @@ type deliveryCommandResult struct {
 	Ref              string                            `json:"ref,omitempty"`
 	Program          *project.ProgramManifest          `json:"program,omitempty"`
 	Problems         *[]project.ProgramProblem         `json:"problems,omitempty"`
+	Unfinished       []project.UnfinishedSceneWork     `json:"unfinished,omitempty"`
 	Cache            *project.ProgramCacheStats        `json:"cache,omitempty"`
 	Stale            *bool                             `json:"stale,omitempty"`
 	ChapterArtifacts map[string]project.MixArtifactRef `json:"chapter_artifacts,omitempty"`
@@ -165,6 +166,11 @@ func deliveryCommand(root, verb string, args []string, errOut io.Writer, immedia
 }
 
 func deliveryResult(ctx context.Context, view *project.DeliverySnapshot, root, ref string, keep, stems bool, progress project.DeliveryProgress) (any, *diagnostic) {
+	var unfinished []project.UnfinishedSceneWork
+	var unfinishedErr error
+	if !keep {
+		unfinished, unfinishedErr = view.Unfinished(ref)
+	}
 	next := func(args ...string) []string {
 		if root != "" {
 			return append([]string{"--project", root}, args...)
@@ -175,10 +181,17 @@ func deliveryResult(ctx context.Context, view *project.DeliverySnapshot, root, r
 		report, artifact, err := view.InspectDelivery(ctx, keep, progress)
 		result := deliveryCommandResult{
 			Identity: report.Identity, Program: &report.ProgramManifest, Problems: &report.Problems,
-			Ref: artifact.Ref, ChapterArtifacts: artifact.ChapterArtifacts, Cache: &report.Cache, Stale: artifact.Stale, Restored: artifact.Restored,
+			Unfinished: unfinished,
+			Ref:        artifact.Ref, ChapterArtifacts: artifact.ChapterArtifacts, Cache: &report.Cache, Stale: artifact.Stale, Restored: artifact.Restored,
 		}
 		if err != nil {
 			return result, scriptDiagnostic(err)
+		}
+		if unfinishedErr != nil {
+			return result, scriptDiagnostic(unfinishedErr)
+		}
+		if len(unfinished) != 0 {
+			return result, unfinishedCheckIssue()
 		}
 		result.NextArgs = next("render", "program")
 		if keep {
@@ -189,14 +202,32 @@ func deliveryResult(ctx context.Context, view *project.DeliverySnapshot, root, r
 	id := strings.TrimPrefix(ref, project.ScenePrefix)
 	if !keep {
 		report, err := view.VerifySelectedRecordings(ctx, id, progress)
+		report.Unfinished = unfinished
 		if err != nil {
+			if len(unfinished) != 0 {
+				report.Identity, report.Scene = view.Identity, ref
+				return report, scriptDiagnostic(err)
+			}
 			return nil, scriptDiagnostic(err)
 		}
-		return report, recordingCheckIssue(&report)
+		if unfinishedErr != nil {
+			return report, scriptDiagnostic(unfinishedErr)
+		}
+		if issue := recordingCheckIssue(&report); issue != nil {
+			return report, issue
+		}
+		if len(unfinished) != 0 {
+			return report, unfinishedCheckIssue()
+		}
+		return report, nil
 	}
 	rendered, err := view.RenderScene(ctx, id, stems, progress)
 	if err != nil {
 		return nil, scriptDiagnostic(err)
 	}
 	return sceneDeliveryCommandResult{rendered, next("listen", rendered.Ref)}, nil
+}
+
+func unfinishedCheckIssue() *diagnostic {
+	return problem("UNFINISHED_SCENE", "The target contains unfinished scene work.", "Use cue next to place the sounds or record the current script.")
 }

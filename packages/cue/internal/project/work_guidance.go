@@ -88,6 +88,12 @@ func (r *ChangeRun) WorkGuidance(s WorkStatus) (WorkStep, int, []WorkStrategyCho
 			expr := "[d for d in project.decisions if d.target == " + scriptQuote(item.Ref) + "]"
 			steps = append(steps, inspectWork("Revise "+item.Ref+" as requested by the producer.",
 				"Read the producer's decision before preparing a revision.", "project.decisions", expr))
+		case unplacedSound:
+			scene := s.scenes[slices.IndexFunc(s.scenes, func(scene workScene) bool { return scene.Ref == item.Scene })]
+			finding := scene.unfinished[slices.IndexFunc(scene.unfinished, func(finding UnfinishedSceneWork) bool {
+				return finding.Kind == unplacedSound && finding.Job == item.Job
+			})]
+			steps = append(steps, placementWorkStep(scene, finding))
 		default:
 			steps = append(steps, flaggedWorkStep(item))
 		}
@@ -127,7 +133,14 @@ func (r *ChangeRun) WorkGuidance(s WorkStatus) (WorkStep, int, []WorkStrategyCho
 			}
 			if len(scene.blockers) != 0 {
 				steps = append(steps, draftWorkStep(scene, hasCast))
-			} else if len(scene.missing) != 0 && !scene.recovering || len(scene.jobs) == 0 && s.question.Field == "" {
+				continue
+			}
+			for _, item := range scene.unfinished {
+				if item.Kind == outdatedRecording {
+					steps = append(steps, replaceOutdatedWorkTake(item))
+				}
+			}
+			if len(scene.missing) != 0 && !scene.recovering || len(scene.jobs) == 0 && s.question.Field == "" {
 				if len(steps) != 0 {
 					steps = append(steps, WorkStep{})
 					continue
@@ -147,7 +160,7 @@ func (r *ChangeRun) WorkGuidance(s WorkStatus) (WorkStep, int, []WorkStrategyCho
 		}
 	}
 	if s.scope.kind == "" || s.scope.kind == "scene" {
-		ready := len(s.scenes) != 0 && len(s.Production.Missing) == 0
+		ready := len(s.scenes) != 0 && len(s.Production.Missing) == 0 && len(s.Unfinished) == 0
 		for _, scene := range s.scenes {
 			if len(scene.flags) != 0 {
 				ready = false
@@ -162,7 +175,7 @@ func (r *ChangeRun) WorkGuidance(s WorkStatus) (WorkStep, int, []WorkStrategyCho
 				"The production has no current playable render for this target.", "agent", "render", "render", target))
 		}
 		steps = append(steps, r.approvalSteps(s)...)
-		if s.scope.kind == "" && s.currentRender != "" && s.currentDelivery == "" && s.Approvals.Pending == 0 && len(s.issueDetails) == 0 {
+		if s.scope.kind == "" && len(s.Unfinished) == 0 && s.currentRender != "" && s.currentDelivery == "" && s.Approvals.Pending == 0 && len(s.issueDetails) == 0 {
 			expr := fmt.Sprintf("report(project.publish([r for r in project.renders if r.ref == %q][0]))", s.currentRender)
 			steps = append(steps, scriptStep("Publish the current program render.", "The retained program is ready to publish.", "agent", "project.publish", expr))
 		}
@@ -237,6 +250,30 @@ func draftWorkStep(scene workScene, hasCast bool) WorkStep {
 
 func sceneWorkExpr(ref string) string {
 	return "project.scene(" + scriptQuote(programSceneID(ref)) + ")"
+}
+
+func placementWorkStep(scene workScene, item UnfinishedSceneWork) WorkStep {
+	task := fmt.Sprintf("Place sound cue %s in %s.", item.Job, item.Scene)
+	expr := sceneWorkExpr(item.Scene)
+	if !scene.hasMix {
+		return scriptStep(task, item.Reason, "agent", "scene.suggest_mix", "report("+expr+".suggest_mix())")
+	}
+	if item.placement != "" {
+		code := fmt.Sprintf(`%s.placement(%q).set_position(at_ms=int(args["at_ms"]))`, expr, item.placement)
+		return scriptStep(task, item.Reason, "agent", "placement.set_position", code, "at_ms")
+	}
+	code := fmt.Sprintf(`scene = %s
+scene.place(scene.track(%q), id=args["placement_id"], at_ms=int(args["at_ms"]))`, expr, item.Job)
+	return scriptStep(task, item.Reason, "agent", "scene.place", code, "placement_id", "at_ms")
+}
+
+func replaceOutdatedWorkTake(item UnfinishedSceneWork) WorkStep {
+	step := importWorkTake(item.Scene, item.Job, "")
+	step.Task = fmt.Sprintf("Record the current script for %s (%s).", item.Scene, item.Job)
+	step.Reason = fmt.Sprintf("%s Supply a new recording, or approve %s for the current script to keep it.", item.Reason, item.Take)
+	expr := sceneWorkExpr(item.Scene)
+	step.Script = fmt.Sprintf("scene = %s\ntake = scene.add_take(%q, files[\"recording\"].audio, id=args[\"take_id\"])\nscene.select_take(%q, take)", expr, item.Job, item.Job)
+	return step
 }
 
 func (r *ChangeRun) recordingWorkStep(scene workScene, s WorkStatus) (WorkStep, error) {

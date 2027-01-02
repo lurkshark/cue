@@ -13,11 +13,12 @@ import (
 var ErrStatusRef = errors.New("expected a scene, issue, voice, order or change reference")
 
 type WorkStatus struct {
-	Production      WorkProduction  `json:"production"`
-	Listening       WorkListening   `json:"listening"`
-	Editorial       WorkEditorial   `json:"editorial"`
-	Approvals       WorkApprovals   `json:"approvals"`
-	Policy          EditorialPolicy `json:"-"`
+	Unfinished      []UnfinishedSceneWork `json:"unfinished,omitempty"`
+	Production      WorkProduction        `json:"production"`
+	Listening       WorkListening         `json:"listening"`
+	Editorial       WorkEditorial         `json:"editorial"`
+	Approvals       WorkApprovals         `json:"approvals"`
+	Policy          EditorialPolicy       `json:"-"`
 	question        Question
 	source, voice   string
 	strategy        Strategy
@@ -84,6 +85,8 @@ type workScene struct {
 	missing        []WorkItem
 	selected       []Take
 	mix            scriptMixRecord
+	hasMix         bool
+	unfinished     []UnfinishedSceneWork
 	flags          []WorkItem
 	recovering     bool
 }
@@ -254,11 +257,15 @@ func (r *ChangeRun) WorkStatus(ref string, base bool, options mix.ReadOptions) (
 		active[scene.Ref] = true
 	}
 	if out.scope.kind != "order" {
+		view, err := r.decisionView(base)
+		if err != nil {
+			return out, err
+		}
 		for _, scene := range scenes {
 			if !out.scope.scene(scene.Ref) {
 				continue
 			}
-			item, err := r.describeWorkScene(scene, out.strategy, base)
+			item, err := r.describeWorkScene(scene, out.strategy, base, view)
 			if err != nil {
 				return out, err
 			}
@@ -270,6 +277,7 @@ func (r *ChangeRun) WorkStatus(ref string, base bool, options mix.ReadOptions) (
 			default:
 				out.Production.Missing = append(out.Production.Missing, item.missing...)
 			}
+			out.Unfinished = append(out.Unfinished, item.unfinished...)
 			out.scenes = append(out.scenes, item)
 		}
 	}
@@ -358,7 +366,7 @@ func (r *ChangeRun) readWorkIntake(out *WorkStatus, base bool) error {
 	return nil
 }
 
-func (r *ChangeRun) describeWorkScene(scene InspectionScene, strategy Strategy, base bool) (workScene, error) {
+func (r *ChangeRun) describeWorkScene(scene InspectionScene, strategy Strategy, base bool, view *approvalView) (workScene, error) {
 	id := programSceneID(scene.Ref)
 	_, staged := r.work.edits.scenes[id]
 	item := workScene{InspectionScene: scene, documentStaged: !base && staged}
@@ -392,7 +400,13 @@ func (r *ChangeRun) describeWorkScene(scene InspectionScene, strategy Strategy, 
 			item.selected = append(item.selected, take)
 		}
 	}
-	item.mix, err = r.soundRecord(id, base)
+	item.mix, err = r.currentMixRecord(id, base)
+	if err != nil {
+		return item, err
+	}
+	item.hasMix = item.mix.Ref != "" || !item.mix.Settings.empty()
+	item.mix.Ref, item.mix.Revision = "", ""
+	item.unfinished, err = r.sceneUnfinished(view, id, item.mix, base)
 	if err != nil {
 		return item, err
 	}
@@ -553,10 +567,35 @@ func (r *ChangeRun) readWorkEditorial(out *WorkStatus, base bool, options mix.Re
 	}
 	if out.scope.kind == "" || out.scope.kind == "scene" || out.scope.kind == "voice" {
 		for _, scene := range out.scenes {
-			out.Editorial.Items = append(out.Editorial.Items, scene.flags...)
+			out.Editorial.Items = append(out.Editorial.Items, scene.editorialEdits()...)
 		}
 	}
 	return nil
+}
+
+func (scene workScene) editorialEdits() []WorkItem {
+	if !slices.ContainsFunc(scene.selected, func(take Take) bool { return take.Job == performanceJob }) {
+		return scene.flags
+	}
+	var work []WorkItem
+	for _, item := range scene.unfinished {
+		if item.Kind != unplacedSound {
+			continue
+		}
+		work = append(work, WorkItem{Kind: item.Kind, Ref: item.Scene, Scene: item.Scene, Job: item.Job, Take: item.Take})
+		if !scene.hasMix {
+			break // One first mix can place all of this scene's sounds.
+		}
+	}
+	for _, flag := range scene.flags {
+		if flag.Kind == "placement" && slices.ContainsFunc(scene.unfinished, func(item UnfinishedSceneWork) bool {
+			return item.placement == flag.ID
+		}) {
+			continue // Placement guidance includes this unresolved edit.
+		}
+		work = append(work, flag)
+	}
+	return work
 }
 
 func issueWorkItem(guidance IssueGuidance) WorkItem {

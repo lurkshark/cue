@@ -3,7 +3,7 @@ fixes:
     - CUE-635
     - CUE-641
 module: cue
-phase: impl
+phase: applied
 run: 20270102T045747-ed6252b91cfd35f607ce467c
 ---
 
@@ -68,10 +68,14 @@ With CGO disabled and provider keys unset, the focused baseline at `f7521c9` pas
 Implementation can use the disposable files in `internal/project` for recording and placement findings, approval, status and guidance. The public command and Starlark integration points are in `internal/command/delivery.go`, `internal/command/next.go`, `internal/scripthost/authoring.go` and `internal/scripthost/listening.go`.
 
 `fireweed verify find-unfinished-scenes` passed in the evals phase with fail-first coverage for all six IDs.
+
+The first implementation failed CUE-518 in both delegated and autonomous policy when it included unfinished findings in the scene version. Accepting an outdated take now clears the approval blocker for those same scene inputs. With CGO disabled and provider keys unset, all 37 focused evals passed across CUE-432, CUE-446, CUE-495, CUE-518, CUE-635, CUE-641, CUE-668 and CUE-676 through CUE-679. `fireweed verify --quick` passed in the implementation phase.
+
 ## Provenance
 
 - evals 2027-01-02T05:03:32.663347688Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1352 failing=19 passing=1333
 - audit 2027-01-02T05:05:00.102260978Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
+- impl 2027-01-02T05:10:13.883617451Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=207a5c2f00b27912675d61410b96197c1266336521f13d85cf071b47c901ffad tests=1352 failing=0 passing=1352
 
 ## Audit
 

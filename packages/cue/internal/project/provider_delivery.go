@@ -265,6 +265,9 @@ func (v *Inspection) finalizeDeliveryTake(take *Take, quote RecordingQuote, scen
 	if err := tx.insertTake(&v.Identity, take); err != nil {
 		return err
 	}
+	if err := tx.saveTakeScript(*take, quote.script); err != nil {
+		return err
+	}
 	if !tx.hasProviderRecordings {
 		if _, err := tx.Exec(providerRecordingSchema); err != nil {
 			return err

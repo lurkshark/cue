@@ -198,6 +198,10 @@ func (r *ChangeRun) AddTake(ctx context.Context, sceneID, job, id string, audio 
 		Format: facts.Format, ProbeResult: takeFacts(facts), Script: scene.ScriptText()}
 	asset := assetForTake(take)
 	r.keepAudioStage(asset, stage)
+	take.recordedScript, err = r.captureTakeScript(scene.Scene, job)
+	if err != nil {
+		return Take{}, err
+	}
 	if err := r.repairSharedAudio(ctx, asset); err != nil {
 		return Take{}, err
 	}
@@ -526,6 +530,9 @@ func (e savedEdits) writeAudio(tx *catalogTx, revisions []string) error {
 		}
 		if _, err := tx.Exec("INSERT INTO script_take_texts (id, body) VALUES (?, ?)",
 			strings.TrimPrefix(take.Ref, TakePrefix), take.Script); err != nil {
+			return err
+		}
+		if err := tx.saveTakeScript(take, e.TakeScripts[take.Ref]); err != nil {
 			return err
 		}
 		if inputs, ok := e.ReusedRequests[take.Ref]; ok {

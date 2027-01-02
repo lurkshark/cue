@@ -68,7 +68,8 @@ type Take struct {
 	Provider    string `json:"provider,omitempty"`
 	ProviderJob string `json:"provider_job,omitempty"`
 	media.ProbeResult
-	revision string
+	revision       string
+	recordedScript *recordedScript
 }
 
 func validTakeID(id string) bool {
@@ -135,6 +136,17 @@ func (p *Project) ImportTake(path, sceneID, job, id string) (Identity, Take, err
 		return Identity{}, Take{}, err
 	}
 	view := Inspection{Identity: identity, project: p, tx: tx}
+	scene, err := view.Scene(sceneID)
+	if err != nil {
+		return Identity{}, Take{}, err
+	}
+	script, err := view.captureTakeScript(scene.Scene, job)
+	if err != nil {
+		return Identity{}, Take{}, err
+	}
+	if err := tx.saveTakeScript(take, script); err != nil {
+		return Identity{}, Take{}, err
+	}
 	if err := view.selectFirstRecording(sceneID, job, id); err != nil {
 		return Identity{}, Take{}, err
 	}

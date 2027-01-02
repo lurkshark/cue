@@ -920,6 +920,18 @@ Rendering again MUST replace a missing or damaged file of an earlier render when
 ### CUE-675
 Adding a file whose bytes belong to a stored recording that is missing or damaged MUST put them back and keep the existing recording with its selection, edits and decisions. The result names what was restored.
 
+### CUE-676
+A layered scene MUST report each effect, ambience or music cue that has a selected recording and isn't played in the scene. Placing its track, or audio made from its recording, resolves it, and so does removing the cue from the script.
+
+### CUE-677
+A scene MUST report each job whose script changed after its selected take was recorded, with the cues that differ. This applies to imported and generated takes. A current approval of that take settles it until the job's script changes again.
+
+### CUE-678
+While an active scene has an unplaced sound or an outdated recording, `cue check` of that scene or the program MUST list it and exit nonzero, and the scene can't be approved. `cue next` offers neither a render nor publishing for a target that contains it. `cue render` still works.
+
+### CUE-679
+For an unplaced sound, `cue next` MUST lead to a script that places it, which is `scene.suggest_mix` if the scene has no mix yet. For an outdated recording it leads to a new recording and says that approving the take keeps the old one.
+
 ## Decisions
 
 - document-exchange: Export requires an existing destination directory. Direct paths and the standard macOS `/tmp` and `/var` aliases are accepted.
@@ -1363,3 +1375,7 @@ Adding a file whose bytes belong to a stored recording that is missing or damage
 - finish-sent-parts: @spec(CUE-673) Once an order has a stored submission, its part summaries show durable holds. The grant still shows its allocations, including for unsent parts.
 
 - replace-damaged-files: @spec(CUE-674,CUE-675) Replace a stored file only after reading it and finding that its bytes don't match its digest, and only with bytes that do. The name never holds a partial file.
+
+- find-unfinished-scenes: @spec(CUE-678) A check fails for a recording of different words even though its audio is intact. A stale approval alone still never fails a check.
+
+- find-unfinished-scenes: @spec(CUE-677) Whether a recording is outdated depends on the script inputs that a take's approval covers. A changed strategy, provider or reference alone never makes a recording outdated.

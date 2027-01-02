@@ -126,6 +126,7 @@ type savedEdits struct {
 	MixSettingsEdits []string                        `json:"mix_settings_edits,omitempty"`
 	PerformanceEdits map[string]savedPerformanceEdit `json:"performance_edits,omitempty"`
 	Takes            []Take                          `json:"takes,omitempty"`
+	TakeScripts      map[string]*recordedScript      `json:"take_scripts,omitempty"`
 	Sounds           []Sound                         `json:"sounds,omitempty"`
 	TakeSelections   []takeSelection                 `json:"take_selections,omitempty"`
 	AudioSources     []audioAsset                    `json:"audio_sources,omitempty"`
@@ -172,12 +173,21 @@ func (w *WorkingCopy) savedEdits() savedEdits {
 			marks = append(marks, w.edits.takeMarks[take][name])
 		}
 	}
+	var takeScripts map[string]*recordedScript
+	for _, take := range w.edits.scriptTakes {
+		if take.recordedScript != nil {
+			if takeScripts == nil {
+				takeScripts = make(map[string]*recordedScript)
+			}
+			takeScripts[take.Ref] = take.recordedScript
+		}
+	}
 	return savedEdits{
 		ProgramPlan:      w.edits.scriptProgram,
 		SceneOrder:       slices.Clone(w.edits.scriptSceneOrder),
 		PerformanceEdits: w.savedPerformanceEdits(),
 		TakeMarks:        marks, TakeTranscripts: slices.Clone(w.edits.takeTranscripts),
-		Takes: slices.Clone(w.edits.scriptTakes), ReusedRequests: maps.Clone(w.edits.reusedRequests),
+		Takes: slices.Clone(w.edits.scriptTakes), TakeScripts: takeScripts, ReusedRequests: maps.Clone(w.edits.reusedRequests),
 		Sounds:         slices.Clone(w.edits.scriptSounds),
 		TakeSelections: w.edits.orderedTakeSelections(),
 		BriefAnswers:   maps.Clone(w.edits.briefAnswers), BriefText: w.edits.bible,

@@ -34,11 +34,13 @@ type RecordingQuote struct {
 	sceneID     string
 	request     CompiledRequest
 	permissions []string
+	script      *recordedScript
 }
 
 type recordingQuoteInputs struct {
 	compiledRequestInputs
-	PermissionRevisions []string `json:",omitempty"`
+	PermissionRevisions []string        `json:",omitempty"`
+	Script              *recordedScript `json:",omitempty"`
 }
 
 func (q RecordingQuote) SceneRef() string {
@@ -143,7 +145,18 @@ func (v *Inspection) freezeRecordingQuote(id string, request CompiledRequest, ro
 	expiresAt := now.Add(recordingQuoteLifetime).UnixMilli()
 	row.ExpiresAt = &expiresAt
 	row.Applicability = "applicable"
-	return RecordingQuote{summary: row, sceneID: id, request: request, permissions: permissions}, nil
+	var script *recordedScript
+	if id != "" {
+		scene, err := v.Scene(id)
+		if err != nil {
+			return RecordingQuote{}, err
+		}
+		script, err = v.captureTakeScript(scene.Scene, request.Job)
+		if err != nil {
+			return RecordingQuote{}, err
+		}
+	}
+	return RecordingQuote{summary: row, sceneID: id, request: request, permissions: permissions, script: script}, nil
 }
 
 func (p *Project) SaveRecordingQuotes(ctx context.Context, quotes []RecordingQuote) error {
@@ -189,6 +202,7 @@ func (tx *catalogTx) writeRecordingQuotes(quotes []RecordingQuote) error {
 		inputs, err := json.Marshal(recordingQuoteInputs{
 			compiledRequestInputs: compiledRequestInputs{Request: request, Route: request.route, Audition: request.audition},
 			PermissionRevisions:   quote.permissions,
+			Script:                quote.script,
 		})
 		if err != nil {
 			return err
@@ -226,6 +240,7 @@ func (tx *catalogTx) recordingQuote(id, projectID string) (RecordingQuote, error
 	}
 	quote.request = frozen.Request
 	quote.permissions = frozen.PermissionRevisions
+	quote.script = frozen.Script
 	request := &quote.request
 	request.route, request.audition = frozen.Route, frozen.Audition
 	if row.ExpiresAt == nil || row.Quote != id || row.Job != request.Job ||

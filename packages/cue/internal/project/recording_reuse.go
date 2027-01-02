@@ -109,6 +109,10 @@ func (r *ChangeRun) ReuseTake(sceneID, job, sourceID, id string, options Compile
 
 	take := Take{Ref: TakePrefix + id, Scene: scene.Ref, Job: job, Origin: "reused",
 		Script: scene.ScriptText(), Format: source.Format, ProbeResult: source.ProbeResult}
+	take.recordedScript, err = r.captureTakeScript(scene.Scene, job)
+	if err != nil {
+		return Take{}, err
+	}
 	recorded.ReusedFor = job
 	if r.work.edits.reusedRequests == nil {
 		r.work.edits.reusedRequests = make(map[string]compiledRequestInputs)

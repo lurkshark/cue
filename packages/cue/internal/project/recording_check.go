@@ -227,11 +227,12 @@ func (c *catalogTx) recordingState() (Strategy, map[string]map[string]string, er
 
 type RecordingVerification struct {
 	Identity
-	Scene  string             `json:"scene"`
-	Jobs   []RecordingJob     `json:"jobs"`
-	Edit   *PerformanceCheck  `json:"edit,omitempty"`
-	HasMix bool               `json:"-"`
-	Cache  *ProgramCacheStats `json:"cache,omitempty"`
+	Unfinished []UnfinishedSceneWork `json:"unfinished,omitempty"`
+	Scene      string                `json:"scene"`
+	Jobs       []RecordingJob        `json:"jobs"`
+	Edit       *PerformanceCheck     `json:"edit,omitempty"`
+	HasMix     bool                  `json:"-"`
+	Cache      *ProgramCacheStats    `json:"cache,omitempty"`
 }
 
 func (p *Project) verifySelectedRecordings(tx *catalogTx, id string, work *ProgramCacheStats) (RecordingVerification, error) {

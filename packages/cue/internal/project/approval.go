@@ -92,7 +92,7 @@ func (v *approvalView) scene(id string) (approvalScene, error) {
 }
 
 func (v *approvalView) describeScene(doc Scene, revision string) approvalScene {
-	scene := approvalScene{Scene: doc, revision: revision}
+	scene := approvalScene{Scene: doc, revision: revision, spoken: spokenScript(doc, v.readings)}
 	for _, cue := range doc.Cues {
 		if cue.Kind != "dialogue" {
 			continue
@@ -100,8 +100,6 @@ func (v *approvalView) describeScene(doc Scene, revision string) approvalScene {
 		if cue.Voice != "" && !slices.Contains(scene.voices, cue.Voice) {
 			scene.voices = append(scene.voices, cue.Voice)
 		}
-		spoken, _ := v.readings.render(cue.Text, projectSpeech(cue.Text))
-		scene.spoken = append(scene.spoken, spoken)
 	}
 	if v.strategy.Layout == "" {
 		scene.jobBlocker = "Freeze the production brief to establish the required recording jobs."
@@ -224,14 +222,17 @@ func (v *approvalView) voiceAudioFilename(name string) string {
 	return name
 }
 
+func (v *approvalView) approvalTake(target string) (Take, error) {
+	if take, staged := v.takeEdits[target]; staged {
+		return take, nil
+	}
+	return v.tx.requireTake(target)
+}
+
 func (v *approvalView) takeInputs(target string, status *ApprovalStatus) error {
-	take, staged := v.takeEdits[target]
-	if !staged {
-		var err error
-		take, err = v.tx.requireTake(target)
-		if err != nil {
-			return err
-		}
+	take, err := v.approvalTake(target)
+	if err != nil {
+		return err
 	}
 	id := strings.TrimPrefix(take.Scene, ScenePrefix)
 	scene, err := v.scene(id)
@@ -247,13 +248,15 @@ func (v *approvalView) takeInputs(target string, status *ApprovalStatus) error {
 	}
 	// Ingest decodes the entire original. Matching its digest also verifies
 	// that approval is still evaluating those same usable bytes.
-	if !staged {
+	if take.revision != "" {
 		if err := v.project.verifyOriginal(take); err != nil {
 			status.Blockers = append(status.Blockers, "Restore the intact original for "+target+" to verify its digest.")
 		}
 	}
 
 	jobScript, spoken := scene.recordingScript(take.Job, v.strategy)
+	snapshot := scene.scriptSnapshot(take.Job)
+	status.takeScript = &snapshot
 	status.inputs = fingerprint(take.Scene, take.Job, v.strategy.recordingDependency(scene.Cues, take.Job), take.Digest, scene.Source, jobScript, spoken, status.Blockers)
 	return nil
 }
@@ -375,6 +378,20 @@ func (v *approvalView) sceneInputs(id string, script bool, status *ApprovalStatu
 	if err != nil {
 		return err
 	}
+	currentMix := record
+	if v.voiceAssets != nil {
+		currentMix, err = v.voiceAssets.soundRecord(id, false)
+		if err != nil {
+			return err
+		}
+	}
+	findings, err := v.unfinishedSceneAt(id, currentMix)
+	if err != nil {
+		return err
+	}
+	for _, item := range findings {
+		status.Blockers = append(status.Blockers, fmt.Sprintf("%s (%s). %s", item.Job, item.Take, item.Reason))
+	}
 	dependencies = append(dependencies, record.Revision, record.Ref)
 	edit, err := v.tx.scriptEditVersion(id)
 	if err != nil {
@@ -389,6 +406,7 @@ func (v *approvalView) sceneInputs(id string, script bool, status *ApprovalStatu
 			dependencies = append(dependencies, fingerprint(staged.savedPerformanceEdit))
 		}
 	}
+	// Accepting a take can clear a finding for the same scene inputs.
 	status.inputs = fingerprint(dependencies)
 	return nil
 }

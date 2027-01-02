@@ -63,6 +63,7 @@ type ApprovalStatus struct {
 	revisionRequest       int64
 	retired               bool
 	staleApproval         bool
+	takeScript            *recordedScript
 }
 
 type DecisionEvent struct {
@@ -129,6 +130,9 @@ func (c *catalogTx) appendDecision(identity Identity, status ApprovalStatus, act
 		return DecisionEvent{}, err
 	}
 	event.Position, err = result.LastInsertId()
+	if err == nil && action == "approve" && status.takeScript != nil {
+		err = c.saveTakeScriptAcceptance(event.Position, status.takeScript)
+	}
 	return event, err
 }
 

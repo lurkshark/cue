@@ -75,7 +75,7 @@ func (s *WorkStatus) includeCoverage(entry ListeningCoverage) {
 }
 
 func (s *WorkStatus) compactFinishedWork() {
-	if s.scope.kind != "" || s.currentDelivery == "" || s.Approvals.Pending != 0 ||
+	if s.scope.kind != "" || s.currentDelivery == "" || s.Approvals.Pending != 0 || len(s.Unfinished) != 0 ||
 		len(s.Production.Missing)+len(s.Production.Unsettled)+len(s.Editorial.Items) != 0 || len(s.unheardTasks()) != 0 {
 		return
 	}
