@@ -2,7 +2,7 @@
 bases:
     CUE-653: 1707b8d6
 module: cue
-phase: audit
+phase: impl
 run: 20270102T060835-f13c572ec57a051115bea6ac
 ---
 
@@ -54,4 +54,8 @@ Copy a project with a permitted reference, a recorded scene and an approval. Che
 ## Provenance
 
 - evals 2027-01-02T06:15:32.498652293Z agent=codex-gpt-6-2-sol-high delivery=host fireweed=0.3.2 playbook=8166530e0229b7590dd653f9fa89410297de4d1dc86a99a4be123a7c6c8208a6 tests=1384 failing=10 passing=1374
+- audit 2027-01-02T06:16:33.529234737Z agent=codex-gpt-6-3-astra-high delivery=host fireweed=0.3.2 playbook=d07165ee60a1dfc33c7fb7539847425d0d782bf03907a858ad0efd72bb5ac5e3 tests=0 failing=0 passing=0
 
+## Audit
+
+No findings; checked CUE-685, CUE-686, CUE-653
